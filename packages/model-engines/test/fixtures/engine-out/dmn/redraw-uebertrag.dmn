@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="Definitions_uebertrag" name="Uebertrag" namespace="http://designiq.dev/dmn/t20">
+  <decision id="uebertrag" name="Übertrag">
+    <variable id="v1" name="Übertrag" typeRef="number" />
+    <literalExpression id="L1">
+      <text>1 + 2</text>
+    </literalExpression>
+  </decision>
+  <decision id="doppelt" name="Doppelt">
+    <variable id="v2" name="doppelt" typeRef="number" />
+    <informationRequirement id="ir1">
+      <requiredDecision href="#uebertrag" />
+    </informationRequirement>
+    <literalExpression id="L2">
+      <text>Übertrag * 2</text>
+    </literalExpression>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DMNDiagram_uebertrag">
+      <dmndi:DMNShape id="DMNShape_doppelt" dmnElementRef="doppelt">
+        <dc:Bounds height="80" width="180" x="160" y="80" />
+      </dmndi:DMNShape>
+      <dmndi:DMNShape id="DMNShape_uebertrag" dmnElementRef="uebertrag">
+        <dc:Bounds height="80" width="180" x="160" y="240" />
+      </dmndi:DMNShape>
+      <dmndi:DMNEdge id="DMNEdge_ir1" dmnElementRef="ir1">
+        <di:waypoint x="250" y="240" />
+        <di:waypoint x="250" y="180" />
+        <di:waypoint x="250" y="160" />
+      </dmndi:DMNEdge>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>

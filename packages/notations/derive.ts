@@ -253,12 +253,20 @@ export function deriveDecision(graph: ModelGraph): DerivedDecision {
     }));
 
   const inputDataIds = new Set(inputData.map((i) => i.id));
+  // the information requirements into each decision, in the graph's order: one pass, not one per decision
+  const incoming = new Map<string, ModelGraph["edges"]>();
+  for (const e of graph.edges) {
+    if (e.kind !== "informationRequirement") continue;
+    const into = incoming.get(e.to);
+    if (into) into.push(e);
+    else incoming.set(e.to, [e]);
+  }
 
   const decisions: DecisionView[] = graph.nodes
     .filter((n) => n.type === "decision")
     .map((n) => {
       const extra = (n.extra ?? {}) as Record<string, unknown>;
-      const sources = graph.edges.filter((e) => e.kind === "informationRequirement" && e.to === n.id);
+      const sources = incoming.get(n.id) ?? [];
       const hitPolicy = String(extra.hitPolicy ?? "");
       const aggregation = String(extra.aggregation ?? "");
       const rules = (extra.rules as Array<Record<string, unknown>> | undefined) ?? [];

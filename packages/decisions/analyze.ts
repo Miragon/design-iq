@@ -17,7 +17,7 @@
 import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
-import { decisionVariables, variableOf } from "./model.ts";
+import { type DecisionVariable, decisionVariables, variableOf } from "./model.ts";
 
 export type Severity = "ERROR" | "WARN" | "INFO";
 
@@ -473,15 +473,25 @@ function mentions(text: string, name: string): boolean {
 }
 
 /** wiring: an information requirement whose value nothing reads does nothing */
-function analyzeWiring(view: DerivedDecision, findings: DecisionFinding[]): void {
+function analyzeWiring(
+  view: DerivedDecision,
+  variables: readonly DecisionVariable[],
+  findings: DecisionFinding[],
+): void {
   const byId = new Map(view.decisions.map((d) => [d.id, d]));
   const inputById = new Map(view.inputData.map((i) => [i.id, i]));
-  // ONCE, not per decision: every call evaluates FEEL for every column of
-  // every decision, and `usedBy` already carries the per-decision answer
-  const variables = decisionVariables(view);
+  // the variables each decision reads, from `usedBy` in one pass, not one pass per decision
+  const readsOf = new Map<string, Set<string>>();
+  for (const v of variables) {
+    for (const id of v.usedBy) {
+      const reads = readsOf.get(id);
+      if (reads) reads.add(v.name);
+      else readsOf.set(id, new Set([v.name]));
+    }
+  }
 
   for (const decision of view.decisions) {
-    const reads = new Set(variables.filter((v) => v.usedBy.includes(decision.id)).map((v) => v.name));
+    const reads = readsOf.get(decision.id) ?? new Set<string>();
     // a decision's expressions also read upstream decision variables
     const expressions = [...decision.inputs.map((i) => i.expression), decision.expression ?? ""].join(" ");
     for (const required of decision.requires.decisions) {
@@ -549,21 +559,27 @@ function analyzeWiring(view: DerivedDecision, findings: DecisionFinding[]): void
 }
 
 /** the value candidates a test case can draw from, per variable */
-function profileVariables(view: DerivedDecision): VariableProfile[] {
-  return decisionVariables(view).map((variable) => {
+function profileVariables(view: DerivedDecision, variables: readonly DecisionVariable[]): VariableProfile[] {
+  // the columns that read each variable directly, in the decisions' and their columns' order: one pass
+  const columnsOf = new Map<string, { decision: DecisionView; input: DecisionView["inputs"][number]; n: number }[]>();
+  for (const decision of view.decisions) {
+    decision.inputs.forEach((input, n) => {
+      const name = variableOf(input.expression);
+      if (name === undefined) return;
+      const columns = columnsOf.get(name);
+      if (columns) columns.push({ decision, input, n });
+      else columnsOf.set(name, [{ decision, input, n }]);
+    });
+  }
+  return variables.map((variable) => {
     const literals = new Set<string>();
     const boundaries = new Set<number>();
-    for (const decision of view.decisions) {
-      const columns = decision.inputs
-        .map((input, n) => ({ input, n }))
-        .filter(({ input }) => variableOf(input.expression) === variable.name);
-      for (const { input, n } of columns) {
-        for (const value of input.inputValues) for (const l of literalsOf(value)) literals.add(l);
-        for (const rule of decision.rules) {
-          const entry = rule.when[n] ?? "";
-          for (const l of literalsOf(entry)) literals.add(l);
-          for (const b of boundariesOf(entry)) boundaries.add(b);
-        }
+    for (const { decision, input, n } of columnsOf.get(variable.name) ?? []) {
+      for (const value of input.inputValues) for (const l of literalsOf(value)) literals.add(l);
+      for (const rule of decision.rules) {
+        const entry = rule.when[n] ?? "";
+        for (const l of literalsOf(entry)) literals.add(l);
+        for (const b of boundariesOf(entry)) boundaries.add(b);
       }
     }
     return {
@@ -613,11 +629,14 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
       });
     }
   }
-  analyzeWiring(view, findings);
+  // ONCE, not per decision nor per step: every call evaluates FEEL for every
+  // column of every decision, and `usedBy` already carries the per-decision answer
+  const variables = decisionVariables(view);
+  analyzeWiring(view, variables, findings);
 
   return {
     findings,
-    variables: profileVariables(view),
+    variables: profileVariables(view, variables),
     rules: view.decisions.map((d) => ({ decision: d.id, ruleIds: d.rules.map((r) => r.id) })),
     ok: !findings.some((f) => f.severity === "ERROR"),
   };

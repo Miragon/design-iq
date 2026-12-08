@@ -506,6 +506,34 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
     });
     assert.equal(answer.isError, false, `hidden slots dmn accept${dryRun ? " dry run" : ""}: answered`);
   }
+  // its requirements diagram (PR 11): every layout mode, edits that add, place, connect and disconnect, and a
+  // remove refused because a column still reads the element
+  const dmnModes = layoutModesOf(ENGINES, "dmn");
+  assert.deepEqual(dmnModes, ["tidy", "redraw", "repair"], "hidden slots dmn: the engine has every layout mode");
+  for (const mode of dmnModes) {
+    const answer = await plugin.call("layout_model", { path: "processes/hidden-slots.dmn", mode });
+    assert.equal(answer.isError, false, `hidden slots dmn layout_model ${mode}: answered`);
+  }
+  for (const ops of [
+    [
+      { op: "add", kind: "inputData", name: "Country", as: "$country" },
+      { op: "connect", source: "$country", target: "credit-limit-check" },
+    ],
+    [
+      { op: "add", kind: "knowledgeSource", name: "Credit policy", near: "credit-limit-check", as: "$policy" },
+      { op: "connect", source: "$policy", target: "credit-limit-check" },
+    ],
+    [{ op: "disconnect", source: "InputData_country", target: "credit-limit-check" }],
+    [{ op: "remove", ids: ["InputData_country"] }],
+  ]) {
+    const answer = await plugin.call("edit_model", { path: "processes/hidden-slots.dmn", ops });
+    assert.equal(answer.isError, false, "hidden slots dmn DRD edit_model: saved");
+  }
+  const stillRead = await plugin.call("edit_model", {
+    path: "processes/hidden-slots.dmn",
+    ops: [{ op: "remove", ids: ["InputData_segment"] }],
+  });
+  assert.equal(stillRead.structured?.code, "dmn-edit/still-read", "hidden slots dmn: a column still reads it");
   // a Context Map with hidden slots: an edit and every layout mode, the final sweep checks their answers
   for (const ops of [
     [{ op: "set", id: "ctx_cfp", set: { name: "Call for papers" } }],

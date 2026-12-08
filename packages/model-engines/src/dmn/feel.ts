@@ -48,16 +48,23 @@ const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 /** the nodes that bind a name of their own: an iteration's, a quantifier's, a parameter's */
 const BINDERS = new Set(["InExpression", "QuantifiedInExpression", "ParameterName"]);
 
-/** `text` with every read of `from` named `to` (see the header) */
-export function renameVariable(text: string, as: "unary" | "expression", from: string, to: string): Renamed {
-  if (!text.includes(from.split(/\s+/)[0] ?? from)) return { kind: "same" };
+/** where a text reads a name (its `VariableName` nodes), whether it binds the name itself, whether its tree is broken */
+interface Reads {
+  readonly reads: readonly { from: number; to: number }[];
+  readonly binds: boolean;
+  readonly broken: boolean;
+}
+
+/** the reads of `name` in `text`, or undefined when the text does not hold the name's first word at all */
+function readsOf(text: string, as: "unary" | "expression", name: string): Reads | undefined {
+  if (!text.includes(name.split(/\s+/)[0] ?? name)) return undefined;
   let tree;
   try {
     tree = as === "unary" ? parseUnaryTests(text, {}, undefined) : parseExpression(text, {}, undefined);
   } catch {
-    return { kind: "same" };
+    return { reads: [], binds: false, broken: true };
   }
-  const wanted = flat(from);
+  const wanted = flat(name);
   const reads: { from: number; to: number }[] = [];
   let broken = false;
   let binds = false;
@@ -74,7 +81,32 @@ export function renameVariable(text: string, as: "unary" | "expression", from: s
       return !broken;
     },
   });
-  if (broken) return { kind: "same" };
+  return { reads, binds, broken };
+}
+
+/**
+ * Whether `text` reads the variable `name`: a `VariableName` node of it, where
+ * the text does not bind the name itself. A text whose tree is broken reads it
+ * when it holds the name as a word, so a check that keeps a variable another
+ * text needs errs on the side of keeping it.
+ */
+export function readsVariable(text: string, as: "unary" | "expression", name: string): boolean {
+  const found = readsOf(text, as, name);
+  if (found === undefined) return false;
+  if (found.broken) {
+    const word = flat(name)
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/ /g, "\\s+");
+    return new RegExp(`(?<![\\p{L}\\p{N}_])${word}(?![\\p{L}\\p{N}_])`, "u").test(text);
+  }
+  return found.reads.length > 0 && !found.binds;
+}
+
+/** `text` with every read of `from` named `to` (see the header) */
+export function renameVariable(text: string, as: "unary" | "expression", from: string, to: string): Renamed {
+  const found = readsOf(text, as, from);
+  if (found === undefined || found.broken) return { kind: "same" };
+  const { reads, binds } = found;
   if (binds) return { kind: "binds" };
   if (reads.length === 0) return { kind: "same" };
   let out = "";

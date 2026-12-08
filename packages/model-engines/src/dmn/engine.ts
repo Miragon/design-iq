@@ -14,19 +14,24 @@
  *    (analysis.ts): an ERROR the change added is refused (`rule`), a WARN it
  *    added is reported in the engine's words.
  *
+ * The requirements diagram (PR 11): after the ops, one drawing pass draws what
+ * they added and erases what they removed (place.ts), before the cell checks.
  * An `accept` op changes nothing: the output declares the cases it names
  * (`accepted`), and the change loop's behaviour step holds them to the cases the
- * change turns red (core/behaviour.ts). No layout mode yet: the requirements
- * diagram's ops and modes come with PR 11. Registered in ./engines (PR 10).
+ * change turns red (core/behaviour.ts). The layout modes tidy, redraw and
+ * repair lay out the requirements diagram (layout.ts). Registered in ./engines
+ * (PR 10).
  */
-import type { EngineContext, EngineOutput, ModelEngine } from "../core/contract.ts";
+import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "../core/contract.ts";
 import { EngineRefusal } from "../core/contract.ts";
 import { canonicalNote } from "../kit/canonical.ts";
 import { parseOps } from "../kit/ops.ts";
 import { cut, opAt } from "../kit/report.ts";
 import { addedFindings, analysisOf } from "./analysis.ts";
 import { DmnBatch } from "./apply.ts";
+import { redraw, repair, tidy } from "./layout.ts";
 import { CATALOG, FORMATS, HINTS, SPECS } from "./ops.ts";
+import { drawChanges } from "./place.ts";
 import { moddle, readBack, readDmn, writeDmn } from "./read.ts";
 
 const LABEL = "DMN";
@@ -53,6 +58,8 @@ export async function runBatch(
   const batch = new DmnBatch(doc.root, doc.ids, moddle());
   batch.apply(ops);
   step("ops");
+  const drawn = drawChanges(doc.root, moddle(), doc.ids, batch.drd, ctx.words);
+  step("drawing");
   batch.checkCells();
   step("cell checks");
   const touched = batch.out.created.length + batch.out.changed.length + batch.out.removed.length > 0;
@@ -60,7 +67,7 @@ export async function runBatch(
   step("write");
   if (out !== text) await readBack(out);
   step("read back");
-  const warnings: string[] = [];
+  const warnings: string[] = [...batch.out.warnings];
   if (batch.analysed && out !== text) {
     const before = analysisOf(text);
     step("analysis before");
@@ -97,23 +104,43 @@ export async function runBatch(
       changed: r.changed,
       removed: r.removed,
       warnings,
-      notes: [...(doc.canonical === text ? [] : [canonicalNote(LABEL), ...doc.notes]), ...r.notes],
+      notes: [...(doc.canonical === text ? [] : [canonicalNote(LABEL), ...doc.notes]), ...r.notes, ...drawn.notes],
+      ...(drawn.format.length > 0 ? { format: drawn.format } : {}),
     },
-    ids: r.ids,
+    ids: { ...r.ids, changed: [...r.ids.changed, ...batch.fallbackIds()] },
     ...(accepted.length > 0 ? { accepted } : {}),
+  };
+}
+
+/** one layout mode on a text (layout.ts) */
+async function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): Promise<EngineOutput> {
+  const doc = await readDmn(text);
+  const laid =
+    mode === "tidy"
+      ? tidy(doc.root, moddle(), doc.ids, ctx.words)
+      : mode === "redraw"
+        ? redraw(doc.root, moddle(), doc.ids)
+        : repair(doc.root, moddle(), doc.ids, ctx.words);
+  const out = laid.format.length > 0 ? await writeDmn(doc.root) : doc.canonical;
+  if (out !== text) await readBack(out);
+  return {
+    text: out,
+    unchanged: out === text,
+    report: {
+      created: [],
+      changed: [],
+      removed: [],
+      notes: [...(doc.canonical === text ? [] : [canonicalNote(LABEL), ...doc.notes]), ...laid.notes],
+      ...(laid.format.length > 0 ? { format: laid.format } : {}),
+    },
+    ids: { created: laid.ids?.created ?? [], changed: laid.ids?.changed ?? [], removed: [] },
   };
 }
 
 export const dmnEngine: ModelEngine = {
   notation: "dmn",
   catalog: CATALOG,
-  layoutModes: [],
+  layoutModes: ["tidy", "redraw", "repair"],
   apply: (text, ops, ctx) => runBatch(text, ops, ctx),
-  layout: async (_text, mode) => {
-    throw new EngineRefusal(
-      "usage",
-      `DMN has no layout mode ${mode} yet: the requirements diagram's modes come with its operations`,
-      "usage",
-    );
-  },
+  layout: (text, mode, ctx) => layout(text, mode, ctx),
 };

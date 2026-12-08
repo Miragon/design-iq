@@ -1,6 +1,7 @@
 /**
- * The engine kit (engine-kit.ts) on the DMN engine's decision tables (src/dmn/,
- * docs/local-designiq-phase-2.md 4.5 and PR 9b): K1 to K15 over the template,
+ * The engine kit (engine-kit.ts) on the DMN engine's decision tables and its
+ * requirements diagram (src/dmn/, docs/local-designiq-phase-2.md 4.5, PR 9b and
+ * PR 11; the diagram's own tests are dmn-drd.test.ts): K1 to K16 over the template,
  * credit-limit-check.dmn, apps/web's postage.dmn, the validator's
  * credit-check.dmn, the inline fixtures of @designiq/decisions, a file with
  * camunda attributes and extension elements, a file without DMNDI, the
@@ -14,6 +15,9 @@
  * loop's behaviour step (PR 10) on a host's behaviour diff: a stored test case
  * the change turns red refuses the edit and its dry run unless an `accept` op
  * names exactly those cases, by name or, for a name two cases share, by number.
+ * The catalog's DRD examples and the layout modes `tidy`, `redraw` and `repair`
+ * run through the kit like the table ops; its provocations include `still-read`
+ * and `no-room`.
  *
  * ./engines registers the engine (PR 10). A failing assertion names the fixture,
  * the op or the rule, never a canary.
@@ -108,6 +112,12 @@ const FOREIGN = CREDIT.replace(
 /** the example decision without its diagram */
 const NO_DI = CREDIT.replace(/\s*<dmndi:DMNDI>[\s\S]*<\/dmndi:DMNDI>/, "");
 
+/** postage.dmn with InputData_country drawn as wide as no sideways search gets past: an input data for zone has no room */
+const WALLED = POSTAGE.replace(
+  /(<dmndi:DMNShape id="Shape_country" dmnElementRef="InputData_country">\s*<dc:Bounds height="45") width="125" x="187"/,
+  '$1 width="40000" x="-20000"',
+);
+
 /** the outline-leak test's DMN file (apps/local/test/outline-leak.test.ts dmnWithCanaries): canaries where the outline shows nothing */
 const LEAK_K = Array.from({ length: 27 }, canary);
 // the knowledge source's name is one the outline shows: no canary there
@@ -176,6 +186,21 @@ const LEAK_BATCHES: Ops[] = [
   [{ op: "set", id: "Amount", set: { name: "x" } }],
   [{ op: "set", id: "Rule_bi", set: { annotation: "x" } }],
   [{ op: "title", name: "Rebates" }],
+  // the requirements diagram's ops (PR 11): the knowledge source and its authority requirement next to their canaries
+  [{ op: "remove", ids: ["Source_1"] }],
+  [{ op: "remove", ids: ["InputData_amount"] }],
+  [{ op: "disconnect", source: "Source_1", target: "discount" }],
+  [{ op: "disconnect", source: "InputData_amount", target: "discount" }],
+  [{ op: "connect", source: "Source_1", target: "discount" }],
+  [{ op: "connect", source: "InputData_amount", target: "Source_1" }],
+  [{ op: "set", id: "Source_1", set: { sourceType: "policy" } }],
+  [
+    { op: "add", kind: "inputData", name: "Customer", near: "discount", as: "$c" },
+    { op: "connect", source: "$c", target: "discount" },
+    { op: "add", kind: "decision", name: "Rebate cap", expression: "100", as: "$cap" },
+    { op: "connect", source: "Source_1", target: "$cap" },
+  ],
+  [{ op: "remove", ids: ["discount"] }],
 ];
 
 /** ids longer than the outline shows, a canary past the cut: no result may show a tail */
@@ -467,6 +492,15 @@ const SUBJECT: KitSubject = {
     "hit-policy": { on: POSTAGE, ops: [{ op: "set", id: "postage", set: { hitPolicy: "PRIORITY" } }] },
     "still-tested": { on: CREDIT_CANON, ops: [{ op: "remove", ids: ["Input_segment"] }] },
     "last-output": { on: CREDIT_CANON, ops: [{ op: "remove", ids: ["Output_credit_decision"] }] },
+    // postage reads zone in its first column (PR 11)
+    "still-read": { on: POSTAGE, ops: [{ op: "remove", ids: ["zone"] }] },
+    "no-room": {
+      on: WALLED,
+      ops: [
+        { op: "add", kind: "inputData", name: "Region", as: "$r" },
+        { op: "connect", source: "$r", target: "zone" },
+      ],
+    },
     // the template's output column has no name: a second one leaves the results unaddressable (output-unnamed)
     rule: { on: TEMPLATE, ops: [{ op: "add", kind: "output", decision: "kit", name: "second" }] },
     // the loop's behaviour step, on the host's behaviour diff
@@ -659,7 +693,7 @@ test("set: a column, a decision, an input data and a rule's annotation; name nev
   );
 });
 
-test("set: a knowledge source's and a business knowledge model's name, nothing else of them", async () => {
+test("set: a business knowledge model's name, a knowledge source's name and type, nothing else of them", async () => {
   const text = await canonicalOf(
     CREDIT.replace(
       '<decision id="credit-limit-check"',
@@ -678,7 +712,7 @@ test("set: a knowledge source's and a business knowledge model's name, nothing e
   assert.equal(graph.nodes.find((n) => n.id === "Bkm_fee")?.name, "Fees");
   for (const [id, takes] of [
     ["Bkm_fee", "a business knowledge model takes name, not variable"],
-    ["Source_policy", "a knowledge source takes name, not variable"],
+    ["Source_policy", "a knowledge source takes name and sourceType; unset sourceType, not variable"],
   ] as const) {
     const e = await refusal(text, [{ op: "set", id, set: { variable: "x" } }]);
     assert.equal(e.code, "dmn-edit/usage", id);
@@ -1294,7 +1328,7 @@ test("an op that names one rule or column twice, by id, alias or name, is a usag
   }
 });
 
-test("the ops' usage refusals: a key another kind takes, a decision without a table, a remove of a decision", async () => {
+test("the ops' usage refusals: a key another kind takes, a decision without a table, ends no requirement joins", async () => {
   const cases: [Ops, RegExp][] = [
     [[{ op: "add", kind: "rule", decision: "credit-limit-check", label: "x" }], /^op 0 \(add\): a rule takes /],
     [
@@ -1302,7 +1336,11 @@ test("the ops' usage refusals: a key another kind takes, a decision without a ta
       /^op 0 \(add\): an input column needs label and expression/,
     ],
     [[{ op: "set", id: "Rule_key_account", set: { hitPolicy: "FIRST" } }], /^op 0 \(set\): a rule takes /],
-    [[{ op: "remove", ids: ["credit-limit-check"] }], /^op 0 \(remove\): remove takes rules and columns/],
+    [
+      [{ op: "connect", source: "credit-limit-check", target: "InputData_segment" }],
+      /^op 0 \(connect\): no requirement goes from a decision to an input data/,
+    ],
+    [[{ op: "add", kind: "inputData", name: "x", when: {} }], /^op 0 \(add\): an input data takes /],
     [[{ op: "move", ids: ["Rule_key_account"], before: "Input_segment" }], /^op 0 \(move\): /],
     [[{ op: "add", kind: "rule", decision: "credit-limit-check", id: "1 bad" }], /^op 0 \(add\): id is /],
   ];

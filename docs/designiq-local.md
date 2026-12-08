@@ -20,10 +20,13 @@ release carries. It runs in the Node that Claude Desktop brings, so you install 
   of one element of a Wardley Map or Event Storming board. It changes a model through edits that
   designIQ applies to the file: operations on the elements of a process, a decision, a Team
   Topology, a Context Map, a Value Chain or a board, exact replacements in the text of a Wardley
-  Map, an Event Storming board or a Markdown document. An edit of a decision runs its stored test
-  cases before and after the change: one it would turn red stops the edit until you say yes, and
-  then stays red until you update it in the decision modeler. The modelers load and save the file
-  themselves, with a key that only they hold.
+  Map, an Event Storming board or a Markdown document. A decision's operations reach its tables
+  and its requirements diagram: designIQ draws what Claude adds there next to what it is connected
+  to, and does not remove what a table still reads. Claude can also tidy a diagram, draw it anew
+  or draw what has no place in it yet. An edit of a decision runs its stored test cases before and
+  after the change: one it would turn red stops the edit until you say yes, and then stays red
+  until you update it in the decision modeler. The modelers load and save the file themselves,
+  with a key that only they hold.
 - **Nothing to set up at install time.** designIQ local asks for no folder when you install it.
   It uses the folder of your session, a recent designIQ folder or one you name, and offers your
   designIQ workspace when there is none ([First steps](#first-steps)).

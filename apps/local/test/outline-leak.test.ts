@@ -370,6 +370,9 @@ const ENGINE_EDITS: Readonly<Record<string, readonly Record<string, unknown>[]>>
       then: { Output_discount: "0.05" },
       after: "Rule_big",
     },
+    // the requirements diagram (PR 11): the knowledge source goes with its authority requirement, both next to
+    // canaries; every layout mode below then runs on what is left, repair first, while shapes are missing
+    { op: "remove", ids: ["Source_1"] },
   ],
 };
 
@@ -404,9 +407,12 @@ test("an edit and every layout of an engine notation's canary document answer wi
     const answers = [
       await editModel(ctx, engines, { path: doc.path, ops: [...ops], ...(doc.lint ? { lint: doc.lint } : {}) }),
     ];
-    for (const mode of ENGINES[notation]!.layoutModes) {
+    // repair first: after redraw it would find nothing left to draw, and name nothing
+    const modes = [...ENGINES[notation]!.layoutModes].sort((a, b) => Number(b === "repair") - Number(a === "repair"));
+    for (const mode of modes) {
       answers.push(await layoutModel(ctx, engines, { path: doc.path, mode }));
     }
+    if (notation === "dmn") assert.match(JSON.stringify(answers[1]), /"drew /, "dmn: repair draws what the DI lacks");
     const named = new Set((doc.shown ?? []).map((i) => k[i]!));
     for (const [i, answer] of answers.entries()) {
       assert.ok(answer.ok, `${notation}: answer ${i} answered`);

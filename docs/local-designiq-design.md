@@ -852,9 +852,10 @@ promise in every notation that has it: `tidy` keeps the drawing and removes over
 also small gaps); `redraw` draws the whole diagram anew, so ids survive and positions do not; `repair`
 moves no node that has a place: it only draws what has none and re-routes, re-seats or turns what
 links nodes (a board's repair turns every arrow to the sides its ends face). A notation's engine
-says which modes it has (BPMN: `tidy` and `redraw`); `describe_operations` lists them with these
-promises (`LAYOUT_PROMISES` of `@designiq/model-engines`), and a mode the notation does not have is
-refused as `layout-model/mode`, naming the modes it has. The tool's description names the three
+says which modes it has (BPMN: `tidy` and `redraw`; DMN, on its requirements diagram: all three);
+`describe_operations` lists them with these promises (`LAYOUT_PROMISES` of
+`@designiq/model-engines`), and a mode the notation does not have is refused as
+`layout-model/mode`, naming the modes it has. The tool's description names the three
 promises once, so an engine that lands changes no description but its list of notations.
 
 **Annotations.** Every tool, the app-only ones included, has a `title` and explicit
@@ -1038,6 +1039,18 @@ red refuses the edit and its dry run alike (`dmn-edit/tests-would-fail`), naming
 two cases share, by its number. The case then stays red, and `validate` reports it as
 `decision/test-failed`, until a person updates it in the widget's Checks panel; Claude never
 writes an expected value.
+
+The same `edit_model` changes the requirements diagram (PR 11): it adds decisions, input data and
+knowledge sources, `connect` joins two of them with the requirement dmn-js would draw between
+them, `disconnect` and `remove` take requirements away, and an element a decision's cells still
+read is not removed (`dmn-edit/still-read`) until the cells that read it go in the same batch. The
+engine draws what an edit adds in the file's DMNDI as dmn-js would (a row below the element's first
+reader, dmn-js's sizes and its routes, every requirement with its edge), so an element's `add` and
+its `connect` go in one call, and adds no diagram to a file that has none or whose diagram draws
+nothing: `layout_model` with `repair` draws it whole. DMN's layout modes are `tidy`, `redraw` and
+`repair`; `repair` also routes again the edges that join what it draws, and it and `redraw` give a
+requirement without an id one, so its edge can be drawn. They refuse a file with a decision
+service, which this version does not draw.
 
 ### Import
 

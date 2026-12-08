@@ -18,11 +18,22 @@
  * that differs. The engine routes with a port of that layouter (E21 (c)); this check is the
  * port's drift guard on every renderer bump.
  *
+ * The DRD check (PR 11): every decision the DMN engine draws (engine-out/dmn/: the catalog's DRD
+ * examples and the layout modes' outputs, which its dmn-drd test holds current) opens in dmn-js's
+ * DRD view as the decision modeler opens it, without an import warning, with a shape for every
+ * decision, input data, knowledge source and business knowledge model and a connection for every
+ * requirement: dmn-js draws a requirement only where the file has its DMNEdge (F41).
+ *
  * The files are read as fixtures, as this folder's other fixtures are: apps/web may not import
  * @designiq/model-engines, its tests included (pnpm arch, model-engines-not-in-browser).
  */
+import "dmn-js/dist/assets/diagram-js.css";
+import "dmn-js/dist/assets/dmn-js-shared.css";
+import "dmn-js/dist/assets/dmn-js-drd.css";
+
 import type { CollaborativeModeler } from "@miragon/modeler-api";
 import { attachedHost } from "@miragon/modeler-api/conformance";
+import DmnModeler from "dmn-js/lib/Modeler";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { MIRAGON_RENDERERS, type MiragonModeler } from "../../src/notations/miragon/index.ts";
@@ -44,6 +55,12 @@ const ENGINE_OUT: Record<string, Record<string, string>> = {
 /** the Value Chains the engine laid out, for the layouter check */
 const LAID_OUT: Record<string, string> = import.meta.glob(
   "../../../../packages/model-engines/test/fixtures/engine-out/value-chain/*.vc.json",
+  { query: "?raw", import: "default", eager: true },
+);
+
+/** the decisions the DMN engine drew, for the DRD check */
+const DRAWN: Record<string, string> = import.meta.glob(
+  "../../../../packages/model-engines/test/fixtures/engine-out/dmn/*.dmn",
   { query: "?raw", import: "default", eager: true },
 );
 
@@ -123,6 +140,49 @@ describe("the value-chain engine's routes are the renderer's own layouter's", ()
       });
       expect(differing).toEqual([]);
       expect(modeler.exportText()).toBe(text);
+    });
+  }
+});
+
+/** an element on the DRD canvas, as dmn-js's element registry holds it */
+interface DrdElement {
+  readonly id: string;
+  readonly waypoints?: readonly { x: number; y: number }[];
+}
+
+describe("the DMN engine's requirements diagrams in dmn-js's DRD view", () => {
+  test("the engine drew at least two decisions", () => {
+    expect(Object.keys(DRAWN).length).toBeGreaterThanOrEqual(2);
+  });
+  for (const [path, text] of Object.entries(DRAWN)) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    test(`${name}: every element and every requirement drawn`, async () => {
+      const host = attachedHost(1280, 780);
+      const modeler = new DmnModeler({ container: host });
+      try {
+        const { warnings } = await modeler.importXML(text);
+        expect(warnings).toEqual([]);
+        expect(modeler.getActiveView()?.type).toBe("drd");
+        const registry = modeler.getActiveViewer()!.get("elementRegistry") as {
+          get(id: string): DrdElement | undefined;
+        };
+        const xml = new DOMParser().parseFromString(text, "application/xml");
+        const ids = (tags: readonly string[]): string[] =>
+          tags.flatMap((tag) => [...xml.getElementsByTagName(tag)].map((el) => el.getAttribute("id") ?? ""));
+        const elements = ids(["decision", "inputData", "knowledgeSource", "businessKnowledgeModel"]);
+        const requirements = ids(["informationRequirement", "knowledgeRequirement", "authorityRequirement"]);
+        expect(requirements.length + elements.length).toBeGreaterThan(0);
+        expect(elements.filter((id) => registry.get(id) === undefined)).toEqual([]);
+        expect(
+          requirements.filter((id) => {
+            const connection = registry.get(id);
+            return connection === undefined || (connection.waypoints?.length ?? 0) < 2;
+          }),
+        ).toEqual([]);
+      } finally {
+        modeler.destroy();
+        (host.parentElement ?? host).remove();
+      }
     });
   }
 });

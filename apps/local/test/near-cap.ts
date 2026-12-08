@@ -1,9 +1,10 @@
 /**
  * Synthetic models near the size cap (MAX_DOC_BYTES, 8,000,000 bytes), as the
- * engine kit's K13 builds them: a board, a value chain and a decision table, each
- * the largest of its shape whose text stays within `share` of the cap. The
- * engine-stall test runs attempts on them; the modeler-near-cap test loads and
- * saves them through the modeler's app-only tools. Two more whose answers grow
+ * engine kit's K13 builds them: a board, a value chain, a decision table and a
+ * requirements diagram, each the largest of its shape whose text stays within
+ * `share` of the cap. The engine-stall test runs attempts on them; the
+ * modeler-near-cap test loads and saves the first three through the modeler's
+ * app-only tools. Two more whose answers grow
  * past the file: a process whose findings take about three times its bytes, and
  * a decision table whose long rule ids its analysis and its test runs list.
  */
@@ -198,6 +199,68 @@ ${rules.join("\n")}
       <dmndi:DMNShape id="DMNShape_segment" dmnElementRef="InputData_segment">
         <dc:Bounds height="45" width="125" x="187" y="260" />
       </dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>
+`;
+    },
+    share,
+    1_000,
+  );
+}
+
+/**
+ * A requirements diagram of decisions, each reading an input data of its own,
+ * drawn in rows of 100, about 92 % of the size cap, written as dmn-moddle formats
+ * it (dmn-drd.test.ts's K13 diagram): a redraw lays out every shape and routes
+ * every requirement anew, the costliest of the DMN layout modes near the cap.
+ */
+export function largeDiagram(share = 0.92): string {
+  return nearCap(
+    (n) => {
+      const drg: string[] = [];
+      const di: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = 160 + (i % 100) * 240;
+        const y = 80 + Math.floor(i / 100) * 300;
+        drg.push(
+          [
+            `  <inputData id="InputData_${i}" name="Input ${i}">`,
+            `    <variable id="Variable_in_${i}" name="in${i}" typeRef="number" />`,
+            "  </inputData>",
+            `  <decision id="Decision_${i}" name="Decision ${i}">`,
+            `    <variable id="Variable_d_${i}" name="d${i}" typeRef="number" />`,
+            `    <informationRequirement id="InformationRequirement_${i}">`,
+            `      <requiredInput href="#InputData_${i}" />`,
+            "    </informationRequirement>",
+            `    <literalExpression id="LiteralExpression_${i}">`,
+            `      <text>in${i} * 2</text>`,
+            "    </literalExpression>",
+            "  </decision>",
+          ].join("\n"),
+        );
+        di.push(
+          [
+            `      <dmndi:DMNShape id="DMNShape_d_${i}" dmnElementRef="Decision_${i}">`,
+            `        <dc:Bounds height="80" width="180" x="${x}" y="${y}" />`,
+            "      </dmndi:DMNShape>",
+            `      <dmndi:DMNShape id="DMNShape_in_${i}" dmnElementRef="InputData_${i}">`,
+            `        <dc:Bounds height="45" width="125" x="${x + 27}" y="${y + 160}" />`,
+            "      </dmndi:DMNShape>",
+            `      <dmndi:DMNEdge id="DMNEdge_${i}" dmnElementRef="InformationRequirement_${i}">`,
+            `        <di:waypoint x="${x + 90}" y="${y + 160}" />`,
+            `        <di:waypoint x="${x + 90}" y="${y + 100}" />`,
+            `        <di:waypoint x="${x + 90}" y="${y + 80}" />`,
+            "      </dmndi:DMNEdge>",
+          ].join("\n"),
+        );
+      }
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="Definitions_large" name="Large" namespace="http://designiq.dev/dmn/large">
+${drg.join("\n")}
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DMNDiagram_large">
+${di.join("\n")}
     </dmndi:DMNDiagram>
   </dmndi:DMNDI>
 </definitions>

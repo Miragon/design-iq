@@ -76,15 +76,27 @@ export interface DecisionTable extends ModdleElement, DecisionTableElement {
   rule?: DecisionRule[];
 }
 
-/** dmn:InformationRequirement: what a decision reads, by href (`#id`) */
+/** dmn:DMNElementReference: an href (`#id`) */
+export interface HrefElement extends ModdleElement {
+  href?: string;
+}
+
+/**
+ * dmn:InformationRequirement, dmn:KnowledgeRequirement and
+ * dmn:AuthorityRequirement: what an element requires, by href (`#id`)
+ */
 export interface RequirementElement extends ModdleElement {
-  requiredDecision?: { href?: string };
-  requiredInput?: { href?: string };
+  requiredDecision?: HrefElement;
+  requiredInput?: HrefElement;
+  requiredKnowledge?: HrefElement;
+  requiredAuthority?: HrefElement;
 }
 
 export interface DecisionElement extends ModdleElement {
   variable?: VariableElement;
   informationRequirement?: RequirementElement[];
+  knowledgeRequirement?: RequirementElement[];
+  authorityRequirement?: RequirementElement[];
   decisionLogic?: DecisionTable | FeelElement;
 }
 
@@ -92,8 +104,61 @@ export interface InputDataElement extends ModdleElement {
   variable?: VariableElement;
 }
 
+/** dmn:KnowledgeSource: its authority requirements and its type, a free text */
+export interface KnowledgeSourceElement extends ModdleElement {
+  authorityRequirement?: RequirementElement[];
+  type?: string;
+}
+
+/** dmn:DecisionService: the decisions and input data it names, by href */
+export interface DecisionServiceElement extends ModdleElement {
+  outputDecision?: HrefElement[];
+  encapsulatedDecision?: HrefElement[];
+  inputDecision?: HrefElement[];
+  inputData?: HrefElement[];
+}
+
+/** dmn:Association: a line between a text annotation and an element, by href */
+export interface AssociationElement extends ModdleElement {
+  sourceRef?: HrefElement;
+  targetRef?: HrefElement;
+}
+
+/** dc:Bounds */
+export interface BoundsElement extends ModdleElement {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** dc:Point */
+export interface PointElement extends ModdleElement {
+  x: number;
+  y: number;
+}
+
+/** dmndi:DMNShape and dmndi:DMNEdge: what they draw is the element dmnElementRef names */
+export interface DiagramElement extends ModdleElement {
+  dmnElementRef?: ModdleElement;
+  bounds?: BoundsElement;
+  waypoint?: PointElement[];
+}
+
+/** dmndi:DMNDiagram */
+export interface DmnDiagramElement extends ModdleElement {
+  diagramElements?: DiagramElement[];
+}
+
+/** dmndi:DMNDI */
+export interface DmnDiElement extends ModdleElement {
+  diagrams?: DmnDiagramElement[];
+}
+
 export interface DefinitionsElement extends ModdleElement {
   drgElement?: ModdleElement[];
+  artifact?: ModdleElement[];
+  dmnDI?: DmnDiElement;
 }
 
 /** the part of dmn-moddle the engine uses */
@@ -244,14 +309,19 @@ export async function readDmn(text: string): Promise<DmnRead> {
 
 /**
  * The text the engine wrote, read back as the decision modeler reads it: a
- * warning (an id it made twice, an element where the schema has none) is the
- * engine's bug, refused whatever lint says, never saved for the modeler to drop.
+ * warning (an id it made twice, an element where the schema has none, a
+ * reference to an element the text does not have) is the engine's bug, refused
+ * whatever lint says, never saved for the modeler to drop. The engine writes
+ * no reference to nothing: dmn-moddle leaves the input's out (a note of
+ * readDmn), so the text it writes has none of its own.
  */
 export async function readBack(text: string): Promise<void> {
   let ok: boolean;
   try {
     const read = await moddle().fromXML(text, "dmn:Definitions");
-    ok = read.rootElement !== undefined && read.warnings.every((w) => w.error === undefined);
+    ok =
+      read.rootElement !== undefined &&
+      read.warnings.every((w) => w.error === undefined && !UNRESOLVED.test(w.message ?? ""));
   } catch {
     ok = false;
   }

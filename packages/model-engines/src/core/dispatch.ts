@@ -123,7 +123,7 @@ export async function editModel(
   return changeWithEngine(io, path, "edit", target, { kind: "apply", ops }, options);
 }
 
-/** a mode `notation` does not have; a notation whose engine has none (DMN until its diagram's ops) says so */
+/** a mode `notation` does not have; a notation whose engine has none says so */
 const noMode = (notation: string, mode: string, modes: readonly string[]): AppError =>
   new AppError(
     "layout-model/mode",

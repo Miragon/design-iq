@@ -9,9 +9,10 @@
  * meantime.
  *
  * The server is started as the plugin starts it (node src/server.ts over stdio)
- * on a temp copy of process-documentation with a board, a value chain and a
- * decision table near the size cap (./near-cap.ts). While an attempt runs, the client pings it over and over; the longest
- * round trip is the longest the server's event loop stood still. What the server
+ * on a temp copy of process-documentation with a board, a value chain, a
+ * decision table and a requirements diagram near the size cap (./near-cap.ts).
+ * While an attempt runs, the client pings it over and over; the longest round
+ * trip is the longest the server's event loop stood still. What the server
  * still does on its own thread (the read, the version and line endings, for a
  * decision with stored test cases the behaviour diff, the answer, the write) is
  * part of what is measured; the outline ids of a text this large it reads in
@@ -42,11 +43,12 @@ import { docCodecForPath } from "@designiq/notations/codecs";
 
 import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
 import { exampleCopy, type Recorded, Session, type ToolAnswer } from "./mcp-session.ts";
-import { largeBoard, largeChain, largeDecision, stepId } from "./near-cap.ts";
+import { largeBoard, largeChain, largeDecision, largeDiagram, stepId } from "./near-cap.ts";
 
 const BOARD = "processes/large.board";
 const CHAIN = "processes/large.vc.json";
 const DECISION = "processes/large.dmn";
+const DIAGRAM = "processes/large-drd.dmn";
 /** G9 on this runner */
 const BOUND_MS = kitBoundOn(KIT_BOUND_MS);
 /** the client's pause between two pings */
@@ -70,6 +72,7 @@ before(async () => {
     [BOARD, board],
     [CHAIN, largeChain()],
     [DECISION, largeDecision()],
+    [DIAGRAM, largeDiagram()],
   ] as const) {
     const bytes = Buffer.byteLength(text);
     assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `${path} lies near the cap`);
@@ -166,6 +169,10 @@ const CASES: [string, () => Promise<ToolAnswer>][] = [
           { op: "set", id: "Rule_00000000", set: { when: { Input_amount: "[0..5]" } } },
         ],
       }),
+  ],
+  [
+    "layout_model on the requirements diagram: redraw lays it out anew",
+    () => s.call("layout_model", { path: DIAGRAM, mode: "redraw" }),
   ],
 ];
 
