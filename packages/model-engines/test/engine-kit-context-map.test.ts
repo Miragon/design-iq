@@ -953,6 +953,234 @@ test("the map's bounds: no placement, tidy or redraw puts a context past them, w
   assert.ok(doc.contexts.every(within), "redraw wraps a layer taller than the bounds into a further column");
 });
 
+// ── tidy on a pile ──────────────────────────────────────────────────────────
+
+/** the size of a new context */
+const DEFAULT_SIZE = { width: 200, height: 110 } as const;
+
+/** the id of the i-th context of pileOf: ids sort as the contexts were made */
+const pileId = (i: number): string => `ctx_${String(i).padStart(8, "0")}`;
+
+/** `n` contexts of `size`, the i-th at `at(i)` */
+const pileOf = (
+  n: number,
+  at: (i: number) => { x: number; y: number },
+  size: { width: number; height: number } = DEFAULT_SIZE,
+): string =>
+  map(
+    Array.from({ length: n }, (_, i) => {
+      const { x, y } = at(i);
+      return { ...ctx(pileId(i), `Context ${i}`, x, y), size };
+    }),
+  );
+
+/** a tidy's refusal */
+async function tidyRefusal(text: string, lint: "block" | "warn" = "block"): Promise<AppError> {
+  try {
+    await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, lint);
+  } catch (e) {
+    assert.ok(e instanceof AppError, "refused with the house AppError");
+    return e;
+  }
+  assert.fail("the tidy is refused");
+}
+
+test("tidy takes a pile apart in one pass: every context at one spot, or 1 right of the one before", async () => {
+  for (const [name, at] of [
+    ["one spot", () => ({ x: 40, y: 40 })],
+    ["a tight slant", (i: number) => ({ x: 40 + i, y: 40 })],
+  ] as const) {
+    // 120 contexts: the last passes 119, more moves than tidy gives one context, in one step past the pile before it
+    const out = await gate(SUBJECT, pileOf(120, at), { kind: "layout", mode: "tidy" });
+    const doc = parsed(out.text);
+    for (const [i, c] of doc.contexts.entries()) {
+      assert.deepEqual([c.id, c.position.x, c.position.y], [pileId(i), 40 + 250 * i, 40], `${name}: one row, in order`);
+    }
+    assert.deepEqual(
+      out.report.format,
+      Array.from({ length: 119 }, (_, i) => `moved ${pileId(i + 1)} right, off its overlap with ${pileId(0)}`),
+      `${name}: the context each one overlapped where it was`,
+    );
+    const again = await gate(SUBJECT, out.text, { kind: "layout", mode: "tidy" });
+    assert.equal(again.unchanged, true, `${name}: done in one pass`);
+  }
+});
+
+test("tidy: a context takes on only the walk of one of its size, so a smaller one at its corner keeps its own", async () => {
+  // ctx_a goes right past the wide context, ctx_b takes its walk on from their corner and goes past ctx_a;
+  // ctx_c starts at that corner too, but is too small to reach the wide one there: it overlaps nothing and stays
+  const out = await gate(
+    SUBJECT,
+    map([
+      ctx("ctx_a", "A", 40, 40),
+      ctx("ctx_b", "B", 40, 40),
+      ctx("ctx_c", "C", 40, 40, { size: { width: 100, height: 50 } }),
+      ctx("ctx_wide", "Wide", 0, 120, { size: { width: 600, height: 50 } }),
+    ]),
+    { kind: "layout", mode: "tidy" },
+  );
+  assert.deepEqual(
+    parsed(out.text).contexts.map((c) => [c.id, c.position.x, c.position.y]),
+    [
+      ["ctx_a", 650, 40],
+      ["ctx_b", 900, 40],
+      ["ctx_c", 40, 40],
+      ["ctx_wide", 0, 120],
+    ],
+  );
+  assert.deepEqual(out.report.format, [
+    "moved ctx_a right, off its overlap with ctx_wide",
+    "moved ctx_b right, off its overlap with ctx_wide",
+  ]);
+});
+
+/**
+ * tidy's no-room for the context `stuck` of pileOf that still overlaps the context `hit` after 50 moves: move it,
+ * or redraw the map, which takes a pile apart in one call
+ */
+const stuckAfter50 = (stuck: number, hit: number): string =>
+  `tidy: ${pileId(stuck)} still overlaps ${pileId(hit)} after 50 moves right; move ${pileId(stuck)} with edit_model ` +
+  "(below or above a neighbour), then tidy again, or lay the whole map out anew with layout_model in mode redraw";
+
+test("tidy moves a context at most 50 times: one that still overlaps is no-room", async () => {
+  // every context 1 below the one before: each overlaps every one before it, one after another
+  const column = (n: number): string => pileOf(n, (i) => ({ x: 40, y: 40 + i }));
+  for (const lint of ["block", "warn"] as const) {
+    const e = await tidyRefusal(column(60), lint);
+    assert.equal(e.code, "context-map-edit/no-room", `lint ${lint}`);
+    assert.equal(e.status, 422, `lint ${lint}`);
+    assert.equal(e.message, stuckAfter50(51, 50), `lint ${lint}`);
+  }
+  // one context fewer: the last moves 50 times, right of the 50 before it
+  const fifty = parsed((await gate(SUBJECT, column(51), { kind: "layout", mode: "tidy" })).text);
+  assert.deepEqual(fifty.contexts.at(-1)!.position, { x: 40 + 250 * 50, y: 90 });
+  // the refusal's other way: redraw takes the column apart in one call, so tidy then finds nothing to move
+  const redrawn = await gate(SUBJECT, column(60), { kind: "layout", mode: "redraw" });
+  assert.equal((await gate(SUBJECT, redrawn.text, { kind: "layout", mode: "tidy" })).unchanged, true);
+});
+
+/** a pile near the size cap: as many contexts as fit in 95 % of it */
+function pileNearCap(
+  at: (i: number) => { x: number; y: number },
+  size: { width: number; height: number } = DEFAULT_SIZE,
+): string {
+  const SAMPLE = 1_000;
+  const empty = Buffer.byteLength(pileOf(0, at, size), "utf8");
+  const perContext = (Buffer.byteLength(pileOf(SAMPLE, at, size), "utf8") - empty) / SAMPLE;
+  return pileOf(Math.floor((KIT_MAX_DOC_BYTES * 0.95 - empty) / perContext), at, size);
+}
+
+/** tidy's no-room for the context `last` of pileOf, which would go past the map's bound right of the one before */
+const pastTheBound = (last: number): string =>
+  `tidy: no room right of ${pileId(last - 1)} for ${pileId(last)} inside the map's bounds; ` +
+  `move ${pileId(last)} with edit_model (below or above a neighbour), then tidy again`;
+
+/**
+ * K13 (docs/local-designiq-phase-2.md, section 7 and G9) on the worst files tidy
+ * meets: a hand-written or imported map near the cap with every context at one
+ * spot, or every context 1 right of the one before. Tidy pushes a pile apart into
+ * one row, which reaches the map's bound after 4,000 contexts of the default size
+ * (19,608 of a size of 1 by 1, which pass each other in steps of 51), so it is
+ * no-room there. The slant's context 200 is the first that starts clear of the
+ * first one: it comes to boxes whose walks led one context on, so it moves once
+ * every second context and is no-room after 50 moves (3.5's bound). One gated
+ * attempt each, timed on what it costs (parse, the canonical check, the pass),
+ * under the bound of the other K13 attempts.
+ */
+test("K13: tidy on a pile near the cap, one gated attempt each", async (t) => {
+  const bound = kitBoundOn(SUBJECT.large.boundMs!);
+  for (const [what, at, size, message] of [
+    ["every context at one spot", () => ({ x: 40, y: 40 }), DEFAULT_SIZE, pastTheBound(4_000)],
+    [
+      "a tight slant, every context 1 right of the one before",
+      (i: number) => ({ x: 40 + i, y: 40 }),
+      DEFAULT_SIZE,
+      stuckAfter50(200, 101),
+    ],
+    ["every context at one spot, each 1 by 1", () => ({ x: 40, y: 40 }), { width: 1, height: 1 }, pastTheBound(19_608)],
+  ] as const) {
+    await t.test(what, async (t) => {
+      const text = pileNearCap(at, size);
+      const bytes = Buffer.byteLength(text, "utf8");
+      assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+      const started = performance.now();
+      const e = await tidyRefusal(text, "warn");
+      const ms = Math.round(performance.now() - started);
+      t.diagnostic(`K13 ${process.platform}: tidy on a pile of ${bytes} bytes, ${what}: ${ms} ms`);
+      assert.equal(e.code, "context-map-edit/no-room");
+      assert.equal(e.message, message);
+      assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+    });
+  }
+});
+
+/** the contexts of a tight column: each 1 below the one before */
+const COLUMN = 51;
+/** how far apart columns stand: a column's row, once tidied, is 50 * 250 + 200 wide */
+const COLUMN_SPREAD = 13_000;
+
+/**
+ * K13 on the costly path where tidy answers: a map near the cap in columns of
+ * 51 contexts, each 1 below the one before. Every context but the first of a
+ * column moves once past each one above it, the last 50 times (the most tidy
+ * gives), and ends in a row right of its column's first. The columns stand side
+ * by side, 150 in a row and rows of them below, or one below another at the same
+ * x, so no context comes to a box another one passed: every move is a step of
+ * its own, and the walk keeps none of them. One gated attempt each, timed as the
+ * piles above.
+ *
+ * Here the gate's work on 30,800 moved contexts costs more than the walk. On the
+ * machine this was built on, where the large map's attempts below take 0.5 to
+ * 1.2 s, each attempt took 1.1 to 1.2 s alone, as long as before tidy had its
+ * bound, and 1.4 to 2.1 s with the package's other test files running beside it
+ * (1.3 to 1.6 s before). So the bound leaves a loaded run room, 4 s as the Value
+ * Chain's K13 (windows-latest gets the kit's factor on it), and the figures print
+ * against G9's 2 s on the runner.
+ */
+test("K13: tidy near the cap where every context of a tight column moves, one gated attempt each", async (t) => {
+  const bound = kitBoundOn(4_000);
+  const g9 = kitBoundOn(SUBJECT.large.boundMs!);
+  for (const [what, corner] of [
+    [
+      "columns side by side",
+      (c: number) => ({ x: -990_000 + (c % 150) * COLUMN_SPREAD, y: -990_000 + Math.floor(c / 150) * 300 }),
+    ],
+    ["columns one below another", (c: number) => ({ x: 40, y: -990_000 + c * 200 })],
+  ] as const) {
+    await t.test(what, async (t) => {
+      const at = (i: number): { x: number; y: number } => {
+        const { x, y } = corner(Math.floor(i / COLUMN));
+        return { x, y: y + (i % COLUMN) };
+      };
+      const text = pileNearCap(at);
+      const bytes = Buffer.byteLength(text, "utf8");
+      assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+      const started = performance.now();
+      const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+      const ms = Math.round(performance.now() - started);
+      t.diagnostic(
+        `K13 ${process.platform}: tidy on ${bytes} bytes of tight ${what}: ${ms} ms (G9 here: under ${g9} ms)`,
+      );
+      const doc = parsed(out.text);
+      const expected = (i: number): { x: number; y: number } => {
+        const start = at(i);
+        return { x: start.x + 250 * (i % COLUMN), y: start.y };
+      };
+      assert.ok(
+        doc.contexts.every(
+          (c, i) => c.id === pileId(i) && c.position.x === expected(i).x && c.position.y === expected(i).y,
+        ),
+        "every context in a row right of its column's first",
+      );
+      const moved = doc.contexts.flatMap((_, i) =>
+        i % COLUMN === 0 ? [] : [`moved ${pileId(i)} right, off its overlap with ${pileId(i - (i % COLUMN))}`],
+      );
+      assert.deepEqual([...(out.report.format ?? [])].sort(), moved.sort(), "each named once, off its column's first");
+      assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+    });
+  }
+});
+
 test("the engine reads back the text it writes: one the canvas would refuse is an engine bug, never a save", () => {
   const doc = parsed(SMALL);
   doc.contexts[0]!.position = { x: 2 * MAX_COORDINATE, y: 0 };

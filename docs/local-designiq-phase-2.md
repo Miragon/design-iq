@@ -224,9 +224,9 @@ packages/model-engines/src/
   engines.ts         the './engines' subexport: ENGINES, EDIT_NOTATIONS, operationsOf; the only
                      module that imports the engine folders (only apps/local imports it)
   kit/               address.ts (id | $alias | unique name), ids.ts (slug, collision),
-                     geometry.ts (rects, free-slot sweep, push), ops.ts (closed zod objects,
-                     coordinate keys refused, issue -> words), report.ts (line templates, cut),
-                     canonical.ts (LF compare, the canonical-form note)
+                     geometry.ts (rects, free-slot sweep, push, tidy's walk), ops.ts (closed zod
+                     objects, coordinate keys refused, issue -> words), report.ts (line templates,
+                     cut), canonical.ts (LF compare, the canonical-form note)
   context-map/ board/ value-chain/ team-topology/ dmn/
     ops.ts read.ts apply.ts place.ts ids.ts write.ts engine.ts
   bpmn/              unchanged, except that edit.ts runs on core/change.ts
@@ -442,7 +442,7 @@ serializer rounds them. Everything that moved without being named by an op is re
 | Notation      | `tidy`                                                                                               | `redraw`                                                                                                            | `repair` (moves nothing that has a place)                                                                                                                                                                                                                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | bpmn          | unchanged                                                                                            | unchanged                                                                                                           | refused `layout-model/mode`                                                                                                                                                                                                                                                                                                                 |
-| context-map   | removes overlaps, keeps order                                                                        | layers by upstream depth, left to right; symmetric partners side by side; own code                                  | refused (relationships store no geometry)                                                                                                                                                                                                                                                                                                   |
+| context-map   | removes overlaps, keeps order, at most 50 moves a context                                            | layers by upstream depth, left to right; symmetric partners side by side; own code                                  | refused (relationships store no geometry)                                                                                                                                                                                                                                                                                                   |
 | board         | removes overlaps among siblings; groups grow                                                         | refused: "a board's arrangement is its author's" (E22)                                                              | re-picks arrow handles                                                                                                                                                                                                                                                                                                                      |
 | value-chain   | removes overlaps, at most 50 moves an element; re-routes what moved and its rakes                    | the sequence chain in a row, sub-steps under their parent, org units under their step                               | re-routes a connection whose route does not reach its two elements (an end more than 1 off its element's box), and the rake its parent draws with it, as the ported VcLayouter draws them; every other route stays as stored, so modeler-made files keep their bytes (K-VC), the older ones whose sequences end short of the notch included |
 | team-topology | separates overlapping teams without resizing, re-seats interactions; refuses when a pair would break | the detected arrangement (new files: columns), ordered so every pair faces; refuses naming the pairs it cannot seat | re-seats every seated or corridor interaction on its pair (interactions are elements with a position, `InteractionShape.position`, so each one that moves is named in `format`); moves no team                                                                                                                                              |
@@ -823,6 +823,16 @@ speed); an 8 MB DMN through `dmn-moddle` and the TT geometry are not. VC's K13 a
 G9's 2 s (windows-latest gets the kit's factor on either), so that a loaded run does not fail on it,
 and prints its figures: whether VC meets G9, and so whether PR 7b needs the worker first, is read
 from CI's figures before PR 7b registers the engine.
+
+**Tidy near the cap:** the Context Map and Value Chain tidy run on the kit's walk (`walkApart`),
+which moves an element at most 50 times and keeps a box only for an element still to come that
+can reach it; on that machine the Context Map's tidy of a pile, a slant or tight columns near the
+cap takes 0.2 to 1.2 s a gated attempt. One shape is still quadratic in every tidy on the kit's
+`RectIndex` (Context Map, Value Chain, Board): a box that covers more than 256 of its cells (512
+by 512 each) is checked on every query, and a query for such a box checks every box kept. A
+Context Map near the cap of 31,000 contexts of 9,000 by 9,000 that do not overlap takes 5.5 s for
+the pass and 8.7 s gated, as before tidy had its bound. `RectIndex` gets a bound for large boxes
+in a PR of its own (an existing kit function), with a K13 case for such a map.
 
 ---
 
