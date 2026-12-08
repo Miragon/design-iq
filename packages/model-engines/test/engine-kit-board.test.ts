@@ -1247,8 +1247,8 @@ test("K13 timings: one gated attempt near the cap, by what it runs, the costly p
  * and never reaches the validator: it is timed as the attempts above, under
  * G9's 2 s, not the board's K13 bound (which leaves room for the validator).
  * Before the index had a grid for large boxes, each such note was checked on
- * every query and each query checked every note kept: 18.6 s for the pass and
- * 18.4 s gated on a loaded 12-core VM.
+ * every query and each query checked every note kept: 18.4 to 21.0 s gated on a
+ * loaded 12-core VM.
  */
 test("K13: tidy near the cap on notes far larger than the index's cells, none overlapping", async (t) => {
   const bound = kitBoundOn(KIT_BOUND_MS);

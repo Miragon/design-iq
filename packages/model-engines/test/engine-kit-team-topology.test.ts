@@ -1208,8 +1208,8 @@ test("K13 timings: one gated attempt on the large topology, by what it runs", as
  * without interactions. Tidy asks the index once a team and moves none, so the
  * gated attempt answers the topology unchanged; it is timed as the attempts
  * above, under G9's 2 s. Before the index had a grid for large boxes, each such
- * team was checked on every query and each query checked every team kept: 5.7 s
- * for the engine's attempt and 5.1 s gated on a loaded 12-core VM.
+ * team was checked on every query and each query checked every team kept: 5.1
+ * to 5.9 s gated on a loaded 12-core VM.
  */
 test("K13: tidy near the cap on teams far larger than the index's cells, none overlapping", async (t) => {
   const bound = kitBoundOn(KIT_BOUND_MS);

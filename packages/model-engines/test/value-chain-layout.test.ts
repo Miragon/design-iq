@@ -1102,7 +1102,7 @@ test("K13: tidy on a pile near the cap, one gated attempt", async (t) => {
  * step and moves none, so the gated attempt answers the chain unchanged; it is
  * timed as the attempts above, under G9's 2 s. Before the index had a grid for
  * large boxes, each such step was checked on every query and each query checked
- * every step kept: 12.2 s for the pass and 17.7 s gated on a loaded 12-core VM.
+ * every step kept: 11.6 to 17.7 s gated on a loaded 12-core VM.
  */
 test("K13: tidy near the cap on steps far larger than the index's cells, none overlapping", async (t) => {
   const ROW_OF_LARGE = 198;

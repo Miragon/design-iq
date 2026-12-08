@@ -1204,8 +1204,8 @@ const LARGE_BOX_ROW = 198;
  * none, so the gated attempt answers the map unchanged; it is timed as the piles
  * above, under G9's 2 s. Before the index had a grid for large boxes, each such
  * context was checked on every query and each query checked every context kept:
- * 17.8 s for the pass and 12.7 s gated on a loaded 12-core VM (5.5 s and 8.7 s on
- * the machine section 5 was measured on).
+ * 12.7 to 18.2 s gated on a loaded 12-core VM (5.5 s for the pass and 8.7 s gated
+ * on the machine section 5 was measured on).
  */
 test("K13: tidy near the cap on contexts far larger than the index's cells, none overlapping", async (t) => {
   const bound = kitBoundOn(SUBJECT.large.boundMs!);
