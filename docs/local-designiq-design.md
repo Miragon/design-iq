@@ -1832,8 +1832,8 @@ ADR 0010's phases and the session check.
 | [#511 feat(model-engines, local): the Context Map engine](https://github.com/Miragon/design-iq/pull/511)                                               | PR 3                         |
 | [#509 feat(model-engines): DMN cell checks](https://github.com/Miragon/design-iq/pull/509)                                                             | PR 9a                        |
 | [#512 test(model-engines): K13 gives windows-latest 2.5 times the bound](https://github.com/Miragon/design-iq/pull/512)                                | section 7, K13               |
-| [#515 feat(model-engines, local): the Board engine](https://github.com/Miragon/design-iq/pull/515)                                                     | PR 6                         |
 | [#513 feat(model-engines): the Value Chain layouter](https://github.com/Miragon/design-iq/pull/513)                                                    | PR 7a                        |
+| [#515 feat(model-engines, local): the Board engine](https://github.com/Miragon/design-iq/pull/515)                                                     | PR 6                         |
 | [#514 feat(model-engines): Team Topology arrangement and placement](https://github.com/Miragon/design-iq/pull/514)                                     | PR 8a                        |
 | [#516 fix(model-engines): the Context Map tidy moves an element a bounded number of times](https://github.com/Miragon/design-iq/pull/516)              | section 5, tidy near the cap |
 | [#519 feat(model-engines, local): the Team Topology engine](https://github.com/Miragon/design-iq/pull/519)                                             | PR 8b                        |
