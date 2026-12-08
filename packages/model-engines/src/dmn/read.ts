@@ -18,8 +18,9 @@
  *   that is no XML id: dmn-moddle leaves them out, and xmlLosses counts what
  *   the canonical write lacks of the text. Either is `lossy`, as a count, never
  *   the ids xmlLosses quotes;
- * - XML comments and a text where the schema holds none are dropped by every
- *   save of the modeler too: notes with a count.
+ * - XML comments, a text where the schema holds none and a reference to an
+ *   element the file does not have (a shape's dmnElementRef, say) are dropped
+ *   by every save of the modeler too: notes with a count.
  *
  * What the engine writes is read back before it is answered: a text dmn-moddle
  * reads with a warning is the engine's bug (`unexpected-change`), never saved.
@@ -103,7 +104,7 @@ export interface Moddle {
   ): Promise<{
     rootElement?: DefinitionsElement;
     elementsById: Record<string, unknown>;
-    warnings: { error?: { message?: string } }[];
+    warnings: { message?: string; error?: { message?: string } }[];
   }>;
   toXML(element: object, options: { format: boolean }): Promise<{ xml: string }>;
   create<T extends ModdleElement>(type: string, properties: Omit<T, "$type">): T;
@@ -133,6 +134,8 @@ const LEFT_OUT =
   /^(?:unknown type|unrecognized element|unexpected element|duplicate ID|illegal ID|expected element|expected no sub nodes) /;
 /** a text in an element that holds none: dropped by every save of the modeler */
 const BODY_TEXT = /^unexpected body text /;
+/** a reference attribute that names no element of the file: moddle leaves it out, every save of the modeler drops it */
+const UNRESOLVED = /^unresolved reference /;
 
 /** the namespaces of DMN before 1.3, which dmn-js migrates on import and dmn-moddle does not read */
 const OLDER_DMN =
@@ -194,10 +197,15 @@ export async function readDmn(text: string): Promise<DmnRead> {
   if (root === undefined) throw parseRefusal();
   let leftOut = 0;
   let bodyTexts = 0;
+  let unresolved = 0;
   for (const warning of read.warnings) {
-    // a warning without an error is no loss: a reference to nothing, an encoding read as UTF-8
+    // a warning without an error: a reference to nothing, which the write drops (a note), an attribute moddle
+    // keeps or an encoding it reads as UTF-8 (no loss)
     const message = warning.error?.message;
-    if (message === undefined) continue;
+    if (message === undefined) {
+      if (UNRESOLVED.test(warning.message ?? "")) unresolved++;
+      continue;
+    }
     if (BODY_TEXT.test(message)) bodyTexts++;
     else if (LEFT_OUT.test(message)) leftOut++;
     else throw parseRefusal();
@@ -218,6 +226,12 @@ export async function readDmn(text: string): Promise<DmnRead> {
   const comments = canonical === text ? 0 : commentCount(text);
   if (comments > 0) {
     notes.push(`the write drops ${counted(comments, "XML comment")}, which the decision modeler keeps none of`);
+  }
+  if (unresolved > 0) {
+    notes.push(
+      `the write drops ${counted(unresolved, "reference")} to an element the file does not have, as every save of ` +
+        "the decision modeler does",
+    );
   }
   if (bodyTexts > 0) {
     notes.push(

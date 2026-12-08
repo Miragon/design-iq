@@ -1095,6 +1095,22 @@ test("comments and the outline-leak file: a write drops its XML comments with a 
   assert.ok(!out.text.includes("<!--"));
 });
 
+test("a reference to an element the file does not have: the write drops it with a note that counts it, never its id", async () => {
+  const gone = canary();
+  const text = CREDIT.replace(
+    '      <dmndi:DMNShape id="DMNShape_segment"',
+    `      <dmndi:DMNShape id="DMNShape_gone" dmnElementRef="${gone}"><dc:Bounds height="45" width="125" x="900" y="900" /></dmndi:DMNShape>\n      <dmndi:DMNShape id="DMNShape_segment"`,
+  );
+  assert.notEqual(text, CREDIT, "the fixture plants the reference");
+  const out = await applied(text, [{ op: "title", name: "Credit limits" }]);
+  assert.deepEqual(out.report.notes, [
+    "the file was not in the DMN format's canonical form; this write normalizes it",
+    "the write drops 1 reference to an element the file does not have, as every save of the decision modeler does",
+  ]);
+  assert.ok(!out.text.includes(gone));
+  assert.ok(!JSON.stringify(out.report).includes(gone));
+});
+
 test("a file without DMNDI gets no diagram from a table edit", async () => {
   const out = await applied(
     NO_DI,
