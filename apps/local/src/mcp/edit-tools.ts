@@ -16,7 +16,7 @@
  * acted on (folderLine). Never the file's text, before or after. Every write goes through the write path: path gate, lock,
  * compare-and-set, the save gate with lint "block" unless the caller says "warn".
  */
-import { editNotationsOf, type EngineRegistry, type ModelLayoutMode } from "@designiq/model-engines";
+import { editNotationsOf, type EngineRegistry, layoutModesOf, type ModelLayoutMode } from "@designiq/model-engines";
 import { ENGINES } from "@designiq/model-engines/engines";
 import { byId, NOTATIONS } from "@designiq/notations";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -65,12 +65,21 @@ const label = (notation: string): string => byId(notation)?.label ?? notation;
 /** the layout modes layout_model takes; a notation has some of them (describe_operations names which) */
 const LAYOUT_MODES = ["tidy", "redraw", "repair"] as const satisfies readonly ModelLayoutMode[];
 
+/** the notations of `edit` that `registry` gives a layout mode: what layout_model lays out */
+export const laidOutOf = (registry: EngineRegistry, edit: readonly string[]): string[] =>
+  edit.filter((n) => layoutModesOf(registry, n).length > 0);
+
 /**
  * The op tools' descriptions for a server whose edit_model changes `edit` (the
- * registry's notations): which notations each serves comes from the lists, the
- * rest is fixed. test/edit-notations.test.ts holds the three to 1,600 characters.
+ * registry's notations) and whose layout_model lays out `layout` (those with a
+ * layout mode: DMN has none yet): which notations each serves comes from the
+ * lists, the rest is fixed. test/edit-notations.test.ts holds the three to 1,600
+ * characters.
  */
-export function editToolDescriptions(edit: readonly string[]): {
+export function editToolDescriptions(
+  edit: readonly string[],
+  layout: readonly string[] = laidOutOf(ENGINES, edit),
+): {
   edit_model: string;
   describe_operations: string;
   layout_model: string;
@@ -89,8 +98,9 @@ export function editToolDescriptions(edit: readonly string[]): {
       `designIQ: the operations edit_model takes for a notation (${changed}): their keys, kinds, examples and ` +
       "layout modes; for another notation, what changes it instead (edit_text, the modeler).",
     layout_model:
-      `designIQ: lay out a model's diagram (${changed}, in the modes describe_operations names); only the ` +
-      "geometry changes. 'tidy' keeps the drawing and removes overlaps (a BPMN process's small gaps too); " +
+      `designIQ: lay out a model's diagram (${joinWords(layout.map(modelsWord))}, in the modes ` +
+      "describe_operations names); only the geometry changes. 'tidy' keeps the drawing and removes overlaps (a " +
+      "BPMN process's small gaps too); " +
       "'redraw' draws it anew (colours and ids survive, positions do not): only when asked, or for a model " +
       "built from scratch; 'repair' moves no node that has a place: it only draws what has none and re-routes, " +
       "re-seats or turns what links nodes (a board's arrows). edit_model lays out what it changes itself. Saved " +
@@ -181,7 +191,8 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
   const { deps } = tc;
   const registry: EngineRegistry = deps.engines.registry ?? ENGINES;
   const engines: EditEngines = { bpmn: deps.engines.bpmn, runner: deps.engines.runner, registry };
-  const descriptions = editToolDescriptions(editNotationsOf(registry));
+  const edit = editNotationsOf(registry);
+  const descriptions = editToolDescriptions(edit, laidOutOf(registry, edit));
   const guard = <A>(tool: string, fn: (args: A) => Promise<ToolResult>) =>
     guarded<A>(tool, deps.log, fn, { debug: deps.debug });
 

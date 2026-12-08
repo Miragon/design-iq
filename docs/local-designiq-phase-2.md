@@ -796,6 +796,57 @@ accept   failing*[case names]
   so the validator's decisions gate and the content repo's CI fail until a person updates the case
   in the decision modeler's Checks panel. Claude never writes an expected value, and the
   instructions say that Claude sends `accept` only after a dry run and the user's yes (E10).
+- **As built (PR 10):** the step is `core/behaviour.ts`, run by the dispatch inside an edit's
+  attempt after the gate (a layout has none), so an edit and its dry run refuse alike and a case
+  a co-editor's change turns red on a re-applied attempt is a conflict. `BehaviourDiff` is
+  `{ lines, cases, newlyFailing }`: `cases` the stored names in the test file's order,
+  `newlyFailing` case numbers, not names (3.1 had names), since a name may repeat
+  (`packages/decisions/tests.ts:636-643`). `accept` takes names and numbers
+  (`failing*[case names or numbers]`), and `EngineOutput.accepted` is `{ op, case }[]` (3.1 had
+  `string[]`), so a refusal names the accept op. The index form: a number counts from 1, the test
+  file's first case; a name is matched trimmed, as the test file's reader trims it, and a name
+  two cases share is `dmn-edit/ambiguous` ("2 stored test cases are named ... (case 5 and 7);
+  name each by its number"). `tests-would-fail` (422) names every case it refuses by number (three
+  or more in a row as a range, "case 1 to 7"; up to three by name too), shows the host's lines and
+  offers the op to send in its message and `details.send`. The op names every case the change turns
+  red, so a batch that accepts some of them gets it in place of its own accept ops; it names a case
+  by its name when that is unique and its line shows it whole, else by its number, and every case
+  by number once the names make the op longer than 800 bytes. A change that turns more than 100
+  cases red (`MAX_ACCEPT`) is refused with no op to send: a person makes it in the modeler, where
+  the cases are updated too. An accept of a case the change does not turn red is
+  `dmn-edit/not-failing`, of a case the decision does not have (or of any case when it keeps none,
+  or its test file does not read, which the refusal says) `dmn-edit/not-found`. A case counts as
+  turned red when it did not fail before and fails after, so a case without an expected value that
+  now gives a variable the decision no longer reads counts too, as the decisions gate would fail
+  it. designIQ local's lines
+  (`apps/local/src/domain/decision-behaviour.ts`): a summary; what moves the cases (the variables no
+  stored case gives or the decision no longer reads, a result shape that moves under a stored
+  expected value); a line per case that turns red (its first two failures, cut at 120) or green, 20
+  of each, then a count; and a count of the cases without an expected value whose result moves. A
+  test file that does not read is one fixed line. A refusal's message stays within 3,200 bytes
+  (`REFUSAL_BYTES`, so its answer fits local's 4,096): the host's lines, each cut at 400
+  characters, that do not fit are counted from the last one up, which is why the lines that say
+  why come first. DMN has no layout mode yet, so `layout_model` on a decision says it has none.
+  The engine runs in designIQ local's change worker like every registered engine (G9, section 5):
+  K13's gated attempts on a 7.7 MB table measured 9.3 s for a title, 18.2 s for a rule and a
+  cell, 20.2 s for an input column and 1.8 s for a refused cell on this Linux VM.
+- **As built (PR 10), the behaviour diff's cost:** the diff is the host's
+  (`apps/local/src/application/decisions.ts`, `decisionBehaviour`) and runs on the server's thread,
+  outside the `ChangeRunner` seam, so the change worker does not take it off that thread. It reads
+  each text's decision view once (a model graph, 0.6 s near the cap), the one after the change first,
+  and runs every stored case on both texts; @designiq/decisions' engine parses every FEEL text it
+  evaluates, each time, so a case on the 14,000-rule K13 table took 0.5 s per text (7 cases 8.75 s
+  in all, 50 cases 60 s, before the budget below). The review round found the first version read a
+  third model graph and ran unbounded, up to `MAX_ATTEMPTS` times. Now it has a budget
+  (`BEHAVIOUR_BUDGET`, 800,000): the stored cases times what one case's run weighs (1,000, plus
+  the characters of FEEL it may read and 4 per text), of both texts, or of one when the change
+  left the text as it was. Over it no case runs, and the change is refused
+  `dmn-edit/tests-too-large`, its dry run too, never saved unchecked (E10). Near the cap the text
+  after the change alone exceeds it, so the text before it is never read. K13 times the step
+  (`apps/local/test/decision-behaviour.test.ts`, a bound of 4 s through `kitBoundOn`): near the cap
+  1.3 s (refused), 7 cases on 1,188 rules at the budget 1.4 s, 3 cases on 28 rules of 500 strings
+  each at the budget 1.2 s, at a load of 16 on the 12-core VM. Running the step in the worker's
+  task, where its budget could grow, is a later PR's.
 - **Ids** are a new scheme in the example file's style (inferred, not its convention): the file
   itself does not follow one rule. `Rule_key_account`'s annotation starts "Key accounts are
   approved up to" (`credit-limit-check.dmn:61-62`), so a slug of its first words would be
@@ -933,8 +984,11 @@ out its 3 s and was refused as `content/locked`); on a worker of their own 0.12 
 saved and one a conflict. The engine kit's K16 holds every registered engine in the worker to its inline
 run, byte for byte, and the save gate on what each attempt hands a save. What stays on the server's
 thread is the read and the outline ids of the text before and after (0.15 to 0.2 s each on the
-board). PR 10 adds a DMN file near the cap to the engine-stall test: its engine and every save gate
-run in the workers by then.
+board). PR 10 adds a decision table near the cap (7.4 MB) to the engine-stall test, a rule added at
+its top and a cell set: the call took 25 s, and the longest ping was 1.9 s at a load of 9 on the
+12-core VM (the bound 2 s). There the outline ids of the text before and after are the server's
+longest steps, 0.6 s each for a decision near the cap (`idsOf`: the model graph); moving them off
+its thread is a later PR's.
 
 DMN is measured (PR 9b) and misses G9: one gated attempt on a 7.7 MB table of about 14,000 rules
 took 11.5 to 12.6 s for a rule added and a cell set, 13.2 to 15.2 s for an input column added and

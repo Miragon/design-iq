@@ -10,11 +10,13 @@
  * `still-tested`, a variable rename that leaves context keys and path segments
  * alone, a DMN 1.2 file, an xmlLosses result reported as a count, an analyzer
  * finding reworded with its cell cut at 120, the fixed point of dmn-moddle's
- * write (K-DMN), K13's timings by step, and a stdout that stays empty.
+ * write (K-DMN), K13's timings by step, and a stdout that stays empty. And the
+ * loop's behaviour step (PR 10) on a host's behaviour diff: a stored test case
+ * the change turns red refuses the edit and its dry run unless an `accept` op
+ * names exactly those cases, by name or, for a name two cases share, by number.
  *
- * The engine is registered in tests only (PR 10 adds its registry line), so K16,
- * which runs the shipped engines in the worker, skips it until then. A failing
- * assertion names the fixture, the op or the rule, never a canary.
+ * ./engines registers the engine (PR 10). A failing assertion names the fixture,
+ * the op or the rule, never a canary.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -35,16 +37,20 @@ import * as decisionFixtures from "../../decisions/test/fixtures.ts";
 import { addedFindings, analysisOf, findingWords } from "../src/dmn/analysis.ts";
 import { dmnEngine, runBatch } from "../src/dmn/engine.ts";
 import { readBack, readDmn, writeDmn } from "../src/dmn/read.ts";
-import { type Applied, EngineRefusal, type GateTask } from "../src/index.ts";
+import { type Applied, type BehaviourDiff, editModel, EngineRefusal, type GateTask } from "../src/index.ts";
+import { cut } from "../src/kit/report.ts";
 import {
   type Box,
   gate,
   KIT,
   KIT_MAX_DOC_BYTES,
   KIT_WORDS,
+  type KitBehaviour,
   kitBoundOn,
+  kitEdit,
   type KitFixture,
   type KitSubject,
+  memoryIo,
   type Ops,
 } from "./engine-kit.ts";
 
@@ -340,6 +346,49 @@ const LARGE_OPS: Ops = [
   { op: "set", id: "Rule_00000000", set: { when: { Input_amount: "[0..5]" } } },
 ];
 
+// ── the stored test cases, as a host reads them (ModelEditIo.behaviour) ─────
+
+/** credit-limit-check.tests.yaml's case names, in their order */
+const CREDIT_CASES = [
+  "A blocked customer is rejected even for a tiny, clean order",
+  "Three overdue invoices reject a key account too",
+  "Two overdue invoices are still tolerated (boundary below the limit)",
+  "Key account exactly at the 50,000 EUR ceiling is approved",
+  "Key account above the ceiling goes to a human",
+  "Small order from a standard customer who pays on time is approved",
+  "The same small order with one overdue invoice needs a human",
+];
+/** the case the example of 4.5 turns red (F42) */
+const RAISED = CREDIT_CASES[4]!;
+/** the example of 4.5: a key account's ceiling moves to 60,000 */
+const RAISE: Ops = [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= 60000" } } }];
+
+/** a host's behaviour diff, recorded: the texts it was asked about */
+type RecordedBehaviour = KitBehaviour & { readonly calls: [path: string, before: string, after: string][] };
+
+/**
+ * What designIQ local's behaviour diff says of the example (inferred from the table, as 4.5 says):
+ * case `red` turns red once a change raises the ceiling to 60,000; every other change moves no verdict
+ */
+function behaviourOf(cases: readonly string[] = CREDIT_CASES, red = 5): RecordedBehaviour {
+  const calls: [string, string, string][] = [];
+  const diff = async (path: string, before: string, after: string): Promise<BehaviourDiff> => {
+    calls.push([path, before, after]);
+    const raised = !before.includes("60000") && after.includes("60000");
+    return {
+      lines: [
+        `${cases.length} stored test cases, run on the decision before and after the change: ` +
+          (raised ? "1 turns red" : "every verdict stays"),
+        // a host cuts a name in its lines as the outline cuts it
+        ...(raised ? [`case ${red} "${cut(cases[red - 1]!)}": passes before the change, fails after it`] : []),
+      ],
+      cases,
+      newlyFailing: raised ? [red] : [],
+    };
+  };
+  return Object.assign(diff, { calls });
+}
+
 const SUBJECT: KitSubject = {
   engine: dmnEngine,
   path: PATH,
@@ -384,7 +433,8 @@ const SUBJECT: KitSubject = {
   // after, and the gate validates both texts (each validation reads them with dmn-moddle again). On this
   // branch's development VM, which runs the Context Map's K13 about as fast as ubuntu-latest, one attempt took
   // the time the K13 timings print; the bound below leaves room for a loaded run, and the kit gives
-  // windows-latest its factor. Whether a DMN attempt moves to a worker thread is the next DMN PR's decision.
+  // windows-latest its factor. designIQ local runs the attempt in its change worker, off the server's thread
+  // (apps/local/test/engine-stall.test.ts holds G9 there).
   large: { text: () => LARGE, ops: LARGE_OPS, boundMs: 40_000 },
   provoke: {
     usage: { on: CREDIT_CANON, ops: [{ op: "add", kind: "rule", decision: "credit-limit-check", x: 10 }] },
@@ -419,21 +469,32 @@ const SUBJECT: KitSubject = {
     "last-output": { on: CREDIT_CANON, ops: [{ op: "remove", ids: ["Output_credit_decision"] }] },
     // the template's output column has no name: a second one leaves the results unaddressable (output-unnamed)
     rule: { on: TEMPLATE, ops: [{ op: "add", kind: "output", decision: "kit", name: "second" }] },
+    // the loop's behaviour step, on the host's behaviour diff
+    "tests-would-fail": { on: CREDIT_CANON, ops: RAISE, behaviour: behaviourOf() },
+    "not-failing": {
+      on: CREDIT_CANON,
+      ops: [
+        { op: "set", id: "Rule_key_account", set: { annotation: "Key accounts first" } },
+        { op: "accept", failing: [2] },
+      ],
+      behaviour: behaviourOf(),
+    },
+    // a host whose budget the stored cases' runs exceed
+    "tests-too-large": {
+      on: CREDIT_CANON,
+      ops: RAISE,
+      behaviour: async () => ({
+        lines: ["the stored cases are more than one change may run"],
+        cases: CREDIT_CASES,
+        newlyFailing: [],
+        unrun: "budget",
+      }),
+    },
   },
 };
 
-/** K16 holds a registered engine in the worker to its inline run: the worker loads the shipped engines, which PR 10
- *  gives DMN, and K16 runs here from then on */
-const WORKER_ONLY = new Set(["K16"]);
-
 for (const [name, check] of Object.entries(KIT)) {
-  test(
-    `${name} holds for the DMN engine`,
-    {
-      skip: WORKER_ONLY.has(name) ? "registered in tests only: the worker runs the shipped engines (./engines)" : false,
-    },
-    () => check(SUBJECT),
-  );
+  test(`${name} holds for the DMN engine`, () => check(SUBJECT));
 }
 
 // ── what the engine answers ─────────────────────────────────────────────────
@@ -1448,6 +1509,438 @@ test("K13 timings: one gated attempt on a table near the cap, by step", async (t
     t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
     const bound = kitBoundOn(SUBJECT.large.boundMs!);
     assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+  }
+});
+
+// ── the behaviour step and accept (PR 10) ───────────────────────────────────
+
+/** an edit through the whole loop on an in-memory document, with the host's behaviour diff when given */
+function loop(
+  text: string,
+  ops: Ops,
+  behaviour?: KitBehaviour,
+  options: { dryRun?: boolean; conflicts?: number; coEdit?: (t: string) => string } = {},
+) {
+  const io = memoryIo(text, {
+    ...(options.conflicts !== undefined ? { conflicts: options.conflicts } : {}),
+    ...(options.coEdit ? { coEdit: options.coEdit } : {}),
+  });
+  const run = editModel({ ...io, ...(behaviour ? { behaviour } : {}) }, PATH, ops, {
+    ...(options.dryRun ? { dryRun: true } : {}),
+    registry: { dmn: dmnEngine },
+    words: KIT_WORDS,
+  });
+  return { io, run };
+}
+
+/** the AppError a call throws */
+async function refusedWith(run: Promise<unknown>): Promise<AppError> {
+  try {
+    await run;
+  } catch (e) {
+    assert.ok(e instanceof AppError, "a refusal is the house AppError");
+    return e;
+  }
+  assert.fail("the call is refused");
+}
+
+/** the refusal an engine call throws */
+async function engineRefusal(text: string, ops: Ops): Promise<EngineRefusal> {
+  try {
+    await dmnEngine.apply(text, ops, { path: PATH, words: KIT_WORDS });
+  } catch (e) {
+    assert.ok(e instanceof EngineRefusal, "an engine refusal");
+    return e;
+  }
+  assert.fail("the batch is refused");
+}
+
+test("accept: the op takes case names and numbers, checked before the text is read; it declares cases and changes nothing", async () => {
+  const alone = await dmnEngine.apply(CREDIT_CANON, [{ op: "accept", failing: [` ${RAISED} `, 5] }], {
+    path: PATH,
+    words: KIT_WORDS,
+  });
+  assert.equal(alone.unchanged, true, "accept alone changes nothing");
+  assert.deepEqual(alone.report.changed, [], "and reports no change");
+  assert.deepEqual(alone.accepted, [
+    { op: 0, case: RAISED },
+    { op: 0, case: 5 },
+  ]);
+  const withChange = await dmnEngine.apply(CREDIT_CANON, [...RAISE, { op: "accept", failing: [RAISED] }], {
+    path: PATH,
+    words: KIT_WORDS,
+  });
+  assert.deepEqual(withChange.accepted, [{ op: 1, case: RAISED }], "by the accept op's index");
+  const plain = await dmnEngine.apply(CREDIT_CANON, RAISE, { path: PATH, words: KIT_WORDS });
+  assert.equal(plain.accepted, undefined, "a batch without accept declares none");
+
+  for (const [failing, words] of [
+    [undefined, /^op 0 \(accept\): failing is required$/],
+    [[], /^op 0 \(accept\): failing names at least 1$/],
+    ["Key account", /^op 0 \(accept\): failing is a list$/],
+    [[0], /^op 0 \(accept\): failing\[0\] is too small$/],
+    [[1.5], /^op 0 \(accept\): failing\[0\] is not valid here$/],
+    [[""], /^op 0 \(accept\): failing\[0\] is not empty$/],
+  ] as const) {
+    const op = failing === undefined ? { op: "accept" } : { op: "accept", failing };
+    const e = await engineRefusal(NOT_XML, [op]);
+    assert.equal(e.code, "usage", `${JSON.stringify(failing)}: usage, before the text is read`);
+    assert.match(e.message, words, `${JSON.stringify(failing)}: in words`);
+  }
+});
+
+test("the example of 4.5 through the loop: a case it turns red refuses the edit and its dry run alike, naming the case and the accept to send", async () => {
+  const behaviour = behaviourOf();
+  const edit = loop(CREDIT, RAISE, behaviour);
+  const e = await refusedWith(edit.run);
+  assert.equal(e.code, "dmn-edit/tests-would-fail");
+  assert.equal(e.status, 422);
+  assert.equal(e.expose, true);
+  assert.equal(
+    e.message,
+    [
+      `the change would turn 1 stored test case red that the batch does not accept: case 5 "${RAISED}"; nothing ` +
+        "was written. The decision's tests:",
+      "- 7 stored test cases, run on the decision before and after the change: 1 turns red",
+      `- case 5 "${RAISED}": passes before the change, fails after it`,
+      "Show the user these lines. Only if they say yes, send the same operations again with " +
+        `{"op":"accept","failing":["${RAISED}"]}: the case stays red until a person updates it in the decision ` +
+        "modeler. Never change a case's expected value yourself.",
+    ].join("\n"),
+  );
+  assert.deepEqual(e.details, { send: { op: "accept", failing: [RAISED] } });
+  assert.equal(edit.io.writes, 0, "nothing written");
+  assert.equal(edit.io.doc(), CREDIT, "the file as it was");
+  // the host is asked about the text as read (LF) and the engine's output
+  const [path, before, after] = behaviour.calls[0]!;
+  assert.equal(path, PATH);
+  assert.equal(before, CREDIT);
+  assert.match(after, /&lt;= 60000/);
+
+  const dry = loop(CREDIT, RAISE, behaviourOf(), { dryRun: true });
+  const dried = await refusedWith(dry.run);
+  assert.equal(dried.code, e.code, "the dry run is refused the same way");
+  assert.equal(dried.message, e.message, "in the same words");
+  assert.equal(dry.io.checks, 0, "before the save gate is asked");
+  assert.equal(dry.io.writes, 0);
+
+  // a CRLF file: the host still gets the text with LF line endings
+  const crlf = behaviourOf();
+  await refusedWith(loop(CREDIT.replaceAll("\n", "\r\n"), RAISE, crlf).run);
+  assert.equal(crlf.calls[0]![1], CREDIT, "the text before, LF");
+});
+
+test("accept by name saves the change: the tests lines carry the host's lines and say the accepted case stays red", async () => {
+  const ops: Ops = [...RAISE, { op: "accept", failing: [RAISED] }];
+  const edit = loop(CREDIT, ops, behaviourOf());
+  const out = await edit.run;
+  assert.ok(out.ok && out.written, "saved");
+  assert.deepEqual(out.change.changed, ["rule Rule_key_account: Input_order_value <= 60000"]);
+  assert.deepEqual(out.change.tests, [
+    "7 stored test cases, run on the decision before and after the change: 1 turns red",
+    `case 5 "${RAISED}": passes before the change, fails after it`,
+    `case 5 "${RAISED}" stays red, as accepted: the decision gate reports it as decision/test-failed until a ` +
+      "person updates the case in the decision modeler",
+  ]);
+  assert.match(edit.io.doc(), /&lt;= 60000/, "on disk");
+
+  const dry = loop(CREDIT, ops, behaviourOf(), { dryRun: true });
+  const dried = await dry.run;
+  assert.ok(dried.ok && dried.dryRun && dried.wouldSave, "the dry run would save it");
+  assert.deepEqual(dried.change, out.change, "and reports what the edit does");
+  assert.equal(dry.io.writes, 0);
+
+  // the same case named twice, by name and by number: one case accepted
+  const twice = await loop(CREDIT, [...RAISE, { op: "accept", failing: [RAISED, 5] }], behaviourOf()).run;
+  assert.ok(twice.ok && twice.written);
+  assert.equal(twice.change.tests?.filter((l) => l.includes("stays red")).length, 1);
+});
+
+test("accept by number: the index form names a case whose name another case shares", async () => {
+  // case 7 is called like case 5: a name two cases share is ambiguous, a number never
+  const shared = [...CREDIT_CASES.slice(0, 6), RAISED];
+  const byName = await refusedWith(
+    loop(CREDIT, [...RAISE, { op: "accept", failing: [RAISED] }], behaviourOf(shared)).run,
+  );
+  assert.equal(byName.code, "dmn-edit/ambiguous");
+  assert.equal(byName.status, 400);
+  assert.equal(
+    byName.message,
+    `op 1 (accept): 2 stored test cases are named "${RAISED}" (case 5 and 7); name each by its number (1 is the ` +
+      "test file's first case)",
+  );
+  assert.deepEqual(byName.details, { op: 1 });
+
+  const byNumber = await loop(CREDIT, [...RAISE, { op: "accept", failing: [5] }], behaviourOf(shared)).run;
+  assert.ok(byNumber.ok && byNumber.written, "accepted by its number");
+  assert.match(
+    byNumber.change.tests?.at(-1) ?? "",
+    /^case 5 "Key account above the ceiling goes to a human" stays red/,
+  );
+
+  // without accept, the op to send names a shared name's case by its number, and so a name the line cuts
+  const refused = await refusedWith(loop(CREDIT, RAISE, behaviourOf(shared)).run);
+  assert.deepEqual(refused.details, { send: { op: "accept", failing: [5] } });
+  assert.match(refused.message, /send the same operations again with \{"op":"accept","failing":\[5\]\}/);
+  const long = [...CREDIT_CASES.slice(0, 4), `${"A case named at length ".repeat(8)}Q`, ...CREDIT_CASES.slice(5)];
+  const cut = await refusedWith(loop(CREDIT, RAISE, behaviourOf(long)).run);
+  assert.deepEqual(cut.details, { send: { op: "accept", failing: [5] } });
+  assert.ok(!cut.message.includes(long[4]!), "a long name is cut");
+  assert.ok(cut.message.includes("…"), "where the line cuts it");
+});
+
+test("accept names exactly the cases the change turns red: another case is not-failing, a name or number no case has is not-found", async () => {
+  const extra = await refusedWith(
+    loop(CREDIT, [...RAISE, { op: "accept", failing: [RAISED, CREDIT_CASES[2]!] }], behaviourOf()).run,
+  );
+  assert.equal(extra.code, "dmn-edit/not-failing");
+  assert.equal(extra.status, 400);
+  assert.equal(
+    extra.message,
+    `op 1 (accept): case 3 "${CREDIT_CASES[2]}" does not turn red with this change; accept names exactly the ` +
+      "cases the change turns red (case 5)",
+  );
+  const none = await refusedWith(
+    loop(
+      CREDIT,
+      [
+        { op: "set", id: "Rule_key_account", set: { annotation: "x" } },
+        { op: "accept", failing: [5] },
+      ],
+      behaviourOf(),
+    ).run,
+  );
+  assert.equal(none.code, "dmn-edit/not-failing");
+  assert.match(none.message, /accept names exactly the cases the change turns red \(none\)$/);
+  const alone = await refusedWith(loop(CREDIT_CANON, [{ op: "accept", failing: [5] }], behaviourOf()).run);
+  assert.equal(alone.code, "dmn-edit/not-failing", "accept alone turns nothing red");
+
+  const missing = await refusedWith(loop(CREDIT, [...RAISE, { op: "accept", failing: [9] }], behaviourOf()).run);
+  assert.equal(missing.code, "dmn-edit/not-found");
+  assert.equal(missing.message, "op 1 (accept): no stored test case has the number 9; the decision has 7");
+  const unnamed = await refusedWith(loop(CREDIT, [...RAISE, { op: "accept", failing: ["Nobody"] }], behaviourOf()).run);
+  assert.equal(unnamed.code, "dmn-edit/not-found");
+  assert.equal(unnamed.message, 'op 1 (accept): no stored test case is named "Nobody"');
+  // a host that keeps no test cases, or a decision without them
+  for (const behaviour of [undefined, async () => undefined]) {
+    const e = await refusedWith(loop(CREDIT, [...RAISE, { op: "accept", failing: [RAISED] }], behaviour).run);
+    assert.equal(e.code, "dmn-edit/not-found");
+    assert.equal(e.message, "op 1 (accept): the decision has no stored test cases");
+  }
+});
+
+test("a change that turns no case red saves without accept, with the host's lines; an unchanged batch asks the host nothing", async () => {
+  const behaviour = behaviourOf();
+  const out = await loop(CREDIT, [{ op: "set", id: "Rule_key_account", set: { annotation: "x" } }], behaviour).run;
+  assert.ok(out.ok && out.written);
+  assert.deepEqual(out.change.tests, [
+    "7 stored test cases, run on the decision before and after the change: every verdict stays",
+  ]);
+  const none = await loop(CREDIT, RAISE, async () => undefined).run;
+  assert.ok(none.ok && none.written, "no stored cases: saved");
+  assert.equal(none.change.tests, undefined, "and no tests lines");
+  const without = await loop(CREDIT, RAISE).run;
+  assert.ok(without.ok && without.written, "a host that keeps no test cases: saved");
+
+  const asked = behaviourOf();
+  const same = await loop(CREDIT_CANON, [{ op: "title", name: "Credit limit check" }], asked).run;
+  assert.ok(same.ok && same.unchanged, "unchanged");
+  assert.equal(asked.calls.length, 0, "the host is not asked");
+});
+
+test("a case a co-editor's change turns red on a re-applied attempt is a conflict, not a refusal", async () => {
+  // the co-editor raises the ceiling; the batch then adds a rule on top of it
+  const coEdit = (t: string): string => t.replace("&lt;= 50000", "&lt;= 60000");
+  const reds = behaviourOf();
+  const red: KitBehaviour = async (path, before, after) =>
+    before.includes("60000")
+      ? { lines: ["case 5 turns red"], cases: CREDIT_CASES, newlyFailing: [5] }
+      : reds(path, before, after);
+  const edit = loop(CREDIT_CANON, [{ op: "set", id: "Rule_small_order", set: { annotation: "Small" } }], red, {
+    conflicts: 1,
+    coEdit,
+  });
+  const out = await edit.run;
+  assert.ok(!out.ok && out.conflict, "a conflict");
+  assert.equal(out.attempts, 2);
+  assert.match(out.message, /read it again \(get_outline\)/);
+  assert.match(out.message, /tests-would-fail|stored test case red/);
+});
+
+test("K15 through the loop: kitEdit runs a provocation with the host's behaviour", async () => {
+  const { out, io } = await kitEdit(SUBJECT, CREDIT_CANON, [...RAISE, { op: "accept", failing: [5] }], {
+    behaviour: behaviourOf(),
+  });
+  assert.ok(out.ok && out.written);
+  assert.equal(io.writes, 1);
+});
+
+/**
+ * A host's behaviour diff that turns the cases `red` (by number) red on any change, with a summary
+ * line, the `extra` lines and a line per red case, as designIQ local words them
+ */
+function turning(cases: readonly string[], red: readonly number[], extra: readonly string[] = []): KitBehaviour {
+  return async (_path, before, after) => {
+    const reds = before === after ? [] : red;
+    return {
+      lines: [
+        `${cases.length} stored test cases, run on the decision before and after the change: ${reds.length} turn red`,
+        ...extra,
+        ...reds.map(
+          (n) =>
+            `case ${n} "${cut(cases[n - 1]!)}" turns red: decision 'credit-limit-check': expected "manual-review", ` +
+            `got "approve"; decision 'credit-limit-check': expected rule(s) Rule_manual_review, got Rule_key_account`,
+        ),
+      ],
+      cases,
+      newlyFailing: reds,
+    };
+  };
+}
+
+/** `count` case names: "Case 1", ...; or, with `length`, names of that many characters */
+const caseNames = (count: number, length?: number): string[] =>
+  Array.from({ length: count }, (_, i) =>
+    length === undefined ? `Case ${i + 1}` : `Case ${i + 1} `.padEnd(length, "x").slice(0, length),
+  );
+const range = (from: number, to: number, step = 1): number[] =>
+  Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+const utf8 = (text: string): number => Buffer.byteLength(text, "utf8");
+
+test("tests-would-fail names every case it refuses by number, and offers the accept op by numbers once names do not fit", async () => {
+  // 120 cases, the 60 even ones turn red
+  const cases = caseNames(120);
+  const evens = range(2, 120, 2);
+  const numbers = `case ${evens.slice(0, -1).join(", ")} and 120`;
+  const dry = await refusedWith(loop(CREDIT, RAISE, turning(cases, evens), { dryRun: true }).run);
+  assert.equal(dry.code, "dmn-edit/tests-would-fail");
+  assert.equal(
+    dry.message.split("\n")[0],
+    `the change would turn 60 stored test cases red that the batch does not accept: ${numbers}; nothing was ` +
+      "written. The decision's tests:",
+    "the first line gives every number",
+  );
+  const byName = { op: "accept", failing: evens.map((n) => `Case ${n}`) };
+  assert.deepEqual(dry.details, { send: byName }, "short unique names: the op names them");
+  assert.ok(dry.message.includes(JSON.stringify(byName)), "and the message offers it");
+  const saved = await loop(CREDIT, [...RAISE, byName], turning(cases, evens)).run;
+  assert.ok(saved.ok && saved.written, "the offered op saves");
+
+  // names of 60 characters: 60 of them do not fit the op a refusal offers, so it names every case by number
+  const long = caseNames(120, 60);
+  const numbered = await refusedWith(loop(CREDIT, RAISE, turning(long, evens)).run);
+  assert.deepEqual(numbered.details, { send: { op: "accept", failing: evens } });
+  assert.ok(numbered.message.includes(`{"op":"accept","failing":[${evens.join(",")}]}`));
+  const accepted = await loop(CREDIT, [...RAISE, { op: "accept", failing: evens }], turning(long, evens)).run;
+  assert.ok(accepted.ok && accepted.written, "the numbers save");
+
+  // not-failing names every case that turns red too
+  const all = await refusedWith(
+    loop(CREDIT, [...RAISE, { op: "accept", failing: range(1, 120) }], turning(cases, evens)).run,
+  );
+  assert.equal(all.code, "dmn-edit/not-failing");
+  assert.equal(
+    all.message,
+    `op 1 (accept): case 1 "Case 1" does not turn red with this change; accept names exactly the cases the change ` +
+      `turns red (${numbers})`,
+  );
+  // runs of numbers in a row read as ranges
+  const runs = await refusedWith(loop(CREDIT, RAISE, turning(cases, [...range(3, 40), 45, 46, 99])).run);
+  assert.match(runs.message, /^the change would turn 41 stored test cases red .*: case 3 to 40, 45, 46 and 99; /);
+});
+
+test("tests-would-fail: a batch that accepts some of the red cases is refused naming exactly the others, and the op offered names them all", async () => {
+  const cases = caseNames(7);
+  const io = loop(CREDIT, [...RAISE, { op: "accept", failing: [3] }], turning(cases, [3, 4, 6]));
+  const e = await refusedWith(io.run);
+  assert.equal(e.code, "dmn-edit/tests-would-fail");
+  assert.match(
+    e.message,
+    /^the change would turn 2 stored test cases red that the batch does not accept: case 4 "Case 4" and case 6 "Case 6"; /,
+  );
+  assert.deepEqual(e.details, { send: { op: "accept", failing: ["Case 3", "Case 4", "Case 6"] } });
+  assert.match(
+    e.message,
+    /send the same operations again with their accept ops replaced by \{"op":"accept","failing":\["Case 3","Case 4","Case 6"\]\}: the cases stay red/,
+  );
+  assert.equal(io.io.writes, 0, "nothing written");
+});
+
+test("tests-would-fail: a change that turns more cases red than one batch accepts offers no op; a person makes it", async () => {
+  const cases = caseNames(200);
+  const red = range(1, 150);
+  const e = await refusedWith(loop(CREDIT, RAISE, turning(cases, red)).run);
+  assert.equal(e.code, "dmn-edit/tests-would-fail");
+  assert.deepEqual(e.details, {}, "no op to send");
+  assert.match(
+    e.message,
+    /^the change would turn 150 stored test cases red, more than one batch accepts \(100\); nothing was written\. /,
+  );
+  assert.ok(!e.message.includes('"op":"accept"'), "no accept op offered");
+  assert.match(e.message, /a person makes a change that turns this many cases red, in the decision modeler/);
+  const accepting = await refusedWith(
+    loop(CREDIT, [...RAISE, { op: "accept", failing: red }], turning(cases, red)).run,
+  );
+  assert.equal(accepting.code, "dmn-edit/tests-would-fail", "an accept of all of them is refused alike");
+});
+
+test("tests-would-fail stays within its bytes: 50 red cases with names of 119 characters, every number kept", async () => {
+  const cases = caseNames(50, 119);
+  const red = range(1, 50);
+  const e = await refusedWith(loop(CREDIT, RAISE, turning(cases, red, ["a shape line ".repeat(20)])).run);
+  assert.equal(e.code, "dmn-edit/tests-would-fail");
+  assert.ok(utf8(e.message) <= 3_200, `the message has ${utf8(e.message)} bytes`);
+  const lines = e.message.split("\n");
+  assert.match(lines[0]!, /: case 1 to 50; nothing was written/, "every number");
+  assert.equal(lines[1], "- 50 stored test cases, run on the decision before and after the change: 50 turn red");
+  assert.ok(lines[2]!.startsWith("- a shape line"), "the host's lines in their order");
+  assert.match(lines.at(-2)!, /^- and \d+ more lines$/, "then how many lines did not fit");
+  assert.match(lines.at(-1)!, /^Show the user these lines\. .*\{"op":"accept","failing":\[1,2,3,/, "and the op");
+  for (const line of lines) assert.ok(Array.from(line).length <= 1_000, "no line runs on");
+});
+
+test("an accept when the decision's test file does not read says so", async () => {
+  const unreadable: KitBehaviour = async () => ({
+    lines: ["the decision's test file does not read (validate names its line), so no stored case ran"],
+    cases: [],
+    newlyFailing: [],
+    unrun: "unreadable",
+  });
+  const e = await refusedWith(loop(CREDIT, [...RAISE, { op: "accept", failing: [1] }], unreadable).run);
+  assert.equal(e.code, "dmn-edit/not-found");
+  assert.equal(
+    e.message,
+    "op 1 (accept): the decision's test file does not read, so no stored test case can be accepted (validate " +
+      "names its line)",
+  );
+  const plain = await loop(CREDIT, RAISE, unreadable).run;
+  assert.ok(plain.ok && plain.written, "without accept the change saves, as no case ran");
+});
+
+test("tests-too-large: a host that cannot run the stored cases within its budget refuses the edit and its dry run, never saves unchecked", async () => {
+  const over: KitBehaviour = async () => ({
+    lines: ["7 stored test cases on this decision, before and after the change, are more than one change may run"],
+    cases: CREDIT_CASES,
+    newlyFailing: [],
+    unrun: "budget",
+  });
+  for (const [dryRun, ops] of [
+    [false, RAISE],
+    [true, RAISE],
+    [false, [...RAISE, { op: "accept", failing: [5] }]],
+  ] as const) {
+    const edit = loop(CREDIT, ops, over, { dryRun });
+    const e = await refusedWith(edit.run);
+    assert.equal(e.code, "dmn-edit/tests-too-large", `dry run ${dryRun}: refused`);
+    assert.equal(e.status, 422);
+    assert.equal(
+      e.message,
+      "the change was not checked against the decision's stored test cases, so nothing was written: 7 stored " +
+        "test cases on this decision, before and after the change, are more than one change may run. A person " +
+        "makes this change in the decision modeler, whose checks run the cases.",
+    );
+    assert.equal(edit.io.writes, 0);
+    assert.equal(edit.io.checks, 0);
   }
 });
 

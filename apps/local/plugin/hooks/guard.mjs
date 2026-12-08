@@ -86,7 +86,7 @@ const NOTATIONS = {
  * @type {readonly string[]} the notations edit_model changes, embedded: BPMN and every
  * notation @designiq/model-engines/engines registers an engine for (EDIT_NOTATIONS)
  */
-const EDIT_NOTATIONS = ["bpmn", "context-map", "board", "team-topology", "value-chain"];
+const EDIT_NOTATIONS = ["bpmn", "context-map", "board", "team-topology", "value-chain", "dmn"];
 /** a decision's test suite, next to its .dmn */
 const DECISION_TESTS = ".tests.yaml";
 /** every registered extension, longest first (".vc.json" before a ".json") */
@@ -1077,6 +1077,10 @@ function labelOf(notation) {
 
 /** @param {string} notation @returns {string} where to go instead, for this notation */
 function hintFor(notation) {
+  // a decision also has its own tools to try a change with
+  if (notation === "dmn" && EDIT_NOTATIONS.includes(notation)) {
+    return "Use the designIQ local tools: read it with get_outline, change it with edit_model (describe_operations lists the operations), try it with simulate_decision, analyze_decision and run_decision_tests, check it with validate.";
+  }
   if (EDIT_NOTATIONS.includes(notation)) {
     return "Use the designIQ local tools: read it with get_outline, change it with edit_model (describe_operations lists the operations), check it with validate.";
   }

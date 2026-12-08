@@ -3,7 +3,9 @@
  * (bpmn/edit.ts, bpmn-cli in the engine handed in), a notation with a registered
  * engine through the ChangeRunner and the gate (core/gate.ts) on the shared loop
  * (core/change.ts), any other notation `edit-model/no-engine` and a path of none
- * `path/not-a-model`. The registry is an argument: '.' imports no engine,
+ * `path/not-a-model`. An edit's attempt then runs the behaviour step
+ * (core/behaviour.ts): what the change does to a decision's stored test cases,
+ * when the io keeps them. The registry is an argument: '.' imports no engine,
  * './engines' holds them (only designIQ local imports it).
  */
 import { AppError } from "@designiq/http-kit";
@@ -11,9 +13,10 @@ import { byExtension, byId } from "@designiq/notations";
 
 import { type ChangeOptions, editProcess, layoutProcess } from "../bpmn/edit.ts";
 import type { BpmnEngineRunner } from "../bpmn/tasks.ts";
+import { behaviourStep } from "./behaviour.ts";
 import { changeModel, type ChangeTool, type ModelEditIo, type ModelEditResult } from "./change.ts";
 import type { ModelEngine, ModelLayoutMode, ToolWords } from "./contract.ts";
-import { gatedApply, type GateTask } from "./gate.ts";
+import { gatedApply, type GateTask, lf } from "./gate.ts";
 import { engineFor, type EngineRegistry, layoutModesOf } from "./registry.ts";
 import { type ChangeRunner, InlineRunner } from "./runner.ts";
 
@@ -66,7 +69,7 @@ function registered(registry: EngineRegistry, path: string): { notation: string;
   return { notation, engine };
 }
 
-/** a registered engine's change on the shared loop: refs read once, every attempt through the gate */
+/** a registered engine's change on the shared loop: refs read once, every attempt through the gate, an edit's through the behaviour step */
 async function changeWithEngine(
   io: ModelEditIo,
   path: string,
@@ -81,8 +84,8 @@ async function changeWithEngine(
     io,
     path,
     tool,
-    (text, context) =>
-      gatedApply(text, {
+    async (text, context) => {
+      const applied = await gatedApply(text, {
         notation,
         engine,
         runner,
@@ -93,7 +96,11 @@ async function changeWithEngine(
         ...(refs ? { refs } : {}),
         words: options.words,
         ...(options.owner !== undefined ? { owner: options.owner } : {}),
-      }),
+      });
+      return task.kind === "apply"
+        ? behaviourStep(io, { notation, path: context.path, before: lf(text), applied })
+        : applied;
+    },
     { ...options, prefix: `${notation}-edit`, words: options.words },
   );
 }
@@ -116,11 +123,13 @@ export async function editModel(
   return changeWithEngine(io, path, "edit", target, { kind: "apply", ops }, options);
 }
 
-/** a mode `notation` does not have */
+/** a mode `notation` does not have; a notation whose engine has none (DMN until its diagram's ops) says so */
 const noMode = (notation: string, mode: string, modes: readonly string[]): AppError =>
   new AppError(
     "layout-model/mode",
-    `${labelOf(notation)} has no layout mode '${mode}'; its modes: ${modes.join(", ")}`,
+    modes.length === 0
+      ? `${labelOf(notation)} has no layout modes in this version, so no layout mode '${mode}'`
+      : `${labelOf(notation)} has no layout mode '${mode}'; its modes: ${modes.join(", ")}`,
     {
       status: 400,
       expose: true,

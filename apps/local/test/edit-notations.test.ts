@@ -16,12 +16,13 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
-import { editNotationsOf } from "@designiq/model-engines";
+import { editNotationsOf, layoutModesOf } from "@designiq/model-engines";
 import { EDIT_NOTATIONS, ENGINES } from "@designiq/model-engines/engines";
 import { byId, NOTATIONS } from "@designiq/notations";
 import { templateFor } from "@designiq/notations/templates";
 
 import { LONG_DESCRIPTION, longDescriptionFor } from "../scripts/manifest-text.ts";
+import { describeOperations } from "../src/application/edit-model.ts";
 import { insteadOf, joinWords, modelerTool, modelsWord, modelWord } from "../src/domain/edit-lanes.ts";
 import { TEXT_LANE } from "../src/domain/text-edit/types.ts";
 import { editToolDescriptions } from "../src/mcp/edit-tools.ts";
@@ -37,6 +38,9 @@ const LONGER = ["bpmn", "context-map", "board", "value-chain", "team-topology", 
 const tables = JSON.parse(execFileSync(GUARD_NODE, [GUARD, "--tables"], { encoding: "utf8" })) as {
   hints: Record<string, string>;
 };
+
+/** the notations of `edit` with a layout mode in today's registry: layout_model's list */
+const laidOut = (edit: readonly string[]): string[] => edit.filter((n) => layoutModesOf(ENGINES, n).length > 0);
 
 /** the "To change a model" paragraph of a set of instructions */
 const changeParagraph = (instructions: string): string =>
@@ -125,10 +129,12 @@ test("G1: the instructions, the three descriptions, the skill, the guard and the
     const paragraph = changeParagraph(notations === EDIT_NOTATIONS ? INSTRUCTIONS : instructionsFor(notations));
     const opClause = between(paragraph, "To change a model, by notation: ", " with `edit_model`", "instructions");
     assert.deepEqual(items(opClause), notations.map(modelWord), `instructions, ${list}: edit_model's notations`);
-    const descriptions = editToolDescriptions(notations);
+    const descriptions = editToolDescriptions(notations, laidOut(notations));
     for (const [tool, [from, to]] of Object.entries(OP_LISTS)) {
       const named = between(descriptions[tool as keyof typeof OP_LISTS], from, to, tool);
-      assert.deepEqual(items(named), notations.map(modelsWord), `${tool}, ${list}: edit_model's notations`);
+      // layout_model: only the notations it lays out (DMN has no layout mode yet)
+      const expected = tool === "layout_model" ? laidOut(notations) : notations;
+      assert.deepEqual(items(named), expected.map(modelsWord), `${tool}, ${list}: edit_model's notations`);
     }
     const long = notations === EDIT_NOTATIONS ? LONG_DESCRIPTION : longDescriptionFor(notations);
     assert.deepEqual(
@@ -146,6 +152,17 @@ test("G1: the instructions, the three descriptions, the skill, the guard and the
   }
 });
 
+test("accept is said one way, in the instructions, the skill and the operations: only after a dry run and the user's yes, never an expected value", () => {
+  const rule = "only after a dry run and the user's yes";
+  const decisions = changeParagraph(INSTRUCTIONS);
+  assert.ok(decisions.includes(`send the accept op ${rule}`), "the instructions");
+  assert.ok(decisions.includes("Never write a case's expected value yourself."), "the instructions: no expected value");
+  assert.ok(SKILL.includes(`send\n  the \`accept\` op ${rule}`), "the skill");
+  assert.ok(SKILL.includes("Never write a case's expected\n  value yourself."), "the skill: no expected value");
+  const operations = describeOperations("dmn", ENGINES).text;
+  assert.ok(operations.includes(rule), "describe_operations' accept op");
+});
+
 test("the extension's long description names every notation's models, and the ones no modeler opens", () => {
   const first = LONG_DESCRIPTION.split("\n\n")[0]!;
   assert.deepEqual(
@@ -159,6 +176,16 @@ test("the extension's long description names every notation's models, and the on
     first.includes(`Every model but ${joinWords(unopened.map(modelsWord))} opens in a designIQ modeler`),
     "the models no modeler opens, from the widget registry",
   );
+});
+
+test("layout_model's description names only the notations it lays out: DMN, which has no layout mode yet, stays out", () => {
+  assert.ok(EDIT_NOTATIONS.includes("dmn"), "edit_model changes DMN");
+  assert.deepEqual(layoutModesOf(ENGINES, "dmn"), [], "DMN has no layout mode");
+  const { layout_model, edit_model } = editToolDescriptions(EDIT_NOTATIONS, laidOut(EDIT_NOTATIONS));
+  assert.ok(!layout_model.includes(modelsWord("dmn")), "layout_model names no DMN decisions");
+  assert.ok(edit_model.includes(modelsWord("dmn")), "edit_model does");
+  const registered = editToolDescriptions(EDIT_NOTATIONS);
+  assert.ok(!registered.layout_model.includes(modelsWord("dmn")), "nor by default: the registry's modes decide");
 });
 
 test("layout_model's description promises of repair what every engine's repair does, a board's turned arrows included", () => {

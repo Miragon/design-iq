@@ -87,7 +87,7 @@ A model file is a file with a registered extension in the models folder that the
 | Notation       | You change it with                             | A person changes it in             |
 | -------------- | ---------------------------------------------- | ---------------------------------- |
 | BPMN           | `edit_model` (`describe_operations` lists ops) | `open_modeler`                     |
-| DMN            | nothing; try it with the decision tools below  | `open_decision_modeler`            |
+| DMN            | `edit_model` (`describe_operations` lists ops) | `open_decision_modeler`            |
 | Wardley Map    | `edit_text`                                    | `open_wardley_modeler`             |
 | Event Storming | `edit_text`                                    | `open_event_storming_modeler`      |
 | Team Topology  | `edit_model` (`describe_operations` lists ops) | `open_team_topology_modeler`       |
@@ -122,6 +122,11 @@ A model file is a file with a registered extension in the models folder that the
   `edit_model`.
 - `create_model(path, title)` makes a new model of any notation from a template.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
+  Try a DMN edit with `dryRun` first: a change that turns a stored test case red is refused, its
+  dry run too, naming the cases and the `accept` op to send. Show the user those lines and send
+  the `accept` op only after a dry run and the user's yes. The case then stays red, and `validate`
+  reports it, until a person updates it in `open_decision_modeler`. Never write a case's expected
+  value yourself.
 - After any change, run `validate` and fix its errors first.
 
 ## Bring a model file in

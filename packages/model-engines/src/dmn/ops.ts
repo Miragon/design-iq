@@ -5,8 +5,10 @@
  * Decisions, input data, knowledge sources, columns and rules are named by id,
  * `$alias` or exact unique name; a cell by its column, inside `when` (input
  * columns) and `then` (output columns). A rule's and a column's place in its
- * table is a neighbour or an end, never a number. The requirements diagram's
- * ops come with PR 11, `accept` with PR 10.
+ * table is a neighbour or an end, never a number. `accept` (PR 10) changes
+ * nothing: it names the stored test cases the batch may turn red, by name or by
+ * number, and the change loop's behaviour step (core/behaviour.ts) holds it to
+ * exactly those. The requirements diagram's ops come with PR 11.
  */
 import { z } from "zod";
 
@@ -140,6 +142,16 @@ export const SPECS: readonly OpSpec[] = [
     schema: z.strictObject({ op: z.literal("title"), name: z.string().min(1) }),
     doc: "name*  the file's title",
   },
+  {
+    op: "accept",
+    schema: z.strictObject({
+      op: z.literal("accept"),
+      failing: z.array(z.union([z.string().min(1), z.number().int().min(1)])).min(1),
+    }),
+    doc:
+      "failing*[case names or numbers]  the stored test cases the batch turns red, as tests-would-fail names " +
+      "them (a number counts from 1, for a name two cases share); only after a dry run and the user's yes",
+  },
 ];
 
 export const CATALOG: OpCatalog = {
@@ -214,5 +226,8 @@ export const CATALOG: OpCatalog = {
     "still-tested",
     "last-output",
     "rule",
+    "tests-would-fail",
+    "not-failing",
+    "tests-too-large",
   ],
 };

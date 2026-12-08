@@ -60,6 +60,7 @@ test("a deny reason points to the designIQ local tools for the notation it names
     "standard repo: Read landscape.owm names edit_text",
   );
   assert.ok(reason("processes/pricing.dmn").includes("run_decision_tests"), "standard repo: Read pricing.dmn");
+  assert.ok(reason("processes/pricing.dmn").includes("edit_model"), "standard repo: Read pricing.dmn names edit_model");
   assert.ok(reason("processes/teams.tt").includes("edit_model"), "standard repo: Read teams.tt names edit_model");
   assert.ok(reason("processes/teams.ttm.json").includes("edit_model"), "standard repo: Read teams.ttm.json too");
   assert.ok(reason("processes/domains.cm.json").includes("edit_model"), "standard repo: Read domains.cm.json");

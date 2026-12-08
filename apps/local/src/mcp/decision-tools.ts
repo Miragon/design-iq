@@ -1,7 +1,8 @@
 /**
- * DMN in phase 1 (docs/local-designiq-design.md#dmn-in-phase-1): Claude reads,
- * simulates, analyzes and tests a decision; a person edits it, in the decision
- * modeler. The tools have the Live Host's names and answers (apps/live-host/src/
+ * DMN (docs/local-designiq-design.md#dmn-in-phase-1): Claude reads, simulates,
+ * analyzes and tests a decision, and since phase 2 changes it with edit_model
+ * (docs/local-designiq-phase-2.md, 4.5); a person edits it and its test cases in
+ * the decision modeler. The tools have the Live Host's names and answers (apps/live-host/src/
  * http/mcp.ts) without its `xml` dry run, which would invite the model to send XML:
  *   simulate_decision   one scenario through the DRD: the rules that fired
  *   analyze_decision    the checks that need no test data, the value candidates
@@ -92,8 +93,8 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
         "designIQ DMN: run one scenario through a decision and report which rules fired. `given` is keyed by " +
         "variable name (get_outline and analyze_decision name them; the input expressions, not the column " +
         "labels). Evaluates the whole DRD in dependency order: each decision with its matched rule ids, output and " +
-        "any hit-policy violation; unknown or missing keys are reported. Nothing is written. A person edits the " +
-        "decision in its modeler (open_decision_modeler).",
+        "any hit-policy violation; unknown or missing keys are reported. Nothing is written. edit_model changes " +
+        "the decision, and a person edits it in its modeler (open_decision_modeler).",
       inputSchema: z.object({
         path: dmnPathArg,
         given: z

@@ -410,8 +410,9 @@ jobs:
         run: pnpm --filter @miragon/design-iq-local test
 
   # designIQ local on Windows, where Claude Desktop runs the .mcpb too: the portable suite
-  # (test:portable, which leaves out the plugin kind's guard and plugin suites), the notations'
-  # and content-core's tests, and the smoke test on the .mcpb local-mcpb built, so Windows is
+  # (test:portable, which leaves out the plugin kind's guard and plugin suites), the notations',
+  # content-core's, model-engines' and decisions' tests (a DMN edit runs the decision's stored
+  # cases), and the smoke test on the .mcpb local-mcpb built, so Windows is
   # claimed only as far as this job proves it. Advisory for now (decision D13): NOT in
   # validate's needs, like local-mcpb and local-macos. Every run step is bash (Git Bash), the
   # reach gate's shell.
@@ -491,12 +492,13 @@ jobs:
         env:
           DESIGNIQ_SMOKE_REQUIRED: "1"
         run: pnpm --filter @miragon/design-iq-local test:portable
-      - name: The notations', content-core's and model-engines' tests
+      - name: The notations', content-core's, model-engines' and decisions' tests
         if: steps.reach.outputs.run == 'true'
         run: |
           pnpm --filter @designiq/notations test
           pnpm --filter @designiq/content-core test
           pnpm --filter @designiq/model-engines test
+          pnpm --filter @designiq/decisions test
 
   # The check the ruleset of main requires. It passes when every gate above passed, so they
   # run side by side and still hold a merge. A gate that has nothing to do for a change

@@ -49,7 +49,7 @@ created, never redrawn in Mermaid), the tools that work for every notation (star
 A third server works without either: **designIQ local** (`apps/local`,
 [ADR 0010](adr/0010-local-designiq.md)), a stdio server on the content repository open on your own
 computer, without login, git or live sync. It reads every notation as outlines, edits BPMN,
-Team Topologies, Context Maps, Value Chains and boards with operations and Wardley Maps, Event
+DMN, Team Topologies, Context Maps, Value Chains and boards with operations and Wardley Maps, Event
 Storming boards and Markdown with exact replacements, validates, and opens the seven modelers in Claude Desktop. Unlike the two above, it never hands a model
 file's whole text to the model: the modelers load and save the file themselves. Its Claude Desktop
 extension (`design-iq-local.mcpb`) is attached to every release:

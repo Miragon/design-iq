@@ -14,9 +14,10 @@
  *    (analysis.ts): an ERROR the change added is refused (`rule`), a WARN it
  *    added is reported in the engine's words.
  *
- * No layout mode yet: the requirements diagram's ops and modes come with PR 11.
- * Registered in tests only until PR 10 adds DMN's registry line (and the
- * behaviour diff the registry's DMN line needs).
+ * An `accept` op changes nothing: the output declares the cases it names
+ * (`accepted`), and the change loop's behaviour step holds them to the cases the
+ * change turns red (core/behaviour.ts). No layout mode yet: the requirements
+ * diagram's ops and modes come with PR 11. Registered in ./engines (PR 10).
  */
 import type { EngineContext, EngineOutput, ModelEngine } from "../core/contract.ts";
 import { EngineRefusal } from "../core/contract.ts";
@@ -79,6 +80,14 @@ export async function runBatch(
     }
   }
   const r = batch.out;
+  const accepted = ops.flatMap((op) =>
+    op.verb === "accept"
+      ? (op.value.failing as (string | number)[]).map((c) => ({
+          op: op.index,
+          case: typeof c === "string" ? c.trim() : c,
+        }))
+      : [],
+  );
   return {
     text: out,
     unchanged: out === text,
@@ -91,6 +100,7 @@ export async function runBatch(
       notes: [...(doc.canonical === text ? [] : [canonicalNote(LABEL), ...doc.notes]), ...r.notes],
     },
     ids: r.ids,
+    ...(accepted.length > 0 ? { accepted } : {}),
   };
 }
 

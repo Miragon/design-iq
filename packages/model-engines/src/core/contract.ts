@@ -83,8 +83,20 @@ export interface EngineOutput {
   readonly report: EngineReport;
   /** the ids the operations declare: the safety net allows a change to exactly these */
   readonly ids: { created: string[]; changed: string[]; removed: string[] };
-  /** DMN `accept`: the stored cases the caller lets fail */
-  readonly accepted?: readonly string[];
+  /** DMN `accept`: the stored test cases the caller lets the change turn red, by the accept op's index */
+  readonly accepted?: readonly AcceptedCase[];
+}
+
+/**
+ * One case an `accept` op names: by its name (trimmed, as the test file's reader
+ * trims it) or by its number, 1 for the test file's first case. A name two cases
+ * share names neither (the behaviour step refuses it `ambiguous`); a number always
+ * names one.
+ */
+export interface AcceptedCase {
+  /** the accept op's index in the batch */
+  readonly op: number;
+  readonly case: string | number;
 }
 
 /** an engine's output after the gate: the report with the findings the change added */
@@ -156,10 +168,25 @@ export interface ModelEngine {
   layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): Promise<EngineOutput>;
 }
 
-/** what a change does to a decision's stored test cases (DMN): the host reads the sidecar */
+/**
+ * What a change does to a decision's stored test cases (DMN): the host runs them
+ * on the text before and after the change (designIQ local: the decision's
+ * `<stem>.tests.yaml`) and answers in words; undefined when the decision has no
+ * stored cases. The change loop's behaviour step (core/behaviour.ts) refuses a
+ * case the change turns red unless the batch accepts it.
+ */
 export interface BehaviourDiff {
-  /** one line per case whose verdict the change moves, in words */
+  /** what the change moves, in words: a summary, then a line per case whose verdict moves and what else changed */
   readonly lines: readonly string[];
-  /** the cases, by name, that pass before the change and fail after it */
-  readonly newlyFailing: readonly string[];
+  /** every stored case's name in the test file's order: `cases[0]` is case 1 */
+  readonly cases: readonly string[];
+  /** the cases, by number, that pass before the change and fail after it */
+  readonly newlyFailing: readonly number[];
+  /**
+   * Why the host ran no case, when it ran none (`lines` say it in its words): "unreadable", the test
+   * file does not read, so no case can turn red or be accepted (validate names its line); "budget", the
+   * cases' runs on the decision before and after the change exceed what the host runs for one change,
+   * so the change is refused `tests-too-large`, never saved unchecked
+   */
+  readonly unrun?: "unreadable" | "budget";
 }

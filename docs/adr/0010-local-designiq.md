@@ -210,9 +210,11 @@ comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and
   extension and in Cowork, only the server's instructions ask Claude to keep its tools off model
   files, and nothing enforces it.
 - In phase 1 nobody edits a board through designIQ local, and people alone edit DMN, Team Topology,
-  Context Map and Value Chain, in the widget. From phase 2 Claude edits a Context Map, a Value Chain
-  and a board with `edit_model`; a person still has no designIQ editor for a board here, only a
-  text editor that `validate` checks.
+  Context Map and Value Chain, in the widget. From phase 2 Claude edits a Team Topology, a Context
+  Map, a Value Chain, a board and a DMN decision with `edit_model`; a person still has no designIQ
+  editor for a board here, only a text editor that `validate` checks. A decision edit that would
+  turn a stored test case red needs the user's yes (`accept`); the case then stays red, and the
+  decisions gate with it, until a person updates the case in the decision modeler.
 - The full Code-tab experience needs both artifacts, with two sets of the same tools in view. The
   widgets depend on undocumented Desktop behaviour and a `.mcpb` route the directory deprecated.
 - Collaboration is out: two people meet in git. Two local processes on one file are safe, an outside
@@ -240,8 +242,10 @@ comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and
 ## Open questions and follow-ups
 
 - **Markdown and Claude Code's Edit**, which needs a prior Read: does a ranged Read satisfy it?
-- **`record` for decision tests** (CLAUDE.md hard rule 5): model-visible, though only people edit
-  DMN in phase 1? Until decided, recording runs in the widget's Checks panel only.
+- **`record` for decision tests** (CLAUDE.md hard rule 5): model-visible, now that Claude edits DMN
+  too (phase 2), though only people edit the test cases? Until decided, recording runs in the
+  widget's Checks panel only, and a case a decision edit turns red stays red until a person updates
+  it there.
 - **Where the moved modules live** (`packages/model-engines` and a content-core package, or one);
   **`packages/mcp` long term** (read-only server with fly.io and `list_todos`, or a mode of
   `designiq-local`); **the root id's form** (the absolute path, or a display id the server maps).
