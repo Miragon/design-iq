@@ -151,7 +151,7 @@ the designIQ tools, without seeing file text. Each goal can be checked.
 | G6  | Positions without numbers   | No overlaps after every catalog example and every layout mode (K7). Team Topology interactions keep their pairs (K-TT). `repair` on modeler-made Value Chain and Team Topology fixtures leaves the file byte-identical (K-VC, K-TT). Every element that moved is named in the report (K8).                                                                                                                                                                                                                                                                                                                                                         |
 | G7  | Decision tests stay honest  | No DMN edit, dry run or not, turns a passing stored case red unless the batch names it in `accept`, which Claude sends only after the user's yes on a dry run (E10). Claude never writes an expected value (CLAUDE.md hard rule 5).                                                                                                                                                                                                                                                                                                                                                                                                                |
 | G8  | Tool surface stays lean     | Still 29 tools (`apps/local/test/server.test.ts:222`); 30 if PR 13 lands, 31 more only under E23 (b). `describe_operations` text at most 3,000 characters per non-BPMN notation (K14). The three edit tool descriptions together at most 1,600 characters (today 1,231; budget proposed).                                                                                                                                                                                                                                                                                                                                                          |
-| G9  | Fast enough inline          | One attempt on a synthetic document near 8,000,000 bytes stays under 2 s on CI (K13, run in every engine PR; the bound is inferred and fixed in PR 3 from a CI measurement; windows-latest, which runs these tests two to four times slower, gets 2.5 times the bound). An engine that misses it moves to a worker in its own PR (section 6, "Worker fallback").                                                                                                                                                                                                                                                                                   |
+| G9  | Responsive near the cap     | While one attempt runs on a synthetic document near 8,000,000 bytes, designIQ local's stdio server answers within 2 s: the registered engines, their gate and the store's save gate run in a worker thread (`WorkerRunner`, section 5, "Worker fallback"), and `apps/local/test/engine-stall.test.ts` pings the server during `edit_model` and `layout_model` on a board and a value chain near the cap (windows-latest gets 2.5 times the bound, `kitBoundOn`). K13 still times one attempt per engine and prints its figures in every engine PR.                                                                                                 |
 
 **Not in this track:**
 
@@ -221,6 +221,9 @@ packages/model-engines/src/
   core/change.ts     changeModel (changeLive lifted), editModel, layoutModel
   core/registry.ts   the registry's shape (EngineRegistry, engineFor, layoutModesOf); no engine imported
   core/runner.ts     ChangeRunner, InlineRunner
+  worker/            runner.ts (WorkerRunner, the './node' export), change-worker.ts (its thread: the
+                     shipped registry and the gate, a store's save gate), wire.ts (tasks, answers and
+                     errors as plain data)
   engines.ts         the './engines' subexport: ENGINES, EDIT_NOTATIONS, operationsOf; the only
                      module that imports the engine folders (only apps/local imports it)
   kit/               address.ts (id | $alias | unique name), ids.ts (slug, collision),
@@ -847,18 +850,45 @@ texts, the browser round trips and Windows were counted.
   existing kit function goes to `main` first, in a small PR of its own.
 - `main` never offers a half-built engine: 7a, 8a, 9a and 9b are registered in tests only.
 
-**Worker fallback:** if an engine misses K13's bound in its PR, that PR is split: first, on
-`main`, a worker runner for the `ChangeRunner` seam (a new file next to `src/bpmn/engine.ts`, its
-exact path added to the arch rule `model-engines-index-starts-no-thread`,
-`.dependency-cruiser.mjs:270-286`, to `apps/local/scripts/build-mcpb.ts:126-137` as a further
-bundle entry and to `packages/model-engines/test/entries.test.ts`); then the engine on it. Context
-Map is measured (F23, and PR 3's CI: 518 ms on ubuntu-latest, 1,040 ms on windows-latest), and so is
-the Value Chain layout (PR 7a: `tidy` and `repair` near the cap, and `tidy` on a pile near the cap,
-0.9 to 1.4 s each on a machine where Context Map's K13 takes 0.8 to 1.05 s, about windows-latest's
-speed); the TT geometry is not. VC's K13 asserts 4 s, not G9's 2 s (windows-latest gets the kit's
-factor on either), so that a loaded run does not fail on it, and prints its figures: whether VC
-meets G9, and so whether PR 7b needs the worker first, is read from CI's figures before PR 7b
-registers the engine.
+**Worker fallback:** built before PR 10 registers DMN, for every registered engine at once.
+`WorkerRunner` (`src/worker/runner.ts`, exported from `./node`) runs the tasks of the `ChangeRunner`
+seam in one worker thread, `src/worker/change-worker.ts`, which loads the shipped registry itself (a
+function cannot cross the thread). Both paths are in the arch rule
+`model-engines-index-starts-no-thread`, the worker's also in `model-engines-index-loads-no-engine`
+(it imports `src/engines.ts`, which nothing loads by import from `'.'` or `./node`); the worker is a
+further bundle entry of `apps/local/scripts/build-mcpb.ts` (`server/change-worker.js`, in the
+`.mcpb` and the plugin zip) and `packages/model-engines/test/entries.test.ts` holds it next to its
+runner. They live in a folder of their own beside `src/bpmn/`, since the runner serves no BPMN. It
+keeps BpmnEngine's lifecycle where it fits: the thread starts with the first task, every task runs
+on it in turn, a thread that dies fails its task with `model-engine/failed` (in fixed words, never
+the error's message) and the next task starts a new one, `close` ends it with the server; no time
+limit and no share per caller, which the inline run did not have either. designIQ local runs every
+registered engine on it, and its store's save gate; `InlineRunner` stays the dispatch's default and
+the tests', content-core's `contentGate` on the server's thread the store's.
+
+What the worker runs follows a measurement of one gated attempt near the cap, phase by phase, on a
+12-core VM (warm): the board's note and arrow (K13's batch) took 0.5 s in the engine and 1.6 s in
+the gate (the strict reader 0.13 s, `checkModel` before and after 0.55 s each, the safety net 0.29
+s); local added the outline ids of the text before and after (0.15 s each) and the store's save gate
+on the write (0.9 s). The value chain's splice after the first step took 1.2 s in the engine, 0.4 s
+in the gate and 0.12 s in the write's save gate. On a board the gate's own work is three times the
+engine's, so the worker runs the whole gated attempt (`ChangeRunner.gated`: the gate's steps in
+their order, its refusals as the same `AppError`s), not the engine alone. Through local's stdio
+server, the longest time it answered no ping during one call: inline 2.5 to 3.1 s for the board's
+note and arrow, 2.7 to 2.9 s for its tidy, 2.1 to 2.4 s for four value chain ops in one batch and
+1.8 to 2.0 s for the value chain's redraw; with the gated attempt in the worker 0.77 s on the board
+and 0.25 to 0.28 s on the value chain. On the board that was the store's save gate on the write
+(`contentGate`: the strict read, `checkModel`, the canonical encoding; 1.1 s alone), and with the
+local suite's files beside it (a load average of 15 on the 12 cores) 1.9 s, no room under 2 s. So
+the worker runs that gate too, for every save of local's store (`WorkerRunner.contentGate`, the
+store's `gate`, handed in by `src/server.ts`): content-core's `contentGate` with the path's codec,
+in its order, its refusals as data; the refs are read on the server's thread first, for a notation
+with references only, and their failure is thrown where the gate asks for them. Now the longest is
+0.23 to 0.34 s on the board and 0.1 to 0.14 s on the value chain. The engine kit's K16 holds every
+registered engine in the worker to its inline run, byte for byte, and the save gate on what each
+attempt hands a save. What stays on the server's thread is the read and the outline ids of the text
+before and after (0.15 to 0.2 s each on the board). PR 10 adds a DMN file near the cap to the
+engine-stall test: its engine and every save gate run in the worker by then.
 
 DMN is measured (PR 9b) and misses G9: one gated attempt on a 7.7 MB table of about 14,000 rules
 took 11.5 to 12.6 s for a rule added and a cell set, 13.2 to 15.2 s for an input column added and
@@ -868,9 +898,8 @@ The engine's part is 5.9 to 6.3 s (dmn-moddle's read and canonical write 1.2 to 
 0.55 s, the read back 0.6 s, the analysis before and after 1.7 to 1.9 s each, the ops and cell
 checks 0.05 s), the gate's about 6 s (the validator on both texts, 2.2 s each, which reads each
 with dmn-moddle again, and the model graphs, 0.6 s each). PR 9b's K13 asserts 40 s and prints
-these figures; it builds no worker, since the engine is registered in tests only. Whether a DMN
-attempt runs in a worker before PR 10 registers the engine is the next DMN PR's decision, read
-from CI's figures.
+these figures; it builds no worker, since the engine is registered in tests only. The worker above
+is built before PR 10 registers DMN, so a DMN attempt and its save run there from the start.
 
 **Tidy near the cap:** the Context Map and Value Chain tidy run on the kit's walk (`walkApart`),
 which moves an element at most 50 times and keeps a box only for an element still to come that
@@ -1360,6 +1389,7 @@ synthetic fixture near `MAX_DOC_BYTES`. A `.cm` web fixture runs under a `.cm.js
 | K13   | Timing: one attempt near 8 MB under the bound set in PR 3 (2 s proposed, inferred), run in every engine PR                                                                                                                                                                                                               |
 | K14   | Catalog equals parser: every documented key is in the zod schema and the reverse; the rendered text is at most 3,000 characters                                                                                                                                                                                          |
 | K15   | Every refusal code in the catalog has a test that provokes it                                                                                                                                                                                                                                                            |
+| K16   | The worker runner (`WorkerRunner`) answers as the inline run, byte for byte: the gated attempt and the engine's task alone, on every text's empty batch, rename and layout modes, every example, provocation and unreadable text and the text near the cap                                                               |
 | K-VC  | `repair` on modeler-made fixtures leaves the routes as stored; the renderer's `layoutConnection` gives the engine's waypoints (browser, 7a and 7b)                                                                                                                                                                       |
 | K-TT  | `interactionEnds` resolves every fixture interaction; pairs are kept under every op and mode; `repair` leaves `sample.tt`, `ride-hailing.tt` and `online-shop.tt` byte-identical; the N4 golden of 4.4                                                                                                                   |
 | K-DMN | `toXML(fromXML(x))` is a fixed point after one write (PR 9b: holds for every example's output and every fixture)                                                                                                                                                                                                         |
