@@ -826,7 +826,8 @@ accept   failing*[case names]
   test file that does not read is one fixed line. A refusal's message stays within 3,200 bytes
   (`REFUSAL_BYTES`, so its answer fits local's 4,096): the host's lines, each cut at 400
   characters, that do not fit are counted from the last one up, which is why the lines that say
-  why come first. DMN has no layout mode yet, so `layout_model` on a decision says it has none.
+  why come first. DMN had no layout mode before PR 11, so `layout_model` on a decision said it had
+  none.
   The engine runs in designIQ local's change worker like every registered engine (G9, section 5):
   K13's gated attempts on a 7.7 MB table measured 9.3 s for a title, 18.2 s for a rule and a
   cell, 20.2 s for an input column and 1.8 s for a refused cell on this Linux VM.
@@ -1536,6 +1537,61 @@ remove and a `repair` (K9); the canary sweep runs every DMN layout mode on `hidd
 
 **Risks:** a requirement without an edge passes every gate and is invisible; the kit's K7 and the
 edge test are the guard.
+
+**As built:** `add` takes `decision` (`logic` table, literal or none; a table starts with one
+output column named after the decision's variable and no rule), `inputData` and
+`knowledgeSource` (`sourceType`), each with `near`; a new element's variable is the lowerCamel of
+its name. `connect` infers the requirement from its ends as dmn-js-drd 18.1.0's DrdRules do:
+information into a decision, authority into or out of a knowledge source, and knowledge from a
+business knowledge model, which this version neither adds nor removes. Ends no requirement joins,
+a requirement of an element on itself and a second one between the same ends are `usage`; one that
+closes a cycle is the analysis's `requirement-cycle` (`rule`). `disconnect source* target*
+ifExists` is new, not in the grammar of 4.5: taking one requirement away needs a verb, and a
+requirement has no id the outline shows. A disconnect of a requirement a decision's cells still
+read saves with a warning, and the change loop's behaviour step weighs it as it weighs a table
+edit. `remove` of a decision, an input data or a knowledge source takes its requirements, those
+on it, its associations, its shape and its edges; one a decision's cells still read is
+`still-read`, naming the element and its readers (the cells go first, in the same batch). A
+business knowledge model and a decision service are `usage`. `set` also takes a DRD element's
+`typeRef` and a knowledge source's `sourceType`. A requirement's id
+(`<kind>Requirement_<from>_<to>`) and a shape's or an edge's appear in no result: a line names a
+requirement by its ends (`zone -> postage`); the gate's `ids` carry the requirement ids for its
+safety net, host data the model never sees.
+
+The drawing (`dmn/place.ts`, `dmn/diagram.ts`): a new element goes into the row of its kind below
+its first reader, or below the element `near` names (above it when the new element requires it);
+an element nothing reads goes above the first element it requires, else into the top row. The
+search goes sideways, right and left in turn, in steps of width + 60, at most 50 slots, else
+`no-room`, which names the element and its anchor and says to name another in `near`
+or to make room with `tidy` or `redraw` first. Every requirement gets its DMNEdge with dmn-js's
+route (LayoutConnectionBehavior and DrdLayouter: the information requirements into a decision
+grouped by the side their source lies on, sorted along it, each ending at an equal share of that
+side with a bend 20 before it; the others straight, cut at both boxes), and the requirements into
+a decision a batch joins or parts are routed again (`format`: "re-routed requirement a -> b"). A
+file without DMNDI gets no diagram from an edit, with the note that `layout_model` `repair` draws
+one. `tidy` walks the overlaps apart, moving a box right of what it overlaps, and routes again
+what moved; `redraw` lays out rows by requirement depth (a cycle broken at its smallest id), each
+element centred over what it requires; `repair` draws what has no shape below its first reader and
+every requirement without an edge, moves nothing that has a place, and draws the whole diagram
+where the file has none. The layout modes refuse a file with a decision service (`usage`), which
+this version does not draw.
+
+K13 (`dmn-drd.test.ts`, 7,332 literal decisions each reading an input data of its own, drawn in
+rows of 100, 7.9 MB) first measured 32 to 46 s per gated DRD op near the cap, over the table's
+40 s bound: the decision view looked at every requirement for each decision, and the analysis at
+every variable for each decision (the wiring) and at every decision for each variable (the
+profiles). Both are fixed in their packages (`packages/notations/derive.ts`,
+`packages/decisions/analyze.ts` and `model.ts`: one pass each, the variables once per analysis),
+the outcomes compared with the old code on 400 random decision graphs; a K13 test holds the view
+and the analysis of 7,000 decisions under 4 s (1.7 s and 4.5 s before, 0.06 s and 1.2 s after).
+Now, at a load of 14 on the 12-core VM: an input data added and connected 18.9 s, a decision
+added `near` another 18.1 s, a disconnect 16.9 s, a decision removed 15.3 s, a `no-room` and a
+`still-read` refusal 2.7 and 2.5 s, `redraw` 12.3 s, `tidy` and `repair` (nothing to change)
+2.1 and 2.3 s. The engine's own part of a DRD op is about a third (the reads, the write, the
+analysis before and after); the rest is the gate's validator and model graphs on both texts.
+`engine-stall.test.ts` gains a `redraw` of such a diagram (G9): 21 s through designIQ local's
+change worker, the longest ping 1.0 s (the decision table's edit beside it: 0.9 s), within the
+2 s bound; the server still reads the outline ids of both texts on its own thread.
 
 ### PR 12: phase 2 closes
 
