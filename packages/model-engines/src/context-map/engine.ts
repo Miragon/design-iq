@@ -5,8 +5,8 @@
  * promise only wraps it): the ops are checked against their closed schemas
  * before the text is read, then applied in order (apply.ts), placed (place.ts)
  * and held to the schema model's rules (rules.ts); the text it answers is the
- * serializer's canonical form, and a file that was not in it is normalized with
- * a note. Layout: `tidy` and `redraw`; no `repair`, a relationship stores no
+ * serializer's canonical form, read back before it is answered (read.ts), and a
+ * file that was not in it is normalized with a note. Layout: `tidy` and `redraw`; no `repair`, a relationship stores no
  * geometry to repair.
  */
 import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "../core/contract.ts";
@@ -16,7 +16,7 @@ import { parseOps } from "../kit/ops.ts";
 import { MapBatch } from "./apply.ts";
 import { CATALOG, FORMATS, HINTS, SPECS } from "./ops.ts";
 import { redraw, rounded, tidy } from "./place.ts";
-import { readMap, writeMap } from "./read.ts";
+import { readMap, writeChanged, writeMap } from "./read.ts";
 import { rulesOf } from "./rules.ts";
 
 const LABEL = "Context Map";
@@ -50,7 +50,7 @@ function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: b
   }
   const r = batch.out;
   r.format.push(...rounded(doc));
-  const out = writeMap(doc);
+  const out = writeChanged(doc);
   return {
     text: out,
     unchanged: out === text,
@@ -67,17 +67,17 @@ function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: b
   };
 }
 
-function layout(text: string, mode: ModelLayoutMode): EngineOutput {
+function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): EngineOutput {
   const doc = readMap(text);
   const canonical = isCanonical(text, writeMap(doc));
   let format: string[];
-  if (mode === "tidy") format = tidy(doc);
+  if (mode === "tidy") format = tidy(doc, ctx.words);
   else if (mode === "redraw") format = redraw(doc);
   else {
     throw new EngineRefusal("usage", `the Context Map has no layout mode ${mode}; its modes: tidy, redraw`, "usage");
   }
   format.push(...rounded(doc));
-  const out = writeMap(doc);
+  const out = writeChanged(doc);
   return {
     text: out,
     unchanged: out === text,
@@ -97,5 +97,5 @@ export const contextMapEngine: ModelEngine = {
   catalog: CATALOG,
   layoutModes: ["tidy", "redraw"],
   apply: async (text, ops, ctx) => run(text, ops, ctx, true),
-  layout: async (text, mode) => layout(text, mode),
+  layout: async (text, mode, ctx) => layout(text, mode, ctx),
 };

@@ -5,8 +5,9 @@
  * centre line; one without goes right of its upstream (or its partner), the way
  * the modeler's autoPlace appends, else into the next free cell of the grid a CML
  * import lays out (3 columns, 320 by 220). A taken slot sweeps on by 30 (up for
- * `above`, down otherwise); a hint that finds no room in SWEEP_TRIES slots is
- * `no-room`. Nothing else moves: relationships store no geometry.
+ * `above`, down otherwise); a hint that finds no room in SWEEP_TRIES slots, or
+ * none inside the schema model's bounds, is `no-room`. Nothing else moves:
+ * relationships store no geometry.
  *
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
  * right, in reading order; `redraw` lays the map out anew in layers by upstream
@@ -15,10 +16,25 @@
  * number of the file; so is one whose
  * position or size the write rounds (the format keeps two decimals).
  */
-import { type BoundedContext, type CmDocument, isSymmetricPattern } from "@miragon/context-maps-schema-model";
+import {
+  type BoundedContext,
+  type CmDocument,
+  isSymmetricPattern,
+  MAX_COORDINATE,
+} from "@miragon/context-maps-schema-model";
 
-import { EngineRefusal } from "../core/contract.ts";
-import { beside, blocker, type Rect, RectIndex, type Side, SIDE_WORDS, sweep } from "../kit/geometry.ts";
+import { EngineRefusal, type ToolWords } from "../core/contract.ts";
+import {
+  beside,
+  blocker,
+  type Rect,
+  RectIndex,
+  type Side,
+  SIDE_WORDS,
+  type Size,
+  sweep,
+  within,
+} from "../kit/geometry.ts";
 import { cut, opAt, whole } from "../kit/report.ts";
 import type { Hint } from "./ops.ts";
 
@@ -36,6 +52,8 @@ const GRID = { columns: 3, width: 320, height: 220, x: 60, y: 80 } as const;
 const GRID_TRIES = 300;
 /** the order `near` tries the sides in */
 const NEAR: readonly Side[] = ["rightOf", "below", "leftOf", "above"];
+/** the schema model's bound for a coordinate: no context of the engine's reaches past it, its far edges included */
+const BOUND = MAX_COORDINATE;
 
 /** a request of the placement pass: a new context to place, or one to move */
 export interface PlaceRequest {
@@ -50,6 +68,20 @@ export interface PlaceRequest {
 const rectOf = (c: BoundedContext): Rect => ({ x: c.position.x, y: c.position.y, ...c.size });
 
 const step = (side: Side): { dx: number; dy: number } => ({ dx: 0, dy: side === "above" ? -STEP : STEP });
+
+/** a slot next to `anchor` on `side`, swept until free, inside the bounds */
+const slot = (anchor: Rect, size: Size, side: Side, others: readonly Rect[]) =>
+  sweep(beside(anchor, size, side, GAP), others, step(side), MARGIN, BOUND);
+
+/** no free place on the whole map inside its bounds for a context of a request */
+const noRoomOnMap = (c: BoundedContext, request: PlaceRequest | undefined): EngineRefusal =>
+  new EngineRefusal(
+    "no-room",
+    `${request ? `${opAt(request.op, request.verb)}: ` : ""}no room for ${cut(c.id)} inside the map's bounds; ` +
+      "remove or move a context first",
+    "model",
+    { ...(request ? { op: request.op } : {}), ids: [cut(c.id)] },
+  );
 
 /**
  * The placement pass: every request in op order, a new context's anchor placed
@@ -72,7 +104,7 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
   };
 
   /** a new context's default place: right of its upstream or partner, else the grid; a hint of the other wins */
-  const placeDefault = (c: BoundedContext): void => {
+  const placeDefault = (c: BoundedContext, request: PlaceRequest | undefined): void => {
     for (const anchor of defaultAnchors(doc, c.id)) {
       const a = byId.get(anchor);
       if (a === undefined) continue;
@@ -81,7 +113,7 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
         if (inProgress.has(anchor) || pending.get(anchor)?.hint?.anchor === c.id) continue;
         place(anchor);
       }
-      const found = sweep(beside(rectOf(a), c.size, "rightOf", GAP), obstacles(c.id), step("rightOf"), MARGIN);
+      const found = slot(rectOf(a), c.size, "rightOf", obstacles(c.id));
       if (found) {
         put(c, found.rect);
         format.push(
@@ -90,7 +122,9 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
         return;
       }
     }
-    put(c, gridCell(obstacles(c.id), c.size));
+    const cell = gridCell(obstacles(c.id), c.size);
+    if (cell === undefined) throw noRoomOnMap(c, request);
+    put(c, cell);
     format.push(`placed ${cut(c.id)} in the next free cell of the map's grid`);
   };
 
@@ -100,13 +134,15 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
     const a = byId.get(anchor);
     if (a === undefined) {
       // a later op removed the anchor: a new context goes where it would without a hint, a moved one stays
-      if (request.verb === "add") placeDefault(c);
+      if (request.verb === "add") placeDefault(c, request);
       return;
     }
     if (unplaced.has(anchor) && !inProgress.has(anchor)) place(anchor);
     if (unplaced.has(anchor)) {
       // the anchor waits on this context: it has no place yet to be next to
-      put(c, gridCell(obstacles(c.id), c.size));
+      const cell = gridCell(obstacles(c.id), c.size);
+      if (cell === undefined) throw noRoomOnMap(c, request);
+      put(c, cell);
       format.push(`placed ${cut(c.id)} in the next free cell of the map's grid; ${cut(anchor)} had no place yet`);
       return;
     }
@@ -116,9 +152,9 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
       kind === "near"
         ? (NEAR.find((s) => blocker(beside(rectOf(a), c.size, s, GAP), others, MARGIN) === undefined) ?? "rightOf")
         : kind;
-    const found = sweep(beside(rectOf(a), c.size, side, GAP), others, step(side), MARGIN);
+    const found = slot(rectOf(a), c.size, side, others);
     if (found === undefined) {
-      const other = NEAR.find((s) => s !== side && sweep(beside(rectOf(a), c.size, s, GAP), others, step(s), MARGIN));
+      const other = NEAR.find((s) => s !== side && slot(rectOf(a), c.size, s, others));
       // the op to send instead names the anchor and the moved context: only ids a line shows whole
       const sendable = whole(anchor) && (request.verb === "add" || whole(c.id));
       const send = other && sendable ? { ...request.skeleton, [other]: anchor } : undefined;
@@ -144,7 +180,7 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
     inProgress.add(id);
     try {
       if (request?.hint) placeHinted(request, c);
-      else placeDefault(c);
+      else placeDefault(c, request);
     } finally {
       inProgress.delete(id);
     }
@@ -176,25 +212,30 @@ function defaultAnchors(doc: CmDocument, id: string): string[] {
   return [...new Set([...upstreams, ...partners])];
 }
 
-/** the first grid cell free for `size`, or a place below everything */
-function gridCell(others: readonly Rect[], size: { width: number; height: number }): Rect {
+/** the first grid cell free for `size`, or a place below everything; undefined when that lies past the bounds */
+function gridCell(others: readonly Rect[], size: { width: number; height: number }): Rect | undefined {
   for (let i = 0; i < GRID_TRIES; i++) {
     const rect = {
       x: GRID.x + (i % GRID.columns) * GRID.width,
       y: GRID.y + Math.floor(i / GRID.columns) * GRID.height,
       ...size,
     };
-    if (blocker(rect, others, MARGIN) === undefined) return rect;
+    if (within(rect, BOUND) && blocker(rect, others, MARGIN) === undefined) return rect;
   }
   const bottom = others.reduce<number>((max, r) => Math.max(max, r.y + r.height), GRID.y);
-  return { x: GRID.x, y: Math.round(bottom + GRID.height - size.height), ...size };
+  const below = { x: GRID.x, y: Math.round(bottom + GRID.height - size.height), ...size };
+  return within(below, BOUND) ? below : undefined;
 }
 
 const byReadingOrder = (a: BoundedContext, b: BoundedContext): number =>
   a.position.x - b.position.x || a.position.y - b.position.y || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** tidy: in reading order, a context that overlaps one already kept goes right past it until it overlaps none */
-export function tidy(doc: CmDocument): string[] {
+/**
+ * tidy: in reading order, a context that overlaps one already kept goes right
+ * past it until it overlaps none; one that would go past the map's bounds is
+ * `no-room`, and the caller moves it with an op first (`words`: the host's tools)
+ */
+export function tidy(doc: CmDocument, words: ToolWords): string[] {
   const kept = new RectIndex<BoundedContext>();
   const format: string[] = [];
   for (const c of [...doc.contexts].sort(byReadingOrder)) {
@@ -204,6 +245,15 @@ export function tidy(doc: CmDocument): string[] {
       if (hit === undefined) break;
       first ??= hit.id;
       c.position = { x: Math.round(hit.position.x + hit.size.width + GAP), y: c.position.y };
+      if (!within(rectOf(c), BOUND)) {
+        throw new EngineRefusal(
+          "no-room",
+          `tidy: no room right of ${cut(hit.id)} for ${cut(c.id)} inside the map's bounds; move ${cut(c.id)} ` +
+            `with ${words.edit} (below or above a neighbour), then tidy again`,
+          "model",
+          { ids: [cut(c.id), cut(hit.id)] },
+        );
+      }
     }
     if (first !== undefined) format.push(`moved ${cut(c.id)} right, off its overlap with ${cut(first)}`);
     kept.add(rectOf(c), c);
@@ -211,15 +261,21 @@ export function tidy(doc: CmDocument): string[] {
   return format;
 }
 
-/** the horizontal gap between two layers of a redraw, and the vertical one between two contexts of a layer */
+/**
+ * the horizontal gap between two layers of a redraw, the vertical one between two
+ * contexts of a layer, and the horizontal one between two columns of a layer
+ * that is taller than the map's bounds
+ */
 const LAYER_GAP = 120;
 const ROW_GAP = 60;
+const COLUMN_GAP = 60;
 
 /**
  * redraw: partners (partnership, shared kernel) form one group; separate ways
- * ties none; groups take layers by the depth of
- * their upstreams (a cycle broken at its smallest id), left to right; in a layer,
- * groups by the rows of their upstreams, then by id, one above the other.
+ * ties none; groups take layers by the depth of their upstreams (a cycle broken
+ * at its smallest id), left to right; in a layer, groups by the rows of their
+ * upstreams, then by id, one above the other, in further columns where a layer
+ * would reach past the map's bounds. A map wider than the bounds is `no-room`.
  */
 export function redraw(doc: CmDocument): string[] {
   const ids = doc.contexts.map((c) => c.id).sort();
@@ -302,6 +358,19 @@ export function redraw(doc: CmDocument): string[] {
       row.set(k, i);
       for (const id of groups.get(k)!) {
         const c = byId.get(id)!;
+        if (y > GRID.y && y + c.size.height > BOUND) {
+          // the column is full: the layer goes on in a column to its right
+          x = Math.round(x + width + COLUMN_GAP);
+          y = GRID.y;
+          width = 0;
+        }
+        if (!within({ x, y, ...c.size }, BOUND)) {
+          throw new EngineRefusal(
+            "no-room",
+            "redraw: the map does not fit inside its bounds in layers; tidy keeps the drawing instead",
+            "model",
+          );
+        }
         const moved = c.position.x !== x || c.position.y !== y;
         c.position = { x, y };
         if (moved) format.push(`redrew ${cut(id)} in layer ${l + 1}`);

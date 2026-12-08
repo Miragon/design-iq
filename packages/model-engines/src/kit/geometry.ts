@@ -1,9 +1,10 @@
 /**
  * Placement without numbers from the caller (docs/local-designiq-phase-2.md,
  * 3.5): a candidate slot next to a neighbour, then a sweep along one axis until
- * the slot is free, at most SWEEP_TRIES slots. Coordinates are integers; boxes
- * that only share an edge do not overlap. Obstacles are visited in the order
- * given, which the engines keep by id, so a placement is deterministic. Pure.
+ * the slot is free and inside the notation's bounds, at most SWEEP_TRIES slots.
+ * Coordinates are integers; boxes that only share an edge do not overlap.
+ * Obstacles are visited in the order given, which the engines keep by id, so a
+ * placement is deterministic. Pure.
  */
 
 export interface Size {
@@ -29,6 +30,11 @@ export const SIDE_WORDS: Readonly<Record<Side, string>> = {
 
 /** the slots a sweep tries at most, the first one included */
 export const SWEEP_TRIES = 50;
+
+/** whether `rect` lies within plus or minus `limit` on both axes, its far edges included */
+export function within(rect: Rect, limit: number): boolean {
+  return rect.x >= -limit && rect.y >= -limit && rect.x + rect.width <= limit && rect.y + rect.height <= limit;
+}
 
 /** whether `a` and `b` overlap, or come closer than `margin` */
 export function overlaps(a: Rect, b: Rect, margin = 0): boolean {
@@ -63,18 +69,20 @@ export function beside(anchor: Rect, size: Size, side: Side, gap: number): Rect 
 }
 
 /**
- * `start`, or the first slot after it, `step` apart, that no obstacle blocks;
- * undefined after SWEEP_TRIES slots. `swept`: whether it had to move.
+ * `start`, or the first slot after it, `step` apart, that no obstacle blocks and
+ * that lies within `limit` (a notation's coordinate bound: a slot past it is
+ * blocked too); undefined after SWEEP_TRIES slots. `swept`: whether it had to move.
  */
 export function sweep(
   start: Rect,
   obstacles: readonly Rect[],
   step: { readonly dx: number; readonly dy: number },
   margin = 0,
+  limit = Number.POSITIVE_INFINITY,
 ): { rect: Rect; swept: boolean } | undefined {
   for (let i = 0; i < SWEEP_TRIES; i++) {
     const rect = { ...start, x: start.x + i * step.dx, y: start.y + i * step.dy };
-    if (blocker(rect, obstacles, margin) === undefined) return { rect, swept: i > 0 };
+    if (within(rect, limit) && blocker(rect, obstacles, margin) === undefined) return { rect, swept: i > 0 };
   }
   return undefined;
 }

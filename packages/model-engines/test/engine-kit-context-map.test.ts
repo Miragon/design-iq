@@ -25,6 +25,7 @@ import { AppError } from "@designiq/http-kit";
 import {
   type BoundedContext,
   type CmDocument,
+  MAX_COORDINATE,
   parseDocumentText,
   type Relationship,
   serializeDocumentText,
@@ -32,6 +33,7 @@ import {
 } from "@miragon/context-maps-schema-model";
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
+import { writeChanged } from "../src/context-map/read.ts";
 import { ruleOutcome } from "../src/context-map/rules.ts";
 import { type Applied, EngineRefusal, type GateTask } from "../src/index.ts";
 import { type Box, gate, KIT, KIT_MAX_DOC_BYTES, type KitFixture, type KitSubject, type Ops } from "./engine-kit.ts";
@@ -145,6 +147,13 @@ const OVERLAPPING = map(
   [{ id: "rel_a_b", from: "ctx_a", to: "ctx_b", pattern: "upstream-downstream" }],
 );
 
+/** contexts at the schema model's bound, two of them overlapping: tidy has no room to push, redraw draws anew */
+const AT_THE_BOUND = map([
+  ctx("ctx_edge", "Edge", 999_700, 999_800),
+  ctx("ctx_over", "Over", 999_750, 999_850),
+  ctx("ctx_low", "Low", -1_000_000, -1_000_000),
+]);
+
 const FIXTURES: KitFixture[] = [
   { name: "conference", text: CONFERENCE, canonical: false },
   { name: "conference-planner", text: read(`${WEB}conference-planner.cm`), canonical: true },
@@ -159,6 +168,7 @@ const FIXTURES: KitFixture[] = [
   { name: "order-fulfilment.loose", text: read(`${WEB}order-fulfilment.loose.cm`), canonical: false },
   { name: "outline-leak", text: OUTLINE_LEAK, canonical: false, foreign: true },
   { name: "overlapping", text: OVERLAPPING, canonical: true },
+  { name: "at the bound", text: AT_THE_BOUND, canonical: true },
 ];
 
 const UNREADABLE = canary();
@@ -705,6 +715,64 @@ test("layout: tidy separates overlaps and names what moved, redraw layers by ups
   assert.ok(layers.get("ctx_catalog")! < layers.get("ctx_ordering")!, "an upstream left of its downstream");
   assert.ok(layers.get("ctx_ordering")! < layers.get("ctx_payment")!, "customer-supplier: the supplier left");
   assert.deepEqual(contextMapEngine.layoutModes, ["tidy", "redraw"], "no repair: relationships store no geometry");
+});
+
+test("the map's bounds: no placement, tidy or redraw puts a context past them, whatever lint says", async () => {
+  const within = (c: BoundedContext): boolean =>
+    c.position.x >= -MAX_COORDINATE &&
+    c.position.y >= -MAX_COORDINATE &&
+    c.position.x + c.size.width <= MAX_COORDINATE &&
+    c.position.y + c.size.height <= MAX_COORDINATE;
+  const edge = map([ctx("ctx_edge", "Edge", 999_700, 0), ctx("ctx_a", "A", 0, 0)]);
+  for (const lint of ["block", "warn"] as const) {
+    for (const ops of [
+      [{ op: "add", kind: "core", name: "Next", rightOf: "ctx_edge" }],
+      [{ op: "move", ids: ["ctx_a"], rightOf: "ctx_edge" }],
+    ]) {
+      const e = await refusal(edge, ops, lint);
+      assert.equal(e.code, "context-map-edit/no-room", `${ops[0]!.op}, lint ${lint}: no room right of the edge`);
+      assert.match(
+        e.message,
+        /: no room right of ctx_edge; send instead /,
+        `${ops[0]!.op}, lint ${lint}: another side`,
+      );
+    }
+  }
+  const left = await apply(edge, [{ op: "add", kind: "core", name: "Next", leftOf: "ctx_edge" }]);
+  assert.ok(parsed(left.text).contexts.every(within), "the side the refusal offers has room inside the bounds");
+
+  const stacked = map(
+    Array.from({ length: 30 }, (_, i) => ctx(`ctx_${String(i).padStart(2, "0")}`, `C${i}`, 995_000, 0)),
+  );
+  for (const lint of ["block", "warn"] as const) {
+    try {
+      await gate(SUBJECT, stacked, { kind: "layout", mode: "tidy" }, lint);
+      assert.fail(`tidy, lint ${lint}: refused`);
+    } catch (e) {
+      assert.ok(e instanceof AppError, `tidy, lint ${lint}: the house AppError`);
+      assert.equal(e.code, "context-map-edit/no-room", `tidy, lint ${lint}: no room to push past the bound`);
+    }
+  }
+
+  const column = map(
+    Array.from({ length: 6000 }, (_, i) =>
+      ctx(`ctx_${String(i).padStart(5, "0")}`, `C${i}`, (i % 100) * 250, Math.floor(i / 100) * 150),
+    ),
+  );
+  const redrawn = await gate(SUBJECT, column, { kind: "layout", mode: "redraw" }, "warn");
+  assert.deepEqual(redrawn.report.warnings, [], "redraw adds no finding");
+  const doc = parsed(redrawn.text);
+  assert.ok(doc.contexts.every(within), "redraw wraps a layer taller than the bounds into a further column");
+});
+
+test("the engine reads back the text it writes: one the canvas would refuse is an engine bug, never a save", () => {
+  const doc = parsed(SMALL);
+  doc.contexts[0]!.position = { x: 2 * MAX_COORDINATE, y: 0 };
+  assert.throws(
+    () => writeChanged(doc),
+    (e: unknown) => e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal",
+  );
+  assert.equal(writeChanged(parsed(SMALL)), SMALL, "a map the canvas reads is written as the serializer writes it");
 });
 
 // ── the browser round trip's inputs ─────────────────────────────────────────

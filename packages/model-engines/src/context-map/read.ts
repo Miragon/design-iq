@@ -4,7 +4,8 @@
  * parseDocumentText as the canvas opens a file (keys the model does not know stay
  * on the document and its elements) and serializeDocumentText, the canonical
  * text every write is. A text the schema model refuses is `parse`, without the
- * parser's message: it quotes the file (the hard rule of ADR 0010).
+ * parser's message: it quotes the file (the hard rule of ADR 0010); a text the
+ * engine wrote and the schema model refuses is the engine's bug.
  */
 import { type CmDocument, parseDocumentText, serializeDocumentText } from "@miragon/context-maps-schema-model";
 
@@ -25,3 +26,21 @@ export function readMap(text: string): CmDocument {
 
 /** the canonical text of a map */
 export const writeMap = (doc: CmDocument): string => serializeDocumentText(doc);
+
+/**
+ * The canonical text of a map the engine changed, read back as the canvas reads
+ * it: a text the schema model refuses is an engine bug (a position past its
+ * bounds, say), refused `unexpected-change` whatever lint says, never saved for
+ * the canvas and the engine itself to fail on later.
+ */
+export function writeChanged(doc: CmDocument): string {
+  const text = serializeDocumentText(doc);
+  if (!parseDocumentText(text).ok) {
+    throw new EngineRefusal(
+      "unexpected-change",
+      "the engine wrote a Context Map text the modeler would refuse; nothing was written",
+      "internal",
+    );
+  }
+  return text;
+}
