@@ -796,6 +796,32 @@ accept   failing*[case names]
   so the validator's decisions gate and the content repo's CI fail until a person updates the case
   in the decision modeler's Checks panel. Claude never writes an expected value, and the
   instructions say that Claude sends `accept` only after a dry run and the user's yes (E10).
+- **As built (PR 10):** the step is `core/behaviour.ts`, run by the dispatch inside an edit's
+  attempt after the gate (a layout has none), so an edit and its dry run refuse alike and a case
+  a co-editor's change turns red on a re-applied attempt is a conflict. `BehaviourDiff` is
+  `{ lines, cases, newlyFailing }`: `cases` the stored names in the test file's order,
+  `newlyFailing` case numbers, not names (3.1 had names), since a name may repeat
+  (`packages/decisions/tests.ts:636-643`). `accept` takes names and numbers
+  (`failing*[case names or numbers]`), and `EngineOutput.accepted` is `{ op, case }[]` (3.1 had
+  `string[]`), so a refusal names the accept op. The index form: a number counts from 1, the test
+  file's first case; a name is matched trimmed, as the test file's reader trims it, and a name
+  two cases share is `dmn-edit/ambiguous` ("2 stored test cases are named ... (case 5 and 7);
+  name each by its number"). `tests-would-fail` (422) lists the cases and the host's lines and
+  offers the op to send in its message and `details.send`, naming a case by its name when that is
+  unique and its line shows it whole, else by its number. An accept of a case the change does not
+  turn red is `dmn-edit/not-failing`, of a case the decision does not have (or of any case when it
+  keeps none) `dmn-edit/not-found`. A case counts as turned red when it did not fail before and
+  fails after, so a case without an expected value that now gives a variable the decision no
+  longer reads counts too, as the decisions gate would fail it. designIQ local's lines
+  (`apps/local/src/domain/decision-behaviour.ts`): a summary, a line per case that turns red (its
+  first two failures, cut at 120) or green, a count of the cases without an expected value whose
+  result moves, the variables no stored case gives or the decision no longer reads, and a result
+  shape that moves under a stored expected value; a test file that does not read is one fixed
+  line. DMN has no layout mode yet, so `layout_model` on a decision says it has none. The engine
+  runs inline (G9 is the worker PR's): K13's gated attempts on a 7.7 MB table measured 9.3 s for a
+  title, 18.2 s for a rule and a cell, 20.2 s for an input column and 1.8 s for a refused cell on
+  this Linux VM, and the behaviour diff adds two model graphs (0.8 s each there) and the suite's
+  runs.
 - **Ids** are a new scheme in the example file's style (inferred, not its convention): the file
   itself does not follow one rule. `Rule_key_account`'s annotation starts "Key accounts are
   approved up to" (`credit-limit-check.dmn:61-62`), so a slug of its first words would be
