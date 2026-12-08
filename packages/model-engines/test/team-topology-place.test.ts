@@ -218,7 +218,10 @@ type Fresh =
   | { flow: string }
   | { annotation: string; on: string };
 
-/** `text` read, the `fresh` elements added at their default size, then the pass: its lines and the document */
+/**
+ * `text` read, the `fresh` elements added at their default size, then the pass: its lines and the document.
+ * Every placement is held to K8 on the way: an element that was there and moved is named in a format line.
+ */
 function pass(
   text: string,
   fresh: readonly Fresh[],
@@ -242,6 +245,7 @@ function pass(
     }
   }
   const format = placeAll(doc, requests, { fresh: ids });
+  assertNamed("the placement", readTopology(text).doc, doc, format, ids);
   return { format, doc };
 }
 
@@ -432,6 +436,37 @@ test("a new lane goes below the last one, past the platform where a push would p
   ]);
   assert.deepEqual(boxes(doc).get("team_rides"), { x: 220, y: 692, width: 240, height: 96 });
   assert.deepEqual(pairs(doc), pairs(parsed(RIDE_HAILING)), "every pair kept");
+});
+
+test("a push carries a seated pair whole: both teams move alike, and their interaction follows, named", () => {
+  // team_c over team_e, right of the row, int_ce seated between them beyond the new column's reach
+  const stacked = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      { id: "team_c", type: "complicated-subsystem", x: 1000, y: 100, width: 400, height: 150 },
+      { id: "team_e", type: "complicated-subsystem", x: 1000, y: 290, width: 400, height: 150 },
+    ],
+    [{ id: "int_ce", mode: "collaboration", x: 1144, y: 234 }],
+  );
+  assert.deepEqual(pairs(parsed(stacked)), new Map([["int_ce", "team_c|team_e"]]));
+  const { format, doc } = pass(
+    stacked,
+    [{ team: "team_d", type: "stream-aligned" }],
+    [{ kind: "add", id: "team_d", op: 0 }],
+  );
+  assert.deepEqual(format, [
+    "placed team_d as the next column",
+    "pushed team_c right of team_d",
+    "pushed team_e right of team_d",
+    "moved int_ce with team_c and team_e",
+  ]);
+  const at = boxes(doc);
+  assert.deepEqual(at.get("team_d"), { x: 880, y: 200, width: 240, height: 96 });
+  assert.deepEqual(at.get("team_c"), { x: 1160, y: 100, width: 400, height: 150 }, "40 right of the new column");
+  assert.deepEqual(at.get("team_e"), { x: 1160, y: 290, width: 400, height: 150 }, "as far as team_c");
+  assert.deepEqual(at.get("int_ce"), { x: 1304, y: 234, width: 112, height: 72 }, "with both its teams");
+  assert.deepEqual(pairs(doc), new Map([["int_ce", "team_c|team_e"]]), "the pair moved whole");
 });
 
 test("a push moves what lies beyond the new column and names it; it never parts a seated pair", () => {
