@@ -16,7 +16,9 @@
  * The save gate runs the platform validator without the decision gate, so a decision's
  * answer says on the gate's line what validate adds (the decision analysis and the
  * test cases): a warning of the analysis the change added is then no contradiction of
- * "0 warnings" there, and the answer counts what validate reports.
+ * "0 warnings" there, and it is counted once, under the change's warnings. A warning
+ * the engine words itself (a disconnect whose requirement the cells still read) is
+ * the engine's alone: validate does not report it.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -149,7 +151,7 @@ const LEFT_OUT = "the decision analysis and the test cases";
 const GATE_LINE = (errors: string, warnings: string): RegExp =>
   new RegExp(`^save gate \\(without ${LEFT_OUT}, which validate adds\\): ${errors}, ${warnings}$`, "m");
 
-test("a warning of the decision analysis the change adds: the save gate's line names what it leaves out, and the answer counts validate's warnings", async () => {
+test("a warning of the decision analysis the change adds: the save gate's line names what it leaves out, and the answer counts the warning once, as validate does", async () => {
   const { ctx } = repo();
   const dry = await edit(ctx, LAND, { dryRun: true });
   const saved = await edit(ctx, LAND);
