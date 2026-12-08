@@ -1849,6 +1849,8 @@ ADR 0010's phases and the session check.
 | [#528 perf(local): the outline ids of a change are read off the server thread](https://github.com/Miragon/design-iq/pull/528)                          | section 5, G9                |
 | [#529 fix(local): a modeler loads a model near the size cap](https://github.com/Miragon/design-iq/pull/529)                                            | section 5, G9                |
 | [#530 feat(model-engines): DMN requirements diagram](https://github.com/Miragon/design-iq/pull/530)                                                    | PR 11                        |
+| [#533 fix(local): a create through a dangling folder link is refused in words](https://github.com/Miragon/design-iq/pull/533)                          | a review finding             |
+| [#534 fix(local): every free-text field of a graph outline is cut](https://github.com/Miragon/design-iq/pull/534)                                      | a review finding             |
 
 ### Phase 2: the decisions E1 to E23
 

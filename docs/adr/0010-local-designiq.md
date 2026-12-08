@@ -222,6 +222,8 @@ checks N0 to N8 only the user can run against a build, is still the user's to do
 - [#528 perf(local): the outline ids of a change are read off the server thread](https://github.com/Miragon/design-iq/pull/528)
 - [#529 fix(local): a modeler loads a model near the size cap](https://github.com/Miragon/design-iq/pull/529)
 - [#530 feat(model-engines): DMN requirements diagram](https://github.com/Miragon/design-iq/pull/530)
+- [#533 fix(local): a create through a dangling folder link is refused in words](https://github.com/Miragon/design-iq/pull/533)
+- [#534 fix(local): every free-text field of a graph outline is cut](https://github.com/Miragon/design-iq/pull/534)
 - and PR 12 of the plan, which closes the phase: the kit over every fixture, these phases and the
   session check
 
