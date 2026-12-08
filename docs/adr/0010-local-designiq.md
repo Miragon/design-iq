@@ -224,6 +224,8 @@ checks N0 to N8 only the user can run against a build, is still the user's to do
 - [#530 feat(model-engines): DMN requirements diagram](https://github.com/Miragon/design-iq/pull/530)
 - [#533 fix(local): a create through a dangling folder link is refused in words](https://github.com/Miragon/design-iq/pull/533)
 - [#534 fix(local): every free-text field of a graph outline is cut](https://github.com/Miragon/design-iq/pull/534)
+- [#536 fix(model-engines, local): the save gate line agrees with the warnings a change added](https://github.com/Miragon/design-iq/pull/536)
+- [#537 fix(model-engines): a move goes next to its neighbour or is refused in words](https://github.com/Miragon/design-iq/pull/537)
 - and PR 12 of the plan, which closes the phase: the kit over every fixture, these phases and the
   session check
 
