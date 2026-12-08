@@ -180,6 +180,15 @@ function inFormWords(e: unknown, path: string): unknown {
       e.facts,
     );
   }
+  // a folder link on the way that leads nowhere (the gate's leadsNowhere names it); another path/symlink asks nothing
+  if (e.code === "path/symlink" && typeof e.facts?.link === "string") {
+    return new Refusal(
+      e.code,
+      e.message,
+      `${e.facts.link} on the way to ${path} is a link that leads to no folder. Choose another folder or name.`,
+      e.facts,
+    );
+  }
   return e;
 }
 
