@@ -658,6 +658,51 @@ test("columns: an input gets a '-' cell in every rule, an output its fill; both 
   assert.equal(back.text, await canonicalOf(POSTAGE));
 });
 
+test("a move that leaves the rows or the columns in their order changes nothing and says only that", async () => {
+  const d = "of decision credit-limit-check";
+  const cases: [Ops, string][] = [
+    [
+      [{ op: "move", ids: ["Rule_blocked_customer"], at: "first" }],
+      `op 0 (move): rule Rule_blocked_customer ${d} is row 1 of 5 already; nothing moved`,
+    ],
+    [
+      [{ op: "move", ids: ["Rule_blocked_customer"], before: "Rule_too_many_overdue" }],
+      `op 0 (move): rule Rule_blocked_customer ${d} is row 1 of 5 already; nothing moved`,
+    ],
+    [
+      [{ op: "move", ids: ["Rule_too_many_overdue"], after: "Rule_blocked_customer" }],
+      `op 0 (move): rule Rule_too_many_overdue ${d} is row 2 of 5 already; nothing moved`,
+    ],
+    [
+      [{ op: "move", ids: ["Rule_small_order", "Rule_manual_review"], at: "last" }],
+      `op 0 (move): rules Rule_small_order and Rule_manual_review ${d} are rows 4 and 5 of 5 already; nothing moved`,
+    ],
+    [
+      [{ op: "move", ids: ["Input_overdue"], after: "Input_order_value" }],
+      `op 0 (move): input Input_overdue ${d} is column 3 of 3 already; nothing moved`,
+    ],
+  ];
+  for (const [ops, note] of cases) {
+    const out = await applied(CREDIT_CANON, ops);
+    assert.equal(out.unchanged, true, `${JSON.stringify(ops[0])}: nothing changed`);
+    assert.deepEqual(out.report.changed, [], `${JSON.stringify(ops[0])}: no changed line`);
+    assert.deepEqual(out.report.notes, [note], `${JSON.stringify(ops[0])}: a note says so`);
+    // through the loop, dry run or not: the answer says only that nothing changed
+    for (const dryRun of [false, true]) {
+      const { out: looped, io } = await kitEdit(SUBJECT, CREDIT_CANON, ops, { dryRun });
+      assert.ok(looped.ok && looped.unchanged, `${dryRun ? "a dry run" : "an edit"}: nothing would change`);
+      assert.deepEqual(looped.change.changed ?? [], [], `${dryRun ? "a dry run" : "an edit"}: no changed line`);
+      assert.deepEqual(looped.change.notes, [note], `${dryRun ? "a dry run" : "an edit"}: the note`);
+      assert.equal(io.writes, 0, "nothing written");
+    }
+  }
+  // a move of two of which one keeps its row names only the one that moved
+  const one = await applied(CREDIT_CANON, [
+    { op: "move", ids: ["Rule_blocked_customer", "Rule_key_account"], at: "first" },
+  ]);
+  assert.deepEqual(one.report.changed, [`rule Rule_key_account ${d}: row 2 of 5`]);
+});
+
 test("set: a column, a decision, an input data and a rule's annotation; name never touches a variable", async () => {
   const out = await applied(CREDIT_CANON, [
     { op: "set", id: "Input_order_value", set: { label: "Order value", typeRef: "number", allowedValues: ">= 0" } },

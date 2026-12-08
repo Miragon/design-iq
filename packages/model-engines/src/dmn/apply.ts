@@ -6,7 +6,9 @@
  * lines of the ids the DMN outline shows (decisions, input data, knowledge
  * sources, columns, rules), cut as it cuts them, kind words, names and a cell cut
  * at 120 characters; never the id of an entry, an expression, the decision
- * table, a requirement or the diagram.
+ * table, a requirement or the diagram. A move names only the rules or columns
+ * whose place it changed; one that leaves the order as it was changes nothing
+ * and says so in a note.
  *
  * What an op touched is recorded: after the batch, the cell checks (cells.ts)
  * run on what the batch touched, against the same checks of the table as it
@@ -164,6 +166,9 @@ const isTable = (logic: unknown): logic is DecisionTable =>
 const isLiteral = (logic: unknown): logic is FeelElement =>
   (logic as ModdleElement | undefined)?.$type === "dmn:LiteralExpression";
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** how many ids a note names before it counts the rest */
+const FEW = 3;
 
 /** a table's FEEL texts as they are: the cell checks' view of the table before the batch */
 function snapshotOf(table: DecisionTable): DecisionTableElement {
@@ -1069,18 +1074,20 @@ export class DmnBatch {
       const n = this.neighbour(op, place.ref, kind, decision);
       if (moving.has(n.el)) throw this.usage(op, `${cut(n.id)} is moved itself, so nothing goes next to it`, [n.id]);
     }
-    this.touch(op, decision);
     if (kind === "rule") {
       const rules = table.rule ?? [];
       const kept = rules.filter((r) => !moving.has(r));
       const at = this.indexAt(kept, place, (ref) => this.neighbour(op, ref, "rule", decision).el as DecisionRule);
       const moved = entries.map((e) => e.el as DecisionRule);
-      table.rule = [...kept.slice(0, at), ...moved, ...kept.slice(at)];
+      const order = [...kept.slice(0, at), ...moved, ...kept.slice(at)];
+      if (this.inPlace(op, entries, rules, order, decision)) return;
+      this.touch(op, decision);
+      table.rule = order;
       for (const e of entries) {
-        this.changed(
-          `rule ${cut(e.id)} of decision ${d}: row ${table.rule.indexOf(e.el as DecisionRule) + 1} of ${table.rule.length}`,
-          e.id,
-        );
+        const row = order.indexOf(e.el as DecisionRule);
+        // a rule the move leaves in its row is no change of it
+        if (row === rules.indexOf(e.el as DecisionRule)) continue;
+        this.changed(`rule ${cut(e.id)} of decision ${d}: row ${row + 1} of ${order.length}`, e.id);
       }
       return;
     }
@@ -1096,6 +1103,8 @@ export class DmnBatch {
     const movedIdx = entries.map((e) => columns.indexOf(e.el as InputClause & OutputClause));
     const permutation = [...keptIdx.slice(0, at), ...movedIdx, ...keptIdx.slice(at)];
     const permute = <T>(list: T[]): T[] => permutation.map((n) => list[n]!);
+    if (this.inPlace(op, entries, columns, permute(columns), decision)) return;
+    this.touch(op, decision);
     if (kind === "input") {
       table.input = permute(table.input ?? []);
       for (const rule of table.rule ?? []) rule.inputEntry = permute(rule.inputEntry ?? []);
@@ -1105,8 +1114,41 @@ export class DmnBatch {
     }
     const after: readonly ModdleElement[] = (kind === "input" ? table.input : table.output) ?? [];
     for (const e of entries) {
-      this.changed(`${kind} ${cut(e.id)} of decision ${d}: column ${after.indexOf(e.el) + 1} of ${after.length}`, e.id);
+      const column = after.indexOf(e.el);
+      // a column the move leaves where it is is no change of it
+      if (column === columns.indexOf(e.el as InputClause & OutputClause)) continue;
+      this.changed(`${kind} ${cut(e.id)} of decision ${d}: column ${column + 1} of ${after.length}`, e.id);
     }
+  }
+
+  /**
+   * Whether a move leaves `list` in its order (`order` is the order it would
+   * give): then nothing changes, and a note, not a changed line, says where the
+   * moved rules or columns stand already
+   */
+  private inPlace(
+    op: ParsedOp,
+    entries: readonly Entry[],
+    list: readonly ModdleElement[],
+    order: readonly ModdleElement[],
+    decision: DecisionElement,
+  ): boolean {
+    if (order.some((el, n) => el !== list[n])) return false;
+    const kind = entries[0]!.kind;
+    const several = entries.length > 1;
+    const what = `${kind}${several ? "s" : ""} ${idList(
+      entries.map((e) => e.id),
+      FEW,
+      "and",
+    )} of decision ${cut(decision.id ?? "")}`;
+    // where they stand, by number, for as many as the line names
+    const where =
+      entries.length > FEW
+        ? "stand where the move puts them"
+        : `${several ? "are" : "is"} ${kind === "rule" ? "row" : "column"}${several ? "s" : ""} ` +
+          `${joinWords(entries.map((e) => String(list.indexOf(e.el) + 1)))} of ${list.length}`;
+    this.out.notes.push(`${opAt(op.index, op.verb)}: ${what} ${where} already; nothing moved`);
+    return true;
   }
 
   /** every rule of the table has a cell per column of `kind`, or the refusal that names the first that has not */

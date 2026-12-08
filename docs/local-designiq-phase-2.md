@@ -451,7 +451,10 @@ the first next to the neighbour, each next one next to the one before ("moved ct
 still sweeps and its line says so ("further along where it was free"), and so does a Board `out`,
 whose place right of the group is the engine's, not a neighbour's. A Value Chain `move` re-splices
 its step and sweeps its box down where a slot is taken ("further down where it was free"); a step
-it splices in where it stands is "put" there, not "moved".
+it splices in where it stands is "put" there, not "moved". A DMN `move` of rules or columns says
+the same of its `changed` lines: one that leaves them in their order changes nothing and a note
+says so ("op 0 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already;
+nothing moved"), and a moved rule or column that keeps its place has no line.
 
 | Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

@@ -984,6 +984,37 @@ test("edit_model on a Team Topology: a move says only what it did (N4.3 after N4
   assert.equal(disk(path), saved, "no move wrote anything");
 });
 
+test("edit_model on a DMN decision: a move that leaves the rows in their order says only that nothing moved", async () => {
+  const path = "processes/idle-move.dmn";
+  writeFileSync(join(content, path), disk(DMN));
+  const move = [{ op: "move", ids: ["Rule_small_order"], at: "last" }];
+  // the first move writes the decision in its canonical form, Small Order last
+  const first = await plugin.call("edit_model", { path, ops: move });
+  assert.equal(first.structured?.written, true, "the first move: saved");
+  const saved = disk(path);
+  const version = baseVersionOf(saved);
+  for (const dryRun of [false, true]) {
+    const run = dryRun ? "a dry run" : "an edit";
+    const again = await plugin.call("edit_model", { path, ops: move, dryRun });
+    assert.equal(again.isError, false, `${run}: answered`);
+    const all = again.text.split("\n");
+    assert.match(all.at(-1) ?? "", /^Folder: /, "the answer ends with its folder");
+    assert.deepEqual(
+      all.slice(0, -1),
+      [
+        dryRun
+          ? `Dry run on ${path} (DMN): dry run, nothing would change, baseVersion ${version}.`
+          : `Edited ${path} (DMN): nothing changed, nothing saved, baseVersion ${version}.`,
+        "notes:",
+        "- op 0 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already; nothing moved",
+      ],
+      `${run}: nothing changed, and no changed line beside it`,
+    );
+    assert.deepEqual((again.structured as { changed: string[] }).changed, [], `${run}: no changed line as data`);
+  }
+  assert.equal(disk(path), saved, "the second move wrote nothing");
+});
+
 test("edit_model on a Value Chain through the shipped engine: N3's step and org unit, a splice, refusals, every layout", async () => {
   const path = "processes/round-trip.vc.json";
   const data = JSON.parse(fixture("packages/notations/test/fixtures/porter.vc.json")) as Record<string, unknown>;
