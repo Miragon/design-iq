@@ -26,6 +26,10 @@
  * The findings' messages are the validator's, as BPMN's engine reports them; a
  * host that must not show a model file's text (designIQ local) gives each its
  * sanitizer's fixed message by rule, as it does for BPMN.
+ *
+ * A runner that offers `gated` (WorkerRunner of ./node) runs all of this where
+ * the engine runs, as this same function there with an InlineRunner: the steps
+ * keep their order and a refusal comes back as the same AppError (core/runner.ts).
  */
 import type { RefContext } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
@@ -159,6 +163,11 @@ function json(text: string): unknown {
 
 /** one attempt of a registered engine on `text`, gated (see the header) */
 export async function gatedApply(text: string, request: GateRequest): Promise<Applied> {
+  const { engine: _engine, runner, owner, ...gate } = request;
+  if (runner.gated) {
+    // the whole attempt where the runner runs the engine; what crosses is plain data
+    return runner.gated({ ...gate, text }, owner);
+  }
   const { notation, path } = request;
   const input = lf(text);
   const ctx: EngineContext = { path, ...(request.refs ? { refs: request.refs } : {}), words: request.words };

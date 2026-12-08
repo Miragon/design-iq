@@ -13,7 +13,8 @@
  * normalizes a text that is not in its canonical form with a note. Its tidy pushes
  * overlapping contexts apart; its repair leaves the map as it is (relationships
  * store no geometry). Not registered: kit-collected.test.ts holds only the
- * registered engines to a kit file.
+ * registered engines to a kit file, and K16, which runs the registered engines in
+ * the worker, skips the toy.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -472,8 +473,15 @@ function subject(engine: ModelEngine): KitSubject {
 
 const SUBJECT = subject(toy());
 
+/** K16 holds a registered engine in the worker to its inline run: the worker loads the shipped engines, not a toy */
+const WORKER_ONLY = new Set(["K16"]);
+
 for (const [name, check] of Object.entries(KIT)) {
-  test(`${name} holds for the toy engine`, () => check(SUBJECT));
+  test(
+    `${name} holds for the toy engine`,
+    { skip: WORKER_ONLY.has(name) ? "the worker runs the shipped engines (./engines ENGINES), not the toy" : false },
+    () => check(SUBJECT),
+  );
 }
 
 test("K9 runs a canaried text's own batches: a leak only they provoke fails it", async () => {
