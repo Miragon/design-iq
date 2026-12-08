@@ -33,7 +33,7 @@ import {
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
 
-import { type Applied, type GateTask } from "../src/index.ts";
+import { type Applied, droppedFields, type GateTask } from "../src/index.ts";
 import { cut } from "../src/kit/report.ts";
 import { BOUND, endsOf, rectOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
@@ -910,6 +910,29 @@ test("the outline-leak document: a write drops the field inside a position, said
   assertClean("the outline-leak document", JSON.stringify(out.report), LEAK);
   assert.ok(out.text.includes(LEAK[0]!), "a foreign field of the document survives");
   assert.ok(out.text.includes(LEAK[3]!), "a foreign field of a team survives");
+});
+
+test("a remove that empties a list drops no field: the serializer leaves out an empty list of annotations", async () => {
+  const out = await apply(SAMPLE, [{ op: "remove", ids: ["ann_fraud_handover"] }]);
+  assert.deepEqual(out.report.removed, [
+    'annotation ann_fraud_handover "Collaboration until the fraud rules are stable (Q3), then X-as-a-Service"',
+  ]);
+  assert.ok(!out.text.includes('"annotations"'), "the canonical text has no empty list of annotations");
+  assert.deepEqual(out.report.notes, [], "no note says a field was lost");
+  // a list the operations emptied, or one that was empty, is no dropped field; a list of other items still is
+  const before = { title: "T", annotations: [{ id: "ann_a" }, { id: "ann_b" }], kept: [], other: [{ id: "x" }] };
+  assert.deepEqual(
+    [...droppedFields(before, { title: "T" }, new Set(), new Set(["ann_a", "ann_b"]))],
+    [["in the document", 1]],
+  );
+  assert.deepEqual(
+    [...droppedFields(before, { title: "T", other: [{ id: "x" }] }, new Set(), new Set(["ann_a"]))],
+    [["in the document", 1]],
+  );
+  assert.deepEqual(
+    [...droppedFields(before, { title: "T", other: [{ id: "x" }] }, new Set(), new Set(["ann_a", "ann_b"]))],
+    [],
+  );
 });
 
 test("an id the outline cuts shows only as the outline shows it: in every line, refusal, alias and derived id", async () => {

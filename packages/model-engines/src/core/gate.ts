@@ -233,7 +233,8 @@ export async function gatedApply(text: string, request: GateRequest): Promise<Ap
   // key), so a board's write needs no note
   const notes: string[] = [];
   if (descriptor?.mediaKind === "json" && descriptor.docShape === "text") {
-    const note = droppedFieldsNote(droppedFields(json(input), json(out.text), declared), descriptor.label);
+    const removed = new Set(out.ids.removed);
+    const note = droppedFieldsNote(droppedFields(json(input), json(out.text), declared, removed), descriptor.label);
     if (note !== undefined) notes.push(note);
   }
 

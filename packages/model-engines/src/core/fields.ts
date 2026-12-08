@@ -9,10 +9,13 @@
  * foreign key's name is file text (the outline-leak test plants a canary as one).
  *
  * What the operations asked for is not counted: a key at the top level of an
- * element the operations declare (an `unset`), and everything of an element that
- * is gone (the safety net holds a removal to the declared ids). Elements are the
- * objects in arrays that carry a string `id`, matched by it; other array items
- * are matched by index. Pure.
+ * element the operations declare (an `unset`), everything of an element that
+ * is gone (the safety net holds a removal to the declared ids), and a list the
+ * output leaves out that held only elements the operations removed, or nothing
+ * (the Team Topology serializer leaves out an empty list of annotations, so a
+ * remove of the last one leaves out the key). Elements are the objects in arrays
+ * that carry a string `id`, matched by it; other array items are matched by
+ * index. Pure.
  */
 
 /** the geometry keys a note may name as the place of a drop: the format's own words, never a file's */
@@ -27,13 +30,26 @@ const idOf = (v: unknown): string | undefined => (isObject(v) && typeof v.id ===
 
 /**
  * The keys of `before` (a parsed JSON document) that `after` lacks, counted by
- * place. `declared`: the ids the operations name (created, changed, removed).
+ * place. `declared`: the ids the operations name (created, changed, removed);
+ * `removed`: the ids they remove.
  */
-export function droppedFields(before: unknown, after: unknown, declared: ReadonlySet<string>): DroppedFields {
+export function droppedFields(
+  before: unknown,
+  after: unknown,
+  declared: ReadonlySet<string>,
+  removed: ReadonlySet<string> = new Set(),
+): DroppedFields {
   const counts = new Map<string, number>();
   const count = (place: string): void => {
     counts.set(place, (counts.get(place) ?? 0) + 1);
   };
+  /** a list that held only elements the operations removed, or nothing: leaving it out loses nothing */
+  const emptied = (v: unknown): boolean =>
+    Array.isArray(v) &&
+    v.every((item) => {
+      const id = idOf(item);
+      return id !== undefined && removed.has(id);
+    });
 
   /** `element`: inside an element, and whether the operations declare it; `top`: at its top level */
   const walk = (
@@ -60,7 +76,7 @@ export function droppedFields(before: unknown, after: unknown, declared: Readonl
     for (const k of Object.keys(b)) {
       if (Object.hasOwn(a, k)) {
         walk(b[k], a[k], k, element, false);
-      } else if (!(top && element?.declared)) {
+      } else if (!(top && element?.declared) && !emptied(b[k])) {
         count(
           key !== undefined && PLACE_WORDS.has(key) && !top
             ? `inside a ${key}`
