@@ -38,6 +38,8 @@ interface FlowFacts extends VendorFacts {
 
 interface NodeFacts extends VendorFacts {
   readonly id: string;
+  /** the engine's own properties on the node's line (a job type, a script): bpmn-names.ts cuts a long one */
+  readonly props?: Readonly<Record<string, unknown>> | undefined;
   /** the around view's vendor attributes and extension elements (grouped, or one item with its values) */
   readonly impl?:
     | { readonly attrs?: Readonly<Record<string, string>> | undefined; readonly ext?: readonly string[] | undefined }

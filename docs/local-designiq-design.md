@@ -952,7 +952,8 @@ line and the line naming its folder included: a summary first, then "+N more" wi
 shows the rest (`element`, `find`, `rules` with a
 range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
 notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
-but `element`; a BPMN `find` hit included, whose label the engine prints whole. A DMN rule's FEEL
+but `element`; a BPMN `find` hit included, whose label the engine prints whole, and a property
+the BPMN engine shows on a node's line (a Zeebe job type, a script, a form, an assignee). A DMN rule's FEEL
 cells are such text: its row cuts each at 120 characters, and `view: "element"` on the rule shows
 each up to 1000, its cut note naming that bound and no other view (phase 2: an editing engine
 rewrites a cell whole, so Claude sees it whole first). Every other part of a graph outline's line
