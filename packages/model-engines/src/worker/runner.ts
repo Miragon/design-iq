@@ -10,7 +10,8 @@
  * The store's save gate on the write that follows (content-core's contentGate: a
  * board's strict read, validator and canonical encoding, about a second near the
  * cap) was then the longest the host's thread stood still, so `contentGate` runs
- * it there too, for every save of designIQ local's store.
+ * it in a thread too. designIQ local runs that one on a second WorkerRunner, for
+ * every save of its store, so a save never waits behind an attempt.
  *
  * BpmnEngine's lifecycle (bpmn/engine.ts), where it fits a single-user host: the
  * thread starts with the first task, not at import or construction, and every

@@ -151,7 +151,7 @@ the designIQ tools, without seeing file text. Each goal can be checked.
 | G6  | Positions without numbers   | No overlaps after every catalog example and every layout mode (K7). Team Topology interactions keep their pairs (K-TT). `repair` on modeler-made Value Chain and Team Topology fixtures leaves the file byte-identical (K-VC, K-TT). Every element that moved is named in the report (K8).                                                                                                                                                                                                                                                                                                                                                         |
 | G7  | Decision tests stay honest  | No DMN edit, dry run or not, turns a passing stored case red unless the batch names it in `accept`, which Claude sends only after the user's yes on a dry run (E10). Claude never writes an expected value (CLAUDE.md hard rule 5).                                                                                                                                                                                                                                                                                                                                                                                                                |
 | G8  | Tool surface stays lean     | Still 29 tools (`apps/local/test/server.test.ts:222`); 30 if PR 13 lands, 31 more only under E23 (b). `describe_operations` text at most 3,000 characters per non-BPMN notation (K14). The three edit tool descriptions together at most 1,600 characters (today 1,231; budget proposed).                                                                                                                                                                                                                                                                                                                                                          |
-| G9  | Responsive near the cap     | While one attempt runs on a synthetic document near 8,000,000 bytes, designIQ local's stdio server answers within 2 s: the registered engines, their gate and the store's save gate run in a worker thread (`WorkerRunner`, section 5, "Worker fallback"), and `apps/local/test/engine-stall.test.ts` pings the server during `edit_model` and `layout_model` on a board and a value chain near the cap (windows-latest gets 2.5 times the bound, `kitBoundOn`). K13 still times one attempt per engine and prints its figures in every engine PR.                                                                                                 |
+| G9  | Responsive near the cap     | While one attempt runs on a synthetic document near 8,000,000 bytes, designIQ local's stdio server answers a ping within 2 s, and a save waits for no attempt: the engines and their gate run in one worker thread, the store's save gate in another (`WorkerRunner`, section 5). `apps/local/test/engine-stall.test.ts` measures it near the cap (windows-latest: 2.5 times, `kitBoundOn`); a save's own checks are not bounded. K13 still times one attempt per engine and prints its figures in every engine PR.                                                                                                                                |
 
 **Not in this track:**
 
@@ -192,7 +192,7 @@ the designIQ tools, without seeing file text. Each goal can be checked.
 | 5   | Link keys                                                         | role words where the domain has roles (CM `upstream`/`downstream`, TT `provider`/`consumer`, `between` for symmetric), `source`/`target` elsewhere | Direction cannot be guessed wrong; `source`/`target` matches bpmn-cli's `connect source* target*`                                                                                                                                                   | generic's DMN `connect` that infers the requirement kind from the ends                                                     |
 | 6   | Domain rules under `lint`                                         | per-notation: what the schema model files as an error refuses whatever `lint`; its warnings are reported                                           | `lint` means the validator's ERRORs in both hosts, and the canvas never lets anyone create the schema model's errors (CM renderer, verified here, 4.1)                                                                                              | generic's measured rule split (`cm-rules.mjs`)                                                                             |
 | 7   | `layout_model` modes                                              | generic: `tidy`, `redraw` and a new `repair`                                                                                                       | Only `repair` promises to move nothing that has a place (no team, context, step, node, decision or input data); it re-seats TT interactions, re-routes edges, re-picks handles and draws what has no shape. DMN "place" and VC "route" fold into it | per-notation's table of what each mode means per notation                                                                  |
-| 8   | Worker                                                            | generic: inline, behind a `ChangeRunner` seam                                                                                                      | Local is a single-user stdio server; the seam makes the Live Host's worker wiring only                                                                                                                                                              | per-notation's plain-data `EngineContext`                                                                                  |
+| 8   | Worker                                                            | generic: behind a `ChangeRunner` seam; inline at first, in a worker thread since the Worker fallback (section 5)                                   | The seam keeps threads out of the engines; near the cap a gated attempt held local's stdio server for seconds (G9), so local runs them on `WorkerRunner`                                                                                            | per-notation's plain-data `EngineContext`                                                                                  |
 | 9   | Result wire                                                       | generic: `ChangeAnswer` kept, `layout` optional, a new `tests: string[]`                                                                           | One wire for all; the DMN behaviour diff gets its own list `fitLists` can cut                                                                                                                                                                       | per-notation's rule: no template has a numeric geometry slot                                                               |
 | 10  | Team Topology ends                                                | per-notation: `interactionEnds` with seated, corridor, unresolved                                                                                  | It resolves the validator fixture's three loose interactions, which overlap no team                                                                                                                                                                 | generic's `neighbours` line in words; new here: the corridor uses the interaction's own extent (F27)                       |
 | 11  | TT direction warning                                              | per-notation: "x-as-a-service whose upper team is a platform"                                                                                      | The file stores no provider, so only team types can be checked                                                                                                                                                                                      |                                                                                                                            |
@@ -862,10 +862,21 @@ further bundle entry of `apps/local/scripts/build-mcpb.ts` (`server/change-worke
 runner. They live in a folder of their own beside `src/bpmn/`, since the runner serves no BPMN. It
 keeps BpmnEngine's lifecycle where it fits: the thread starts with the first task, every task runs
 on it in turn, a thread that dies fails its task with `model-engine/failed` (in fixed words, never
-the error's message) and the next task starts a new one, `close` ends it with the server; no time
-limit and no share per caller, which the inline run did not have either. designIQ local runs every
-registered engine on it, and its store's save gate; `InlineRunner` stays the dispatch's default and
-the tests', content-core's `contentGate` on the server's thread the store's.
+the error's message) and the next task starts a new one, an answer that cannot cross back (a
+function in it) is refused in fixed words rather than sent as an altered copy, and `close` ends it
+with the server. No time limit and no share per caller, which the inline run did not have either:
+a limit would have to be sized for DMN near the cap on windows-latest, which PR 10 measures first.
+`InlineRunner` stays the dispatch's default and the tests', content-core's `contentGate` on the
+server's thread the store's default.
+
+designIQ local runs two of them on the same worker script: one for every registered engine and
+its gate, one for its store's save gate (`WorkerRunner.contentGate`, the store's `gate`, handed in
+by `src/server.ts`), each started with its first task. A save then waits for other saves' checks
+only, never for an attempt, and an attempt that never ends cannot hold up the saves of every other
+model. The store runs a save's checks before it takes the file's lock and reads the file again
+inside it (`docs/local-designiq-design.md`, "Compare-and-set"): a lock held while the checks wait
+for their worker would hold off every other save of the file and, past the lock's 3 s, refuse it
+as `content/locked`, held by "another designIQ process" that does not exist.
 
 What the worker runs follows a measurement of one gated attempt near the cap, phase by phase, on a
 12-core VM (warm): the board's note and arrow (K13's batch) took 0.5 s in the engine and 1.6 s in
@@ -881,15 +892,19 @@ note and arrow, 2.7 to 2.9 s for its tidy, 2.1 to 2.4 s for four value chain ops
 and 0.25 to 0.28 s on the value chain. On the board that was the store's save gate on the write
 (`contentGate`: the strict read, `checkModel`, the canonical encoding; 1.1 s alone), and with the
 local suite's files beside it (a load average of 15 on the 12 cores) 1.9 s, no room under 2 s. So
-the worker runs that gate too, for every save of local's store (`WorkerRunner.contentGate`, the
-store's `gate`, handed in by `src/server.ts`): content-core's `contentGate` with the path's codec,
+the save gate runs off the server's thread too: content-core's `contentGate` with the path's codec,
 in its order, its refusals as data; the refs are read on the server's thread first, for a notation
 with references only, and their failure is thrown where the gate asks for them. Now the longest is
-0.23 to 0.34 s on the board and 0.1 to 0.14 s on the value chain. The engine kit's K16 holds every
-registered engine in the worker to its inline run, byte for byte, and the save gate on what each
-attempt hands a save. What stays on the server's thread is the read and the outline ids of the text
-before and after (0.15 to 0.2 s each on the board). PR 10 adds a DMN file near the cap to the
-engine-stall test: its engine and every save gate run in the worker by then.
+0.17 to 0.5 s on the board and 0.1 to 0.22 s on the value chain. A modeler's save of the board near
+the cap keeps the server's thread busy 0.6 to 1.2 s of a 2.3 to 4.0 s save, with the gate on that
+thread 1.7 s of 1.9 to 2.0 s. With one queue for both, two saves of a small process behind three
+attempts on the board took 6.2 to 8.1 s (and while the checks ran inside the lock, the second ran
+out its 3 s and was refused as `content/locked`); on a worker of their own 0.12 to 0.14 s, one
+saved and one a conflict. The engine kit's K16 holds every registered engine in the worker to its inline
+run, byte for byte, and the save gate on what each attempt hands a save. What stays on the server's
+thread is the read and the outline ids of the text before and after (0.15 to 0.2 s each on the
+board). PR 10 adds a DMN file near the cap to the engine-stall test: its engine and every save gate
+run in the workers by then.
 
 DMN is measured (PR 9b) and misses G9: one gated attempt on a 7.7 MB table of about 14,000 rules
 took 11.5 to 12.6 s for a rule added and a cell set, 13.2 to 15.2 s for an input column added and
@@ -899,8 +914,8 @@ The engine's part is 5.9 to 6.3 s (dmn-moddle's read and canonical write 1.2 to 
 0.55 s, the read back 0.6 s, the analysis before and after 1.7 to 1.9 s each, the ops and cell
 checks 0.05 s), the gate's about 6 s (the validator on both texts, 2.2 s each, which reads each
 with dmn-moddle again, and the model graphs, 0.6 s each). PR 9b's K13 asserts 40 s and prints
-these figures; it builds no worker, since the engine is registered in tests only. The worker above
-is built before PR 10 registers DMN, so a DMN attempt and its save run there from the start.
+these figures; it builds no worker, since the engine is registered in tests only. The workers above
+are built before PR 10 registers DMN, so a DMN attempt and its save run there from the start.
 
 **Tidy near the cap:** the Context Map and Value Chain tidy run on the kit's walk (`walkApart`),
 which moves an element at most 50 times and keeps a box only for an element still to come that

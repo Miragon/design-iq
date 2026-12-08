@@ -4,9 +4,9 @@
  * EngineContext), so a runner in a worker thread takes the same task as the one
  * here. InlineRunner runs the engine on the caller's thread: the dispatch's
  * default, and what the tests and the engine kit run. The worker runner
- * (WorkerRunner of ./node, worker/runner.ts, next to bpmn/engine.ts) runs the
- * shipped engines in a thread of its own, which designIQ local runs them on; this
- * module imports no worker ('.' starts no thread).
+ * (WorkerRunner of ./node, worker/runner.ts) runs the shipped engines in a thread
+ * of its own, which designIQ local runs them on (and its store's save gate on a
+ * second one); this module imports no worker ('.' starts no thread).
  *
  * A runner that offers `gated` runs the whole attempt where its engine runs: the
  * gate around the engine (core/gate.ts: the strict reader, checkModel before and
