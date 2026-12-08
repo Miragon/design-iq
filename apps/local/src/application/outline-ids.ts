@@ -4,8 +4,9 @@
  * so every use-case that sanitizes findings or an engine's words reads them for
  * the text the findings are of: edit_model and layout_model for the text before
  * the change and every text they hand the save gate, a save for what it wrote or
- * what the gate refused, validate and import_model for the file, the BPMN outline
- * for what it read.
+ * what the gate refused, import_model for the file, validate for a file one of the
+ * findings it shows is of, the BPMN outline for what it read. A save, validate, a
+ * create and an import read them only when there are findings to sanitize.
  *
  * Reading them is reading the model's graph (@designiq/model-engines graphIdsOf),
  * which near the size cap took the server's thread 0.7 to 0.9 s for a process,

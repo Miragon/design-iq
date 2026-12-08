@@ -1001,19 +1001,32 @@ finding took 1.7 to 3.2 s for 20 findings on the board (0.8 to 2 s on the other 
 whose outline ids are its two node ids). So the saves' worker also reads a text's graph ids
 (`WorkerRunner.graphIds` over model-engines' `graphIdsOf`, which K16 holds to the inline read), and
 local's `idsReader` (`src/application/outline-ids.ts`) sends it every text over 200,000 characters;
-a smaller one it reads on its own thread, where the round trip costs more than the read. Ids are
-read only for an answer with findings to sanitize (without one they keep nothing), once per text
-and change. The sanitizer finds an id with `indexOf` and the same word bounds, 12 to 48 ms for the
-20 findings now. Which ids a finding keeps does not change: `outline-ids.test.ts` holds the reader
-and the sanitizer to the code they replace over the kit's fixtures, the outline-leak files and
-their CRLF and cut copies (more than 10,000 findings) and 20,000 seeded messages, and an edit, a
-dry run, a tidy, a validate and two saves of a board over the threshold answer the same with the
-worker as without. One case changes on purpose: an id that is no string (a JSON notation's
-extractor passes a file's raw id on, so a Team Topology or a Value Chain can carry a number or an
-array as an id). The old sanitizer threw on it, so `validate` failed with a `TypeError`, and an
-array of one short string could be kept as an element; now such an id is no outline id. `server-thread.test.ts` pins it without a time bound: under Node's CPU profiler
-the server's thread holds no sample in `extractModelGraph` during an edit, a dry run and a tidy of
-a board over the threshold (904 samples of 0.1 ms before). The longest ping through local's stdio
+a smaller one it reads on its own thread, where the round trip costs more than the read (under
+about 0.1 s at the threshold, a process of bare tasks and a Wardley map the densest). A change
+reads the ids of the text before it and of every text it hands the gate, and the BPMN outline
+those of the text it read, findings or not, each text once per change; a save, `validate`, a
+create and an import read them only when there are findings to sanitize (without one they keep
+nothing), `validate` only for a file one of the findings it shows is of. The sanitizer finds an
+id with `indexOf` and the same word bounds, 12 to 48 ms for 20 findings now. `validate` still
+sanitized every finding before it cut the list to 20, so a model with thousands of findings held
+the thread for seconds: a board with 2,000 model nodes that name no model (4.6 MB) took 4.0 to
+4.3 s, with 5,000 (7.4 MB) 20.6 to 28.8 s (at a load of 2 and 6). It now sanitizes only the
+findings it shows and counts the rest by their severity: 0.64 to 0.71 s and 1.15 to 1.26 s (at a
+load of 4), most of it the validator's own checks (0.5 s and 0.9 s). Which ids a finding keeps
+does not change: `outline-ids.test.ts` holds the reader and the sanitizer to the code they
+replace over the kit's fixture folder, the folders the outline-leak test sweeps, the outline-leak
+test's own documents (`test/leak-models.ts`: its canary documents, broken files and large models)
+and their CRLF and cut copies (more than 10,000 messages), 20,000 seeded messages and one text
+near the cap per notation Claude edits; `validate` with any cap to every finding sanitized and
+cut; and an edit, a dry run, a tidy, a validate and two saves of a board over the threshold
+answer the same with the worker (`WorkerRunner.graphIds`, as the server reads them) as without.
+One case changes on purpose: an id that is no string (a JSON notation's extractor passes a file's
+raw id on, so a Team Topology or a Value Chain can carry a number or an array as an id). The old
+sanitizer threw on it, so `validate` failed with a `TypeError`, and an array of one short string
+could be kept as an element; now such an id is no outline id. `server-thread.test.ts` pins the
+move without a time bound: under Node's CPU profiler the server's thread holds no sample in
+`extractModelGraph` during an edit, a dry run and a tidy of a board over the threshold (904
+samples of 0.1 ms before). The longest ping through local's stdio
 server per call, before / after (the probe, at a load of 0.5 to 1.5 before and 1 to 5 after):
 
 | Model near the cap          | `edit_model`   | `layout_model` | `validate`   | `save_model_content` |
@@ -1034,7 +1047,10 @@ stays on the server's thread: `validate`'s `checkModel` and the decision tests (
 on the decision the tests' gate alone took 1.9 s without test cases and 10.9 s with 20), the behaviour
 diff's decision views when a decision has stored test cases (`viewOf`, 0.55 to 0.6 s a text: the
 1.26 s ping above, a call refused as `dmn-edit/tests-too-large`; PR 10's, not moved here), the BPMN
-outline's rendering and `list_models`'s checks. Moving `validate` off the thread is a later PR's.
+outline's rendering and `list_models`'s checks. Whether `validate`'s checks move off the thread
+too (the validator's `checkModel` and the decision gate in the saves' worker) is left open for the
+plan's owner: G9 bounds a ping while an attempt runs, not `validate`, and no PR of the table above
+takes it on.
 The 7.2 MB process runs out bpmn-cli's 20 s before a change is done (`bpmn-engine/timeout`), before
 and after, so the 2 MB process is measured too.
 
