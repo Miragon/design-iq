@@ -20,6 +20,7 @@ import { MCP_APP_WIDGETS, WIDGET_FILES } from "@designiq/mcp-kit/widgets";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
+import { CANARY_FORM, CANARY_FRAGMENT, canaryFragments, squeezed } from "./fixtures.ts";
 import { tempDir } from "./temp-dir.ts";
 
 export const SERVER = fileURLToPath(new URL("../src/server.ts", import.meta.url));
@@ -259,15 +260,37 @@ export class Session {
   }
 }
 
+/** whether `text` holds one of `fragments` (canaryFragments), in any case: each run of hex digits, window by window */
+function holdsFragment(text: string, fragments: ReadonlySet<string>, length: number): boolean {
+  for (const [run] of text.toLowerCase().matchAll(/[0-9a-f]+/g)) {
+    for (let i = 0; i + length <= run.length; i++) if (fragments.has(run.slice(i, i + length))) return true;
+  }
+  return false;
+}
+
 /**
  * The `where` of every recorded entry (`visible` only, unless `all`) that holds
- * one of `needles`, in its JSON or in its decoded text blocks
+ * one of `needles`, in its JSON or in its decoded text blocks. A canary (canary(),
+ * CANARY_FORM) is found in part too: any CANARY_FRAGMENT characters in a row of
+ * its random part, in any case, also where a line break, an escape or other
+ * punctuation splits it (a cut copy, a wrapped line), so a hidden text cut short
+ * is still found
  */
 export function leaks(recorded: readonly Recorded[], needles: readonly (string | RegExp)[], all = false): string[] {
   const holds = (text: string, n: string | RegExp): boolean =>
     typeof n === "string" ? text.includes(n) : n.test(text);
+  const fragments = new Set(
+    needles.flatMap((n) => (typeof n === "string" && CANARY_FORM.test(n) ? canaryFragments(n) : [])),
+  );
+  const inPart = (r: Recorded): boolean =>
+    fragments.size > 0 &&
+    [r.text, ...(r.decoded === undefined ? [] : [r.decoded, squeezed(r.decoded)])].some((text) =>
+      holdsFragment(text, fragments, CANARY_FRAGMENT),
+    );
   return recorded
     .filter((r) => all || r.visible)
-    .filter((r) => needles.some((n) => holds(r.text, n) || (r.decoded !== undefined && holds(r.decoded, n))))
+    .filter(
+      (r) => needles.some((n) => holds(r.text, n) || (r.decoded !== undefined && holds(r.decoded, n))) || inPart(r),
+    )
     .map((r) => r.where);
 }

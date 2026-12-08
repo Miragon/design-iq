@@ -21,7 +21,7 @@ import { byExtension, byId } from "@designiq/notations";
 import { deriveView } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
-import { cutLongNames } from "../domain/bpmn-names.ts";
+import { cutLongNames, cutLongProps } from "../domain/bpmn-names.ts";
 import { type EngineSeen, withoutVendorValues } from "../domain/bpmn-vendor.ts";
 import { engineOutlineLines } from "../domain/engine-words.ts";
 import {
@@ -182,13 +182,16 @@ async function bpmnOutline(
         (errors > 0 ? "; an edit saves only without errors unless lint is warn" : "");
   const label = byId("bpmn")?.label ?? "BPMN";
   const header = `${cut(wire.path, 300)} · ${label} · ${countsLine(counts)}`;
-  // a name longer than ITEM_TEXT_CAP is cut in every view but element, which shows it whole
-  const named = cutLongNames(withoutVendorValues(wire.outline, seen), seen);
+  // a vendor attribute's or an extension element's name longer than ITEM_TEXT_CAP is cut in every view, a name
+  // and a property's value (a job type, a script) in every view but element, which shows them whole
+  const vendor = withoutVendorValues(wire.outline, seen);
+  const named = cutLongNames(vendor.text, seen);
+  const props = cutLongProps(named.text, seen);
   const lines = [
     versionLine(wire.baseVersion),
     gateLine,
-    ...engineOutlineLines(named.text, known).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
-    ...(named.cut ? [CUT_NOTE] : []),
+    ...engineOutlineLines(props.text, known).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
+    ...(vendor.cut || named.cut || props.cut ? [CUT_NOTE] : []),
   ];
   const fitted = fitBudget(header, lines, OUTLINE_BUDGET - reserved);
   return {

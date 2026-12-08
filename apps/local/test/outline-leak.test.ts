@@ -7,7 +7,8 @@
  * the requested element's own DSL lines in view element (Wardley, Event
  * Storming) and in the requested Markdown section's page. Canaries are random
  * strings planted where nothing is meant to be shown (comments, DI, extension
- * elements, unused attributes) and in files broken on the canary's line; a
+ * elements, unused attributes), in files broken on the canary's line and past
+ * the cut of a type, a pattern or a role list a file writes as free text; a
  * failure names the fixture and the view, never a canary.
  */
 import assert from "node:assert/strict";
@@ -24,10 +25,10 @@ import { markdownSections } from "@designiq/notations/markdown";
 import { templateFor } from "@designiq/notations/templates";
 
 import { type EditEngines, editModel, layoutModel } from "../src/application/edit-model.ts";
-import { utf8Bytes } from "../src/domain/outline/budget.ts";
+import { CUT_NOTE, utf8Bytes } from "../src/domain/outline/budget.ts";
 import { outline } from "../src/domain/outline/index.ts";
 import { OUTLINE_BUDGET, type OutlineResult, type OutlineView, SECTION_PAGE } from "../src/domain/outline/types.ts";
-import { contextFor, makeRepo } from "./fixtures.ts";
+import { contextFor, holdsCanary, makeRepo } from "./fixtures.ts";
 import {
   boardWithCanaries,
   BROKEN_DOCUMENTS,
@@ -261,11 +262,14 @@ test("the repository's other fixtures of every notation outline cleanly", () => 
 
 // ── canaries ────────────────────────────────────────────────────────────────
 
+/** each canary of `planted` the result holds whole or in part (holdsCanary), unless `exempt` lets it show there */
 function noCanary(c: Case, planted: readonly string[], exempt?: (view: OutlineView, canary: string) => boolean) {
   return (view: OutlineView, result: OutlineResult): string[] => {
     const text = result.ok ? result.text : result.message;
     return planted.flatMap((canary, index) =>
-      text.includes(canary) && !exempt?.(view, canary) ? [`${label(c, view)}: canary #${index} leaked`] : [],
+      holdsCanary(text, canary) && !exempt?.(view, canary)
+        ? [`${label(c, view)}: canary #${index} leaked, whole or in part`]
+        : [],
     );
   };
 }
@@ -338,6 +342,120 @@ test("a Team Topology interaction's mode shows only as one of the notation's thr
   assert.ok(overview.ok && overview.text.includes("x-as-a-service: b provides to a"));
   const element = outline({ notation: c.notation, path: c.path, text, view: { kind: "element", id: "a" } });
   assert.ok(element.ok && element.text.includes("uses x-as-a-service from b (s)"));
+});
+
+/** a long text a file writes where a kind word belongs: 130 characters, then the canary */
+const pastTheCut = (canary: string): string => `${"x".repeat(130)}${canary}`;
+
+/**
+ * The documents whose type, kind, pattern or role list is free text in a file the schema model refuses (a Team
+ * Topology team's type, a Value Chain element's and connection's type, a Context Map relationship's pattern and
+ * roles, a board node's type), each a long text with a canary past the cut; and a long title, cut the same way
+ */
+const LONG_FIELDS: ReadonlyArray<{ notation: string; path: string; n: number; build: (k: string[]) => string }> = [
+  {
+    notation: "team-topology",
+    path: "teams/long-types.tt",
+    n: 2,
+    build: (k) =>
+      json({
+        version: 3,
+        title: pastTheCut(k[0]!),
+        nodes: [
+          {
+            id: "team_a",
+            type: pastTheCut(k[1]!),
+            label: "Checkout",
+            position: { x: 0, y: 0 },
+            size: { width: 9, height: 9 },
+          },
+          {
+            id: "team_b",
+            type: "platform",
+            label: "Platform",
+            position: { x: 0, y: 99 },
+            size: { width: 9, height: 9 },
+          },
+        ],
+        interactions: [],
+        flows: [],
+        annotations: [],
+      }),
+  },
+  {
+    notation: "value-chain",
+    path: "chains/long-types.vc.json",
+    n: 3,
+    build: (k) =>
+      json({
+        schemaVersion: 1,
+        meta: { name: pastTheCut(k[0]!) },
+        elements: [
+          { id: "step-a", elementType: pastTheCut(k[1]!), name: "Order", bounds: { x: 0, y: 0, width: 9, height: 9 } },
+          { id: "step-b", elementType: "step", name: "Deliver", bounds: { x: 20, y: 0, width: 9, height: 9 } },
+        ],
+        connections: [{ id: "seq-1", connectionType: pastTheCut(k[2]!), source: "step-a", target: "step-b" }],
+      }),
+  },
+  {
+    notation: "context-map",
+    path: "maps/long-patterns.cm.json",
+    n: 3,
+    build: (k) =>
+      json({
+        version: 1,
+        title: pastTheCut(k[0]!),
+        contexts: [
+          { id: "ctx_a", label: "Orders", position: { x: 0, y: 0 }, size: { width: 9, height: 9 } },
+          { id: "ctx_b", label: "Billing", position: { x: 20, y: 0 }, size: { width: 9, height: 9 } },
+        ],
+        relationships: [
+          { id: "rel_ab", from: "ctx_a", to: "ctx_b", pattern: pastTheCut(k[1]!) },
+          // each role is cut at 20, but the list is as long as the file makes it: the canary is the 41st
+          {
+            id: "rel_ba",
+            from: "ctx_b",
+            to: "ctx_a",
+            pattern: "customer-supplier",
+            upstreamRoles: [...Array.from({ length: 40 }, () => "OHS"), k[2]!],
+          },
+        ],
+      }),
+  },
+  {
+    notation: "board",
+    path: "boards/long-types.board",
+    n: 2,
+    build: (k) =>
+      [
+        { format: "structured-model", meta: { title: pastTheCut(k[0]!), version: 1 }, version: 1 },
+        { id: "g_1", kind: "node", type: "group", text: "Discovery", x: 0, y: 0, width: 800, height: 600, z: "a" },
+        { id: "n_odd", kind: "node", type: pastTheCut(k[1]!), parent: "g_1", x: 1, y: 2, width: 3, height: 4, z: "b" },
+      ]
+        .map((line) => `${JSON.stringify(line)}\n`)
+        .join(""),
+  },
+];
+
+test("a type, kind, pattern or role list a file writes as free text is cut at 120 characters in every view", () => {
+  const found: string[] = [];
+  for (const d of LONG_FIELDS) {
+    const k = canaries(d.n);
+    const c: Case = { name: `long fields ${d.notation}`, notation: d.notation, path: d.path, text: d.build(k) };
+    const overview = outline({ notation: c.notation, path: c.path, text: c.text, view: { kind: "overview" } });
+    assert.ok(overview.ok, `${c.name}: the overview reads`);
+    assert.ok(overview.ok && overview.text.endsWith(CUT_NOTE), `${c.name}: the overview ends in the cut note`);
+    found.push(
+      ...sweep(c, (view, result) => {
+        const shown = result.ok ? result.text : result.message;
+        return [
+          ...noCanary(c, k)(view, result),
+          ...(/x{120}/.test(shown) ? [`${label(c, view)}: a text past its cut at 120`] : []),
+        ];
+      }),
+    );
+  }
+  assert.deepEqual(found, []);
 });
 
 /**
@@ -418,7 +536,8 @@ test("an edit and every layout of an engine notation's canary document answer wi
       assert.ok(answer.ok, `${notation}: answer ${i} answered`);
       const shown = JSON.stringify(answer);
       for (const [index, canary] of k.entries()) {
-        if (shown.includes(canary)) found.push(`${notation} answer ${i}: canary #${index} leaked`);
+        if (holdsCanary(shown, canary))
+          found.push(`${notation} answer ${i}: canary #${index} leaked, whole or in part`);
       }
     }
     const c: Case = {

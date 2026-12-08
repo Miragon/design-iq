@@ -11,7 +11,10 @@
  * input, so every refusal and every finding must arrive as rule id and line only.
  *
  * At the end: no model-visible result carries a canary or file syntax, and no stderr
- * line of either server carries a canary or a stack. The modeler's own results
+ * line of either server carries a canary or a stack. A canary counts in part too (leaks,
+ * canaryFragments): ten characters in a row of its random part, so a hidden text cut
+ * short, or split by a line break or an escape, is still a leak; the slots an outline
+ * shows on purpose (a name, a note) carry their canaries past the cut. The modeler's own results
  * (app-only) may carry the file; the server's log never does.
  *
  * The valid fixtures with canaries in comments, foreign fields and notes, and the
@@ -78,6 +81,19 @@ const HIDDEN_BOARD = "processes/hidden-slots.board";
 const HIDDEN_TT = "processes/hidden-slots.tt";
 /** a Value Chain that reads, canaries where no result shows them */
 const HIDDEN_VC = "processes/hidden-slots.vc.json";
+/**
+ * a file per notation whose type, kind, pattern or role list holds a long text with a canary past the outline's
+ * cut at 120 characters (a file the schema model refuses can hold any text there; a BPMN file can name a vendor
+ * attribute or an extension element with any text), the element its views open, the one view scope opens (the
+ * element's own when absent) and the text view find looks for
+ */
+const LONG_FIELDS: Readonly<Record<string, { element: string; scope?: string; find?: string }>> = {
+  "processes/long-types.tt": { element: "team_checkout" },
+  "processes/long-types.vc.json": { element: "step-inbound" },
+  "processes/long-patterns.cm.json": { element: "rel_auth_cfp" },
+  "processes/long-types.board": { element: "n_odd" },
+  "processes/long-names.bpmn": { element: "Task_1", scope: "long_names", find: "longvalue" },
+};
 /** canaries in a BPMN element's vendor attribute and extension element, swept by their own test */
 const vendor = { attribute: canary(), value: canary(), body: canary() };
 const vendorRecorded: Recorded[] = [];
@@ -311,7 +327,58 @@ before(async () => {
       .map((line) => JSON.stringify(line))
       .join("\n")}\n`,
   );
+  // the long fields: 130 characters of text, then the canary; a role list whose 41st role is one
+  const long = (): string => `${"x".repeat(130)}${hide()}`;
+  const types = JSON.parse(fixture("packages/notations/test/fixtures/sample.tt")) as {
+    nodes: Array<Record<string, unknown>>;
+  };
+  types.nodes[0]!.type = long();
+  write("processes/long-types.tt", `${JSON.stringify(types, null, 2)}\n`);
+  const steps = JSON.parse(fixture("packages/notations/test/fixtures/porter.vc.json")) as {
+    elements: Array<Record<string, unknown> & { id: string }>;
+    connections: Array<Record<string, unknown>>;
+  };
+  steps.elements.find((e) => e.id === "step-inbound")!.elementType = long();
+  steps.connections[0]!.connectionType = long();
+  write("processes/long-types.vc.json", `${JSON.stringify(steps, null, 2)}\n`);
+  const patterns = JSON.parse(fixture("packages/notations/test/fixtures/conference.cm.json")) as {
+    relationships: Array<Record<string, unknown>>;
+  };
+  patterns.relationships[0]!.pattern = long();
+  patterns.relationships[1]!.upstreamRoles = [...Array.from({ length: 40 }, () => "OHS"), hide()];
+  write("processes/long-patterns.cm.json", `${JSON.stringify(patterns, null, 2)}\n`);
+  write(
+    "processes/long-types.board",
+    [
+      { format: "structured-model", meta: { title: "Long types", version: 1 }, version: 1 },
+      { id: "n_group", kind: "node", type: "group", text: "Discovery", x: 0, y: 0, width: 800, height: 600, z: "a" },
+      { id: "n_odd", kind: "node", type: long(), parent: "n_group", x: 1, y: 2, width: 3, height: 4, z: "b" },
+    ]
+      .map((line) => `${JSON.stringify(line)}\n`)
+      .join(""),
+  );
+  // a BPMN task's vendor attribute, its extension elements (one with an attribute and a child) and a start event's
+  // only extension element, each named with 130 characters and a canary
+  const vendorName = (letter: string): string => `x:${letter.repeat(131)}${hide()}`;
+  write(
+    "processes/long-names.bpmn",
+    bpmnProcess("long_names", "Long names")
+      .replace("xmlns:bpmn=", 'xmlns:x="urn:designiq-test" xmlns:bpmn=')
+      .replace(
+        '<bpmn:task id="Task_1" name="Check order">',
+        () =>
+          `<bpmn:task id="Task_1" name="Check order" ${vendorName("a")}="longvalue"><bpmn:extensionElements>` +
+          `<${vendorName("e")} /><x:p ${vendorName("k")}="1"><${vendorName("c")} /></x:p></bpmn:extensionElements>`,
+      )
+      .replace(
+        '<bpmn:startEvent id="StartEvent_1" name="Order received">',
+        () =>
+          `<bpmn:startEvent id="StartEvent_1" name="Order received">` +
+          `<bpmn:extensionElements><${vendorName("o")} /></bpmn:extensionElements>`,
+      ),
+  );
   const planted = Object.keys(BROKEN)
+    .concat(Object.keys(LONG_FIELDS))
     .concat([
       "processes/hidden-slots.bpmn",
       "processes/hidden-slots.dmn",
@@ -648,6 +715,27 @@ test("the DMN tools on a broken decision and on one with hidden slots answer wit
   assert.equal((await plugin.call("analyze_decision", { path: hiddenPath })).isError, false, "analyze: answered");
 });
 
+test("get_outline cuts a type, kind, pattern, role list or vendor name a file writes as free text, in every view", async () => {
+  for (const [path, { element: id, scope, find }] of Object.entries(LONG_FIELDS)) {
+    const label = `${notationOf(path)} ${path}`;
+    for (const view of [
+      undefined,
+      { kind: "element", id },
+      { kind: "around", id },
+      { kind: "scope", id: scope ?? id },
+      { kind: "find", text: find ?? "x" },
+    ]) {
+      const answer = await plugin.call("get_outline", view ? { path, view } : { path });
+      assert.equal(answer.isError, false, `${label} get_outline ${view?.kind ?? "overview"}: answered`);
+      if (view === undefined || view.kind === "element") {
+        // not assert.match: its failure would print the text, canary and all
+        assert.ok(answer.text.includes("…"), `${label} get_outline ${view?.kind ?? "overview"}: a cut text`);
+      }
+    }
+    await plugin.call("validate", { path });
+  }
+});
+
 test("validate names a DMN requirement by its ends, never by its own id, even in a finding about that id", async () => {
   const path = REQUIREMENT_IDS;
   const checked = await plugin.call("validate", { path });
@@ -946,7 +1034,9 @@ test("no model-visible result or stderr line carries a canary, file syntax or a 
   assert.deepEqual(leaks(notDmn, brackets), [], "coordinate brackets in a model-visible result");
   for (const s of sessions) {
     const secrets = [...hidden, ...Object.values(vendor)];
-    const bad = s.stderr.filter((line) => secrets.some((x) => line.includes(x)) || /^\s+at /.test(line));
+    // a line as a record of its own, so a canary in part is found there too
+    const lines = s.stderr.map((line, i) => ({ where: String(i), text: line, decoded: line, visible: true }));
+    const bad = [...leaks(lines, secrets), ...s.stderr.filter((line) => /^\s+at /.test(line))];
     assert.equal(bad.length, 0, `${s.label}: stderr carries a canary or a stack`);
   }
 });

@@ -89,7 +89,9 @@ Run `gh pr list` again before you start.
   (`apps/local/src/domain/outline/dmn.ts:23`; design doc "CI tests", `:1586-1589`); the canary
   sweep's DMN canaries stay out of cells. `apps/local/test/canary-sweep.test.ts` gains a case for
   every new engine, DMN included, and its `layout_model` loop (today BPMN only, `:305-308`) runs
-  for every engine notation.
+  for every engine notation. The sweep's `leaks()` (`apps/local/test/mcp-session.ts`) finds a
+  canary in part too, ten characters in a row of its random part: a canary planted in a slot a
+  result shows on purpose (a name, a note) sits past that slot's cut.
 - **The structuredContent mirror.** Every model-visible result repeats its text's facts as data
   (`modelResult`, `refusalResult`, `apps/local/src/mcp/results.ts:20-40`). Every edit report fits
   `ANSWER_LIMIT` (4096 bytes) after `fitLists`.

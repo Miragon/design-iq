@@ -952,10 +952,18 @@ line and the line naming its folder included: a summary first, then "+N more" wi
 shows the rest (`element`, `find`, `rules` with a
 range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
 notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
-but `element`; a BPMN `find` hit included, whose label the engine prints whole. A DMN rule's FEEL
+but `element`; a BPMN `find` hit included, whose label the engine prints whole, and a property
+the BPMN engine shows on a node's line (a Zeebe job type, a script, a form, an assignee). A DMN rule's FEEL
 cells are such text: its row cuts each at 120 characters, and `view: "element"` on the rule shows
 each up to 1000, its cut note naming that bound and no other view (phase 2: an editing engine
-rewrites a cell whole, so Claude sees it whole first).
+rewrites a cell whole, so Claude sees it whole first). Every other part of a graph outline's line
+(Wardley, Team Topology, Event Storming, Context Map, Value Chain, board) that a file writes is
+cut at 120 characters in every view, `element` included: the id, what an element sits on or in,
+a link's ends, the type and each free-text part of a detail, because a file the schema model
+refuses can write any text where a kind word belongs (a Team Topology team's type, a Value Chain
+element's or connection's type, a Context Map relationship's pattern, each of its roles at 20
+characters and its list of roles after eight, a board node's type). A detail built from such
+parts is shown whole, so a long one of short parts keeps its last facts.
 A DMN outline also reads the knowledge sources and business knowledge models with their knowledge
 and authority requirements, names a requirement by its ends only, flags what the diagram does not
 draw ("not drawn") and says once when a file has no diagram at all.
@@ -1767,11 +1775,17 @@ Phase 1 ships these in CI:
   through `validate`, `edit_text`, `edit_model` and the save gate. Per notation the canary goes
   where nothing is meant to be shown (comments, DI and geometry, extension elements, unused
   attributes); the slots an outline shows on purpose (names, FEEL cells, notes) are held to the
-  budget instead. A BPMN element's vendor attributes and extension elements are in its outline
-  by name only (`[x:note, ext: x:prop]` on a node line, `attrs: x:note` and
-  `ext 0: x:prop (attributes value; a body)` in `view: "element"`), never with their values or
+  budget instead, and their canaries sit past the cut. A canary counts in part too, in every check
+  of the sweep (`leaks()` over stdio, `holdsCanary` in the outline leak test, the text lane's
+  canary test and the server's stdout): ten characters in a row of its random part, in any case,
+  also across a line break or an escape, so a hidden text that reaches a result cut short is still
+  a leak. A BPMN element's vendor attributes and
+  extension elements are in its outline by name only (`[x:note, ext: x:prop]` on a node line,
+  `attrs: x:note` and `ext 0: x:prop (attributes value; a body)` in `view: "element"`), never with their values or
   bodies: bpmn-cli's lines spell those, so get_outline rewrites them from the engine's own view
-  data, and a line it could not rewrite is left out. The two bounded views are exempt the same
+  data, and a line it could not rewrite is left out. Each such name (an attribute's, an extension
+  element's type, its attributes' and children's) is a file's text too and is cut at 120
+  characters in every view. The two bounded views are exempt the same
   way as in the leak test: a canary inside the requested Markdown section (`view: "section"`) or
   on the requested element's own DSL line (`view: "element"`) may appear in that one result, and
   nowhere else.

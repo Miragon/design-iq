@@ -1,16 +1,16 @@
 /**
  * Free text in a BPMN outline (src/domain/bpmn-names.ts,
  * docs/local-designiq-design.md#outline-budget): every view but element cuts a
- * name or a text annotation's text to ITEM_TEXT_CAP characters and ends in a line
- * that points to view element; view element shows it whole. Over stdio, through
- * the real engine.
+ * name, a text annotation's text or a property the engine shows (a Zeebe job
+ * type, a script) to ITEM_TEXT_CAP characters and ends in a line that points to
+ * view element; view element shows it whole. Over stdio, through the real engine.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { cutLongNames } from "../src/domain/bpmn-names.ts";
+import { cutLongNames, cutLongProps } from "../src/domain/bpmn-names.ts";
 import type { EngineSeen } from "../src/domain/bpmn-vendor.ts";
-import { CUT_NOTE } from "../src/domain/outline/budget.ts";
+import { cut, CUT_NOTE } from "../src/domain/outline/budget.ts";
 import { ITEM_TEXT_CAP } from "../src/domain/outline/types.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
 import { Session } from "./mcp-session.ts";
@@ -20,12 +20,18 @@ const words = (n: number, from = 0): string => Array.from({ length: n }, (_, i) 
 /** a task name and a two-line annotation text, each far over the cap */
 const NAME = `Check ${words(60)}`;
 const NOTE = `${words(40, 100)}\n${words(40, 200)}`;
+/** a Zeebe job type far over the cap: a file can write any text there */
+const JOB = `job-${words(40, 300)}`;
 
 let session: Session;
 
 before(async () => {
   const xml = bpmnProcess("long", "Long")
-    .replace('name="Check order"', `name="${NAME}"`)
+    .replace("xmlns:bpmn=", 'xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:bpmn=')
+    .replace(
+      'name="Check order">',
+      `name="${NAME}"><bpmn:extensionElements><zeebe:taskDefinition type="${JOB}" /></bpmn:extensionElements>`,
+    )
     .replace(
       "</bpmn:process>",
       `  <bpmn:textAnnotation id="Note_1"><bpmn:text>${NOTE}</bpmn:text></bpmn:textAnnotation>\n  </bpmn:process>`,
@@ -60,15 +66,21 @@ test("find, overview, around and scope cut a long name or annotation text and po
     const label = JSON.stringify(view);
     assert.ok(longestQuoted(text) <= ITEM_TEXT_CAP, `${label}: every quoted text within ${ITEM_TEXT_CAP} characters`);
     assert.ok(!text.includes(words(60)), `${label}: not the whole name`);
+    assert.ok(!text.includes(words(40, 300)), `${label}: not the whole job type`);
     assert.ok(text.endsWith(CUT_NOTE), `${label}: the last line points to view element`);
+  }
+  for (const view of [undefined, { kind: "scope", id: "long" }]) {
+    assert.ok((await outline(view)).includes(`job=${cut(JOB)}`), `${JSON.stringify(view)}: the job type, cut`);
   }
   const find = await outline({ kind: "find", text: "word120" });
   assert.match(find, /^textAnnotation Note_1 "word100 word101 [^"\n]*…" \(in long\)$/m, "the hit stays one line");
 });
 
-test("view element shows the name whole", async () => {
+test("view element shows the name and the job type whole", async () => {
   const text = await outline({ kind: "element", id: "Task_1" });
   assert.ok(text.includes(NAME), "the whole name");
+  // quoted, as the element view quotes an attribute with a space
+  assert.ok(text.includes(`job="${JOB}"`), "the whole job type");
   assert.ok(!text.includes(CUT_NOTE));
 });
 
@@ -82,4 +94,25 @@ test("a short name passes as it is, without the pointer; a long one is cut where
   const cut = cutLongNames(`process p "a \\"quoted\\" ${"x".repeat(200)}" executable`, processNamed(long));
   assert.ok(cut.cut);
   assert.match(cut.text, /^process p "a \\"quoted\\" x+…" executable$/);
+});
+
+/** show's view of one node with the engine's `props` */
+const nodeWith = (props: Record<string, unknown>): EngineSeen =>
+  ({ view: { kind: "model", processes: [{ nodes: [{ id: "Task_1", props }] }] } }) as EngineSeen;
+
+test("a property the engine shows longer than the cap is cut where the engine writes it; a short one stays", () => {
+  const script = `= ${"a + ".repeat(60)}b`;
+  const groups = ["sales", "x".repeat(200)];
+  const seen = nodeWith({ job: "pay", script, candidateGroups: groups, isForCompensation: true });
+  const line = `  task Task_1 "T" [job=pay, script=${script}, candidateGroups=${groups.join(", ")}, isForCompensation=true]`;
+  const result = cutLongProps(line, seen);
+  assert.equal(result.cut, true);
+  assert.equal(
+    result.text,
+    `  task Task_1 "T" [job=pay, script=${cut(script)}, candidateGroups=${cut(groups.join(", "))}, isForCompensation=true]`,
+  );
+  assert.deepEqual(cutLongProps(line, nodeWith({ job: "pay" })), { text: line, cut: false }, "no long property");
+  // view element shows a property whole
+  const element = { view: { kind: "element", attrs: { job: script }, extensions: [] } } as EngineSeen;
+  assert.deepEqual(cutLongProps(`attrs: job=${script}`, element), { text: `attrs: job=${script}`, cut: false });
 });

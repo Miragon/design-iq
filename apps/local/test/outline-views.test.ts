@@ -10,10 +10,18 @@ import { test } from "node:test";
 import { NOTATIONS } from "@designiq/notations";
 
 import { withArticle } from "../src/domain/article.ts";
-import { utf8Bytes } from "../src/domain/outline/budget.ts";
+import { cut, ELEMENT_TEXT_CAP, utf8Bytes } from "../src/domain/outline/budget.ts";
+import { type Item, itemLine, type Link, linkLine } from "../src/domain/outline/graph.ts";
 import { fitBudget, outline } from "../src/domain/outline/index.ts";
 import { jsonErrorOffset } from "../src/domain/outline/json-error.ts";
-import { OUTLINE_BUDGET, type OutlineResult, type OutlineView, SECTION_PAGE } from "../src/domain/outline/types.ts";
+import {
+  ITEM_TEXT_CAP,
+  OUTLINE_BUDGET,
+  type OutlineResult,
+  type OutlineView,
+  SECTION_PAGE,
+} from "../src/domain/outline/types.ts";
+import { canary, canaryFragments } from "./fixtures.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 const fixture = (path: string): string => readFileSync(join(REPO, path), "utf8");
@@ -379,6 +387,139 @@ test("context map: relationships as 'id: from -> to (label) pattern · roles'", 
   assert.ok(element.text.includes("ctx_auth -> ctx_cfp (identity)"), "cm element: a relationship");
 });
 
+test("a detail of short parts is shown whole in every view, also when it is longer than ITEM_TEXT_CAP", () => {
+  // a realistic relationship: its pattern, four roles and a technology make a detail of about 140 characters
+  const cm: Model = {
+    notation: "context-map",
+    path: "maps/orders.cm.json",
+    text: JSON.stringify({
+      version: 1,
+      title: "Orders",
+      contexts: [
+        { id: "billing", label: "Billing", position: { x: 0, y: 0 }, size: { width: 9, height: 9 } },
+        { id: "orders", label: "Orders", position: { x: 20, y: 0 }, size: { width: 9, height: 9 } },
+      ],
+      relationships: [
+        {
+          id: "rel_orders_billing",
+          from: "orders",
+          to: "billing",
+          pattern: "customer-supplier",
+          upstreamRoles: ["OHS", "PL"],
+          downstreamRoles: ["ACL", "CF"],
+          implementationTechnology: "REST over HTTPS with OAuth2 client credentials and JSON",
+        },
+      ],
+    }),
+  };
+  const relationship =
+    'rel_orders_billing: orders -> billing customer-supplier · upstream OHS, PL · downstream ACL, CF · via "REST over HTTPS with OAuth2 client credentials and JSON"';
+  // an interaction between two teams whose ids are long but well within the cap
+  const [onboarding, payments] = [
+    "team-customer-onboarding-and-identity-verification",
+    "team-payments-settlement-and-reconciliation-europe",
+  ];
+  const team = (id: string, type: string, y: number): object => ({
+    id,
+    type,
+    label: id,
+    position: { x: 0, y },
+    size: { width: 100, height: 50 },
+  });
+  const tt: Model = {
+    notation: "team-topology",
+    path: "teams/payments.tt",
+    text: JSON.stringify({
+      version: 3,
+      title: "Payments",
+      nodes: [team(onboarding, "stream-aligned", 0), team(payments, "platform", 100)],
+      interactions: [
+        { id: "int_pay", mode: "collaboration", position: { x: 40, y: 40 }, size: { width: 20, height: 70 } },
+      ],
+      flows: [],
+      annotations: [],
+    }),
+  };
+  const interaction = `interaction int_pay collaboration between ${onboarding} and ${payments}`;
+  for (const [model, id, line] of [
+    [cm, "rel_orders_billing", relationship],
+    [tt, "int_pay", interaction],
+  ] as const) {
+    for (const view of [{ kind: "overview" }, { kind: "element", id }] satisfies OutlineView[]) {
+      const result = run(model, view);
+      assert.ok(result.ok, `${model.path} ${view.kind}: answered`);
+      has(
+        result.text.split("\n").map((l) => l.trim()),
+        line,
+        `${model.path} ${view.kind}`,
+      );
+      assert.ok(!result.text.includes("…"), `${model.path} ${view.kind}: nothing cut`);
+    }
+  }
+});
+
+test("a detail's free-text parts are cut where they enter it: a pattern, a connection's type, a list of roles", () => {
+  const long = `customer-supplier ${"y".repeat(200)}`;
+  const cm: Model = {
+    notation: "context-map",
+    path: "maps/roles.cm.json",
+    text: JSON.stringify({
+      version: 1,
+      contexts: [
+        { id: "a", label: "A", position: { x: 0, y: 0 }, size: { width: 9, height: 9 } },
+        { id: "b", label: "B", position: { x: 20, y: 0 }, size: { width: 9, height: 9 } },
+      ],
+      relationships: [
+        {
+          id: "rel_ab",
+          from: "a",
+          to: "b",
+          pattern: long,
+          upstreamRoles: Array.from({ length: 12 }, (_, i) => `R${i + 1}`),
+          implementationTechnology: "gRPC",
+        },
+      ],
+    }),
+  };
+  const roles = Array.from({ length: 8 }, (_, i) => `R${i + 1}`).join(", ");
+  has(ok_(cm).lines, `  rel_ab: a -> b ${cut(long)} · upstream ${roles} +4 more · via "gRPC"`, "cm: pattern and roles");
+  const vc: Model = {
+    notation: "value-chain",
+    path: "chains/kinds.vc.json",
+    text: JSON.stringify({
+      schemaVersion: 1,
+      meta: { name: "Kinds" },
+      elements: [
+        { id: "s1", elementType: "step", name: "One", bounds: { x: 0, y: 0, width: 9, height: 9 } },
+        { id: "s2", elementType: "step", name: "Two", bounds: { x: 20, y: 0, width: 9, height: 9 } },
+      ],
+      connections: [{ id: "c1", connectionType: long, source: "s1", target: "s2" }],
+    }),
+  };
+  has(ok_(vc).lines, `  c1: s1 -> s2 ${cut(long)}`, "vc: a connection's type");
+});
+
+test("value chain: an element of a type an object's prototype names is listed among the other elements", () => {
+  const vc: Model = {
+    notation: "value-chain",
+    path: "chains/proto.vc.json",
+    text: JSON.stringify({
+      schemaVersion: 1,
+      meta: { name: "Proto" },
+      elements: [
+        { id: "a", elementType: "step", name: "Order", bounds: { x: 0, y: 0, width: 9, height: 9 } },
+        { id: "b", elementType: "constructor", name: "B", bounds: { x: 20, y: 0, width: 9, height: 9 } },
+        { id: "c", elementType: "toString", name: "C", bounds: { x: 40, y: 0, width: 9, height: 9 } },
+        { id: "d", elementType: "__proto__", name: "D", bounds: { x: 60, y: 0, width: 9, height: 9 } },
+      ],
+      connections: [],
+    }),
+  };
+  const { lines } = ok_(vc);
+  has(lines, "other elements (3):", "vc proto: the block");
+  for (const line of ['  constructor b "B"', '  toString c "C"', '  __proto__ d "D"']) has(lines, line, "vc proto");
+});
+
 test("value chain: steps, org units and connections; scope lists what a hierarchy holds", () => {
   const { lines } = ok("vc", { kind: "overview" });
   has(lines, "  hier-1: step-operations -> step-assembly hierarchy", "vc overview");
@@ -415,6 +556,52 @@ test("board: a file its strict reader refuses still outlines, with the line it f
   const result = run(model, { kind: "overview" });
   assert.ok(result.ok, "board strict: outlines");
   assert.ok(result.ok && /^! board\/parse line \d+: /m.test(result.text), "board strict: names the line");
+});
+
+test("itemLine and linkLine cut every part at ITEM_TEXT_CAP, the free text at the cap given, the detail not", () => {
+  // a canary past the cut of each part: the free text's after ELEMENT_TEXT_CAP, the element view's cap
+  const k: Record<string, string> = {};
+  const long = (part: string, free = false): string => {
+    k[part] = canary();
+    return `${part} ${"x".repeat(free ? ELEMENT_TEXT_CAP : ITEM_TEXT_CAP)}${k[part]}`;
+  };
+  // a detail is its producer's, of parts each cut there (a pattern, roles, a technology): passed whole, never cut
+  // as a whole, so a long one of short parts keeps its last facts
+  const detail = `pattern · ${Array.from({ length: 30 }, (_, i) => `fact ${i}`).join(" · ")}`;
+  const item: Item = {
+    id: long("id"),
+    type: long("type"),
+    name: long("name"),
+    detail,
+    text: long("text", true),
+    on: long("on"),
+    in: long("in"),
+  };
+  const link: Link = {
+    id: long("link id"),
+    from: long("from"),
+    to: long("to"),
+    label: long("label", true),
+    detail,
+    text: long("link text", true),
+  };
+  const part = (text: string | undefined): string => cut(text!, ITEM_TEXT_CAP);
+  for (const cap of [ITEM_TEXT_CAP, ELEMENT_TEXT_CAP]) {
+    const head = `${part(item.type)} ${part(item.id)} "${part(item.name)}" ${detail} on ${part(item.on)} in ${part(item.in)}`;
+    // compared without a diff, which would print the canaries
+    assert.ok(itemLine(item, cap, false) === head, `itemLine at ${cap}, without the text`);
+    assert.ok(itemLine(item, cap) === `${head} · ${cut(item.text!, cap)}`, `itemLine at ${cap}`);
+    assert.ok(
+      linkLine(link, cap) ===
+        `${part(link.id)}: ${part(link.from)} -> ${part(link.to)} (${cut(link.label!, cap)}) ${detail} · ${cut(link.text!, cap)}`,
+      `linkLine at ${cap}`,
+    );
+    for (const line of [itemLine(item, cap), linkLine(link, cap)]) {
+      for (const [name, c] of Object.entries(k)) {
+        assert.ok(!canaryFragments(c).some((f) => line.includes(f)), `the ${name}'s text past its cut, at ${cap}`);
+      }
+    }
+  }
 });
 
 // ── DMN ─────────────────────────────────────────────────────────────────────

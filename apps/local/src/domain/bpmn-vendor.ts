@@ -13,12 +13,18 @@
  * still names a vendor attribute with a value after that (an engine whose words
  * changed) is left out whole, so a change upstream fails closed.
  *
+ * A name is a file's text too: a vendor attribute's qualified name, an
+ * extension element's type and the names of its attributes and children are
+ * cut at ITEM_TEXT_CAP characters in every view (`vendorName`), and the result
+ * says when it cut one, so the outline ends in CUT_NOTE.
+ *
  * The engine's own properties of an element (the lane, its trigger, Camunda's
  * job type, called element or form: `props`; BPMN's own attributes in the
  * element view, isExecutable or messageRef) are its outline and stay.
  *
  * Pure: no I/O.
  */
+import { cut as cutText, CUT_MARK, ITEM_TEXT_CAP } from "./outline/index.ts";
 
 /** an element's vendor attributes (prefixed names) and the types of its extension elements */
 interface VendorFacts {
@@ -32,6 +38,8 @@ interface FlowFacts extends VendorFacts {
 
 interface NodeFacts extends VendorFacts {
   readonly id: string;
+  /** the engine's own properties on the node's line (a job type, a script): bpmn-names.ts cuts a long one */
+  readonly props?: Readonly<Record<string, unknown>> | undefined;
   /** the around view's vendor attributes and extension elements (grouped, or one item with its values) */
   readonly impl?:
     | { readonly attrs?: Readonly<Record<string, string>> | undefined; readonly ext?: readonly string[] | undefined }
@@ -86,17 +94,24 @@ const cut = (text: string, max: number): string => {
 const flag = (text: string, max = FLAG_MAX): string =>
   /^[^\s,[\]"]+$/.test(text) && text.length <= max ? text : quoted(cut(text, max));
 
-/** `type xN` per type, in the order they first appear */
-function counted(types: readonly string[]): string {
+/** a vendor attribute's or an extension element's name as the outline shows it: cut at ITEM_TEXT_CAP */
+const vendorName = (name: string): string => cutText(name, ITEM_TEXT_CAP);
+
+/** `type xN` per type, in the order they first appear, each as `name` shows it */
+function counted(types: readonly string[], name: (type: string) => string = (type) => type): string {
   const counts = new Map<string, number>();
   for (const type of types) counts.set(type, (counts.get(type) ?? 0) + 1);
-  return [...counts].map(([type, n]) => (n > 1 ? `${type} x${n}` : type)).join(", ");
+  return [...counts].map(([type, n]) => (n > 1 ? `${name(type)} x${n}` : name(type))).join(", ");
 }
 
-/** an around view's extension item by name: `x:prop x2` stays, `x:prop value=V body=B` is `x:prop`, `io: in a; out b` is `io` */
+/**
+ * an around view's extension item by name: `x:prop x2` stays, `x:prop value=V body=B` is `x:prop`, `io: in a; out b`
+ * is `io`, each name cut at ITEM_TEXT_CAP
+ */
 function itemName(item: string): string {
-  if (/^[^\s:]+(?::[^\s:]+)? x\d+$/.test(item)) return item;
-  return /^[^\s:]*(?::[^\s:]+)?/.exec(item)![0] || "extension";
+  const grouped = /^([^\s:]+(?::[^\s:]+)?) (x\d+)$/.exec(item);
+  if (grouped) return `${vendorName(grouped[1]!)} ${grouped[2]!}`;
+  return vendorName(/^[^\s:]*(?::[^\s:]+)?/.exec(item)![0] || "extension");
 }
 
 /** one rewrite: the vendor entries of an element's flag list as the engine words them, and by name */
@@ -105,14 +120,18 @@ interface Rewrite {
   readonly to: string;
 }
 
-/** a flag list's vendor entries (ElementLine.vendorFlags): `key=value` per attribute, then `ext: types` */
+/**
+ * a flag list's vendor entries (ElementLine.vendorFlags): `key=value` per attribute, then `ext: types`; by name, each
+ * name cut, also when the element has extension elements only
+ */
 function vendorFlags({ attrs, extensionElements }: VendorFacts): Rewrite | undefined {
   const entries = Object.entries(attrs ?? {});
-  if (entries.length === 0) return undefined;
-  const ext = extensionElements?.length ? [`ext: ${counted(extensionElements)}`] : [];
+  const types = extensionElements ?? [];
+  if (entries.length === 0 && types.every((type) => vendorName(type) === type)) return undefined;
+  const ext = (name?: (type: string) => string): string[] => (types.length > 0 ? [`ext: ${counted(types, name)}`] : []);
   return {
-    from: [...entries.map(([k, v]) => `${k}=${flag(v)}`), ...ext].join(", "),
-    to: [...entries.map(([k]) => k), ...ext].join(", "),
+    from: [...entries.map(([k, v]) => `${k}=${flag(v)}`), ...ext()].join(", "),
+    to: [...entries.map(([k]) => vendorName(k)), ...ext(vendorName)].join(", "),
   };
 }
 
@@ -123,7 +142,7 @@ function implFlags(impl: NodeFacts["impl"]): Rewrite | undefined {
   if (entries.length === 0 && ext.every((item) => itemName(item) === item)) return undefined;
   return {
     from: [...entries.map(([k, v]) => `${k}=${flag(v, IMPLEMENTATION_VALUE_MAX)}`), ...ext].join(", "),
-    to: [...entries.map(([k]) => k), ...ext.map(itemName)].join(", "),
+    to: [...entries.map(([k]) => vendorName(k)), ...ext.map(itemName)].join(", "),
   };
 }
 
@@ -159,12 +178,20 @@ function modelRewrites(view: Extract<EngineView, { kind: "model" }>): { rewrites
 
 /** an extension element by name: its type, its attributes' names, whether it has a body, its children's types */
 function extensionLine(ext: ExtensionFacts): string {
+  const keys = Object.keys(ext.attrs);
   const parts = [
-    ...(Object.keys(ext.attrs).length > 0 ? [`attributes ${Object.keys(ext.attrs).join(", ")}`] : []),
+    ...(keys.length > 0 ? [`attributes ${keys.map(vendorName).join(", ")}`] : []),
     ...(ext.body?.trim() ? ["a body"] : []),
-    ...(ext.children?.length ? [`children ${counted(ext.children.map((c) => c.type))}`] : []),
+    ...(ext.children?.length
+      ? [
+          `children ${counted(
+            ext.children.map((c) => c.type),
+            vendorName,
+          )}`,
+        ]
+      : []),
   ];
-  return `${ext.type}${parts.length > 0 ? ` (${parts.join("; ")})` : ""}`;
+  return `${vendorName(ext.type)}${parts.length > 0 ? ` (${parts.join("; ")})` : ""}`;
 }
 
 /**
@@ -198,7 +225,7 @@ function elementLines(lines: readonly string[], view: Extract<EngineView, { kind
   if (entries.length > 0) {
     const at = out.slice(0, end).findLastIndex((l) => l.startsWith("attrs: "));
     if (at !== -1) {
-      out[at] = `attrs: ${entries.map(([k, v]) => (isVendorKey(k) ? k : attribute(k, v))).join(" ")}`;
+      out[at] = `attrs: ${entries.map(([k, v]) => (isVendorKey(k) ? vendorName(k) : attribute(k, v))).join(" ")}`;
       after = at + 1;
     }
   }
@@ -217,20 +244,57 @@ function elementLines(lines: readonly string[], view: Extract<EngineView, { kind
  * A find hit's match by name: `x:note=V` (a vendor attribute) is `x:note`, and an
  * extension element's attribute or body (`x:prop value=V`, `x:prop <body>`) is its
  * type, `x:prop`: an attribute and a body that starts with `word=` read the same.
+ * Each name cut at ITEM_TEXT_CAP.
  */
 function matchName(match: string): string {
   const key = /^[^\s=]+(?==)/.exec(match)?.[0];
-  if (key === undefined) return match.split(" ")[0]!;
+  if (key === undefined) return vendorName(match.split(" ")[0]!);
   // `calledDecision=<decision id>`: BPMN's own link, which the outline shows anyway
-  return isVendorKey(key) ? key : match;
+  return isVendorKey(key) ? vendorName(key) : match;
+}
+
+/** every vendor name `seen` holds: attribute keys, extension element types and their attributes' and children's */
+function vendorNamesIn(seen: EngineSeen): string[] {
+  if ("hits" in seen) return seen.hits.flatMap((h) => (h.match ? [h.match.split(/[=\s]/)[0]!] : []));
+  const { view } = seen;
+  if (view.kind === "element") {
+    const extension = (ext: ExtensionFacts): string[] => [
+      ext.type,
+      ...Object.keys(ext.attrs),
+      ...(ext.children ?? []).flatMap(extension),
+    ];
+    return [...Object.keys(view.attrs).filter(isVendorKey), ...view.extensions.flatMap(extension)];
+  }
+  const names: string[] = [];
+  const add = (facts: VendorFacts): void => {
+    names.push(...Object.keys(facts.attrs ?? {}), ...(facts.extensionElements ?? []));
+  };
+  for (const process of view.processes) {
+    add(process);
+    for (const node of nodesOf(process.nodes)) {
+      add(node);
+      names.push(...Object.keys(node.impl?.attrs ?? {}), ...(node.impl?.ext ?? []).map((item) => item.split(" ")[0]!));
+      for (const flow of node.outgoing ?? []) add(flow);
+    }
+  }
+  return names;
 }
 
 /**
  * The engine's outline text with every vendor attribute and extension element
- * by name only: what the engine saw (`seen`) says which entries those are.
+ * by name only, each name cut at ITEM_TEXT_CAP: what the engine saw (`seen`) says
+ * which entries those are. `cut` says whether the text shows a cut name.
  */
-export function withoutVendorValues(outline: string, seen: EngineSeen | undefined): string {
-  if (seen === undefined) return outline;
+export function withoutVendorValues(outline: string, seen: EngineSeen | undefined): { text: string; cut: boolean } {
+  if (seen === undefined) return { text: outline, cut: false };
+  const text = namedOnly(outline, seen);
+  const cuts = vendorNamesIn(seen)
+    .map(vendorName)
+    .filter((name) => name.endsWith(CUT_MARK));
+  return { text, cut: cuts.some((name) => text.includes(name)) };
+}
+
+function namedOnly(outline: string, seen: EngineSeen): string {
   if ("hits" in seen) {
     let text = outline;
     const matches = seen.hits.flatMap((h) => (h.match ? [h.match] : []));

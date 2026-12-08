@@ -11,7 +11,8 @@
 export const OUTLINE_BUDGET = 6 * 1024;
 /** one Markdown section's text per call is paged at this many bytes (decided 2026-12-04) */
 export const SECTION_PAGE = 8 * 1024;
-/** free text (documentation, annotations, notes) is cut per item to about this many characters */
+/** free text (documentation, annotations, notes) is cut per item to about this many characters, and so is
+ *  every other part of a line a file writes (an id, a name, a type, a detail) */
 export const ITEM_TEXT_CAP = 120;
 
 export type OutlineView =
