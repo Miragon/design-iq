@@ -8,6 +8,10 @@
  * them: on a schema model of its own it would write a map by other patterns
  * and roles than the canvas draws. Read from the lockfile, whatever apps/web
  * declares itself.
+ * The model engines designIQ local edits a Context Map with
+ * (@designiq/model-engines/engines) read and write it with the same schema model,
+ * on the zod that schema model resolves: an engine on another one would write a
+ * file the canvas reads differently (docs/local-designiq-phase-2.md, "Exact pins").
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -23,6 +27,7 @@ interface Lockfile {
 }
 const lock = parse(read("../../../pnpm-lock.yaml")) as Lockfile;
 const validator = JSON.parse(read("../package.json")) as { dependencies: Record<string, string> };
+const engines = JSON.parse(read("../../model-engines/package.json")) as { dependencies: Record<string, string> };
 
 /** "0.11.2(zod@4.6.7)" → "0.11.2": a lockfile version without its peer suffix */
 const bare = (version: string | undefined): string | undefined => version?.replace(/\(.*$/, "");
@@ -55,3 +60,23 @@ test("apps/web's @miragon/context-maps-cml writes CML from the schema model its 
     schemaModelOf("@miragon/context-maps-renderer", schemaModel),
   );
 });
+
+/** the schema models an engine of @designiq/model-engines reads and writes its notation with, and their renderers */
+const ENGINE_SCHEMA_MODELS = [["@miragon/context-maps-renderer", "@miragon/context-maps-schema-model"]] as const;
+
+/** the zod a schema model's snapshot resolves, as the lockfile has it */
+function zodOf(schemaModel: string, version: string): string {
+  const key = Object.keys(lock.snapshots).find((k) => k.startsWith(`${schemaModel}@${version}(`));
+  assert.ok(key, `the lockfile has a snapshot of ${schemaModel}@${version}`);
+  const zod = bare(lock.snapshots[key]?.dependencies?.zod);
+  assert.ok(zod, `${schemaModel} resolves zod`);
+  return zod;
+}
+
+for (const [renderer, schemaModel] of ENGINE_SCHEMA_MODELS) {
+  test(`the model engines pin the ${schemaModel} that apps/web's ${renderer} draws with, and its zod`, () => {
+    const version = schemaModelOf(renderer, schemaModel);
+    assert.equal(engines.dependencies[schemaModel], version, `@designiq/model-engines pins ${schemaModel} exactly`);
+    assert.equal(engines.dependencies.zod, zodOf(schemaModel, version), "@designiq/model-engines pins its zod");
+  });
+}

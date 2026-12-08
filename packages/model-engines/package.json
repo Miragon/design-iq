@@ -23,7 +23,9 @@
     "@designiq/http-kit": "workspace:*",
     "@designiq/notations": "workspace:*",
     "@miragon/bpmn-cli": "0.10.0",
-    "@miragon/design-iq-validator": "workspace:*"
+    "@miragon/context-maps-schema-model": "0.5.1",
+    "@miragon/design-iq-validator": "workspace:*",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
