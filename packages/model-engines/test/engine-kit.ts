@@ -87,9 +87,11 @@ export interface KitSubject {
   /**
    * K9: texts with canaries where no result may show them (positions, sizes,
    * colours, foreign fields, ...); no part of a canary KIT_CANARY_PART characters
-   * long may show either, so a canary repeats no such part of the engine's own words
+   * long may show either, so a canary repeats no such part of the engine's own words.
+   * `batches`: operations of the text's own, on the elements that carry the
+   * canaries, run besides the batches every canaried text gets
    */
-  readonly canaried: readonly (KitText & { readonly canaries: readonly string[] })[];
+  readonly canaried: readonly (KitText & { readonly canaries: readonly string[]; readonly batches?: readonly Ops[] })[];
   /** K9: a batch of `n` operations that applies to `text` */
   readonly batch: (text: string, n: number) => Ops;
   /** K10: texts the engine cannot read, each with a canary (where the parser fails, as K9's) */
@@ -553,6 +555,7 @@ const K9: Check = async (s) => {
       s.batch(t.text, 50),
       ...s.engine.catalog.examples.map((e) => e.ops),
       ...Object.values(s.provoke).map((p) => p.ops),
+      ...(t.batches ?? []),
     ];
     const tasks: GateTask[] = [
       ...batches.map((ops): GateTask => ({ kind: "apply", ops })),

@@ -3,7 +3,8 @@
  * every check runs and passes on the toy, and a toy with a bug fails the check
  * that is there to catch it (nondeterministic ids fail K4, an id a rename changes
  * fails K5, a context moved without a word fails K8, a parse refusal that
- * forwards the parser's message fails K10).
+ * forwards the parser's message fails K10, a removed context's line that names a
+ * value no outline shows fails K9 once a canaried text's own batch removes it).
  *
  * The toy edits a Context Map (docs/local-designiq-phase-2.md, 4.1, much reduced):
  * `title`, `add` a context (right of a neighbour or of the map), `set` its name,
@@ -108,6 +109,8 @@ interface Bugs {
   silentMove?: boolean;
   /** K10: a parse refusal forwards the parser's message, which quotes a few characters around the error */
   parseLeak?: boolean;
+  /** K9: a removed context's line names its fill, a value no outline shows */
+  removeLeak?: boolean;
 }
 
 const randomId = (): string => {
@@ -234,7 +237,7 @@ function toy(bugs: Bugs = {}): ModelEngine {
               throw new EngineRefusal("not-found", `op ${i} (remove): no context ${String(ref)}`, "usage", { op: i });
             }
             const [gone] = doc.contexts.splice(index, 1);
-            report.removed.push(`context ${gone!.id}`);
+            report.removed.push(`context ${gone!.id}${bugs.removeLeak ? ` ${String(gone!.fill)}` : ""}`);
             ids.removed.push(gone!.id);
             for (const r of doc.relationships.filter((x) => x.from === gone!.id || x.to === gone!.id)) {
               report.removed.push(`relationship ${r.id}`);
@@ -472,6 +475,20 @@ const SUBJECT = subject(toy());
 for (const [name, check] of Object.entries(KIT)) {
   test(`${name} holds for the toy engine`, () => check(SUBJECT));
 }
+
+test("K9 runs a canaried text's own batches: a leak only they provoke fails it", async () => {
+  const leaky = subject(toy({ removeLeak: true }));
+  await KIT.K9!(leaky);
+  const own: KitSubject = {
+    ...leaky,
+    canaried: leaky.canaried.map((t) => ({ ...t, batches: [[{ op: "remove", ids: ["ctx_orders"] }]] })),
+  };
+  await assert.rejects(
+    KIT.K9!(own),
+    /K9 canaried task \d+: a canary in what the host shows/,
+    "the remove names a fill",
+  );
+});
 
 test("a toy with a bug fails the check there to catch it: K4, K5, K8 and K10", async () => {
   await assert.rejects(KIT.K4!(subject(toy({ randomIds: true }))), /K4 example 0/, "random ids fail K4");
