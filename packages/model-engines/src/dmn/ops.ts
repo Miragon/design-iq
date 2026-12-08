@@ -1,0 +1,215 @@
+/**
+ * The DMN engine's operations on decision tables (docs/local-designiq-phase-2.md,
+ * 4.5 and PR 9b): one closed zod object per op, its documented line (engine kit
+ * K14 holds the two together) and the catalog describe_operations renders.
+ * Decisions, input data, knowledge sources, columns and rules are named by id,
+ * `$alias` or exact unique name; a cell by its column, inside `when` (input
+ * columns) and `then` (output columns). A rule's and a column's place in its
+ * table is a neighbour or an end, never a number. The requirements diagram's
+ * ops come with PR 11, `accept` with PR 10.
+ */
+import { z } from "zod";
+
+import type { OpCatalog } from "../core/contract.ts";
+import type { OpSpec } from "../kit/ops.ts";
+import { XML_ID } from "./ids.ts";
+
+export const HIT_POLICIES = ["UNIQUE", "FIRST", "PRIORITY", "ANY", "COLLECT", "RULE ORDER", "OUTPUT ORDER"] as const;
+export const AGGREGATIONS = ["SUM", "MIN", "MAX", "COUNT"] as const;
+/** the kinds `add` takes */
+export const ADD_KINDS = ["rule", "input", "output"] as const;
+export type AddKind = (typeof ADD_KINDS)[number];
+
+/** where a rule or a column goes in its table: next to a neighbour or at an end */
+export const HINTS = ["before", "after", "at"] as const;
+
+const ref = z.string().min(1);
+const alias = z.string().startsWith("$");
+const xmlId = z.string().regex(XML_ID);
+/** cells by column: an input column's unary test or an output column's expression, as FEEL text */
+const cells = z.record(z.string().min(1), z.string());
+const place = {
+  before: ref.optional(),
+  after: ref.optional(),
+  at: z.enum(["first", "last"]).optional(),
+};
+
+/** the keys `set` takes for each kind of element, and those `unset` takes */
+export const SET_KEYS: Readonly<Record<string, readonly string[]>> = {
+  rule: ["when", "then", "annotation"],
+  input: ["label", "expression", "typeRef", "allowedValues"],
+  output: ["name", "label", "typeRef", "allowedValues"],
+  decision: ["name", "variable", "hitPolicy", "aggregation", "expression"],
+  inputData: ["name", "variable"],
+  knowledgeSource: ["name"],
+};
+export const UNSET_KEYS: Readonly<Record<string, readonly string[]>> = {
+  rule: ["annotation"],
+  input: ["label", "typeRef", "allowedValues"],
+  output: ["label", "typeRef", "allowedValues"],
+  decision: ["aggregation"],
+  inputData: [],
+  knowledgeSource: [],
+};
+/** the keys `add` takes for each kind */
+export const ADD_KEYS: Readonly<Record<AddKind, readonly string[]>> = {
+  rule: ["decision", "id", "as", "when", "then", "annotation", ...HINTS],
+  input: ["decision", "id", "as", "label", "expression", "typeRef", "allowedValues", ...HINTS],
+  output: ["decision", "id", "as", "name", "label", "typeRef", "allowedValues", "fill", ...HINTS],
+};
+
+/** what a value of a format must look like, by its key: the words a refusal uses */
+export const FORMATS: Readonly<Record<string, string>> = {
+  id: "an XML id: a letter or _, then letters, digits, _, - or .",
+  as: 'a name that starts with "$"',
+};
+
+export const SPECS: readonly OpSpec[] = [
+  {
+    op: "add",
+    schema: z.strictObject({
+      op: z.literal("add"),
+      kind: z.enum(ADD_KINDS),
+      decision: ref.optional(),
+      id: xmlId.optional(),
+      as: alias.optional(),
+      when: cells.optional(),
+      then: cells.optional(),
+      annotation: z.string().optional(),
+      label: z.string().min(1).optional(),
+      expression: z.string().min(1).optional(),
+      name: z.string().min(1).optional(),
+      typeRef: z.string().min(1).optional(),
+      allowedValues: z.string().min(1).optional(),
+      fill: z.string().optional(),
+      ...place,
+    }),
+    doc:
+      "kind*(rule|input|output) decision id as when{column:cell} then{column:cell} annotation label expression " +
+      "name typeRef allowedValues fill before after at(first|last)  a rule (when, then, annotation; a cell left " +
+      'out is "-" or empty); an input column (label and expression needed); an output column (name needed; ' +
+      "fill: every rule's cell); last by default",
+  },
+  {
+    op: "set",
+    schema: z.strictObject({
+      op: z.literal("set"),
+      id: ref,
+      set: z
+        .strictObject({
+          when: cells.optional(),
+          then: cells.optional(),
+          annotation: z.string().optional(),
+          label: z.string().min(1).optional(),
+          expression: z.string().min(1).optional(),
+          name: z.string().min(1).optional(),
+          typeRef: z.string().min(1).optional(),
+          allowedValues: z.string().min(1).optional(),
+          variable: z.string().min(1).optional(),
+          hitPolicy: z.enum(HIT_POLICIES).optional(),
+          aggregation: z.enum(AGGREGATIONS).optional(),
+        })
+        .optional(),
+      unset: z.array(z.enum(["annotation", "label", "typeRef", "allowedValues", "aggregation"])).optional(),
+    }),
+    doc:
+      "id* set{when then annotation | label expression typeRef allowedValues | name | name variable hitPolicy " +
+      "aggregation expression} unset[keys]  a rule; an input or output column; a decision (expression: a " +
+      "literal one's) or input data (variable: every FEEL name that reads it is rewritten)",
+  },
+  {
+    op: "move",
+    schema: z.strictObject({ op: z.literal("move"), ids: z.array(ref).min(1), ...place }),
+    doc: "ids* before after at(first|last)  rules, or columns of one kind, of one decision; cells go along",
+  },
+  {
+    op: "remove",
+    schema: z.strictObject({
+      op: z.literal("remove"),
+      ids: z.array(ref).min(1),
+      dropConditions: z.boolean().optional(),
+      ifExists: z.boolean().optional(),
+    }),
+    doc: "ids* dropConditions ifExists  rules and columns; an input column a rule tests needs dropConditions",
+  },
+  {
+    op: "title",
+    schema: z.strictObject({ op: z.literal("title"), name: z.string().min(1) }),
+    doc: "name*  the file's title",
+  },
+];
+
+export const CATALOG: OpCatalog = {
+  ops: SPECS,
+  kinds: { add: [...ADD_KINDS], hitPolicy: [...HIT_POLICIES], aggregation: [...AGGREGATIONS] },
+  placement: [...HINTS],
+  ids: [
+    "Rule_<annotation>",
+    "Rule_<decision>_<n>",
+    "Input_<label>",
+    "Output_<name>",
+    "UnaryTests_<rule>_<column>",
+    "LiteralExpression_<rule>_<column>",
+  ],
+  examples: [
+    {
+      on: "credit-limit-check",
+      ops: [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= 60000" } } }],
+    },
+    {
+      on: "credit-limit-check",
+      ops: [
+        {
+          op: "add",
+          kind: "rule",
+          decision: "credit-limit-check",
+          before: "Rule_manual_review",
+          when: { Input_segment: '"standard"', Input_overdue: "0" },
+          then: { Output_credit_decision: '"approve"' },
+          annotation: "Standard customers without overdue invoices are approved",
+        },
+      ],
+    },
+    {
+      on: "template",
+      ops: [
+        { op: "set", id: "Input_1", set: { label: "Customer segment", expression: "customerSegment" } },
+        { op: "set", id: "Output_1", set: { name: "discount", typeRef: "number" } },
+        { op: "add", kind: "rule", when: { Input_1: '"gold"' }, then: { Output_1: "0.1" }, annotation: "Gold" },
+      ],
+    },
+    {
+      on: "postage",
+      ops: [
+        { op: "move", ids: ["Rule_express"], at: "last" },
+        { op: "set", id: "Rule_letter", set: { when: { Input_weight: "<= 1" }, then: { Output_postage: "4.5" } } },
+        { op: "add", kind: "output", decision: "postage", name: "carrier", typeRef: "string", fill: '"post"' },
+      ],
+    },
+    {
+      on: "credit-limit-check",
+      ops: [
+        { op: "remove", ids: ["Input_overdue"], dropConditions: true },
+        { op: "remove", ids: ["Rule_too_many_overdue"] },
+        { op: "set", id: "InputData_order_value", set: { variable: "amount" } },
+      ],
+    },
+  ],
+  refusals: [
+    "usage",
+    "not-found",
+    "ambiguous",
+    "exists",
+    "parse",
+    "unsupported",
+    "lossy",
+    "feel-syntax",
+    "cell-type",
+    "value-not-allowed",
+    "arity",
+    "hit-policy",
+    "still-tested",
+    "last-output",
+    "rule",
+  ],
+};

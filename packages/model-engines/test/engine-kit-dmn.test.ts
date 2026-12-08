@@ -1,0 +1,958 @@
+/**
+ * The engine kit (engine-kit.ts) on the DMN engine's decision tables (src/dmn/,
+ * docs/local-designiq-phase-2.md 4.5 and PR 9b): K1 to K15 over the template,
+ * credit-limit-check.dmn, apps/web's postage.dmn, the validator's
+ * credit-check.dmn, the inline fixtures of @designiq/decisions, a file with
+ * camunda attributes and extension elements, a file without DMNDI, the
+ * outline-leak test's DMN file and a file of long ids with canaries; the kit
+ * adds a CRLF copy of the first canonical one. Beside the kit: the example of
+ * 4.5, the ids-in-results rule, refusals attributed to their op, `last-output`,
+ * `still-tested`, a variable rename that leaves context keys and path segments
+ * alone, a DMN 1.2 file, an xmlLosses result reported as a count, an analyzer
+ * finding reworded with its cell cut at 120, the fixed point of dmn-moddle's
+ * write (K-DMN), K13's timings by step, and a stdout that stays empty.
+ *
+ * The engine is registered in tests only (PR 10 adds its registry line). A
+ * failing assertion names the fixture, the op or the rule, never a canary.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { AppError } from "@designiq/http-kit";
+import { extractModelGraph } from "@designiq/notations/extract";
+import { templateFor } from "@designiq/notations/templates";
+import { checkModel } from "@miragon/design-iq-validator";
+import { DmnModdle } from "dmn-moddle";
+
+import * as decisionFixtures from "../../decisions/test/fixtures.ts";
+import { analysisOf } from "../src/dmn/analysis.ts";
+import { dmnEngine, runBatch } from "../src/dmn/engine.ts";
+import { readDmn, writeDmn } from "../src/dmn/read.ts";
+import { type Applied, type GateTask } from "../src/index.ts";
+import {
+  type Box,
+  gate,
+  KIT,
+  KIT_MAX_DOC_BYTES,
+  KIT_WORDS,
+  kitBoundOn,
+  type KitFixture,
+  type KitSubject,
+  type Ops,
+} from "./engine-kit.ts";
+
+const PATH = "kit/decision.dmn";
+const TEMPLATE = templateFor("dmn", "kit", "Kit")!;
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
+
+/** dmn-moddle as dmn-js builds it: the reader and writer K-DMN compares the engine with */
+interface Moddle {
+  fromXML(xml: string, type: string): Promise<{ rootElement: object; warnings: unknown[] }>;
+  toXML(element: object, options: { format: boolean }): Promise<{ xml: string }>;
+}
+const moddle = (): Moddle => DmnModdle() as unknown as Moddle;
+
+/** what dmn-js's saveXML writes of a text: dmn-moddle's read, then its formatted write */
+async function canonicalOf(text: string): Promise<string> {
+  const m = moddle();
+  const { rootElement } = await m.fromXML(text, "dmn:Definitions");
+  return (await m.toXML(rootElement, { format: true })).xml;
+}
+
+// ── the fixtures ────────────────────────────────────────────────────────────
+
+/** the example content repo's decision: hand-formatted, so not in dmn-moddle's canonical form (F35) */
+const CREDIT = read("../../../process-documentation/processes/credit-limit-check.dmn");
+const CREDIT_CANON = await canonicalOf(CREDIT);
+/** two decisions in a chain, both FIRST, written by hand in dmn-js's style */
+const POSTAGE = read("../../../apps/web/test/browser/fixtures/dmn/postage.dmn");
+/** the validator's decision: already in canonical form */
+const CREDIT_CHECK = read(
+  "../../validator/test/fixtures/content-repo/processes/order-to-cash/decisions/credit-check.dmn",
+);
+
+/** the decisions package's inline fixtures; VERSAND holds a rule id twice, which dmn-moddle drops (the lossy case) */
+const { VERSAND, ...INLINE } = decisionFixtures;
+const INLINE_FIXTURES: KitFixture[] = Object.entries(INLINE as Record<string, unknown>).flatMap(([name, text]) =>
+  typeof text === "string" ? [{ name: `decisions ${name}`, text, canonical: false }] : [],
+);
+
+/** camunda attributes, an extension element and a camunda namespace: what dmn-moddle keeps (K11) */
+const FOREIGN = CREDIT.replace(
+  'xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/"',
+  'xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" xmlns:camunda="http://camunda.org/schema/1.0/dmn"',
+)
+  .replace(
+    '<decision id="credit-limit-check" name="Credit limit check">',
+    '<decision id="credit-limit-check" name="Credit limit check" camunda:versionTag="7">\n    <extensionElements><camunda:property name="owner" value="credit team" /></extensionElements>',
+  )
+  .replace(
+    '<input id="Input_segment" label="Customer segment">',
+    '<input id="Input_segment" label="Customer segment" camunda:inputVariable="segment">',
+  );
+
+/** the example decision without its diagram */
+const NO_DI = CREDIT.replace(/\s*<dmndi:DMNDI>[\s\S]*<\/dmndi:DMNDI>/, "");
+
+/** the outline-leak test's DMN file (apps/local/test/outline-leak.test.ts dmnWithCanaries): canaries where the outline shows nothing */
+const LEAK_K = Array.from({ length: 27 }, canary);
+// the knowledge source's name is one the outline shows: no canary there
+LEAK_K[8] = "Pricing policy";
+const LEAK_CANARIES = LEAK_K.filter((_, i) => i !== 8);
+const LEAK = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- ${LEAK_K[0]} -->
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" xmlns:camunda="http://camunda.org/schema/1.0/dmn" id="Definitions_discount" name="Discount" namespace="http://example.com/${LEAK_K[1]}" exporter="${LEAK_K[2]}" exporterVersion="${LEAK_K[3]}">
+  <extensionElements><camunda:meta value="${LEAK_K[4]}">${LEAK_K[5]}</camunda:meta></extensionElements>
+  <inputData id="InputData_amount" name="Amount" camunda:note="${LEAK_K[6]}">
+    <variable id="Variable_${LEAK_K[7]}" name="amount" typeRef="number" />
+  </inputData>
+  <knowledgeSource id="Source_1" name="${LEAK_K[8]}"><type>${LEAK_K[25]}</type></knowledgeSource>
+  <textAnnotation id="Annotation_1"><text>${LEAK_K[9]}</text></textAnnotation>
+  <decision id="discount" name="Discount" camunda:versionTag="${LEAK_K[10]}">
+    <extensionElements><camunda:property name="x" value="${LEAK_K[11]}" /></extensionElements>
+    <variable id="Variable_discount" name="discount" typeRef="number" />
+    <informationRequirement id="IR_${LEAK_K[12]}"><requiredInput href="#InputData_amount" /></informationRequirement>
+    <authorityRequirement id="AR_${LEAK_K[26]}"><requiredAuthority href="#Source_1" /></authorityRequirement>
+    <!-- ${LEAK_K[13]} -->
+    <decisionTable id="Table_${LEAK_K[14]}" hitPolicy="FIRST" outputLabel="${LEAK_K[15]}">
+      <input id="Input_amount" label="Amount" camunda:inputVariable="${LEAK_K[16]}">
+        <inputExpression id="InputExpression_${LEAK_K[17]}" typeRef="number"><text>amount</text></inputExpression>
+      </input>
+      <output id="Output_discount" name="discount" label="Discount" typeRef="number" />
+      <rule id="Rule_big">
+        <description>Big orders get ten percent</description>
+        <inputEntry id="UnaryTests_${LEAK_K[18]}"><text>&gt;= 100</text></inputEntry>
+        <outputEntry id="LiteralExpression_${LEAK_K[19]}"><text>0.1</text></outputEntry>
+        <annotationEntry><text>${LEAK_K[20]}</text></annotationEntry>
+      </rule>
+      <rule id="Rule_rest">
+        <inputEntry id="UnaryTests_rest"><text>-</text></inputEntry>
+        <outputEntry id="LiteralExpression_rest"><text>0</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="Diagram_${LEAK_K[21]}" name="${LEAK_K[22]}">
+      <dmndi:DMNShape id="Shape_${LEAK_K[23]}" dmnElementRef="discount"><dc:Bounds height="80" width="180" x="160" y="100" /></dmndi:DMNShape>
+      <dmndi:DMNEdge id="Edge_${LEAK_K[24]}" dmnElementRef="IR_${LEAK_K[12]}"><di:waypoint x="1" y="2" /><di:waypoint x="3" y="4" /></dmndi:DMNEdge>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>
+`;
+
+/** the batches the outline-leak file gets besides the kit's own: every op on the elements next to its canaries */
+const LEAK_BATCHES: Ops[] = [
+  [{ op: "set", id: "Rule_big", set: { when: { Input_amount: ">= 200" }, then: { Output_discount: "0.2" } } }],
+  [{ op: "set", id: "Rule_big", set: { annotation: "Bigger orders" }, unset: [] }],
+  [{ op: "add", kind: "rule", decision: "discount", when: { Input_amount: "< 5" }, then: { Output_discount: "0" } }],
+  [{ op: "add", kind: "input", decision: "discount", label: "Twice", expression: "amount * 2", typeRef: "number" }],
+  [{ op: "add", kind: "output", decision: "discount", name: "reason", typeRef: "string", fill: '"none"' }],
+  [{ op: "set", id: "Input_amount", set: { expression: "amount + 1", allowedValues: "> 0" } }],
+  [{ op: "set", id: "Output_discount", set: { label: "Rebate", allowedValues: "0, 0.1, 0.2" } }],
+  [{ op: "move", ids: ["Rule_rest"], at: "first" }],
+  [{ op: "remove", ids: ["Rule_rest"] }],
+  [{ op: "remove", ids: ["Input_amount"] }],
+  [{ op: "remove", ids: ["Input_amount"], dropConditions: true }],
+  [{ op: "remove", ids: ["Output_discount"] }],
+  [{ op: "set", id: "InputData_amount", set: { variable: "total", name: "Total" } }],
+  [{ op: "set", id: "discount", set: { variable: "rebate", hitPolicy: "PRIORITY" } }],
+  [{ op: "set", id: "discount", set: { hitPolicy: "COLLECT", aggregation: "SUM" } }],
+  [{ op: "set", id: "Source_1", set: { name: "Pricing" } }],
+  [{ op: "set", id: "Rule_big", set: { when: { Input_amount: "<= ((" } } }],
+  [{ op: "set", id: "Amount", set: { name: "x" } }],
+  [{ op: "set", id: "Rule_bi", set: { annotation: "x" } }],
+  [{ op: "title", name: "Rebates" }],
+];
+
+/** ids longer than the outline shows, a canary past the cut: no result may show a tail */
+const TAIL = Array.from({ length: 5 }, canary);
+const long = (prefix: string, i: number): string => `${prefix}${"x".repeat(130)}${TAIL[i]}`;
+const LONG = {
+  decision: long("Decision_", 0),
+  input: long("Input_", 1),
+  output: long("Output_", 2),
+  rule: long("Rule_", 3),
+  data: long("InputData_", 4),
+};
+const LONG_IDS = await canonicalOf(`<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_long" name="Long" namespace="http://designiq.dev/dmn/long">
+  <inputData id="${LONG.data}" name="Score"><variable id="Variable_score" name="score" typeRef="number" /></inputData>
+  <decision id="${LONG.decision}" name="Grade">
+    <variable id="Variable_grade" name="grade" typeRef="string" />
+    <informationRequirement id="InformationRequirement_score"><requiredInput href="#${LONG.data}" /></informationRequirement>
+    <decisionTable id="DecisionTable_grade" hitPolicy="FIRST">
+      <input id="${LONG.input}" label="Score"><inputExpression id="InputExpression_score" typeRef="number"><text>score</text></inputExpression></input>
+      <output id="${LONG.output}" name="grade" typeRef="string" />
+      <rule id="${LONG.rule}"><inputEntry id="UnaryTests_a"><text>&gt;= 90</text></inputEntry><outputEntry id="LiteralExpression_a"><text>"A"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>`);
+const LONG_BATCHES: Ops[] = [
+  [{ op: "set", id: LONG.rule, set: { when: { [LONG.input]: ">= 95" }, then: { [LONG.output]: '"A+"' } } }],
+  [{ op: "add", kind: "rule", decision: LONG.decision, after: LONG.rule, when: { [LONG.input]: "< 90" } }],
+  [{ op: "add", kind: "input", decision: LONG.decision, before: LONG.input, label: "Bonus", expression: "score" }],
+  [{ op: "add", kind: "output", decision: LONG.decision, name: "note", fill: '"x"' }],
+  [{ op: "move", ids: [LONG.rule], at: "last" }],
+  [{ op: "remove", ids: [LONG.input] }],
+  [{ op: "remove", ids: [LONG.output] }],
+  [{ op: "remove", ids: [LONG.rule] }],
+  [{ op: "set", id: LONG.data, set: { variable: "points" } }],
+  [{ op: "set", id: LONG.decision, set: { hitPolicy: "PRIORITY" } }],
+  [{ op: "set", id: LONG.rule, set: { when: { [LONG.input]: '"high"' } } }],
+  [{ op: "set", id: `${LONG.rule.slice(0, 125)}`, set: { annotation: "x" } }],
+  [{ op: "add", kind: "rule", decision: LONG.decision, id: LONG.rule }],
+];
+
+/** a DMN 1.2 file: dmn-js migrates it on import, dmn-moddle 12 reads DMN 1.3 only */
+const DMN12 = CREDIT.replace(
+  "https://www.omg.org/spec/DMN/20191111/MODEL/",
+  "http://www.omg.org/spec/DMN/20180521/MODEL/",
+).replace("https://www.omg.org/spec/DMN/20191111/DMNDI/", "http://www.omg.org/spec/DMN/20180521/DMNDI/");
+
+/** unreadable texts, each with a canary where the parser fails */
+const UNREADABLE = Array.from({ length: 3 }, canary);
+const BROKEN_ATTR = CREDIT.replace(
+  '<decision id="credit-limit-check" name="Credit limit check">',
+  `<decision id="credit-limit-check" name="Credit limit check" owner=${UNREADABLE[0]}>`,
+);
+const TRUNCATED = `${CREDIT.slice(0, CREDIT.indexOf("<rule"))}<rule id="${UNREADABLE[1]}`;
+const NOT_XML = `just text ${UNREADABLE[2]}`;
+
+/** a rule with one input cell fewer than its table's columns: a file the engine does not write into */
+const SHORT_RULE = CREDIT_CANON.replace(
+  /(<rule id="Rule_small_order">[\s\S]*?)<inputEntry id="UnaryTests_small_overdue">[\s\S]*?<\/inputEntry>/,
+  "$1",
+);
+
+const FIXTURES: KitFixture[] = [
+  { name: "credit-limit-check", text: CREDIT, canonical: false },
+  { name: "credit-limit-check (canonical)", text: CREDIT_CANON, canonical: true },
+  { name: "postage", text: POSTAGE, canonical: false },
+  { name: "postage (canonical)", text: await canonicalOf(POSTAGE), canonical: true },
+  { name: "credit-check", text: CREDIT_CHECK, canonical: true },
+  ...INLINE_FIXTURES,
+  { name: "foreign", text: FOREIGN, canonical: false, foreign: true },
+  { name: "no DMNDI", text: NO_DI, canonical: false },
+];
+
+// ── the hooks only DMN answers ─────────────────────────────────────────────
+
+interface DecisionNode {
+  id: string;
+  name: string;
+  table: boolean;
+}
+
+/** the decisions of a text, in document order */
+function decisionsOf(text: string): DecisionNode[] {
+  const graph = extractModelGraph("dmn", text.replaceAll("\r\n", "\n"));
+  assert.ok(graph, "the kit's own text reads as DMN");
+  return graph.nodes
+    .filter((n) => n.type === "decision")
+    .map((n) => ({ id: n.id, name: n.name ?? "", table: n.extra?.kind === "decisionTable" }));
+}
+
+/** the shapes of a text's diagram, by the element each draws */
+function boxes(text: string): Box[] {
+  const out: Box[] = [];
+  for (const m of text.matchAll(/<dmndi:DMNShape\b([^>]*)>\s*<dc:Bounds\b([^>]*)\/>/g)) {
+    const attr = (attrs: string, name: string): string | undefined =>
+      new RegExp(`\\b${name}="([^"]*)"`).exec(attrs)?.[1];
+    const [shape, bounds] = [m[1] ?? "", m[2] ?? ""];
+    out.push({
+      id: attr(shape, "dmnElementRef") ?? attr(shape, "id") ?? "",
+      layer: "shape",
+      x: Number(attr(bounds, "x")),
+      y: Number(attr(bounds, "y")),
+      width: Number(attr(bounds, "width")),
+      height: Number(attr(bounds, "height")),
+    });
+  }
+  return out;
+}
+
+// ── K13: a decision table near the size cap ────────────────────────────────
+
+const SEGMENTS = ['"gold"', '"silver"', '"bronze"', '"gold","silver"'];
+/** the large table's text with `n` rules, as written by hand; canonicalOf gives the form K13 runs on */
+function largeRaw(n: number): string {
+  const rules: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const id = String(i).padStart(8, "0");
+    rules.push(
+      `<rule id="Rule_${id}"><description>Rule ${i} of the large table.</description>` +
+        `<inputEntry id="UnaryTests_${id}_segment"><text>${SEGMENTS[i % SEGMENTS.length]}</text></inputEntry>` +
+        `<inputEntry id="UnaryTests_${id}_amount"><text>[${i}..${i + 10}]</text></inputEntry>` +
+        `<inputEntry id="UnaryTests_${id}_count"><text>${i % 3 === 0 ? "-" : `&lt; ${i % 7}`}</text></inputEntry>` +
+        `<outputEntry id="LiteralExpression_${id}"><text>${i % 2 === 0 ? '"approve"' : '"reject"'}</text></outputEntry></rule>`,
+    );
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" id="Definitions_large" name="Large" namespace="http://designiq.dev/dmn/large">
+  <inputData id="InputData_segment" name="Segment"><variable id="Variable_segment" name="segment" typeRef="string" /></inputData>
+  <decision id="large" name="Large">
+    <variable id="Variable_large" name="result" typeRef="string" />
+    <informationRequirement id="InformationRequirement_segment"><requiredInput href="#InputData_segment" /></informationRequirement>
+    <decisionTable id="DecisionTable_large" hitPolicy="FIRST">
+      <input id="Input_segment" label="Segment"><inputExpression id="InputExpression_segment" typeRef="string"><text>segment</text></inputExpression><inputValues id="InputValues_segment"><text>"gold","silver","bronze"</text></inputValues></input>
+      <input id="Input_amount" label="Amount"><inputExpression id="InputExpression_amount" typeRef="number"><text>amount</text></inputExpression></input>
+      <input id="Input_count" label="Count"><inputExpression id="InputExpression_count" typeRef="number"><text>count</text></inputExpression></input>
+      <output id="Output_result" name="result" typeRef="string"><outputValues id="OutputValues_result"><text>"approve","reject"</text></outputValues></output>
+      ${rules.join("\n")}
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI><dmndi:DMNDiagram id="DMNDiagram_large">
+    <dmndi:DMNShape id="DMNShape_large" dmnElementRef="large"><dc:Bounds height="80" width="180" x="160" y="100" /></dmndi:DMNShape>
+    <dmndi:DMNShape id="DMNShape_segment" dmnElementRef="InputData_segment"><dc:Bounds height="45" width="125" x="187" y="260" /></dmndi:DMNShape>
+  </dmndi:DMNDiagram></dmndi:DMNDI>
+</definitions>`;
+}
+
+/** the large table in canonical form, about 95 % of the size cap */
+async function large(): Promise<string> {
+  const bytes = async (n: number): Promise<number> => Buffer.byteLength(await canonicalOf(largeRaw(n)), "utf8");
+  const one = await bytes(1);
+  const unit = (await bytes(101)) - one;
+  const n = Math.floor(((KIT_MAX_DOC_BYTES * 0.95 - one) / unit) * 100) + 1;
+  return canonicalOf(largeRaw(n));
+}
+const LARGE = await large();
+
+/** K13's batch: a rule added at the top of the table, a cell of the first rule set */
+const LARGE_OPS: Ops = [
+  {
+    op: "add",
+    kind: "rule",
+    decision: "large",
+    at: "first",
+    when: { Input_segment: '"gold"', Input_amount: "< 0" },
+    then: { Output_result: '"reject"' },
+    annotation: "Negative amounts are rejected",
+  },
+  { op: "set", id: "Rule_00000000", set: { when: { Input_amount: "[0..5]" } } },
+];
+
+const SUBJECT: KitSubject = {
+  engine: dmnEngine,
+  path: PATH,
+  fixtures: FIXTURES,
+  // dmn-moddle drops the template's default hit policy and its unused DI namespace
+  templateCanonical: false,
+  noop: (text) => {
+    const d = decisionsOf(text)[0];
+    return d ? [{ op: "set", id: d.id, set: { name: d.name } }] : undefined;
+  },
+  rename: (text) => {
+    const d = decisionsOf(text)[0];
+    return d ? [{ op: "set", id: d.id, set: { name: `${d.name} renamed` } }] : undefined;
+  },
+  boxes,
+  canaried: [
+    { name: "outline-leak", text: LEAK, canaries: LEAK_CANARIES, batches: LEAK_BATCHES },
+    { name: "long ids", text: LONG_IDS, canaries: TAIL, batches: LONG_BATCHES },
+  ],
+  batch: (text, n): Ops => {
+    const all = decisionsOf(text);
+    const table = all.find((d) => d.table);
+    return Array.from({ length: n }, (_, i) =>
+      i === 0 && all[0]
+        ? { op: "set", id: all[0].id, set: { name: `Kit ${i}` } }
+        : { op: "add", kind: "rule", decision: table?.id ?? "", annotation: `Kit ${i}` },
+    );
+  },
+  unreadable: [
+    { name: "an attribute without quotes", text: BROKEN_ATTR, canary: UNREADABLE[0]! },
+    { name: "a text that ends inside a tag", text: TRUNCATED, canary: UNREADABLE[1]! },
+    { name: "no XML", text: NOT_XML, canary: UNREADABLE[2]! },
+  ],
+  inapplicable: {
+    on: CREDIT_CANON,
+    ops: [{ op: "set", id: "Rule_key_account", set: { annotation: "Key accounts first" } }],
+    coEdit: (text) => text.replace(/\n\s*<rule id="Rule_key_account">[\s\S]*?<\/rule>/, ""),
+  },
+  // K13 (docs/local-designiq-phase-2.md G9): one gated attempt on a table near the cap, a rule added at the top
+  // and a cell set. The test "K13 timings" below prints each step. G9's 2 s does not hold for DMN: dmn-moddle
+  // reads the text, the engine writes and reads back what it writes and analyses the decision before and
+  // after, and the gate validates both texts (each validation reads them with dmn-moddle again). On this
+  // branch's development VM, which runs the Context Map's K13 about as fast as ubuntu-latest, one attempt took
+  // the time the K13 timings print; the bound below leaves room for a loaded run, and the kit gives
+  // windows-latest its factor. Whether a DMN attempt moves to a worker thread is the next DMN PR's decision.
+  large: { text: () => LARGE, ops: LARGE_OPS, boundMs: 40_000 },
+  provoke: {
+    usage: { on: CREDIT_CANON, ops: [{ op: "add", kind: "rule", decision: "credit-limit-check", x: 10 }] },
+    "not-found": { on: CREDIT_CANON, ops: [{ op: "set", id: "Rule_nowhere", set: { annotation: "x" } }] },
+    // an input data and an input column share the name "Customer segment"
+    ambiguous: { on: CREDIT_CANON, ops: [{ op: "set", id: "Customer segment", set: { name: "Segment" } }] },
+    exists: {
+      on: CREDIT_CANON,
+      ops: [{ op: "add", kind: "rule", decision: "credit-limit-check", id: "Rule_key_account" }],
+    },
+    parse: { on: BROKEN_ATTR, ops: [{ op: "title", name: "x" }] },
+    unsupported: { on: DMN12, ops: [{ op: "title", name: "x" }] },
+    lossy: { on: VERSAND, ops: [{ op: "title", name: "x" }] },
+    "feel-syntax": {
+      on: CREDIT_CANON,
+      ops: [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= ((" } } }],
+    },
+    "cell-type": {
+      on: CREDIT_CANON,
+      ops: [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: '"abc"' } } }],
+    },
+    "value-not-allowed": {
+      on: CREDIT_CANON,
+      ops: [{ op: "set", id: "Rule_key_account", set: { when: { Input_segment: '"gold"' } } }],
+    },
+    arity: {
+      on: SHORT_RULE,
+      ops: [{ op: "set", id: "Rule_small_order", set: { when: { Input_overdue: "0" } } }],
+    },
+    "hit-policy": { on: POSTAGE, ops: [{ op: "set", id: "postage", set: { hitPolicy: "PRIORITY" } }] },
+    "still-tested": { on: CREDIT_CANON, ops: [{ op: "remove", ids: ["Input_segment"] }] },
+    "last-output": { on: CREDIT_CANON, ops: [{ op: "remove", ids: ["Output_credit_decision"] }] },
+    // the template's output column has no name: a second one leaves the results unaddressable (output-unnamed)
+    rule: { on: TEMPLATE, ops: [{ op: "add", kind: "output", decision: "kit", name: "second" }] },
+  },
+};
+
+for (const [name, check] of Object.entries(KIT)) {
+  test(`${name} holds for the DMN engine`, () => check(SUBJECT));
+}
+
+// ── what the engine answers ─────────────────────────────────────────────────
+
+/** the AppError a gated call throws */
+async function refusal(text: string, ops: Ops, lint: "block" | "warn" = "block"): Promise<AppError> {
+  try {
+    await gate(SUBJECT, text, { kind: "apply", ops }, lint);
+  } catch (e) {
+    assert.ok(e instanceof AppError, "a refusal is the house AppError");
+    return e;
+  }
+  assert.fail("the batch is refused");
+}
+
+const applied = (text: string, ops: Ops, lint: "block" | "warn" = "block"): Promise<Applied> =>
+  gate(SUBJECT, text, { kind: "apply", ops }, lint);
+
+/** a rule's cells as the decision view reads them */
+function cellsOf(text: string, rule: string): { when: string[]; then: string[]; description?: string } {
+  const graph = extractModelGraph("dmn", text);
+  for (const node of graph?.nodes ?? []) {
+    const rules = (node.extra?.rules ?? []) as {
+      id: string;
+      inputEntries: string[];
+      outputEntries: string[];
+      description?: string;
+    }[];
+    const found = rules.find((r) => r.id === rule);
+    if (found)
+      return {
+        when: found.inputEntries,
+        then: found.outputEntries,
+        ...(found.description ? { description: found.description } : {}),
+      };
+  }
+  assert.fail(`the text has the rule ${rule}`);
+}
+
+test("the example of 4.5: a key account's ceiling moves to 60,000, reported by its rule, column and cell", async () => {
+  const out = await applied(CREDIT, [
+    { op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= 60000" } } },
+  ]);
+  assert.deepEqual(out.report.created, []);
+  assert.deepEqual(out.report.changed, ["rule Rule_key_account: Input_order_value <= 60000"]);
+  assert.deepEqual(out.report.removed, []);
+  assert.deepEqual(out.report.notes, ["the file was not in the DMN format's canonical form; this write normalizes it"]);
+  assert.deepEqual(cellsOf(out.text, "Rule_key_account").when, ['"key-account"', "<= 60000", "-"]);
+  assert.deepEqual(out.ids.changed, ["Rule_key_account"]);
+});
+
+test("a rule is added where the op places it, with an id from its annotation and a cell for every column", async () => {
+  const out = await applied(CREDIT_CANON, [
+    {
+      op: "add",
+      kind: "rule",
+      decision: "credit-limit-check",
+      before: "Rule_manual_review",
+      when: { Input_segment: '"standard"', "Overdue invoices": "0" },
+      then: { Output_credit_decision: '"approve"' },
+      annotation: "Standard customers without overdue invoices are approved",
+      as: "$standard",
+    },
+    { op: "set", id: "$standard", set: { when: { Input_order_value: "<= 5000" } } },
+  ]);
+  assert.deepEqual(out.report.created, [
+    "rule Rule_standard_customers_without_overdue of decision credit-limit-check, row 5 of 6",
+  ]);
+  assert.deepEqual(out.report.aliases, { $standard: "Rule_standard_customers_without_overdue" });
+  assert.deepEqual(out.report.changed, ["rule Rule_standard_customers_without_overdue: Input_order_value <= 5000"]);
+  assert.ok(out.report.notes.includes('"Overdue invoices" resolved to Input_overdue'), "a column named by its label");
+  assert.deepEqual(cellsOf(out.text, "Rule_standard_customers_without_overdue"), {
+    when: ['"standard"', "<= 5000", "0"],
+    then: ['"approve"'],
+    description: "Standard customers without overdue invoices are approved",
+  });
+  // the entries' ids follow the rule's and the columns' suffixes; no result names them
+  assert.match(out.text, /<inputEntry id="UnaryTests_standard_customers_without_overdue_segment">/);
+  assert.match(out.text, /<outputEntry id="LiteralExpression_standard_customers_without_overdue_credit_decision">/);
+  const shown = JSON.stringify(out.report);
+  assert.ok(
+    !/UnaryTests_|LiteralExpression_|InputExpression_|DecisionTable_|DMNShape_|InformationRequirement_/.test(shown),
+  );
+
+  const plain = await applied(CREDIT_CANON, [{ op: "add", kind: "rule", decision: "credit-limit-check" }]);
+  assert.deepEqual(plain.report.created, ["rule Rule_credit_limit_check_1 of decision credit-limit-check, row 6 of 6"]);
+  assert.deepEqual(cellsOf(plain.text, "Rule_credit_limit_check_1"), { when: ["-", "-", "-"], then: [""] });
+});
+
+test("columns: an input gets a '-' cell in every rule, an output its fill; both move and go with their cells", async () => {
+  const out = await applied(
+    POSTAGE,
+    [
+      {
+        op: "add",
+        kind: "input",
+        decision: "postage",
+        label: "Insured",
+        expression: "insured",
+        typeRef: "boolean",
+        after: "Input_weight",
+      },
+      {
+        op: "add",
+        kind: "output",
+        decision: "postage",
+        name: "carrier",
+        label: "Carrier",
+        typeRef: "string",
+        fill: '"post"',
+      },
+      { op: "move", ids: ["Input_express"], at: "first" },
+    ],
+    "warn",
+  );
+  assert.deepEqual(out.report.created, [
+    'input Input_insured "Insured" of decision postage, column 3 of 4',
+    'output Output_carrier "carrier" of decision postage, column 2 of 2',
+  ]);
+  assert.deepEqual(out.report.changed, ["input Input_express of decision postage: column 1 of 4"]);
+  assert.deepEqual(cellsOf(out.text, "Rule_letter"), { when: ["-", '"domestic"', "1", "-"], then: ["4.9", '"post"'] });
+  // a remove gives the columns' cells back
+  const back = await applied(out.text, [
+    { op: "remove", ids: ["Input_insured", "Output_carrier"] },
+    { op: "move", ids: ["Input_express"], at: "last" },
+  ]);
+  assert.equal(back.text, await canonicalOf(POSTAGE));
+});
+
+test("set: a column, a decision, an input data and a rule's annotation; name never touches a variable", async () => {
+  const out = await applied(CREDIT_CANON, [
+    { op: "set", id: "Input_order_value", set: { label: "Order value", typeRef: "number", allowedValues: ">= 0" } },
+    { op: "set", id: "Output_credit_decision", set: { label: "Decision" }, unset: ["allowedValues"] },
+    { op: "set", id: "credit-limit-check", set: { name: "Credit limit" } },
+    { op: "set", id: "InputData_segment", set: { name: "Segment" } },
+    { op: "set", id: "Rule_manual_review", unset: ["annotation"] },
+    { op: "title", name: "Credit limits" },
+  ]);
+  assert.deepEqual(out.report.changed, [
+    'input Input_order_value: label "Order value"',
+    "input Input_order_value: allowed values >= 0",
+    'output Output_credit_decision: label "Decision"',
+    "output Output_credit_decision: allowed values removed",
+    'decision credit-limit-check: name "Credit limit"',
+    'inputData InputData_segment: name "Segment"',
+    "rule Rule_manual_review: annotation removed",
+    'title "Credit limits"',
+  ]);
+  const graph = extractModelGraph("dmn", out.text)!;
+  const segment = graph.nodes.find((n) => n.id === "InputData_segment")!;
+  assert.equal(segment.extra?.variable, "customerSegment", "the variable stays");
+  assert.equal(graph.meta?.name, "Credit limits");
+  assert.deepEqual(
+    new Set(out.ids.changed),
+    new Set([
+      "Input_order_value",
+      "Output_credit_decision",
+      "credit-limit-check",
+      "InputData_segment",
+      "Rule_manual_review",
+    ]),
+  );
+});
+
+test("last-output: the last output column stays; the last input column may go", async () => {
+  const e = await refusal(CREDIT_CANON, [
+    { op: "remove", ids: ["Rule_blocked_customer"] },
+    { op: "remove", ids: ["Output_credit_decision"] },
+  ]);
+  assert.equal(e.code, "dmn-edit/last-output");
+  assert.match(e.message, /^op 1 \(remove\): /);
+  assert.match(e.message, /Output_credit_decision/);
+
+  const inputs = await applied(
+    CREDIT_CANON,
+    [{ op: "remove", ids: ["Input_segment", "Input_order_value", "Input_overdue"], dropConditions: true }],
+    "warn",
+  );
+  assert.deepEqual(cellsOf(inputs.text, "Rule_key_account"), {
+    when: [],
+    then: ['"approve"'],
+    description: "Key accounts are approved up to 50,000 EUR without a human look.",
+  });
+});
+
+test("still-tested: an input column a rule still tests goes only with dropConditions, which the report counts", async () => {
+  const e = await refusal(CREDIT_CANON, [{ op: "remove", ids: ["Input_overdue"] }]);
+  assert.equal(e.code, "dmn-edit/still-tested");
+  assert.match(
+    e.message,
+    /^op 0 \(remove\): Input_overdue is tested by 2 rules \(Rule_too_many_overdue, Rule_small_order\)/,
+  );
+  assert.match(e.message, /dropConditions/);
+  const out = await applied(CREDIT_CANON, [{ op: "remove", ids: ["Input_overdue"], dropConditions: true }], "warn");
+  assert.deepEqual(out.report.removed, [
+    "input Input_overdue of decision credit-limit-check, with the 2 conditions it held",
+  ]);
+  // the rule that tested only the overdue invoices now tests nothing, and the requirement on them is read by no
+  // column: the analysis says so in the engine's words
+  assert.deepEqual(out.report.warnings, [
+    "rule Rule_key_account of decision credit-limit-check can never fire: the earlier Rule_too_many_overdue matches whenever it does (rule-shadowed)",
+    "rule Rule_small_order of decision credit-limit-check can never fire: the earlier Rule_too_many_overdue matches whenever it does (rule-shadowed)",
+    "rule Rule_manual_review of decision credit-limit-check tests exactly the same inputs as the earlier Rule_too_many_overdue (duplicate-rule)",
+    "decision credit-limit-check requires InputData_overdue, whose variable no column reads (requirement-unused)",
+  ]);
+});
+
+test("a refusal names the op that caused it, not the last op that touched its table", async () => {
+  const e = await refusal(CREDIT_CANON, [
+    { op: "set", id: "Rule_small_order", set: { annotation: "Small orders" } },
+    { op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= ((" } } },
+    { op: "set", id: "Rule_manual_review", set: { annotation: "The rest" } },
+  ]);
+  assert.equal(e.code, "dmn-edit/feel-syntax");
+  assert.equal(e.message, "op 1 (set): the cell of Rule_key_account in Input_order_value is no FEEL unary test: <= ((");
+  assert.deepEqual(e.details, { op: 1, ids: ["credit-limit-check", "Rule_key_account", "Input_order_value"] });
+
+  // a hit policy that needs allowed values, completed by a later op of the same batch, passes
+  const out = await applied(POSTAGE, [
+    { op: "set", id: "postage", set: { hitPolicy: "PRIORITY" } },
+    { op: "set", id: "Output_postage", set: { allowedValues: "19.9, 7.9, 4.9" } },
+  ]);
+  assert.deepEqual(out.report.changed, [
+    "decision postage: hit policy PRIORITY",
+    "output Output_postage: allowed values 19.9, 7.9, 4.9",
+  ]);
+
+  // a problem the table had before stays the file's: a set beside it in the same rule passes
+  const broken = CREDIT_CANON.replace("<text>&gt;= 3</text>", "<text>&gt;= ((</text>");
+  const beside = await applied(
+    broken,
+    [{ op: "set", id: "Rule_too_many_overdue", set: { then: { Output_credit_decision: '"manual-review"' } } }],
+    "warn",
+  );
+  assert.equal(beside.unchanged, false);
+
+  // a column's new type checks the cells it already has
+  const typed = await refusal(CREDIT_CANON, [
+    { op: "set", id: "Rule_blocked_customer", set: { annotation: "Blocked" } },
+    { op: "set", id: "Input_segment", set: { typeRef: "number" } },
+  ]);
+  assert.equal(typed.code, "dmn-edit/cell-type");
+  assert.match(
+    typed.message,
+    /^op 1 \(set\): the cell of Rule_blocked_customer in Input_segment tests a string, but Input_segment is of type number/,
+  );
+});
+
+test("the analysis before and after: an added ERROR is refused as rule with the analysis's code, an added WARN reported in the engine's words with its cell cut at 120", async () => {
+  const e = await refusal(TEMPLATE, [{ op: "add", kind: "output", decision: "kit", name: "second" }]);
+  assert.equal(e.code, "dmn-edit/rule");
+  assert.equal(e.status, 422);
+  assert.equal(
+    e.message,
+    "op 0 (add): decision kit has several output columns and not all of them are named, so its results cannot be told apart (output-unnamed)",
+  );
+  assert.deepEqual(e.details, { op: 0, rule: "output-unnamed", ids: ["kit"] });
+
+  const tail = "q".repeat(150);
+  const cell = `if orderValue > 0 then "manual-review" else "${"x".repeat(150)}${tail}"`;
+  const out = await applied(CREDIT_CANON, [
+    { op: "set", id: "Rule_manual_review", set: { then: { Output_credit_decision: cell } } },
+  ]);
+  const shown = `${cell.slice(0, 119)}…`;
+  assert.deepEqual(out.report.warnings, [
+    `the cell of Rule_manual_review in Output_credit_decision returns ${shown}, which is not one of the column's allowed values (output-value-not-allowed)`,
+  ]);
+  assert.ok(!JSON.stringify(out.report).includes("qqqqqqqq"), "the cell's tail stays out");
+
+  // a duplicate and a shadowed rule name the earlier rule, an id the outline shows
+  const dup = await applied(CREDIT_CANON, [
+    {
+      op: "add",
+      kind: "rule",
+      decision: "credit-limit-check",
+      when: { Input_segment: '"blocked"' },
+      then: { Output_credit_decision: '"reject"' },
+    },
+    {
+      op: "add",
+      kind: "rule",
+      decision: "credit-limit-check",
+      when: { Input_segment: '"blocked"', Input_overdue: "0" },
+      then: { Output_credit_decision: '"reject"' },
+    },
+  ]);
+  assert.deepEqual(dup.report.warnings, [
+    "rule Rule_credit_limit_check_1 of decision credit-limit-check tests exactly the same inputs as the earlier Rule_blocked_customer (duplicate-rule)",
+    "rule Rule_credit_limit_check_2 of decision credit-limit-check can never fire: the earlier Rule_blocked_customer matches whenever it does (rule-shadowed)",
+  ]);
+});
+
+test("a variable rename rewrites the FEEL names that read it, never a context key or a path segment", async () => {
+  const text = await canonicalOf(`<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_rename" name="Rename" namespace="http://designiq.dev/dmn/rename">
+  <inputData id="InputData_order_value" name="Order value"><variable id="Variable_order_value" name="orderValue" typeRef="number" /></inputData>
+  <inputData id="InputData_other" name="Other"><variable id="Variable_other" name="other" typeRef="number" /></inputData>
+  <decision id="fee" name="Fee">
+    <variable id="Variable_fee" name="fee" typeRef="number" />
+    <informationRequirement id="InformationRequirement_fee"><requiredInput href="#InputData_order_value" /></informationRequirement>
+    <literalExpression id="LiteralExpression_fee"><text>{orderValue: orderValue * 2}.orderValue + orderValue + other.orderValue</text></literalExpression>
+  </decision>
+  <decision id="band" name="Band">
+    <variable id="Variable_band" name="band" typeRef="string" />
+    <informationRequirement id="InformationRequirement_band"><requiredInput href="#InputData_order_value" /></informationRequirement>
+    <decisionTable id="DecisionTable_band" hitPolicy="FIRST">
+      <input id="Input_value" label="Value"><inputExpression id="InputExpression_value" typeRef="number"><text>orderValue</text></inputExpression></input>
+      <output id="Output_band" name="band" typeRef="string" />
+      <rule id="Rule_high"><inputEntry id="UnaryTests_high"><text>&gt; orderValue / 2</text></inputEntry><outputEntry id="LiteralExpression_high"><text>"high " + string(orderValue)</text></outputEntry></rule>
+      <rule id="Rule_rest"><inputEntry id="UnaryTests_rest"><text>-</text></inputEntry><outputEntry id="LiteralExpression_rest"><text>"low"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+  <decision id="unrelated" name="Unrelated">
+    <variable id="Variable_unrelated" name="unrelated" typeRef="number" />
+    <literalExpression id="LiteralExpression_unrelated"><text>orderValue</text></literalExpression>
+  </decision>
+</definitions>`);
+  const out = await applied(text, [{ op: "set", id: "InputData_order_value", set: { variable: "amount" } }], "warn");
+  assert.deepEqual(out.report.changed, [
+    "inputData InputData_order_value: variable orderValue -> amount, rewritten in 4 cells of fee and band",
+  ]);
+  const graph = extractModelGraph("dmn", out.text)!;
+  const fee = graph.nodes.find((n) => n.id === "fee")!;
+  assert.equal(fee.extra?.expression, "{orderValue: amount * 2}.orderValue + amount + other.orderValue");
+  const band = graph.nodes.find((n) => n.id === "band")!;
+  const table = band.extra as {
+    inputs: { expression: string }[];
+    rules: { inputEntries: string[]; outputEntries: string[] }[];
+  };
+  assert.equal(table.inputs[0]!.expression, "amount");
+  assert.deepEqual(table.rules[0]!.inputEntries, ["> amount / 2"]);
+  assert.deepEqual(table.rules[0]!.outputEntries, ['"high " + string(amount)']);
+  // a decision that does not require the input data reads a name of its own
+  assert.equal(graph.nodes.find((n) => n.id === "unrelated")!.extra?.expression, "orderValue");
+  assert.equal(graph.nodes.find((n) => n.id === "InputData_order_value")!.extra?.variable, "amount");
+  assert.equal(graph.nodes.find((n) => n.id === "InputData_order_value")!.name, "Order value", "the name stays");
+
+  const bad = await refusal(text, [{ op: "set", id: "InputData_order_value", set: { variable: "order value" } }]);
+  assert.equal(bad.code, "dmn-edit/usage");
+});
+
+test("ids the outline does not show name nothing: an entry, a requirement, a table and a variable are not found, and no candidate is one", async () => {
+  for (const hidden of [
+    "UnaryTests_key_value",
+    "LiteralExpression_key",
+    "InformationRequirement_segment",
+    "DecisionTable_credit_limit_check",
+    "Variable_order_value",
+    "InputExpression_segment",
+    "DMNShape_credit_limit_check",
+  ]) {
+    const e = await refusal(CREDIT_CANON, [{ op: "set", id: hidden, set: { name: "x" } }]);
+    assert.equal(e.code, "dmn-edit/not-found", hidden);
+    const candidates = e.message.split("; candidates: ")[1] ?? "";
+    assert.ok(
+      !/UnaryTests_|LiteralExpression_|InformationRequirement_|DecisionTable_|Variable_|InputExpression_|DMNShape_/.test(
+        candidates,
+      ),
+      hidden,
+    );
+  }
+});
+
+test("a file the engine cannot keep whole is refused: DMN 1.2 as unsupported, lost parts as a count, never their ids", async () => {
+  const old = await refusal(DMN12, [{ op: "title", name: "x" }]);
+  assert.equal(old.code, "dmn-edit/unsupported");
+  assert.match(old.message, /DMN 1\.3/);
+
+  const lossy = await refusal(VERSAND, [{ op: "title", name: "x" }]);
+  assert.equal(lossy.code, "dmn-edit/lossy");
+  assert.equal(
+    lossy.message,
+    "the file holds 5 parts the decision modeler does not keep (validate names them), so a write would lose them; nothing was changed",
+  );
+  for (const id of ["Rule_eu", "p7", "p8", "p9"]) assert.ok(!lossy.message.includes(`'${id}'`), id);
+
+  for (const [name, text] of [
+    ["an attribute without quotes", BROKEN_ATTR],
+    ["truncated", TRUNCATED],
+    ["no XML", NOT_XML],
+  ] as const) {
+    const e = await refusal(text, [{ op: "title", name: "x" }]);
+    assert.equal(e.code, "dmn-edit/parse", name);
+    assert.equal(e.message, "the file does not read as DMN (validate names the problem); nothing was changed", name);
+  }
+});
+
+test("comments and the outline-leak file: a write drops its XML comments with a note that counts them", async () => {
+  const out = await applied(LEAK, [{ op: "title", name: "Rebates" }], "warn");
+  assert.ok(
+    out.report.notes.includes("the write drops 2 XML comments, which the decision modeler keeps none of"),
+    out.report.notes.join("\n"),
+  );
+  assert.ok(!out.text.includes("<!--"));
+});
+
+test("a file without DMNDI gets no diagram from a table edit", async () => {
+  const out = await applied(
+    NO_DI,
+    [{ op: "add", kind: "rule", decision: "credit-limit-check", annotation: "Another" }],
+    "warn",
+  );
+  assert.ok(!out.text.includes("DMNDI"));
+});
+
+test("the ops' usage refusals: a key another kind takes, a decision without a table, a remove of a decision", async () => {
+  const cases: [Ops, RegExp][] = [
+    [[{ op: "add", kind: "rule", decision: "credit-limit-check", label: "x" }], /^op 0 \(add\): a rule takes /],
+    [
+      [{ op: "add", kind: "input", decision: "credit-limit-check", label: "x" }],
+      /^op 0 \(add\): an input column needs label and expression/,
+    ],
+    [[{ op: "set", id: "Rule_key_account", set: { hitPolicy: "FIRST" } }], /^op 0 \(set\): a rule takes /],
+    [[{ op: "remove", ids: ["credit-limit-check"] }], /^op 0 \(remove\): remove takes rules and columns/],
+    [[{ op: "move", ids: ["Rule_key_account"], before: "Input_segment" }], /^op 0 \(move\): /],
+    [[{ op: "add", kind: "rule", decision: "credit-limit-check", id: "1 bad" }], /^op 0 \(add\): id is /],
+  ];
+  for (const [ops, message] of cases) {
+    const e = await refusal(CREDIT_CANON, ops);
+    assert.equal(e.code, "dmn-edit/usage", JSON.stringify(ops));
+    assert.match(e.message, message);
+  }
+  const literal = await refusal(decisionFixtures.PROVISION, [{ op: "add", kind: "rule", decision: "provision" }]);
+  assert.equal(literal.code, "dmn-edit/usage");
+  assert.match(literal.message, /^op 0 \(add\): decision provision has no decision table/);
+});
+
+test("K11: camunda attributes and extension elements survive an edit (xmlLosses empty)", async () => {
+  const { xmlLosses } = await import("@designiq/notations/xml-losses");
+  const out = await applied(FOREIGN, [{ op: "add", kind: "rule", decision: "credit-limit-check", annotation: "Kept" }]);
+  assert.deepEqual(xmlLosses(await canonicalOf(FOREIGN), out.text), []);
+  for (const kept of ['camunda:versionTag="7"', 'camunda:inputVariable="segment"', "<camunda:property"]) {
+    assert.ok(out.text.includes(kept), kept);
+  }
+});
+
+test("K-DMN: dmn-moddle's write of every example's output is the output itself (a fixed point after one write)", async () => {
+  const targets: Record<string, string> = { template: TEMPLATE };
+  for (const f of FIXTURES) targets[f.name] = f.text;
+  for (const [i, ex] of dmnEngine.catalog.examples.entries()) {
+    const out = await applied(targets[ex.on]!, ex.ops, "warn");
+    assert.equal(await canonicalOf(out.text), out.text, `example ${i}`);
+  }
+  for (const f of FIXTURES) {
+    const out = await applied(f.text, [{ op: "title", name: "Fixed point" }], "warn");
+    assert.equal(await canonicalOf(out.text), out.text, f.name);
+  }
+});
+
+test("the engine reads back what it writes: a text dmn-moddle reads with warnings is never answered", async () => {
+  const { rootElement } = await moddle().fromXML(CREDIT_CANON, "dmn:Definitions");
+  const doc = await readDmn(CREDIT_CANON);
+  assert.equal(await writeDmn(doc.root), CREDIT_CANON);
+  assert.ok(rootElement);
+});
+
+test("K13 timings: one gated attempt on a table near the cap, by step", async (t) => {
+  const bytes = Buffer.byteLength(LARGE, "utf8");
+  const timings = new Map<string, number>();
+  let started = performance.now();
+  const out = await runBatch(LARGE.replaceAll("\r\n", "\n"), LARGE_OPS, { path: PATH, words: KIT_WORDS }, timings);
+  const engine = Math.round(performance.now() - started);
+  assert.equal(out.unchanged, false);
+  const steps = [...timings].map(([step, ms]) => `${step} ${Math.round(ms)} ms`).join(", ");
+  t.diagnostic(`K13 ${process.platform}: ${bytes} bytes; the engine: ${engine} ms (${steps})`);
+
+  started = performance.now();
+  checkModel(LARGE, { path: PATH, notation: "dmn" });
+  t.diagnostic(`K13 ${process.platform}: the validator on one text: ${Math.round(performance.now() - started)} ms`);
+  started = performance.now();
+  extractModelGraph("dmn", LARGE);
+  t.diagnostic(`K13 ${process.platform}: the model graph of one text: ${Math.round(performance.now() - started)} ms`);
+  started = performance.now();
+  analysisOf(LARGE);
+  t.diagnostic(`K13 ${process.platform}: the analysis of one text: ${Math.round(performance.now() - started)} ms`);
+
+  const tasks: [string, GateTask][] = [
+    ["a title (no table touched)", { kind: "apply", ops: [{ op: "title", name: "Large table" }] }],
+    ["a rule added and a cell set", { kind: "apply", ops: LARGE_OPS }],
+    [
+      "an input column added (a cell in every rule)",
+      { kind: "apply", ops: [{ op: "add", kind: "input", decision: "large", label: "Extra", expression: "extra" }] },
+    ],
+    [
+      "a cell refused (nothing written)",
+      { kind: "apply", ops: [{ op: "set", id: "Rule_00000001", set: { when: { Input_amount: "<= ((" } } }] },
+    ],
+  ];
+  for (const [what, task] of tasks) {
+    started = performance.now();
+    try {
+      await gate(SUBJECT, LARGE, task, "warn");
+    } catch (e) {
+      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+    }
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
+    const bound = kitBoundOn(SUBJECT.large.boundMs!);
+    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+  }
+});
+
+test("the DMN engine loads no inferno and prints nothing on stdout, also through an edit", () => {
+  const script = `
+    import { registerHooks } from "node:module";
+    const urls = [];
+    registerHooks({
+      resolve(specifier, context, next) {
+        const resolved = next(specifier, context);
+        urls.push(resolved.url);
+        return resolved;
+      },
+    });
+    const { dmnEngine } = await import("./src/dmn/engine.ts");
+    const { templateFor } = await import("@designiq/notations/templates");
+    const out = await dmnEngine.apply(templateFor("dmn", "kit", "Kit"), [{ op: "add", kind: "rule", decision: "kit" }], {
+      path: "kit/decision.dmn",
+      words: { outline: "o", edit: "e", operations: "d", layout: "l" },
+    });
+    process.stderr.write("\\n" + JSON.stringify({ urls, created: out.report.created }) + "\\n");
+  `;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: join(import.meta.dirname, ".."),
+    encoding: "utf8",
+  });
+  assert.equal(child.status, 0, `the engine ran: ${child.stderr}`);
+  const report = JSON.parse(child.stderr.trim().split("\n").at(-1)!) as { urls: string[]; created: string[] };
+  assert.equal(child.stdout, "", "stdout stays empty");
+  assert.deepEqual(
+    report.urls.filter((url) => /\/node_modules\/inferno(?:-[a-z-]+)?\//.test(url)),
+    [],
+    "no inferno module is loaded",
+  );
+  assert.equal(report.created.length, 1);
+});

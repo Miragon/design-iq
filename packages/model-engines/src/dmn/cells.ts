@@ -596,6 +596,7 @@ export function cellRefusal(problem: CellProblem, at?: { op: number; verb: strin
   const message = at ? `op ${at.op} (${at.verb}): ${problem.what}` : problem.what;
   return new EngineRefusal(problem.code, message, "model", {
     ...(at ? { op: at.op } : {}),
-    ids: [...problem.ids],
+    // cut as the outline cuts an id: a long one's tail is no part of a result
+    ids: problem.ids.map((id) => cut(id)),
   });
 }

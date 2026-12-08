@@ -712,6 +712,9 @@ importers:
       '@designiq/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@designiq/decisions':
+        specifier: workspace:*
+        version: link:../decisions
       '@designiq/http-kit':
         specifier: workspace:*
         version: link:../http-kit
