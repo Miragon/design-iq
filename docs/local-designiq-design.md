@@ -1249,7 +1249,7 @@ differs:
 | BPMN           | bpmn-cli `show` lines                                                               | `open_modeler` (bpmn-js)         | `edit_model` (bpmn-cli), phase 1                    | in the widget                                                  |
 | DMN            | compact grid, `rules` ranges; simulate, analyze, run tests                          | `open_decision_modeler` (dmn-js) | nothing in phase 1; `edit_model`, phase 2           | in the widget, its test suite too                              |
 | Wardley        | elements with evolution and visibility; one element's DSL line in `view: "element"` | `open_wardley_modeler`           | `edit_text`, phase 1; an op engine later            | in the widget                                                  |
-| Team Topology  | graph outline; interactions name their two teams in words, a team its neighbours    | `open_team_topology_modeler`     | `edit_model`, phase 2                               | in the widget                                                  |
+| Team Topology  | graph outline; interactions name their two teams in words, a team its neighbours    | `open_team_topology_modeler`     | `edit_model`, phase 2 (pairs kept, no resize)       | in the widget                                                  |
 | Event Storming | graph outline; one element's DSL line in `view: "element"`                          | `open_event_storming_modeler`    | `edit_text`, phase 1; an op engine later            | in the widget                                                  |
 | Context Map    | graph outline                                                                       | `open_context_map_modeler`       | `edit_model`, phase 2 (the first engine)            | in the widget                                                  |
 | Value Chain    | graph outline                                                                       | `open_value_chain_modeler`       | `edit_model`, phase 2                               | in the widget                                                  |
@@ -1269,6 +1269,16 @@ provides, as the renderer draws the glyph apex up). `view: "element"` on a team 
 a team through its interactions to the teams beyond. No coordinate is shown; the validator's
 interaction WARNs (`team-topology/interaction-ends`, `-duplicate`, `-direction`) reach the model
 with fixed messages and the outline's ids.
+
+Claude changes a Team Topology with `edit_model` (phase 2, `packages/model-engines/src/team-topology/`):
+teams, interactions, flows and annotations by id, `$alias` or unique name, never by coordinates. A
+new team goes where its type belongs (the next column or lane, enabling left, complicated-subsystem
+right, platform below), a new interaction is seated on its two teams, and every interaction keeps
+the pair it connects: a change that would part one, a second interaction on a pair or an
+x-as-a-service whose provider is not below is refused (`team-topology-edit/pair-broken`,
+`pair-exists`, `direction`, `not-facing`), with an op to send instead where one would pass. No team
+is resized, except a platform that widens to reach a stream-aligned team an x-as-a-service of the
+same batch connects it to; a change that needs a resize is a person's, in the widget.
 
 ## Widget changes
 
