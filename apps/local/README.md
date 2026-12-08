@@ -137,7 +137,13 @@ client's stdio reader takes 10 MiB in one message and closes the connection past
 near the cap took up to 3.2 times its bytes in one `get_model_content` answer: so the answer comes
 in parts of at most 4 MiB, which the widget joins, a save's conflict near the cap comes without
 the file's text, which the widget then reads in parts, and the server's own reader takes any save
-of a text within the cap ([Near the size cap](../../docs/local-designiq-design.md#app-only-tools)).
+of a text within the cap, joining a request's chunks once (`src/adapters/stdio/`). A save's answer
+lists its first findings and counts the rest, so a save that landed is never reported failed; any
+other answer over 8 MiB, such as a decision check on a table near the cap, is refused in words, and
+a file above the cap is refused at open. A stored decision's view and analysis run in the engines'
+worker thread; what still runs on the server's thread are the case runs of `simulate_decision`,
+`run_decision_tests` and `save_decision_tests`, about 0.6 s per case near the cap
+([Near the size cap](../../docs/local-designiq-design.md#app-only-tools)).
 
 `test/mcpb-smoke.test.ts` runs the built bundle the way Claude Desktop does (unpacked, started
 with the manifest's command line, driven over stdio) and skips when there is no bundle;
@@ -224,7 +230,7 @@ recent folders), and `windows-fs.test.ts` runs on Windows only. The design's
 | The two-conversation pin test                | `server.test.ts`                                                                                                                                                                                                                                   |
 | The guard's fail-closed test and its latency | `guard-fail-closed.test.ts`, `guard-latency.test.ts`                                                                                                                                                                                               |
 | G9: the server answers while an engine runs  | `engine-stall.test.ts` (pings while `edit_model` and `layout_model` change a board, a value chain and a decision table near the size cap), `server-thread.test.ts` (no model graph read on the server's thread)                                    |
-| A modeler near the size cap                  | `modeler-near-cap.test.ts` (load in parts and save through the SDK's client, a conflict and a refusal near the cap, the sizes printed), `content-parts.test.ts`, `apps/web/test/widget-local.test.ts` (the widget's read in parts)                 |
+| A modeler near the size cap                  | `modeler-near-cap.test.ts` (load and save through the SDK's client, conflicts, refusals, cut answers and pings near the cap, the sizes), `line-reader.test.ts`, `content-parts.test.ts`, `apps/web/test/widget-local.test.ts` (the read in parts)  |
 | The instruction-drift test                   | `server.test.ts` (against `tools/list`, the instructions, the plugin's skill and guard), `edit-notations.test.ts` (the notations Claude edits, named from the engine registry in every text), `guard-drift.test.ts`                                |
 | The bridge test                              | `apps/web/test/widget-bridge.test.ts`, `apps/web/test/widget-switch.test.ts` (what a switch and a create tell the model)                                                                                                                           |
 | Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                                                                                                                                         |

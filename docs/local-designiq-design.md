@@ -1207,9 +1207,9 @@ self-test; Claude relayed the declared hint on the user's Mac (2026-12-04).
 the widgets read both servers alike: `get_model_content` returns `LocalContentWire {repo, path,
 content, baseVersion, next?}`, the Live Host's `ContentWire` without its `xml` alias and near the
 size cap in parts (below); `save_model_content` returns `{ok: true, path, baseVersion, warnings,
-errors?}` or `{ok: false, conflict: true, path, currentContent?, baseVersion, message}`. Spike 3's
-`text`, `version` and `currentVersion` are not kept. No model-visible tool has these names, and no
-description points the model to them.
+errors?, omitted?}` or `{ok: false, conflict: true, path, currentContent?, baseVersion, message}`.
+Spike 3's `text`, `version` and `currentVersion` are not kept. No model-visible tool has these
+names, and no description points the model to them.
 
 **Near the size cap.** An MCP SDK's stdio reader takes at most 10 MiB in one message and closes
 the connection past it (`ReadBuffer`, `STDIO_DEFAULT_MAX_BUFFER_SIZE`: in
@@ -1236,21 +1236,48 @@ base64 would take 4/3 of the cap, also past it. So:
   otherwise the widget's save reads the file's text in parts (`core/ports.ts`) and hands the
   conflict card that text with its version. The test suite's conflict leaves out its YAML near the
   cap; the decision widget reloads the suite on a conflict and never reads it.
+- A write's answer is never refused, since the write has landed: `save_model_content` and
+  `save_decision_tests` keep the first entries of their lists (findings; uncovered rules, cases
+  and coverage) while the answer fits 8 MiB and count the rest (`keepWithin`; `omitted` on the
+  save's answer, which the modeler's findings show as "N more are not listed."). A process of
+  3.2 MB with 27,982 findings had taken 9.91 MB and was reported failed after its save; it now
+  takes 8.39 MB. `widget_create_model` is a write too.
 - Any other app-only answer over 8 MiB (`APP_ANSWER_MAX_BYTES`) is refused in words
-  (`answer/too-large`): a decision's test suite of several megabytes, whose answer holds its YAML
-  and its parsed cases.
+  (`answer/too-large`, `tooLarge` of `mcp/results.ts`): a decision's test suite of several
+  megabytes, whose answer holds its YAML and its parsed cases, and the decision tools
+  (`analyze_decision`, `run_decision_tests`, `simulate_decision`) when their answer would not fit:
+  an analysis of a table near the cap with 600-character ids took 11.51 MB and closed the
+  connection; it is refused in 336 bytes.
+- A file above the cap (written outside designIQ) is refused at open and at `get_model_content`
+  (`content/too-large`, `aboveCap` of `application/models.ts`), never loaded in parts: no save
+  could bring it back.
 - The server's own stdio reader takes a request of six times the cap and a MiB
   (`requestMaxBytes`): a save's text escaped once, every byte at most six (a control character).
   A save near the cap took 1.05 to 1.20 bytes per byte (9.6 MB for a board at the cap); a value
   chain whose names quote took 11.3 MB at 99 % of the cap, past the SDK's default, which closed
-  the connection.
+  the connection. The SDK's reader joins every chunk to all that came before and searches the
+  whole for a newline, so its cost grows with the square of a request's bytes: a request of 48 MB
+  held the server for 17.96 s (the longest ping 17.65 s, at load 12). stdin now reaches the
+  transport through `LineReader` (`adapters/stdio/line-reader.ts`), which splits each chunk on its
+  newlines and joins a line's chunks once, so the transport sees whole lines: the same request
+  takes 0.36 s, the longest ping 0.17 s. A line past the limit is passed on at once, and the
+  SDK's reader closes the connection on it, as before.
+- A stored decision's view and analysis (`analyze_decision`, and the view every decision tool
+  reads) run in the engines' worker thread (`DecisionReader`, `WorkerRunner.decisionView` and
+  `decisionAnalysis`): on a table of 7.37 MB the analysis takes 2.4 s and the longest ping 14 ms,
+  where it had held the server for 2.5 s. What still runs on the server's thread are the case
+  runs: `simulate_decision`, `run_decision_tests` and `save_decision_tests` evaluate each case
+  with the simulator, about 0.6 s per case near the cap, and the simulator loads inferno, which
+  prints on stdout, so it stays out of the worker; the DMN edit's behaviour diff (PR 10) stays
+  on the thread under its own budget.
 
 The plugin kind registers no app-only tool and serves no modeler, so only the `mcpb` kind is
 concerned. `apps/local/test/modeler-near-cap.test.ts` loads and saves a board (no designIQ local
 modeler opens one yet, but its JSON lines are the densest in quotes the same tools carry), a value
 chain, a decision table and the quoting value chain near the cap through the SDK's client, holds
-every answer to its budget and prints the sizes; the engine-stall test loads its board the same
-way.
+every answer to its budget and prints the sizes, and pings the server while the reader takes a
+request of 48 MB and while the Checks card analyses a table near the cap (G9); the engine-stall
+test loads its board the same way.
 
 Two more are the modeler's own "Open…" and "New …" (B2, 2026-12-06), on the same terms: the key,
 the app-only error policy, the `mcpb` kind only. They carry no file text; they are app-only

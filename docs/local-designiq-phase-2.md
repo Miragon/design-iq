@@ -1112,7 +1112,12 @@ of a board, 2.27 of a decision table, so the connection closed from a board of 3
 local now answers the text in parts of at most 4 MiB without the alias, which the widget joins, a
 conflict near the cap without the text, which the widget then reads in parts, and any other
 app-only answer over 8 MiB as a refusal in words; its own stdio reader takes any save of a text
-within the cap. The Live Host's wire and tools stay as they are
+within the cap, in time linear in its bytes (`LineReader`). A write's answer keeps its first
+findings and counts the rest, so a save that landed is never reported failed; a file above the
+cap is refused at open; a stored decision's view and analysis run in the engines' worker. What
+remains on the server's thread are a decision's case runs (`simulate_decision`,
+`run_decision_tests`, `save_decision_tests`), about 0.6 s per case near the cap: the simulator
+loads inferno, which prints on stdout. The Live Host's wire and tools stay as they are
 ([design doc](local-designiq-design.md#app-only-tools), "Near the size cap"). The engine-stall
 test loads its board through `get_model_content` again.
 
