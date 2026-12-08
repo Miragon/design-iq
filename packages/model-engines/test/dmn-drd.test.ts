@@ -9,8 +9,14 @@
  *
  * - no DRD example adds a `dmn/di` finding, and every requirement it leaves has
  *   a DMNEdge (dmn-js draws none without one, F41);
- * - a file without DMNDI gets no shapes from an edit, with a note, and a whole
- *   diagram from `repair` (and from `redraw`);
+ * - a file without DMNDI, or with a diagram that draws nothing, gets no shapes
+ *   from an edit, with a note, and a whole diagram from `repair` (and from
+ *   `redraw`);
+ * - an element a batch adds and removes again is not drawn, and the read-back
+ *   refuses a reference to an element the written text does not have;
+ * - `repair` routes the edges and associations of an element it draws again,
+ *   and `redraw` and `repair` give a requirement without an id one, to draw it;
+ * - `remove` names the associations of a text annotation it takes along;
  * - `remove` of an element a column still reads is `still-read` (postage.dmn:
  *   zone, which postage requires and reads);
  * - a disconnect of a requirement a column reads saves with a warning, and the
@@ -18,6 +24,8 @@
  * - K13: each costly DRD op and each layout mode on a requirements diagram near
  *   the size cap, the times printed, and the decision view and the analysis of
  *   such a diagram (both once looked at every decision for each decision);
+ *   `repair` of such a diagram with most of it, or half of it, to draw, and one
+ *   `remove` of every input data in it (both once quadratic);
  * - the outputs apps/web's engine-output.browser.test.ts opens in dmn-js's DRD
  *   view (test/fixtures/engine-out/dmn/), current.
  *
