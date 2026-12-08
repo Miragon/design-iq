@@ -159,6 +159,7 @@ export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
   }
   // a decision's own result is bound by evaluation, never supplied
   const produced = new Set(view.decisions.map((d) => d.variable));
+  const typed = typedColumns(view);
 
   const out = [...bound.values()];
   const free = new Map<string, DecisionVariable>();
@@ -187,7 +188,7 @@ export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
       free.set(name, {
         name,
         id: `${FREE_INPUT_PREFIX}${name}`,
-        typeRef: typedColumnReading(view, name)?.typeRef ?? ANY_TYPE,
+        typeRef: typed.get(name) ?? ANY_TYPE,
         source: "free",
         usedBy: [decision.id],
       });
@@ -198,20 +199,25 @@ export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
   // is: in a string column, "01067" a form holds is a postal code, not 1067
   for (const variable of out) {
     if (!isUntyped(variable.typeRef)) continue;
-    const column = typedColumnReading(view, variable.name);
-    if (column) variable.typeRef = column.typeRef;
+    const typeRef = typed.get(variable.name);
+    if (typeRef !== undefined) variable.typeRef = typeRef;
   }
   return [...out, ...free.values()];
 }
 
-/** the first column of the DMN that reads `name` directly (variableOf) and declares a type */
-function typedColumnReading(view: DerivedDecision, name: string): { typeRef: string } | undefined {
+/**
+ * The type the first column of the DMN that reads a name directly (variableOf)
+ * declares, by that name: one pass over the columns, not one per name
+ */
+function typedColumns(view: DerivedDecision): Map<string, string> {
+  const typed = new Map<string, string>();
   for (const decision of view.decisions) {
     for (const input of decision.inputs) {
-      if (variableOf(input.expression) === name && !isUntyped(input.typeRef)) return input;
+      const name = variableOf(input.expression);
+      if (name !== undefined && !isUntyped(input.typeRef) && !typed.has(name)) typed.set(name, input.typeRef);
     }
   }
-  return undefined;
+  return typed;
 }
 
 /** the distinct FEEL string literals a column tests against — the value set a

@@ -15,6 +15,9 @@
  *   zone, which postage requires and reads);
  * - a disconnect of a requirement a column reads saves with a warning, and the
  *   change loop's behaviour step runs on it as on a table edit;
+ * - K13: each costly DRD op and each layout mode on a requirements diagram near
+ *   the size cap, the times printed, and the decision view and the analysis of
+ *   such a diagram (both once looked at every decision for each decision);
  * - the outputs apps/web's engine-output.browser.test.ts opens in dmn-js's DRD
  *   view (test/fixtures/engine-out/dmn/), current.
  *
@@ -26,7 +29,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { analyzeDecision } from "@designiq/decisions/analyze";
 import { AppError } from "@designiq/http-kit";
+import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { checkModel } from "@miragon/design-iq-validator";
 import { DmnModdle } from "dmn-moddle";
@@ -44,7 +49,7 @@ import {
   type Lint,
   type ModelLayoutMode,
 } from "../src/index.ts";
-import { KIT_WORDS, memoryIo, type Ops } from "./engine-kit.ts";
+import { KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, memoryIo, type Ops } from "./engine-kit.ts";
 
 const PATH = "kit/decision.dmn";
 const REGISTRY = { dmn: dmnEngine };
@@ -690,6 +695,123 @@ test("the change loop's behaviour step runs on a DRD op that changes what a deci
     assert.ok(e instanceof AppError);
     assert.equal(e.code, "dmn-edit/tests-would-fail");
   }
+});
+
+// ── K13: a requirements diagram near the size cap ───────────────────────────
+
+/** a requirements diagram of `n` decisions, each reading an input data of its own, drawn in rows of 100 */
+function largeDrd(n: number): string {
+  const drg: string[] = [];
+  const di: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const x = 160 + (i % 100) * 240;
+    const y = 80 + Math.floor(i / 100) * 300;
+    drg.push(
+      `<inputData id="InputData_${i}" name="Input ${i}"><variable id="Variable_in_${i}" name="in${i}" typeRef="number" /></inputData>`,
+      `<decision id="Decision_${i}" name="Decision ${i}"><variable id="Variable_d_${i}" name="d${i}" typeRef="number" />` +
+        `<informationRequirement id="InformationRequirement_${i}"><requiredInput href="#InputData_${i}" /></informationRequirement>` +
+        `<literalExpression id="LiteralExpression_${i}"><text>in${i} * 2</text></literalExpression></decision>`,
+    );
+    di.push(
+      `<dmndi:DMNShape id="DMNShape_d_${i}" dmnElementRef="Decision_${i}"><dc:Bounds height="80" width="180" x="${x}" y="${y}" /></dmndi:DMNShape>`,
+      `<dmndi:DMNShape id="DMNShape_in_${i}" dmnElementRef="InputData_${i}"><dc:Bounds height="45" width="125" x="${x + 27}" y="${y + 160}" /></dmndi:DMNShape>`,
+      `<dmndi:DMNEdge id="DMNEdge_${i}" dmnElementRef="InformationRequirement_${i}"><di:waypoint x="${x + 90}" y="${y + 160}" /><di:waypoint x="${x + 90}" y="${y + 100}" /><di:waypoint x="${x + 90}" y="${y + 80}" /></dmndi:DMNEdge>`,
+    );
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="Definitions_large" name="Large" namespace="http://designiq.dev/dmn/large">
+${drg.join("\n")}
+<dmndi:DMNDI><dmndi:DMNDiagram id="DMNDiagram_large">
+${di.join("\n")}
+</dmndi:DMNDiagram></dmndi:DMNDI>
+</definitions>`;
+}
+
+test("K13: each costly DRD op and each layout mode on a requirements diagram near the cap, the times printed", async (t) => {
+  const one = Buffer.byteLength(await canonicalOf(largeDrd(1)), "utf8");
+  const unit = (Buffer.byteLength(await canonicalOf(largeDrd(101)), "utf8") - one) / 100;
+  const n = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - one) / unit);
+  const text = await canonicalOf(largeDrd(n));
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  /** each task, and the refusal it gets (none: it is answered) */
+  const tasks: [string, GateTask, string?][] = [
+    [
+      "an input data added and connected (a sideways search along a full row)",
+      {
+        kind: "apply",
+        ops: [
+          { op: "add", kind: "inputData", name: "Extra", as: "$x" },
+          // the last decision of the first row: the slot right of its input data is free
+          { op: "connect", source: "$x", target: "Decision_99" },
+        ],
+      },
+    ],
+    [
+      "a decision added near another",
+      { kind: "apply", ops: [{ op: "add", kind: "decision", name: "Extra", near: "Decision_99" }] },
+    ],
+    [
+      "a decision added where its row is full (refused no-room)",
+      { kind: "apply", ops: [{ op: "add", kind: "decision", name: "Extra", near: "Decision_50" }] },
+      "dmn-edit/no-room",
+    ],
+    [
+      "a disconnect (re-routes the target's requirements)",
+      { kind: "apply", ops: [{ op: "disconnect", source: "InputData_7", target: "Decision_7" }] },
+    ],
+    [
+      "a remove refused still-read (every decision's FEEL looked at)",
+      { kind: "apply", ops: [{ op: "remove", ids: ["InputData_9"] }] },
+      "dmn-edit/still-read",
+    ],
+    ["a decision removed with its requirement", { kind: "apply", ops: [{ op: "remove", ids: [`Decision_${n - 1}`] }] }],
+    ["tidy", { kind: "layout", mode: "tidy" }],
+    ["redraw", { kind: "layout", mode: "redraw" }],
+    ["repair", { kind: "layout", mode: "repair" }],
+  ];
+  const bound = kitBoundOn(40_000);
+  for (const [what, task, refused] of tasks) {
+    const started = performance.now();
+    let code: string | undefined;
+    try {
+      await gatedApply(text, {
+        notation: "dmn",
+        engine: dmnEngine,
+        runner: new InlineRunner(REGISTRY),
+        task,
+        path: PATH,
+        lint: "warn",
+        words: KIT_WORDS,
+      });
+    } catch (e) {
+      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+      code = e.code;
+    }
+    const ms = Math.round(performance.now() - started);
+    t.diagnostic(`K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: ${what}: ${ms} ms`);
+    assert.equal(code, refused, `${what}: ${refused ?? "answered"}`);
+    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+  }
+});
+
+test("K13: the decision view and the analysis of a requirements diagram of 7,000 decisions stay within their bound", (t) => {
+  // the engine reads both before and after every edit; they once looked, for every decision, at every
+  // requirement (the view) and every variable (the wiring), and for every variable at every decision (the profiles)
+  const graph = extractModelGraph("dmn", largeDrd(7_000))!;
+  let started = performance.now();
+  const view = deriveDecision(graph);
+  const derived = Math.round(performance.now() - started);
+  started = performance.now();
+  const { findings } = analyzeDecision(view);
+  const analysed = Math.round(performance.now() - started);
+  t.diagnostic(
+    `K13 ${process.platform}: 7,000 decisions and input data: the decision view ${derived} ms, the analysis ${analysed} ms`,
+  );
+  assert.equal(view.decisions.length, 7_000);
+  assert.deepEqual(findings, []);
+  const bound = kitBoundOn(4_000);
+  assert.ok(derived + analysed < bound, `${derived + analysed} ms, the bound is ${bound} ms`);
 });
 
 // ── the outputs dmn-js opens in the browser ─────────────────────────────────
