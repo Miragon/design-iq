@@ -383,6 +383,30 @@ const SIBLINGS = chain(
   "Siblings",
 );
 
+/**
+ * Positions with decimals, each route detached: a rake's bar halfway between two
+ * of them lies between two of the format's three decimals, and the route repair
+ * writes holds it at three, as a save in the modeler would.
+ */
+const DECIMALS = chain(
+  [
+    step("step-p", 40.125, 40.001),
+    step("step-p1", 60.1, 200.002),
+    step("step-p2", 60.1, 300.003),
+    step("step-q", 400.3, 40.001),
+    org("org-q", 433.7, 180.006),
+    step("step-r", 700.1, 40.2),
+    step("step-s", 951.7, 77.35),
+  ],
+  [
+    conn("hier-p-p1", "hierarchy", "step-p", "step-p1"),
+    conn("hier-p-p2", "hierarchy", "step-p", "step-p2"),
+    conn("assign-q-q", "assignment", "step-q", "org-q"),
+    conn("seq-r-s", "sequence", "step-r", "step-s"),
+  ],
+  "Decimals",
+);
+
 const routesOf = (t: string): Map<string, [number, number][]> =>
   new Map(doc(t).connections.map((c) => [c.id, c.waypoints.map((p): [number, number] => [p.x, p.y])]));
 const boundsOf = (t: string): Map<string, Bounds> => new Map(doc(t).elements.map((e) => [e.id, e.bounds]));
@@ -499,6 +523,19 @@ test("repair routes every connection whose route does not reach its elements, as
   const shapes = await layout(SHAPES, "repair");
   assert.deepEqual(Object.fromEntries(routesOf(shapes.text)), SHAPES_ROUTES, "every kind of route, the renderer's");
   assert.deepEqual(boundsOf(shapes.text), boundsOf(SHAPES), "repair moves no element");
+
+  const decimals = routesOf((await layout(DECIMALS, "repair")).text);
+  assert.deepEqual(
+    decimals.get("hier-p-p1"),
+    [
+      [120, 100],
+      [120, 150.002],
+      [35.1, 150.002],
+      [35.1, 230],
+      [90, 230],
+    ],
+    "a bar between two of the format's decimals, written at three",
+  );
 
   const orderToCash = await layout(detached(ORDER_TO_CASH), "repair");
   const routes = routesOf(orderToCash.text);
@@ -902,6 +939,7 @@ const LAYOUTS: readonly { name: string; mode: ModelLayoutMode; text: string }[] 
   { name: "porter-detached", mode: "repair", text: detached(PORTER) },
   { name: "order-to-cash-detached", mode: "repair", text: detached(ORDER_TO_CASH) },
   { name: "shapes", mode: "repair", text: SHAPES },
+  { name: "decimals", mode: "repair", text: DECIMALS },
   { name: "porter-overlapping", mode: "tidy", text: OVERLAPPING },
   { name: "siblings", mode: "tidy", text: SIBLINGS },
 ];

@@ -10,9 +10,10 @@
  * The layouter check (PR 7a): every Value Chain the engine lays out
  * (packages/model-engines/test/fixtures/engine-out/value-chain/, which its layout test holds
  * current) is imported into the Value Chain renderer, and the renderer's own layouter
- * (VcLayouter.layoutConnection) routes every connection exactly as the engine wrote it. The
- * engine routes with a port of that layouter (E21 (c)); this check is the port's drift guard on
- * every renderer bump.
+ * (VcLayouter.layoutConnection) routes every connection as the engine wrote it, at the format's
+ * three decimals (as the canvas's own save writes a route); a failure lists every connection
+ * that differs. The engine routes with a port of that layouter (E21 (c)); this check is the
+ * port's drift guard on every renderer bump.
  *
  * The files are read as fixtures, as this folder's other fixtures are: apps/web may not import
  * @designiq/model-engines, its tests included (pnpm arch, model-engines-not-in-browser).
@@ -101,12 +102,18 @@ describe("the value-chain engine's routes are the renderer's own layouter's", ()
       const connections = registry.filter((e) => Array.isArray(e.waypoints) && typeof e.vcType === "string");
       expect(connections.length).toBe((JSON.parse(text) as { connections: unknown[] }).connections.length);
       const xy = (points: readonly { x: number; y: number }[]) => points.map(({ x, y }) => ({ x, y }));
-      for (const connection of connections) {
-        expect({ id: connection.id, waypoints: xy(layouter.layoutConnection(connection)) }).toEqual({
-          id: connection.id,
-          waypoints: xy(connection.waypoints ?? []),
-        });
-      }
+      // the format keeps three decimals (the schema model's serializer, the canvas's save): a route
+      // the layouter computes between two of them is the route written once it is rounded as a save
+      // rounds it
+      const written = (n: number): number => Math.round(n * 1000) / 1000;
+      const differing = connections.flatMap((connection) => {
+        const routed = layouter.layoutConnection(connection).map(({ x, y }) => ({ x: written(x), y: written(y) }));
+        const stored = xy(connection.waypoints ?? []);
+        const same =
+          routed.length === stored.length && routed.every((p, i) => p.x === stored[i]!.x && p.y === stored[i]!.y);
+        return same ? [] : [{ id: connection.id, layouter: routed, written: stored }];
+      });
+      expect(differing).toEqual([]);
       expect(modeler.exportText()).toBe(text);
     });
   }
