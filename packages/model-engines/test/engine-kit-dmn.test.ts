@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { analyzeDecision } from "@designiq/decisions/analyze";
 import { AppError } from "@designiq/http-kit";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
@@ -29,7 +30,7 @@ import { checkModel } from "@miragon/design-iq-validator";
 import { DmnModdle } from "dmn-moddle";
 
 import * as decisionFixtures from "../../decisions/test/fixtures.ts";
-import { analysisOf } from "../src/dmn/analysis.ts";
+import { addedFindings, analysisOf } from "../src/dmn/analysis.ts";
 import { dmnEngine, runBatch } from "../src/dmn/engine.ts";
 import { readDmn, writeDmn } from "../src/dmn/read.ts";
 import { type Applied, type GateTask } from "../src/index.ts";
@@ -711,6 +712,152 @@ test("the analysis before and after: an added ERROR is refused as rule with the 
     "rule Rule_credit_limit_check_1 of decision credit-limit-check tests exactly the same inputs as the earlier Rule_blocked_customer (duplicate-rule)",
     "rule Rule_credit_limit_check_2 of decision credit-limit-check can never fire: the earlier Rule_blocked_customer matches whenever it does (rule-shadowed)",
   ]);
+});
+
+/** one decision table, its output unnamed as the template ships it, a cell of Rule_a already broken; `columns` replaces the columns */
+const tableWith = (columns: string, rules: string): Promise<string> =>
+  canonicalOf(`<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_kit" name="Kit" namespace="http://designiq.dev/dmn/kit">
+  <decision id="kit" name="Kit">
+    <decisionTable id="DecisionTable_kit" hitPolicy="FIRST">
+      ${columns}
+      ${rules}
+    </decisionTable>
+  </decision>
+</definitions>`);
+
+test("a problem the file had stays the file's when the analysis names its column by an output's name or place, or by a label two inputs share", async () => {
+  const input = (n: number, label: string): string =>
+    `<input id="Input_${n}" label="${label}"><inputExpression id="InputExpression_${n}" typeRef="number"><text>amount${n}</text></inputExpression></input>`;
+  // the analysis names the unnamed output's broken cell "#1" and the named output's by its name, as an input is labelled
+  for (const output of [
+    '<output id="Output_1" typeRef="string" />',
+    '<output id="Output_1" name="Amount" typeRef="string" />',
+  ]) {
+    const text = await tableWith(
+      `${input(1, "Amount")}${output}`,
+      `<rule id="Rule_a"><inputEntry id="UnaryTests_a"><text>1</text></inputEntry><outputEntry id="LiteralExpression_a"><text>"x" +</text></outputEntry></rule>
+      <rule id="Rule_b"><inputEntry id="UnaryTests_b"><text>2</text></inputEntry><outputEntry id="LiteralExpression_b"><text>"y"</text></outputEntry></rule>`,
+    );
+    for (const ops of [
+      [{ op: "set", id: "Rule_a", set: { when: { Input_1: "3" } } }],
+      [
+        {
+          op: "add",
+          kind: "input",
+          decision: "kit",
+          label: "Count",
+          expression: "count",
+          typeRef: "number",
+          at: "first",
+        },
+      ],
+    ] as Ops[]) {
+      const out = await applied(text, ops);
+      assert.equal(out.unchanged, false, `${output}: ${JSON.stringify(ops)}`);
+    }
+  }
+
+  // two input columns of one label, the second's cell broken: a set of the first's is no new problem
+  const twins = await tableWith(
+    `${input(1, "Amount")}${input(2, "Amount")}<output id="Output_1" name="result" typeRef="string" />`,
+    `<rule id="Rule_a"><inputEntry id="UnaryTests_a1"><text>1</text></inputEntry><inputEntry id="UnaryTests_a2"><text>&lt;= ((</text></inputEntry><outputEntry id="LiteralExpression_a"><text>"x"</text></outputEntry></rule>`,
+  );
+  const twin = await applied(twins, [{ op: "set", id: "Rule_a", set: { when: { Input_1: "3" } } }]);
+  assert.deepEqual(twin.report.changed, ["rule Rule_a: Input_1 3"]);
+
+  // an input labelled as the unnamed output's place ("#1"): each finding names its own column and cell, and fixing
+  // the input's cell leaves the output's problem the file's
+  const rule = (when: string, then: string): string =>
+    `<rule id="Rule_a"><inputEntry id="UnaryTests_a"><text>${when}</text></inputEntry><outputEntry id="LiteralExpression_a"><text>${then}</text></outputEntry></rule>`;
+  const placed = `${input(1, "#1")}<output id="Output_1" typeRef="string" />`;
+  const both = await tableWith(placed, rule("&lt;= ((", '"x" +'));
+  assert.deepEqual(
+    addedFindings(analysisOf(await tableWith(placed, rule("1", '"x"'))), analysisOf(both)).map((f) => f.line),
+    [
+      "the cell of Rule_a in Input_1 is no FEEL unary test: <= (( (feel-syntax)",
+      'the cell of Rule_a in Output_1 is no FEEL expression: "x" + (feel-syntax)',
+    ],
+  );
+  const fixed = await applied(both, [{ op: "set", id: "Rule_a", set: { when: { Input_1: "3" } } }]);
+  assert.deepEqual(fixed.report.changed, ["rule Rule_a: Input_1 3"]);
+});
+
+test("every cell finding of the analysis is placed in the cell its message quotes: random tables whose labels, names and places collide", () => {
+  // labels and names from one small set, "#1" and "#2" among them, so that an input's label is another column's
+  // name or place; cells broken, with an exponent, empty, outside the allowed values or fine
+  const names = ["", "A", "#1", "#2"];
+  const whens = ["-", "", "1", "<= ((", "1e3", '"a"', "> 2e1"];
+  const thens = ["", '"a"', '"z"', '"x" +', "2e2", "1"];
+  let seed = 7;
+  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  const pick = <T>(list: readonly T[]): T => list[next(list.length)]!;
+  let placed = 0;
+  for (let i = 0; i < 2_000; i++) {
+    const inputs = Array.from({ length: 1 + next(3) }, (_, n) => ({
+      id: `Input_${n}`,
+      label: pick(names),
+      expression: pick(["x", "", "x +", "1e2"]),
+      typeRef: "number",
+      inputValues: [],
+    }));
+    const outputs = Array.from({ length: 1 + next(2) }, (_, n) => ({
+      id: `Output_${n}`,
+      name: pick(names),
+      label: "",
+      typeRef: "string",
+      outputValues: next(2) === 0 ? ['"a"'] : [],
+    }));
+    const rules = Array.from({ length: 1 + next(3) }, (_, n) => ({
+      id: `Rule_${n}`,
+      when: inputs.map(() => pick(whens)),
+      then: outputs.map(() => pick(thens)),
+    }));
+    const decision = {
+      id: "d",
+      name: "D",
+      variable: "d",
+      typeRef: "string",
+      kind: "decisionTable" as const,
+      hitPolicy: "COLLECT" as const,
+      inputs,
+      outputs,
+      rules,
+      requires: { inputData: [], decisions: [] },
+    };
+    const view = {
+      name: null,
+      decisions: [decision],
+      inputData: [],
+      stats: { decisions: 1, inputData: 0, rules: rules.length },
+    };
+    const after = { view, findings: analyzeDecision(view).findings };
+    const seen = new Set<string>();
+    for (const { finding: f, place } of addedFindings({ view, findings: [] }, after)) {
+      if (
+        f.rule === undefined ||
+        !["feel-syntax", "feel-exponent", "output-empty", "output-value-not-allowed"].includes(f.code)
+      )
+        continue;
+      const where = `table ${i}: ${f.code} of ${f.rule}`;
+      assert.ok(place.column !== undefined, `${where} is placed in a column`);
+      const output = place.column.startsWith("Output_");
+      // the analysis's message says whether the cell is an input's or an output's, and quotes the cell
+      const saysOutput = f.message.startsWith(`rule '${f.rule}', output '`) || f.code.startsWith("output-");
+      assert.equal(output, saysOutput, `${where}: ${place.column}`);
+      const rule = rules.find((r) => r.id === f.rule)!;
+      const n = Number(place.column.split("_")[1]);
+      const cell = (output ? rule.then : rule.when)[n]!;
+      if (f.code === "feel-syntax") assert.ok(f.message.includes(`'${cell}'`), `${where}: the cell it quotes`);
+      if (f.code === "feel-exponent") assert.ok(f.message.includes("'") && /e/i.test(cell), `${where}: an exponent`);
+      if (f.code === "output-empty") assert.equal(cell.trim(), "", where);
+      const key = `${f.code} ${f.rule} ${place.column}`;
+      assert.ok(!seen.has(key), `${where}: one finding a cell`);
+      seen.add(key);
+      placed++;
+    }
+  }
+  assert.ok(placed > 2_000, `${placed} findings placed`);
 });
 
 test("a variable rename rewrites the FEEL names that read it, never a context key or a path segment", async () => {

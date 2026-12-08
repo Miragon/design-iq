@@ -17,6 +17,7 @@ import { type DecisionView, type DerivedDecision, deriveDecision } from "@design
 import { extractModelGraph } from "@designiq/notations/extract";
 
 import { cut } from "../kit/report.ts";
+import { feelProblemOf } from "./cells.ts";
 
 export interface Analysis {
   readonly view: DerivedDecision;
@@ -44,18 +45,20 @@ export interface AddedFinding {
  */
 export function addedFindings(before: Analysis, after: Analysis): AddedFinding[] {
   const left = new Map<string, number>();
-  for (const f of before.findings) {
-    const key = `${f.severity} ${findingWords(f, before.view).line}`;
+  const beforeColumns = columnsOf(before);
+  before.findings.forEach((f, i) => {
+    const key = `${f.severity} ${findingWords(f, before.view, beforeColumns[i]).line}`;
     left.set(key, (left.get(key) ?? 0) + 1);
-  }
+  });
   const added: AddedFinding[] = [];
-  for (const f of after.findings) {
-    const { line, place } = findingWords(f, after.view);
+  const afterColumns = columnsOf(after);
+  after.findings.forEach((f, i) => {
+    const { line, place } = findingWords(f, after.view, afterColumns[i]);
     const key = `${f.severity} ${line}`;
     const n = left.get(key) ?? 0;
     if (n > 0) left.set(key, n - 1);
     else added.push({ finding: f, line, place });
-  }
+  });
   return added;
 }
 
@@ -66,29 +69,107 @@ export interface FindingPlace {
   readonly column?: string;
 }
 
-/** a column the analysis names by its label, its name or `#n` */
-function columnOf(
-  decision: DecisionView,
-  name: string | undefined,
-  kinds: readonly ("input" | "output")[],
-): { kind: "input" | "output"; n: number; id: string } | undefined {
-  if (name === undefined) return undefined;
-  const place = /^#(\d+)$/.exec(name);
-  for (const kind of kinds) {
-    const columns = kind === "input" ? decision.inputs : decision.outputs;
-    const n = columns.findIndex(
-      (c) => (kind === "input" ? (c as { label: string }).label : (c as { name: string }).name) === name,
-    );
-    if (n !== -1) return { kind, n, id: columns[n]!.id };
+/** a column of a decision table: its kind, its place among the columns of that kind, and its id */
+export interface ColumnAt {
+  readonly kind: "input" | "output";
+  readonly n: number;
+  readonly id: string;
+}
+
+type RuleView = DecisionView["rules"][number];
+
+/** "-" and "" test nothing: the analysis checks no such input cell */
+const isAny = (text: string): boolean => text.trim() === "" || text.trim() === "-";
+
+/** the codes whose finding names a column (DecisionFinding.column) */
+const COLUMN_CODES = new Set([
+  "input-expression-missing",
+  "feel-syntax",
+  "feel-exponent",
+  "output-empty",
+  "output-value-not-allowed",
+]);
+
+/**
+ * The columns a finding may be about, in the order the analysis checks them
+ * (packages/decisions/analyze.ts): its `column` names an input column by its
+ * label or its place (`#2`) for the column's expression, an input cell by its
+ * label alone (none without one), and an output column and its cells by the
+ * output's name or its place. So a label can be an output's name or place too,
+ * and two columns can share one: the columns whose name matches are those
+ * whose text has the problem the code says, checked as the analysis checks it.
+ */
+function candidates(f: DecisionFinding, decision: DecisionView, rule: RuleView | undefined): ColumnAt[] {
+  const out: ColumnAt[] = [];
+  const inputs = (name: (n: number) => string | undefined, has: (n: number) => boolean): void => {
+    decision.inputs.forEach((c, n) => {
+      if (name(n) === f.column && has(n)) out.push({ kind: "input", n, id: c.id });
+    });
+  };
+  const outputs = (has: (n: number) => boolean): void => {
+    decision.outputs.forEach((c, n) => {
+      if ((c.name || `#${n + 1}`) === f.column && has(n)) out.push({ kind: "output", n, id: c.id });
+    });
+  };
+  const columnName = (n: number): string => decision.inputs[n]!.label || `#${n + 1}`;
+  const cellName = (n: number): string | undefined => decision.inputs[n]!.label || undefined;
+  const expression = (n: number): string => decision.inputs[n]!.expression;
+  const then = (n: number): string => rule?.then[n] ?? "";
+  switch (f.code) {
+    case "input-expression-missing":
+      inputs(columnName, (n) => expression(n).trim() === "");
+      break;
+    case "feel-syntax":
+    case "feel-exponent":
+      if (rule) {
+        inputs(cellName, (n) => {
+          const cell = rule.when[n] ?? "";
+          return !isAny(cell) && feelProblemOf("unary", cell) === f.code;
+        });
+        outputs((n) => then(n).trim() !== "" && feelProblemOf("expression", then(n)) === f.code);
+      } else if (f.column !== undefined) {
+        inputs(columnName, (n) => expression(n).trim() !== "" && feelProblemOf("expression", expression(n)) === f.code);
+      }
+      break;
+    case "output-empty":
+      if (rule) outputs((n) => then(n).trim() === "");
+      break;
+    case "output-value-not-allowed":
+      if (rule) {
+        outputs((n) => {
+          const cell = then(n);
+          const allowed = decision.outputs[n]!.outputValues;
+          return (
+            cell.trim() !== "" &&
+            feelProblemOf("expression", cell) !== "feel-syntax" &&
+            allowed.length > 0 &&
+            !allowed.some((v) => v.trim() === cell.trim())
+          );
+        });
+      }
+      break;
   }
-  if (place) {
-    const n = Number(place[1]) - 1;
-    for (const kind of kinds) {
-      const columns = kind === "input" ? decision.inputs : decision.outputs;
-      if (columns[n]) return { kind, n, id: columns[n]!.id };
-    }
-  }
-  return undefined;
+  return out;
+}
+
+/**
+ * Each finding's column, as the analysis means it: the findings of one rule
+ * (or of the column expressions) that share a code and a column name take the
+ * matching columns in the order the analysis checked them.
+ */
+function columnsOf(analysis: Analysis): (ColumnAt | undefined)[] {
+  const index = indexOf(analysis.view);
+  const groups = new Map<string, { readonly columns: ColumnAt[]; next: number }>();
+  return analysis.findings.map((f) => {
+    if (!COLUMN_CODES.has(f.code) || f.decision === undefined) return undefined;
+    const decision = index.decisions.get(f.decision);
+    if (decision === undefined) return undefined;
+    const rule = f.rule !== undefined ? index.rules.get(f.decision)?.get(f.rule) : undefined;
+    const key = JSON.stringify([f.decision, f.rule ?? null, f.code, f.column ?? null]);
+    let group = groups.get(key);
+    if (group === undefined) groups.set(key, (group = { columns: candidates(f, decision, rule), next: 0 }));
+    return group.columns[group.next++];
+  });
 }
 
 /** the ids a message quotes that `known` holds, in their order: an id the outline shows, never other text */
@@ -100,8 +181,6 @@ function quotedIds(message: string, known: (id: string) => boolean, except?: str
   }
   return out;
 }
-
-type RuleView = DecisionView["rules"][number];
 
 /** a view's decisions and each decision's rules by id: a finding looks its places up in constant time */
 interface ViewIndex {
@@ -123,21 +202,21 @@ function indexOf(view: DerivedDecision): ViewIndex {
   return index;
 }
 
-/** a finding in the engine's words, and where it sits */
-export function findingWords(f: DecisionFinding, view: DerivedDecision): { line: string; place: FindingPlace } {
+/**
+ * A finding in the engine's words, and where it sits; `column` is the column
+ * it is about (columnsOf), when it names one.
+ */
+export function findingWords(
+  f: DecisionFinding,
+  view: DerivedDecision,
+  column?: ColumnAt,
+): { line: string; place: FindingPlace } {
   const index = indexOf(view);
   const decision = f.decision !== undefined ? index.decisions.get(f.decision) : undefined;
   const rules = f.decision !== undefined ? index.rules.get(f.decision) : undefined;
   const d = cut(f.decision ?? "");
   const rule = f.rule !== undefined ? rules?.get(f.rule) : undefined;
   const r = cut(f.rule ?? "");
-  const kinds: ("input" | "output")[] =
-    f.code === "output-empty" || f.code === "output-value-not-allowed"
-      ? ["output"]
-      : f.code === "input-expression-missing" || f.rule === undefined
-        ? ["input"]
-        : ["input", "output"];
-  const column = decision ? columnOf(decision, f.column, kinds) : undefined;
   const c = column ? cut(column.id) : "a column";
   const cell = rule && column ? ((column.kind === "input" ? rule.when : rule.then)[column.n] ?? "") : "";
   const where =
