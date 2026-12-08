@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "title": "Kit",
+  "contexts": [
+    {
+      "id": "ctx_ordering",
+      "label": "Ordering",
+      "position": {
+        "x": 310,
+        "y": 80
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    },
+    {
+      "id": "ctx_payments",
+      "label": "Payments",
+      "position": {
+        "x": 60,
+        "y": 80
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_payments_ordering",
+      "from": "ctx_payments",
+      "to": "ctx_ordering",
+      "pattern": "upstream-downstream",
+      "upstreamRoles": [
+        "OHS"
+      ],
+      "downstreamRoles": [
+        "ACL"
+      ]
+    }
+  ]
+}

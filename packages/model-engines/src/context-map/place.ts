@@ -1,0 +1,325 @@
+/**
+ * Where the Context Map engine puts a context (docs/local-designiq-phase-2.md,
+ * 3.5 and 4.1): after the batch's model ops, one deterministic placement pass in
+ * op order. A context with a hint goes 50 to that side of its neighbour, on its
+ * centre line; one without goes right of its upstream (or its partner), the way
+ * the modeler's autoPlace appends, else into the next free cell of the grid a CML
+ * import lays out (3 columns, 320 by 220). A taken slot sweeps on by 30 (up for
+ * `above`, down otherwise); a hint that finds no room in SWEEP_TRIES slots is
+ * `no-room`. Nothing else moves: relationships store no geometry.
+ *
+ * And the two layout modes: `tidy` pushes overlapping contexts apart to the
+ * right, in reading order; `redraw` lays the map out anew in layers by upstream
+ * depth, left to right, partners in one layer. Every context that moved is named
+ * in a format line, in words, never a number of the file; so is one whose
+ * position or size the write rounds (the format keeps two decimals).
+ */
+import { type BoundedContext, type CmDocument, isSymmetricPattern } from "@miragon/context-maps-schema-model";
+
+import { EngineRefusal } from "../core/contract.ts";
+import { beside, blocker, type Rect, RectIndex, type Side, SIDE_WORDS, sweep } from "../kit/geometry.ts";
+import { opAt } from "../kit/report.ts";
+import type { Hint } from "./ops.ts";
+
+/** a new context's size: every subdomain type's default */
+export const CONTEXT_SIZE = { width: 200, height: 110 } as const;
+/** the gap to a neighbour, as the modeler's autoPlace keeps it */
+const GAP = 50;
+/** how far a sweep steps */
+const STEP = 30;
+/** the room a placed context keeps around it */
+const MARGIN = 20;
+/** the CML import's grid: columns, cell size, origin */
+const GRID = { columns: 3, width: 320, height: 220, x: 60, y: 80 } as const;
+/** the grid cells a default placement tries before it goes below everything */
+const GRID_TRIES = 300;
+/** the order `near` tries the sides in */
+const NEAR: readonly Side[] = ["rightOf", "below", "leftOf", "above"];
+
+/** a request of the placement pass: a new context to place, or one to move */
+export interface PlaceRequest {
+  readonly id: string;
+  readonly op: number;
+  readonly verb: "add" | "move";
+  readonly hint?: { readonly kind: Hint; readonly anchor: string };
+  /** the op skeleton a no-room refusal offers with another side */
+  readonly skeleton: Record<string, unknown>;
+}
+
+const rectOf = (c: BoundedContext): Rect => ({ x: c.position.x, y: c.position.y, ...c.size });
+
+const step = (side: Side): { dx: number; dy: number } => ({ dx: 0, dy: side === "above" ? -STEP : STEP });
+
+/**
+ * The placement pass: every request in op order, a new context's anchor placed
+ * before it where the anchor is new too. `fresh`: the contexts the batch added,
+ * which have no place until the pass gives them one. Answers the format lines.
+ */
+export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fresh: ReadonlySet<string>): string[] {
+  const byId = new Map(doc.contexts.map((c) => [c.id, c]));
+  const unplaced = new Set([...fresh].filter((id) => byId.has(id)));
+  const inProgress = new Set<string>();
+  const format: string[] = [];
+  const pending = new Map(requests.filter((r) => r.verb === "add").map((r) => [r.id, r]));
+
+  const obstacles = (except: string): Rect[] =>
+    doc.contexts.filter((c) => c.id !== except && !unplaced.has(c.id)).map(rectOf);
+
+  const put = (c: BoundedContext, rect: Rect): void => {
+    c.position = { x: rect.x, y: rect.y };
+    unplaced.delete(c.id);
+  };
+
+  /** a new context's default place: right of its upstream or partner, else the grid; a hint of the other wins */
+  const placeDefault = (c: BoundedContext): void => {
+    for (const anchor of defaultAnchors(doc, c.id)) {
+      const a = byId.get(anchor);
+      if (a === undefined) continue;
+      if (unplaced.has(anchor)) {
+        // a new anchor that names this context in its own hint goes next to it: its hint wins over this default
+        if (inProgress.has(anchor) || pending.get(anchor)?.hint?.anchor === c.id) continue;
+        place(anchor);
+      }
+      const found = sweep(beside(rectOf(a), c.size, "rightOf", GAP), obstacles(c.id), step("rightOf"), MARGIN);
+      if (found) {
+        put(c, found.rect);
+        format.push(`placed ${c.id} right of ${anchor}${found.swept ? ", further along where it was free" : ""}`);
+        return;
+      }
+    }
+    put(c, gridCell(obstacles(c.id), c.size));
+    format.push(`placed ${c.id} in the next free cell of the map's grid`);
+  };
+
+  /** a request with a hint: next to its anchor, swept until free, else no-room */
+  const placeHinted = (request: PlaceRequest, c: BoundedContext): void => {
+    const { kind, anchor } = request.hint!;
+    const a = byId.get(anchor);
+    if (a === undefined) {
+      // a later op removed the anchor: a new context goes where it would without a hint, a moved one stays
+      if (request.verb === "add") placeDefault(c);
+      return;
+    }
+    if (unplaced.has(anchor) && !inProgress.has(anchor)) place(anchor);
+    if (unplaced.has(anchor)) {
+      // the anchor waits on this context: it has no place yet to be next to
+      put(c, gridCell(obstacles(c.id), c.size));
+      format.push(`placed ${c.id} in the next free cell of the map's grid; ${anchor} had no place yet`);
+      return;
+    }
+    const others = obstacles(c.id);
+    // near: the first side that is free as it is, else a sweep from the right
+    const side: Side =
+      kind === "near"
+        ? (NEAR.find((s) => blocker(beside(rectOf(a), c.size, s, GAP), others, MARGIN) === undefined) ?? "rightOf")
+        : kind;
+    const found = sweep(beside(rectOf(a), c.size, side, GAP), others, step(side), MARGIN);
+    if (found === undefined) {
+      const other = NEAR.find((s) => s !== side && sweep(beside(rectOf(a), c.size, s, GAP), others, step(s), MARGIN));
+      const send = other ? { ...request.skeleton, [other]: anchor } : undefined;
+      throw new EngineRefusal(
+        "no-room",
+        `${opAt(request.op, request.verb)}: no room ${SIDE_WORDS[side]} ${anchor}; ` +
+          (send ? `send instead ${JSON.stringify(send)}` : "move a neighbour first, or name another one"),
+        "model",
+        { op: request.op, ids: [anchor], ...(send ? { send } : {}) },
+      );
+    }
+    put(c, found.rect);
+    const where = kind === "near" ? `near ${anchor}, ${SIDE_WORDS[side]} it` : `${SIDE_WORDS[side]} ${anchor}`;
+    const verb = request.verb === "add" ? "placed" : "moved";
+    format.push(`${verb} ${c.id} ${where}${found.swept ? ", further along where it was free" : ""}`);
+  };
+
+  function place(id: string, request = pending.get(id)): void {
+    const c = byId.get(id);
+    if (c === undefined) return;
+    if (request?.verb === "add" && !unplaced.has(id)) return;
+    inProgress.add(id);
+    try {
+      if (request?.hint) placeHinted(request, c);
+      else placeDefault(c);
+    } finally {
+      inProgress.delete(id);
+    }
+  }
+
+  for (const request of requests) {
+    if (request.verb === "move") {
+      const c = byId.get(request.id);
+      if (c !== undefined && !unplaced.has(request.id)) placeHinted(request, c);
+      else if (c !== undefined) place(request.id, request);
+    } else {
+      place(request.id, request);
+    }
+  }
+  // a context the batch added with no request of its own (none today), placed by default
+  for (const id of [...unplaced]) place(id);
+  return format;
+}
+
+/** the contexts a new context goes right of by default: its upstreams, then its symmetric partners, by relationship id */
+function defaultAnchors(doc: CmDocument, id: string): string[] {
+  const rels = [...doc.relationships].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const upstreams = rels
+    .filter((r) => !isSymmetricPattern(r.pattern) && r.to === id && r.from !== id)
+    .map((r) => r.from);
+  const partners = rels
+    .filter((r) => isSymmetricPattern(r.pattern) && (r.from === id || r.to === id) && r.from !== r.to)
+    .map((r) => (r.from === id ? r.to : r.from));
+  return [...new Set([...upstreams, ...partners])];
+}
+
+/** the first grid cell free for `size`, or a place below everything */
+function gridCell(others: readonly Rect[], size: { width: number; height: number }): Rect {
+  for (let i = 0; i < GRID_TRIES; i++) {
+    const rect = {
+      x: GRID.x + (i % GRID.columns) * GRID.width,
+      y: GRID.y + Math.floor(i / GRID.columns) * GRID.height,
+      ...size,
+    };
+    if (blocker(rect, others, MARGIN) === undefined) return rect;
+  }
+  const bottom = others.reduce<number>((max, r) => Math.max(max, r.y + r.height), GRID.y);
+  return { x: GRID.x, y: Math.round(bottom + GRID.height - size.height), ...size };
+}
+
+const byReadingOrder = (a: BoundedContext, b: BoundedContext): number =>
+  a.position.x - b.position.x || a.position.y - b.position.y || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** tidy: in reading order, a context that overlaps one already kept goes right past it until it overlaps none */
+export function tidy(doc: CmDocument): string[] {
+  const kept = new RectIndex<BoundedContext>();
+  const format: string[] = [];
+  for (const c of [...doc.contexts].sort(byReadingOrder)) {
+    let first: string | undefined;
+    for (;;) {
+      const hit = kept.first(rectOf(c))?.value;
+      if (hit === undefined) break;
+      first ??= hit.id;
+      c.position = { x: Math.round(hit.position.x + hit.size.width + GAP), y: c.position.y };
+    }
+    if (first !== undefined) format.push(`moved ${c.id} right, off its overlap with ${first}`);
+    kept.add(rectOf(c), c);
+  }
+  return format;
+}
+
+/** the horizontal gap between two layers of a redraw, and the vertical one between two contexts of a layer */
+const LAYER_GAP = 120;
+const ROW_GAP = 60;
+
+/**
+ * redraw: partners (partnership, shared kernel) form one group; separate ways
+ * ties none; groups take layers by the depth of
+ * their upstreams (a cycle broken at its smallest id), left to right; in a layer,
+ * groups by the rows of their upstreams, then by id, one above the other.
+ */
+export function redraw(doc: CmDocument): string[] {
+  const ids = doc.contexts.map((c) => c.id).sort();
+  const known = new Set(ids);
+  // symmetric partners: one group (union-find, the smallest id names it)
+  const parent = new Map(ids.map((id) => [id, id]));
+  const find = (id: string): string => {
+    let root = id;
+    while (parent.get(root) !== root) root = parent.get(root)!;
+    parent.set(id, root);
+    return root;
+  };
+  const asymmetric: [string, string][] = [];
+  for (const r of doc.relationships) {
+    // separate ways: no integration, so no tie between the two either
+    if (!known.has(r.from) || !known.has(r.to) || r.from === r.to || r.pattern === "separate-ways") continue;
+    if (isSymmetricPattern(r.pattern)) {
+      const [a, b] = [find(r.from), find(r.to)].sort() as [string, string];
+      if (a !== b) parent.set(b, a);
+    } else {
+      asymmetric.push([r.from, r.to]);
+    }
+  }
+  const groups = new Map<string, string[]>();
+  for (const id of ids) {
+    const group = groups.get(find(id));
+    if (group) group.push(id);
+    else groups.set(find(id), [id]);
+  }
+  const keys = [...groups.keys()].sort();
+  // the groups' upstream edges, and their depths (Kahn; a cycle broken at its smallest key)
+  const preds = new Map(keys.map((k) => [k, new Set<string>()]));
+  for (const [from, to] of asymmetric) {
+    const [a, b] = [find(from), find(to)];
+    if (a !== b) preds.get(b)!.add(a);
+  }
+  const succs = new Map(keys.map((k) => [k, [] as string[]]));
+  for (const [k, ps] of preds) for (const p of ps) succs.get(p)!.push(k);
+  const waiting = new Map(keys.map((k) => [k, preds.get(k)!.size]));
+  const depth = new Map<string, number>();
+  let frontier = keys.filter((k) => waiting.get(k) === 0);
+  let smallest = 0;
+  while (depth.size < keys.length) {
+    if (frontier.length === 0) {
+      // a cycle: broken at its smallest key not yet placed
+      while (depth.has(keys[smallest]!)) smallest++;
+      frontier = [keys[smallest]!];
+    }
+    const next: string[] = [];
+    for (const k of frontier.sort()) {
+      if (depth.has(k)) continue;
+      let d = 0;
+      for (const p of preds.get(k)!) if (depth.has(p)) d = Math.max(d, depth.get(p)! + 1);
+      depth.set(k, d);
+      for (const s of succs.get(k)!) {
+        const n = waiting.get(s)! - 1;
+        waiting.set(s, n);
+        if (n === 0 && !depth.has(s)) next.push(s);
+      }
+    }
+    frontier = next;
+  }
+  // layers, left to right; in a layer the groups by their upstreams' rows, then by key
+  const layers: string[][] = [];
+  for (const k of keys) (layers[depth.get(k)!] ??= []).push(k);
+  const byId = new Map(doc.contexts.map((c) => [c.id, c]));
+  const row = new Map<string, number>();
+  const format: string[] = [];
+  let x: number = GRID.x;
+  for (const [l, layer] of layers.entries()) {
+    if (layer === undefined) continue;
+    const rank = (k: string): number => {
+      const rows = [...preds.get(k)!].map((p) => row.get(p)).filter((r): r is number => r !== undefined);
+      return rows.length > 0 ? rows.reduce((s, r) => s + r, 0) / rows.length : Number.POSITIVE_INFINITY;
+    };
+    const ordered = [...layer].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+    let y: number = GRID.y;
+    let width = 0;
+    for (const [i, k] of ordered.entries()) {
+      row.set(k, i);
+      for (const id of groups.get(k)!) {
+        const c = byId.get(id)!;
+        const moved = c.position.x !== x || c.position.y !== y;
+        c.position = { x, y };
+        if (moved) format.push(`redrew ${id} in layer ${l + 1}`);
+        y = Math.round(y + c.size.height + ROW_GAP);
+        width = Math.max(width, c.size.width);
+      }
+    }
+    x = Math.round(x + width + LAYER_GAP);
+  }
+  return format;
+}
+
+/** a value as the format writes it: two decimals (the schema model's serializer) */
+const twoDecimals = (n: number): number => Math.round(n * 100) / 100;
+
+/** a line for every context whose position or size the write rounds to the format's two decimals */
+export function rounded(doc: CmDocument): string[] {
+  const format: string[] = [];
+  for (const c of doc.contexts) {
+    const moved = [c.position.x, c.position.y].some((n) => twoDecimals(n) !== n);
+    const sized = [c.size.width, c.size.height].some((n) => twoDecimals(n) !== n);
+    if (!moved && !sized) continue;
+    const what = moved && sized ? "position and size" : moved ? "position" : "size";
+    format.push(`rounded ${c.id}'s ${what} to two decimals, as the format writes it`);
+  }
+  return format;
+}
