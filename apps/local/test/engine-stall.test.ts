@@ -17,6 +17,13 @@
  * as diagnostics. Part of test:portable: it holds on Windows, with kitBoundOn's
  * factor.
  *
+ * A second server, started as Claude Desktop starts it (--kind mcpb, a modeler
+ * shown), takes a modeler's save. Its content checks run in the worker thread
+ * too (src/server.ts hands the store the worker's gate): a modeler's save of the
+ * board near the cap leaves the server's thread free (the pings' round trips add
+ * up to under half the save's time; with the checks on the server's thread they
+ * were nearly all of it).
+ *
  * A failing assertion names the case and the times, never a file's text.
  */
 import assert from "node:assert/strict";
@@ -24,6 +31,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
+import { baseVersionOf } from "@designiq/content-core";
 import { docCodecForPath } from "@designiq/notations/codecs";
 
 import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
@@ -139,12 +147,18 @@ function largeChain(): string {
 }
 
 const recorded: Recorded[] = [];
+/** the plugin's server: the attempts */
 let s: Session;
+/** Claude Desktop's server with a modeler shown: the modelers' saves */
+let desk: Session;
+/** the board near the cap, as both servers' folders hold it */
+let board: string;
 
 before(async () => {
   const content = exampleCopy();
+  board = largeBoard();
   for (const [path, text] of [
-    [BOARD, largeBoard()],
+    [BOARD, board],
     [CHAIN, largeChain()],
   ] as const) {
     const bytes = Buffer.byteLength(text);
@@ -152,20 +166,30 @@ before(async () => {
     writeFileSync(join(content, path), text);
   }
   s = await Session.open("stall", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: content } });
+  const desktop = exampleCopy("desk");
+  writeFileSync(join(desktop, BOARD), board);
+  desk = await Session.open("stall desk", recorded, { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: desktop } });
   // the folder is found on the first call: not part of what is measured
   assert.equal((await s.call("list_models")).isError, false, "list_models answered");
+  assert.equal((await desk.call("list_models")).isError, false, "list_models answered on the desk");
 });
 
 after(async () => {
   await s?.close().catch(() => undefined);
+  await desk?.close().catch(() => undefined);
 });
 
-/** `call` on the server while the client pings it: the answer, the call's time and the longest ping round trip */
+/**
+ * `call` on `on`'s server while the client pings it: the answer, the call's time, the longest ping round trip and
+ * all of them added up (`stood`: about the time the server's thread was busy while the call ran)
+ */
 async function whileRunning(
   call: () => Promise<ToolAnswer>,
-): Promise<{ answer: ToolAnswer; ms: number; longest: number; pings: number }> {
+  on: Session = s,
+): Promise<{ answer: ToolAnswer; ms: number; longest: number; stood: number; pings: number }> {
   let done = false;
   let longest = 0;
+  let stood = 0;
   let pings = 0;
   const started = performance.now();
   const running = call().finally(() => {
@@ -173,13 +197,15 @@ async function whileRunning(
   });
   while (!done) {
     const sent = performance.now();
-    await s.client.ping();
-    longest = Math.max(longest, performance.now() - sent);
+    await on.client.ping();
+    const rtt = performance.now() - sent;
+    longest = Math.max(longest, rtt);
+    stood += rtt;
     pings++;
     await new Promise((resolve) => setTimeout(resolve, PING_GAP_MS));
   }
   const answer = await running;
-  return { answer, ms: performance.now() - started, longest, pings };
+  return { answer, ms: performance.now() - started, longest, stood, pings };
 }
 
 const CASES: [string, () => Promise<ToolAnswer>][] = [
@@ -230,3 +256,50 @@ for (const [what, call] of CASES) {
     );
   });
 }
+
+const BPMN = "processes/order-to-cash.bpmn";
+
+/** what get_model_content answers a modeler */
+interface Loaded {
+  repo: string;
+  content: string;
+  baseVersion: string;
+}
+
+/** what save_model_content answers a modeler: saved, or a conflict */
+interface Saved {
+  ok: boolean;
+  conflict?: boolean;
+  baseVersion?: string;
+}
+
+/** a modeler's save of `content` over what it loaded */
+const save = (loaded: Loaded, path: string, content: string): Promise<ToolAnswer> =>
+  desk.call("save_model_content", { repo: loaded.repo, path, content, baseVersion: loaded.baseVersion });
+
+test("G9: a modeler's save of the board near the cap leaves the server's thread free: its checks run off it", async (t) => {
+  // the board as the modeler loaded it (get_model_content answers its text twice, more than the SDK's stdio
+  // buffer of 10 MiB takes): the folder's repo, the text's version
+  const { repo } = await desk.app<Loaded>("get_model_content", { path: BPMN });
+  const loaded: Loaded = { repo, content: board, baseVersion: baseVersionOf(board) };
+  const codec = docCodecForPath(BOARD);
+  assert.ok(codec, "a board has its codec");
+  const doc = codec.decode(loaded.content);
+  doc.elements["n_saved"] = { kind: "node", type: "text", text: "Saved", x: 0, y: 0, width: 280, height: 160, z: "b" };
+  const { answer, ms, longest, stood, pings } = await whileRunning(() => save(loaded, BOARD, codec.encode(doc)), desk);
+  t.diagnostic(
+    `G9 ${process.platform}: save_model_content of the board: ${Math.round(ms)} ms, the longest ping ` +
+      `${Math.round(longest)} ms of ${pings}, ${Math.round(stood)} ms in all (the bound: ${BOUND_MS} ms, and in all ` +
+      "under half the save's time)",
+  );
+  assert.equal(answer.isError, false, "the save answered");
+  assert.equal((JSON.parse(answer.text) as Saved).ok, true, "the board is saved");
+  assert.ok(pings > 1, "the client pinged while it ran");
+  assert.ok(longest < BOUND_MS, `the server stood still for ${Math.round(longest)} ms, the bound is ${BOUND_MS} ms`);
+  // the checks are most of a save near the cap: on the server's thread it stood still for nearly all of the save
+  assert.ok(
+    stood < ms / 2,
+    `the server stood still for ${Math.round(stood)} ms of the save's ${Math.round(ms)} ms: its checks ran on ` +
+      "the server's thread",
+  );
+});
