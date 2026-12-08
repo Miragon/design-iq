@@ -1600,7 +1600,8 @@ added `near` another 18.1 s, a disconnect 16.9 s, a decision removed 15.3 s, a `
 analysis before and after); the rest is the gate's validator and model graphs on both texts.
 `engine-stall.test.ts` gains a `redraw` of such a diagram (G9): 21 s through designIQ local's
 change worker, the longest ping 1.0 s (the decision table's edit beside it: 0.9 s), within the
-2 s bound; the server still reads the outline ids of both texts on its own thread.
+2 s bound, measured while the server still read the outline ids of both texts on its own thread;
+they are read in the saves' worker since ("The outline ids off the server's thread" above).
 
 The review round found two more costs that grew with the square of the diagram, both in the engine,
 and K13 had timed neither: `repair` of a diagram with most of it to draw looked at every waiting
