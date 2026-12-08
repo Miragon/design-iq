@@ -224,9 +224,9 @@ packages/model-engines/src/
   engines.ts         the './engines' subexport: ENGINES, EDIT_NOTATIONS, operationsOf; the only
                      module that imports the engine folders (only apps/local imports it)
   kit/               address.ts (id | $alias | unique name), ids.ts (slug, collision),
-                     geometry.ts (rects, free-slot sweep, push), ops.ts (closed zod objects,
-                     coordinate keys refused, issue -> words), report.ts (line templates, cut),
-                     canonical.ts (LF compare, the canonical-form note)
+                     geometry.ts (rects, free-slot sweep, push, tidy's walk), ops.ts (closed zod
+                     objects, coordinate keys refused, issue -> words), report.ts (line templates,
+                     cut), canonical.ts (LF compare, the canonical-form note)
   context-map/ board/ value-chain/ team-topology/ dmn/
     ops.ts read.ts apply.ts place.ts ids.ts write.ts engine.ts
   bpmn/              unchanged, except that edit.ts runs on core/change.ts

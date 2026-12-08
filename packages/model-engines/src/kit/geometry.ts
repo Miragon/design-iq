@@ -1,10 +1,11 @@
 /**
  * Placement without numbers from the caller (docs/local-designiq-phase-2.md,
  * 3.5): a candidate slot next to a neighbour, then a sweep along one axis until
- * the slot is free and inside the notation's bounds, at most SWEEP_TRIES slots.
- * Coordinates are integers; boxes that only share an edge do not overlap.
- * Obstacles are visited in the order given, which the engines keep by id, so a
- * placement is deterministic. Pure.
+ * the slot is free and inside the notation's bounds, at most SWEEP_TRIES slots;
+ * and tidy's walk (walkApart), which moves overlapping boxes off each other one
+ * after another, at most TIDY_MOVES moves a box. Coordinates are integers; boxes
+ * that only share an edge do not overlap. Obstacles are visited in the order
+ * given, which the engines keep by id, so a placement is deterministic. Pure.
  */
 
 export interface Size {
@@ -170,4 +171,109 @@ export class RectIndex<T> {
     });
     return [...found].sort((a, b) => a - b).map((i) => this.#items[i]!);
   }
+}
+
+/** the moves tidy gives one box at most: 3.5's bound on a sweep */
+export const TIDY_MOVES = SWEEP_TRIES;
+
+/** one move of a tidy walk: where a box goes off the one it overlaps, and the ways it went (bits the engine names) */
+export interface TidyMove {
+  readonly to: Rect;
+  readonly ways: number;
+}
+
+/** what tidy's walk asks of an engine */
+export interface TidyRules<T> {
+  /** the box of an element where it is now */
+  readonly rectOf: (item: T) => Rect;
+  /** puts an element at the corner of `rect`, a box of its size */
+  readonly put: (item: T, rect: Rect) => void;
+  /**
+   * where an element at `at` goes off `hit`, the first element kept that it
+   * overlaps there: it reads of the element only `at`, and its id for a refusal.
+   * Throws the engine's no-room where the element has none.
+   */
+  readonly move: (item: T, at: Rect, hit: T) => TidyMove;
+  /** the engine's no-room for an element that still overlaps `hit` after TIDY_MOVES moves */
+  readonly stuck: (item: T, hit: T) => Error;
+}
+
+/** an element tidy's walk moved: the element it overlapped where it was, and the ways it went */
+export interface Walked<T> {
+  readonly item: T;
+  readonly first: T;
+  readonly ways: number;
+}
+
+/** where the walk of an element went on from a box it passed: where it ended, and how it got there */
+interface Walk<T> {
+  readonly to: Rect;
+  /** the element it overlapped at that box */
+  readonly hit: T;
+  /** the ways it went from that box on */
+  readonly ways: number;
+}
+
+/** a box as a walk passes it: the position and the size of the element */
+const boxKey = (r: Rect): string => `${r.x},${r.y},${r.width},${r.height}`;
+
+/**
+ * Tidy's walk: the elements in the order given (the engine's reading order),
+ * each kept where it ends; one that overlaps one already kept moves off the first
+ * of them (the one kept first) as the engine's `move` says, until it overlaps
+ * none. An element moves at most TIDY_MOVES times: one that still overlaps is the
+ * engine's `stuck` refusal. Answers the elements that moved, in that order.
+ *
+ * An element that comes to a box an earlier element of its size passed takes
+ * that element's walk on from there in one step: the elements kept before that
+ * one were kept first, so each of them is still the first an element on that
+ * walk overlaps, and the walk is the same up to where that one ended, where it
+ * overlaps that one. So a pile (every element at one spot, say) is taken apart
+ * in one step an element, with the result of moving one box at a time; those
+ * steps are not counted as its moves. A walk that comes to no such box (a pile
+ * drawn on a diagonal, each element a little off the one before) goes one box at
+ * a time, every move counted.
+ */
+export function walkApart<T>(items: Iterable<T>, rules: TidyRules<T>): Walked<T>[] {
+  const kept = new RectIndex<T>();
+  const walks = new Map<string, Walk<T>>();
+  const walked: Walked<T>[] = [];
+  for (const item of items) {
+    let first: T | undefined;
+    let ways = 0;
+    let moves = 0;
+    /** the boxes the element passed, the element it overlapped at each and the ways it went on */
+    const passed: { box: string; hit: T; ways: number }[] = [];
+    for (;;) {
+      const box = boxKey(rules.rectOf(item));
+      const walk = walks.get(box);
+      if (walk !== undefined) {
+        passed.push({ box, hit: walk.hit, ways: walk.ways });
+        first ??= walk.hit;
+        ways |= walk.ways;
+        rules.put(item, walk.to);
+      }
+      const at = rules.rectOf(item);
+      const hit = kept.first(at)?.value;
+      if (hit === undefined) break;
+      first ??= hit;
+      if (moves === TIDY_MOVES) throw rules.stuck(item, hit);
+      const step = rules.move(item, at, hit);
+      passed.push({ box: boxKey(at), hit, ways: step.ways });
+      ways |= step.ways;
+      rules.put(item, step.to);
+      moves++;
+    }
+    // every box the element passed leads to where it ended, with the ways it went from there on
+    const end = rules.rectOf(item);
+    let on = 0;
+    for (let i = passed.length - 1; i >= 0; i--) {
+      const p = passed[i]!;
+      on |= p.ways;
+      walks.set(p.box, { to: end, hit: p.hit, ways: on });
+    }
+    if (first !== undefined) walked.push({ item, first, ways });
+    kept.add(end, item);
+  }
+  return walked;
 }
