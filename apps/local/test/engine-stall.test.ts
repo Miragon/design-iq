@@ -37,7 +37,7 @@ import { availableParallelism, loadavg } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-import { baseVersionOf } from "@designiq/content-core";
+import { readInParts, type TextPart } from "@designiq/mcp-kit";
 import { docCodecForPath } from "@designiq/notations/codecs";
 
 import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
@@ -188,12 +188,17 @@ for (const [what, call] of CASES) {
 
 const BPMN = "processes/order-to-cash.bpmn";
 
-/** what get_model_content answers a modeler */
-interface Loaded {
+/** what get_model_content answers a modeler: one part of the text */
+interface Loaded extends TextPart {
   repo: string;
-  content: string;
-  baseVersion: string;
+  path: string;
 }
+
+/** a modeler's read: get_model_content, near the cap in parts, as the widget reads it (readInParts) */
+const load = (path: string): Promise<Loaded> =>
+  readInParts<Loaded>((from, first) =>
+    desk.app<Loaded>("get_model_content", first === undefined ? { path } : { repo: first.repo, path, from }),
+  );
 
 /** what save_model_content answers a modeler: saved, or a conflict */
 interface Saved {
@@ -207,10 +212,9 @@ const save = (loaded: Loaded, path: string, content: string): Promise<ToolAnswer
   desk.call("save_model_content", { repo: loaded.repo, path, content, baseVersion: loaded.baseVersion });
 
 test("G9: a modeler's save of the board near the cap leaves the server's thread free: its checks run off it", async (t) => {
-  // the board as the modeler loaded it (get_model_content answers its text twice, more than the SDK's stdio
-  // buffer of 10 MiB takes): the folder's repo, the text's version
-  const { repo } = await desk.app<Loaded>("get_model_content", { path: BPMN });
-  const loaded: Loaded = { repo, content: board, baseVersion: baseVersionOf(board) };
+  // the board as the modeler loads it: near the cap in parts
+  const loaded = await load(BOARD);
+  assert.ok(loaded.content === board, "the modeler holds the board's text");
   const codec = docCodecForPath(BOARD);
   assert.ok(codec, "a board has its codec");
   const doc = codec.decode(loaded.content);
@@ -235,7 +239,7 @@ test("G9: a modeler's save of the board near the cap leaves the server's thread 
 
 test("G9: while attempts on the board queue, two saves of another model answer within the bound: one saved, one a conflict", async (t) => {
   // the saves' worker is up: a save before what is measured
-  const first = await desk.app<Loaded>("get_model_content", { path: BPMN });
+  const first = await load(BPMN);
   const warmed = await save(first, BPMN, first.content.replace("?>", "?>\n<!-- warm -->"));
   assert.equal(warmed.isError, false, "a first save answered");
 
@@ -247,7 +251,7 @@ test("G9: while attempts on the board queue, two saves of another model answer w
   );
   // the first attempt runs, the other two wait for it
   await new Promise((resolve) => setTimeout(resolve, 1000));
-  const read = await desk.app<Loaded>("get_model_content", { path: BPMN });
+  const read = await load(BPMN);
   const sent = performance.now();
   const saves = await Promise.all(
     [1, 2].map((i) =>

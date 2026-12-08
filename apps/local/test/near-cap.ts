@@ -2,7 +2,8 @@
  * Synthetic models near the size cap (MAX_DOC_BYTES, 8,000,000 bytes), as the
  * engine kit's K13 builds them: a board, a value chain and a decision table, each
  * the largest of its shape whose text stays within `share` of the cap. The
- * engine-stall test runs attempts on them.
+ * engine-stall test runs attempts on them; the modeler-near-cap test loads and
+ * saves them through the modeler's app-only tools.
  */
 import assert from "node:assert/strict";
 
@@ -53,13 +54,23 @@ export function largeBoard(share = 0.95): string {
 
 export const stepId = (prefix: string, i: number): string => `${prefix}-${String(i).padStart(6, "0")}`;
 
+/** a large chain's step name: a sentence */
+const plainName = (i: number): string => `Step ${i} of the large chain`;
+
+/**
+ * A step name that quotes: its quotes and backslashes are escaped in the chain's
+ * JSON and once more in a request that carries the text, which then takes about
+ * 1.4 times the text's bytes, past 10 MiB near the cap
+ */
+export const quotingName = (i: number): string => `"Step ${i}" said ${'"\\"'.repeat(64)}`;
+
 /**
  * Rows of 40 steps in sequence, every third with a sub-step and its org unit, by
  * default about 93 % of the size cap (engine-kit-value-chain.test.ts's large
  * chain): a splice after the first step pushes nearly every element and routes
- * its connections, a redraw lays the whole chain out anew.
+ * its connections, a redraw lays the whole chain out anew. `name` names each step.
  */
-export function largeChain(share = 0.93): string {
+export function largeChain(share = 0.93, name: (i: number) => string = plainName): string {
   const box = (x: number, y: number, width: number) => ({ x, y, width, height: 60 });
   const route = (x1: number, y1: number, x2: number, y2: number) => [
     { x: x1, y: y1 },
@@ -73,7 +84,7 @@ export function largeChain(share = 0.93): string {
         const x = 40 + (i % 40) * 220;
         const y = 40 + Math.floor(i / 40) * 400;
         const step = stepId("step", i);
-        elements.push({ id: step, elementType: "step", name: `Step ${i} of the large chain`, bounds: box(x, y, 160) });
+        elements.push({ id: step, elementType: "step", name: name(i), bounds: box(x, y, 160) });
         if (i % 40 > 0) {
           connections.push({
             id: `seq-${i}`,

@@ -10,7 +10,9 @@
  * App-only (the widget, key required): the payload as JSON in the one text block,
  * which is what the widgets read (unwrapToolResult of @designiq/mcp-kit), and no
  * `structuredContent`: Desktop is reported to strip it on the way to a view, and a
- * copy of a file's text there would only double what crosses the wire.
+ * copy of a file's text there would only double what crosses the wire. A text in
+ * that JSON is escaped twice on the wire (domain/content-parts.ts), and no app-only
+ * answer may take more than APP_ANSWER_MAX_BYTES (mcp/app-tools.ts).
  */
 import type { CallToolResult } from "@modelcontextprotocol/server";
 
@@ -42,6 +44,11 @@ export function refusalResult(code: string, message: string, extra: Record<strin
 /** an app-only answer: the wire payload as JSON in the one text block */
 export function appResult(payload: unknown): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+}
+
+/** the bytes a result takes in its JSON-RPC message, without the envelope: what an MCP client's stdio reader counts */
+export function answerBytes(result: ToolResult): number {
+  return Buffer.byteLength(JSON.stringify(result));
 }
 
 /** an app-only failure: the text the widget shows its user */

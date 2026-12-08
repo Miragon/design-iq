@@ -989,6 +989,45 @@ export interface LocalAppCallArgs {
   notation?: string;
 }
 
+/** designIQ local (ADR 0010): the arguments of the app-only `get_model_content`.
+ *  A model near the size cap is answered in parts (LocalContentWire.next): the
+ *  widget asks for each later part with `from`, the root id of the first part's
+ *  answer as `repo` */
+export interface LocalContentArgs extends LocalAppCallArgs {
+  /** where the part starts, in UTF-16 code units into the text: a part's `next`; absent for the first */
+  from?: number;
+}
+
+/** designIQ local (ADR 0010): the app-only `get_model_content` answer. The
+ *  Live Host's ContentWire without its `xml` alias, one part of the text at a
+ *  time: each answer stays well inside the 10 MiB an MCP client's stdio reader
+ *  takes in one message, which a model near the size cap would not with its text
+ *  whole (escaped twice, as JSON in the tool result's text block). A text that
+ *  fits is one part, without `next`. A later part of another `baseVersion` than
+ *  the first's means the file changed in between: the read starts over
+ *  (readInParts of @designiq/mcp-kit) */
+export interface LocalContentWire extends Omit<ContentWire, "content" | "xml"> {
+  /** this part of the text, from the asked `from` on; the whole text when `next` is absent */
+  content: string;
+  /** where the next part starts (LocalContentArgs.from); absent on the last part */
+  next?: number;
+}
+
+/** designIQ local (ADR 0010): the app-only `save_model_content` conflict. The
+ *  Live Host's shape, but `currentContent` only when the answer still fits one
+ *  part of get_model_content (LocalContentWire): near the size cap it is left out
+ *  and the widget reads the file's text in parts */
+export interface LocalSaveConflictWire {
+  ok: false;
+  conflict: true;
+  path: string;
+  /** the file's text now; absent when it would not fit one answer */
+  currentContent?: string;
+  /** the file's version now */
+  baseVersion: string;
+  message: string;
+}
+
 /** designIQ local (ADR 0010): the app-only `model_version` answer, which an open
  *  widget polls while it is visible (and reads on focus) to reload a clean model
  *  that changed on disk */

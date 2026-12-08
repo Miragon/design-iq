@@ -10,10 +10,18 @@
  * which maps back only to a folder this process used, so an open modeler saves where it
  * loaded; a save needs it. A widget's read names its notation, and a path of another
  * one is refused. Wire shapes: the Live Host's (apps/live-host/src/http/
- * mcp.ts), so the widgets run unchanged: ContentWire with its `xml` alias,
- * {ok: true, ...PutContentResultWire} or the conflict {ok: false, conflict: true, path,
- * currentContent, baseVersion, message}, ModelVersionWire, the stored test suite
- * and its save with the `currentYaml` conflict alias. Widget saves use lint "warn".
+ * mcp.ts), so the widgets read both servers alike: {ok: true, ...PutContentResultWire}
+ * or the conflict {ok: false, conflict: true, path, currentContent, baseVersion,
+ * message}, ModelVersionWire, the stored test suite and its save with the
+ * `currentYaml` conflict alias. Widget saves use lint "warn".
+ *
+ * Near the size cap (domain/content-parts.ts): get_model_content answers
+ * LocalContentWire, the Live Host's ContentWire without its `xml` alias and in parts
+ * of at most CONTENT_PART_MAX_BYTES on the wire (`from`, `next`), which the widget
+ * joins (readInParts of @designiq/mcp-kit); a conflict carries the file's text only
+ * when it fits one such part (LocalSaveConflictWire), else the widget reads it in
+ * parts; any other answer over APP_ANSWER_MAX_BYTES is refused in words. An MCP
+ * client's stdio reader takes 10 MiB in one message and closes the connection past it.
  *
  * The modeler's "Open…" and "New …" take their own arguments (WidgetListModelsArgs,
  * WidgetCreateModelArgs: the key, `repo`, `root?` and the widget's `notation`, which
@@ -29,6 +37,8 @@
  */
 import type {
   LocalAppCallArgs,
+  LocalContentArgs,
+  LocalSaveConflictWire,
   WidgetCreateModelArgs,
   WidgetCreateModelWire,
   WidgetListModelsArgs,
@@ -44,10 +54,16 @@ import { z } from "zod";
 import { getDecisionTests, saveDecisionTests } from "../application/decisions.ts";
 import { createModel, listWidgetModels, modelVersion, readModel, saveModel } from "../application/models.ts";
 import { withArticle } from "../domain/article.ts";
+import {
+  APP_ANSWER_MAX_BYTES,
+  CONTENT_PART_MAX_BYTES,
+  PART_FRAME_BYTES,
+  twiceEscapedBytes,
+} from "../domain/content-parts.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext, WidgetDeps } from "./context.ts";
 import { guarded } from "./errors.ts";
-import { appResult, type ToolResult } from "./results.ts";
+import { answerBytes, appResult, type ToolResult } from "./results.ts";
 import type { ServedWidget } from "./widgets.ts";
 
 const OPEN_TOOLS = MCP_APP_WIDGETS.map((w) => w.tool).join(", ");
@@ -159,6 +175,13 @@ function inFormWords(e: unknown, path: string): unknown {
   return e;
 }
 
+/** a text an answer carries fits one part of get_model_content, `copies` times (the tests' conflict has an alias) */
+const fitsOnePart = (text: string, copies = 1): boolean =>
+  copies * twiceEscapedBytes(text) + PART_FRAME_BYTES <= CONTENT_PART_MAX_BYTES;
+
+/** "8.39 MB" */
+const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(2)} MB`;
+
 export function registerAppOnlyTools(
   server: McpServer,
   tc: ToolContext,
@@ -187,7 +210,18 @@ export function registerAppOnlyTools(
       async (args): Promise<ToolResult> => {
         checkKey(widgets, tool, args.widgetKey);
         check(args);
-        return appResult(await fn(args));
+        const result = appResult(await fn(args));
+        // past an MCP client's stdio reader the whole connection would close: refused in words instead
+        const bytes = answerBytes(result);
+        if (bytes > APP_ANSWER_MAX_BYTES) {
+          deps.log(`${tool}: an answer of ${bytes} bytes refused, the most is ${APP_ANSWER_MAX_BYTES}`);
+          throw new Refusal(
+            "answer/too-large",
+            `${tool}: the answer is too large for one message of this connection (${megabytes(bytes)}, at most ` +
+              `${megabytes(APP_ANSWER_MAX_BYTES)}).`,
+          );
+        }
+        return result;
       },
       { app: true, debug: deps.debug },
     );
@@ -200,14 +234,27 @@ export function registerAppOnlyTools(
     "get_model_content",
     {
       title: "Get model content (designIQ modeler widget only)",
-      description: "Internal to the designIQ modeler widget (needs its key): the model's text and its version.",
-      inputSchema: z.object(appArgs),
+      description:
+        "Internal to the designIQ modeler widget (needs its key): the model's text and its version, a large text " +
+        "in parts.",
+      inputSchema: z.object({
+        ...appArgs,
+        from: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("internal to the designIQ modeler widget: where the part starts, a part's next"),
+      }),
       annotations: READ,
       _meta: meta(first),
     },
-    app("get_model_content", async (a: AppArgs) => {
+    app("get_model_content", async (a: AppArgs & Pick<LocalContentArgs, "from">) => {
       const ctx = await tc.widgetRepo("get_model_content", { repo: a.repo, root: a.root });
-      return readModel(ctx, a.path);
+      return readModel(ctx, a.path, {
+        ...(a.from !== undefined ? { from: a.from } : {}),
+        maxBytes: CONTENT_PART_MAX_BYTES - PART_FRAME_BYTES,
+      });
     }),
   );
 
@@ -238,8 +285,17 @@ export function registerAppOnlyTools(
           baseVersion: a.baseVersion,
           lint: a.lint ?? "warn",
         });
-        if (out.ok) deps.log(`saved ${out.path} in ${ctx.repo.root} from the modeler`);
-        return out;
+        if (out.ok) {
+          deps.log(`saved ${out.path} in ${ctx.repo.root} from the modeler`);
+          return out;
+        }
+        if (fitsOnePart(out.currentContent)) return out;
+        // near the cap the widget reads the file's text in parts
+        const { currentContent: _text, ...conflict } = out;
+        return {
+          ...conflict,
+          message: "the document changed since your last read; read it again with get_model_content and retry",
+        } satisfies LocalSaveConflictWire;
       },
     ),
   );
@@ -307,15 +363,11 @@ export function registerAppOnlyTools(
       );
       if ("conflict" in out) {
         const c = out.conflict;
-        return {
-          ok: false,
-          conflict: true,
-          path: c.path,
-          currentContent: c.currentContent,
-          currentYaml: c.currentContent,
-          baseVersion: c.baseVersion,
-          message: c.error,
-        };
+        // the widget reloads the suite on a conflict and never reads its YAML: near the cap it is left out
+        const yaml = fitsOnePart(c.currentContent, 2)
+          ? { currentContent: c.currentContent, currentYaml: c.currentContent }
+          : {};
+        return { ok: false, conflict: true, path: c.path, ...yaml, baseVersion: c.baseVersion, message: c.error };
       }
       deps.log(`saved ${out.path} in ${ctx.repo.root} from the decision modeler`);
       return { ok: true, ...out };

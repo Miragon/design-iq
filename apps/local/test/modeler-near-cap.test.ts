@@ -1,0 +1,305 @@
+/**
+ * A modeler near the size cap (MAX_DOC_BYTES, 8,000,000 bytes) in designIQ local,
+ * started as Claude Desktop starts it (--kind mcpb, a modeler shown) and driven
+ * over stdio with the MCP SDK's client, whose stdio reader takes at most
+ * STDIO_DEFAULT_MAX_BUFFER_SIZE (10 MiB) in one message and closes the connection
+ * past it; the server's own reader has a limit too, for the save's request.
+ *
+ * A board, a value chain and a decision table near the cap load through
+ * get_model_content as the widget loads them (readInParts of @designiq/mcp-kit,
+ * the reader bridge.ts uses), each answer well inside the client's limit
+ * (CONTENT_PART_MAX_BYTES), and save back through save_model_content; so does a
+ * value chain whose names quote, whose save request is larger than 10 MiB. No
+ * modeler of designIQ local opens a board yet, but its JSON lines, dense in
+ * quotes, go through the same app-only tools as every notation's. A save over a
+ * stale version near the cap answers the conflict without the file's text, which
+ * the widget then reads in parts. An answer that would still not fit (a decision's
+ * test suite near the cap) is refused in words. The connection stays open
+ * throughout.
+ *
+ * The measured sizes are printed as diagnostics: the file, what get_model_content
+ * answered before it answered in parts (the text twice, as `content` and as its
+ * `xml` alias, JSON in a text block), each part, the save's request and the
+ * conflict. A failing assertion names the case and the sizes, never a file's text.
+ */
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+import { baseVersionOf } from "@designiq/content-core";
+import { readInParts, type TextPart } from "@designiq/mcp-kit";
+import { docCodecForPath } from "@designiq/notations/codecs";
+import { STDIO_DEFAULT_MAX_BUFFER_SIZE } from "@modelcontextprotocol/client";
+
+import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
+import { APP_ANSWER_MAX_BYTES, CONTENT_PART_MAX_BYTES } from "../src/domain/content-parts.ts";
+import { exampleCopy, type Recorded, Session, type ToolAnswer } from "./mcp-session.ts";
+import { largeBoard, largeChain, largeDecision, quotingName } from "./near-cap.ts";
+
+const BOARD = "processes/large.board";
+const QUOTING = "processes/quoting.vc.json";
+const CHAIN = "processes/large.vc.json";
+const DECISION = "processes/large.dmn";
+const TESTED = "processes/credit-limit-check.dmn";
+const TESTS = "processes/credit-limit-check.tests.yaml";
+/** G9 on this runner: the longest the server may stand still while it takes a save */
+const BOUND_MS = kitBoundOn(KIT_BOUND_MS);
+
+/** what get_model_content answers: one part of the text */
+interface Part extends TextPart {
+  repo: string;
+  path: string;
+}
+
+/** a model near the cap: the case's name, its path, the widget's notation, and the change a person makes to it */
+interface NearCap {
+  readonly what: string;
+  readonly path: string;
+  readonly notation: string;
+  readonly text: () => string;
+  readonly edit: (text: string) => string;
+}
+
+/** a board with one note more, as the board's modeler writes it */
+function withNote(text: string): string {
+  const codec = docCodecForPath(BOARD);
+  assert.ok(codec, "a board has its codec");
+  const doc = codec.decode(text);
+  doc.elements["n_saved"] = { kind: "node", type: "text", text: "Saved", x: 0, y: 0, width: 280, height: 160, z: "b" };
+  return codec.encode(doc);
+}
+
+/** a value chain with another title */
+const renamed = (text: string): string => text.replace('"name": "Large"', '"name": "Large, saved"');
+
+const MODELS: readonly NearCap[] = [
+  { what: "the board", path: BOARD, notation: "board", text: () => largeBoard(), edit: withNote },
+  {
+    what: "the value chain",
+    path: CHAIN,
+    notation: "value-chain",
+    text: () => largeChain(),
+    edit: renamed,
+  },
+  {
+    what: "the decision table",
+    path: DECISION,
+    notation: "dmn",
+    text: () => largeDecision(),
+    edit: (text) => text.replace('<decision id="large" name="Large">', '<decision id="large" name="Large, saved">'),
+  },
+  {
+    what: "the value chain whose names quote",
+    path: QUOTING,
+    notation: "value-chain",
+    text: () => largeChain(0.99, quotingName),
+    edit: renamed,
+  },
+];
+
+/** every result as it crosses the wire, for the session's sweeps; emptied after each call, the texts are large */
+const recorded: Recorded[] = [];
+let desk: Session;
+let content: string;
+
+before(async () => {
+  content = exampleCopy("near-cap");
+  for (const m of MODELS) {
+    const text = m.text();
+    const bytes = Buffer.byteLength(text);
+    assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `${m.path} lies near the cap`);
+    writeFileSync(join(content, m.path), text);
+  }
+  desk = await Session.open("near cap", recorded, { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
+});
+
+after(async () => {
+  await desk?.close().catch(() => undefined);
+});
+
+const disk = (path: string): string => readFileSync(join(content, path), "utf8");
+const mb = (bytes: number): string => `${(bytes / 1_000_000).toFixed(2)} MB`;
+
+/** one app-only call, its answer's bytes on the wire (the result's JSON), the session's record emptied */
+async function call(name: string, args: Record<string, unknown>): Promise<{ answer: ToolAnswer; bytes: number }> {
+  const answer = await desk.call(name, args);
+  recorded.length = 0;
+  return { answer, bytes: Buffer.byteLength(answer.raw) };
+}
+
+/** the server still answers: the connection did not close */
+async function stillOpen(what: string): Promise<void> {
+  await assert.doesNotReject(desk.client.ping(), `${what}: the connection is still open`);
+}
+
+/** what the widget does to load a model: get_model_content in parts, the later parts in the first part's folder */
+async function load(path: string, notation: string): Promise<{ loaded: Omit<Part, "next">; answers: number[] }> {
+  const answers: number[] = [];
+  const loaded = await readInParts<Part>(async (from, first) => {
+    const args = first === undefined ? { path, notation } : { repo: first.repo, path, notation, from };
+    const { answer, bytes } = await call("get_model_content", args);
+    answers.push(bytes);
+    if (answer.isError) throw new Error(`get_model_content of ${path} failed: ${answer.text.slice(0, 200)}`);
+    return JSON.parse(answer.text) as Part;
+  });
+  return { loaded, answers };
+}
+
+/** what get_model_content answered before it answered in parts: the text twice, JSON in the one text block */
+function wholeAnswerBytes(repo: string, path: string, text: string): number {
+  const payload = { repo, path, content: text, xml: text, baseVersion: baseVersionOf(text) };
+  return Buffer.byteLength(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(payload) }] }));
+}
+
+/** the bytes of a tools/call request as the client writes it to the server's stdin */
+function requestBytes(name: string, args: Record<string, unknown>): number {
+  return Buffer.byteLength(
+    `${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "tools/call", params: { name, arguments: args } })}\n`,
+  );
+}
+
+/** the client pings while `run` runs: the longest round trip is the longest the server stood still */
+async function pinging<T>(run: () => Promise<T>): Promise<{ value: T; longest: number; pings: number }> {
+  let done = false;
+  let longest = 0;
+  let pings = 0;
+  const running = run().finally(() => {
+    done = true;
+  });
+  while (!done) {
+    const sent = performance.now();
+    await desk.client.ping();
+    longest = Math.max(longest, performance.now() - sent);
+    pings++;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return { value: await running, longest, pings };
+}
+
+for (const m of MODELS) {
+  test(`a modeler loads ${m.what} near the cap through get_model_content, each answer well inside the client's limit, and saves it back`, async (t) => {
+    const text = disk(m.path);
+    const started = performance.now();
+    const { loaded, answers } = await load(m.path, m.notation);
+    const loadMs = performance.now() - started;
+    t.diagnostic(
+      `${m.what}: ${mb(Buffer.byteLength(text))} on disk; get_model_content answered ` +
+        `${mb(wholeAnswerBytes(loaded.repo, m.path, text))} in one message before (the client takes ` +
+        `${mb(STDIO_DEFAULT_MAX_BUFFER_SIZE)}), now ${answers.length} parts of ${answers.map(mb).join(", ")} ` +
+        `(each at most ${mb(CONTENT_PART_MAX_BYTES)}) in ${Math.round(loadMs)} ms`,
+    );
+    await stillOpen(`${m.what}: the load`);
+    assert.ok(loaded.content === text, `${m.what}: the modeler holds the file's text, whole`);
+    assert.equal(loaded.baseVersion, baseVersionOf(text), `${m.what}: the version of the file`);
+    for (const [i, bytes] of answers.entries()) {
+      assert.ok(bytes <= CONTENT_PART_MAX_BYTES, `${m.what}: part ${i + 1} took ${bytes} bytes`);
+    }
+
+    const next = m.edit(loaded.content);
+    assert.notEqual(next, loaded.content, `${m.what}: the edit changes the text`);
+    const args = { repo: loaded.repo, path: m.path, content: next, baseVersion: loaded.baseVersion, lint: "warn" };
+    const request = requestBytes("save_model_content", args);
+    const { value: saved, longest, pings } = await pinging(() => call("save_model_content", args));
+    t.diagnostic(
+      `${m.what}: the save's request ${mb(request)}, its answer ${saved.bytes} bytes; the longest ping ` +
+        `${Math.round(longest)} ms of ${pings} (the bound: ${BOUND_MS} ms)`,
+    );
+    await stillOpen(`${m.what}: the save`);
+    assert.equal(saved.answer.isError, false, `${m.what}: the save answered without an error`);
+    const out = JSON.parse(saved.answer.text) as { ok: boolean; baseVersion?: string };
+    assert.equal(out.ok, true, `${m.what}: saved`);
+    assert.ok(disk(m.path) === next, `${m.what}: the file holds the modeler's text`);
+    assert.equal(out.baseVersion, baseVersionOf(next), `${m.what}: the version of what was written`);
+    assert.ok(longest < BOUND_MS, `${m.what}: the server stood still ${Math.round(longest)} ms while it took the save`);
+  });
+}
+
+test("the value chain whose names quote: its save request is larger than the SDK's stdio limit, so the server takes more", () => {
+  const text = disk(QUOTING);
+  const request = requestBytes("save_model_content", {
+    repo: "content@00000000",
+    path: QUOTING,
+    content: text,
+    baseVersion: baseVersionOf(text),
+    lint: "warn",
+  });
+  assert.ok(
+    request > STDIO_DEFAULT_MAX_BUFFER_SIZE,
+    `precondition: the request takes ${request} bytes, more than ${STDIO_DEFAULT_MAX_BUFFER_SIZE}`,
+  );
+});
+
+test("a save over a stale version near the cap: the conflict without the file's text, which the modeler reads in parts", async (t) => {
+  const { loaded } = await load(BOARD, "board");
+  // someone else saved the board in the meantime
+  const theirs = withNote(loaded.content).replace('"text":"Saved"', '"text":"Theirs"');
+  writeFileSync(join(content, BOARD), theirs);
+  const mine = loaded.content.replace("of the large board.", "of the large board, mine.");
+  const stale = await call("save_model_content", {
+    repo: loaded.repo,
+    path: BOARD,
+    content: mine,
+    baseVersion: loaded.baseVersion,
+    lint: "warn",
+  });
+  t.diagnostic(
+    `the board's conflict: ${stale.bytes} bytes; with the text it would have taken ` +
+      `${mb(Buffer.byteLength(JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ currentContent: theirs }) }] })))}`,
+  );
+  await stillOpen("the conflict");
+  assert.equal(stale.answer.isError, false, "the conflict is an answer, not an error");
+  assert.ok(stale.bytes <= CONTENT_PART_MAX_BYTES, `the conflict took ${stale.bytes} bytes`);
+  const conflict = JSON.parse(stale.answer.text) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(conflict).sort(), ["baseVersion", "conflict", "message", "ok", "path"], "the keys");
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.path, BOARD);
+  assert.equal(conflict.baseVersion, baseVersionOf(theirs), "the version on disk");
+  assert.ok(disk(BOARD) === theirs, "a stale save leaves the file alone");
+  // "Load their version": the modeler reads the text in parts
+  const { loaded: reread, answers } = await load(BOARD, "board");
+  assert.ok(reread.content === theirs, "their version, whole");
+  assert.equal(reread.baseVersion, conflict.baseVersion, "of the conflict's version");
+  assert.ok(answers.length > 1, "read in parts");
+});
+
+test("an answer that would still not fit is refused in words: a decision's test suite near the cap", async (t) => {
+  // cases with long names: the suite answers its YAML and its parsed cases
+  const name = (i: number): string => `Case ${i} ${"of the large suite ".repeat(100)}`.trim();
+  const cases: string[] = [];
+  for (let i = 0; Buffer.byteLength(cases.join("")) < 6_000_000; i++) {
+    cases.push(
+      `  - name: ${name(i)}\n    given: { customerSegment: standard, orderValue: ${i}, overdueInvoices: 0 }\n`,
+    );
+  }
+  const yaml = `decision: credit-limit-check\ncases:\n${cases.join("")}`;
+  writeFileSync(join(content, TESTS), yaml);
+  const { loaded } = await load(TESTED, "dmn");
+  const read = await call("get_decision_tests", { repo: loaded.repo, path: TESTED });
+  t.diagnostic(
+    `the test suite: ${mb(Buffer.byteLength(yaml))} of YAML; get_decision_tests answered ${read.bytes} bytes`,
+  );
+  await stillOpen("get_decision_tests");
+  assert.equal(read.answer.isError, true, "refused");
+  assert.ok(read.bytes <= APP_ANSWER_MAX_BYTES);
+  assert.match(read.answer.text, /too large/, "says why");
+  assert.ok(!read.answer.text.includes("of the large suite"), "no word of the file");
+
+  const stale = await call("save_decision_tests", {
+    repo: loaded.repo,
+    path: TESTED,
+    cases: [{ name: "One", given: { customerSegment: "standard", orderValue: 1, overdueInvoices: 0 } }],
+    baseVersion: "stale",
+  });
+  t.diagnostic(`the test suite's conflict: ${stale.bytes} bytes`);
+  await stillOpen("save_decision_tests");
+  assert.equal(stale.answer.isError, false, "the conflict is an answer");
+  assert.ok(stale.bytes <= CONTENT_PART_MAX_BYTES, `the conflict took ${stale.bytes} bytes`);
+  const conflict = JSON.parse(stale.answer.text) as Record<string, unknown>;
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.baseVersion, baseVersionOf(yaml), "the version on disk");
+  assert.equal(conflict.currentContent, undefined, "without the YAML, which the widget never reads");
+  assert.equal(conflict.currentYaml, undefined);
+  assert.ok(disk(TESTS) === yaml, "the suite on disk stays");
+});

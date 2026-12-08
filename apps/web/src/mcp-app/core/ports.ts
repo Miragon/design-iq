@@ -12,7 +12,10 @@
  *    notation plus the root id once a read resolved it (the lifecycle adopts it
  *    into the input), else the open call's `root`; the report is bridge.ts savedReport's one bounded line;
  *    no live upgrade; model_version answers the probe. The widget key rides on
- *    the app-only calls through bridge.ts (makeApp).
+ *    the app-only calls through bridge.ts (makeApp). Near the size cap a read
+ *    comes in parts (bridge.ts getModelContent joins them) and a save's
+ *    conflict without the file's text: the save reads their version in parts,
+ *    so the lifecycle's conflict card gets it as from the Live Host.
  */
 import type { App } from "@modelcontextprotocol/ext-apps";
 
@@ -79,7 +82,15 @@ export function widgetPorts(app: App, boot: BootConfig, o: PortOptions): WidgetP
       ]);
       return content;
     },
-    save: (doc, content, baseVersion) => saveModelContent(app, doc, content, baseVersion),
+    save: async (doc, content, baseVersion) => {
+      const result = await saveModelContent(app, doc, content, baseVersion);
+      if (result.ok) return result;
+      if (result.currentContent !== undefined) return { ...result, currentContent: result.currentContent };
+      // designIQ local leaves the text out of a conflict near the size cap: their version, read in parts, with
+      // the version of what was read
+      const theirs = await getModelContent(app, { repo: doc.repo, path: doc.path, notation: o.notation });
+      return { ...result, currentContent: theirs.content, baseVersion: theirs.baseVersion };
+    },
     saved: (doc) => reportSaved(app, doc, local),
   };
   if (local) return { bridge, version: async (doc) => (await modelVersion(app, doc)).baseVersion };
