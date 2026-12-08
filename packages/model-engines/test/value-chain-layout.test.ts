@@ -986,11 +986,15 @@ const largeChain = (): string => (LARGE ??= large());
  * the cap, the first on the large text (cold), timed on the work that costs:
  * parse, the pass and its routes, the two serializations (the canonical check and
  * the text written), the read-back and the gate's checks. On the machine PR 7a
- * was built on (a VM where Context Map's K13 takes 0.8 to 0.9 s, 518 ms on
- * ubuntu-latest and 1,040 ms on windows-latest in PR 3's CI run) each took 1.0 to
- * 1.1 s alone and up to 1.5 s with the package's other test files running beside
- * it. G9's 2 s would leave a loaded windows-latest run no room, so the bound here
- * is 4 s; the figures print as diagnostics, and G9 is read from them on CI.
+ * was built on (a VM where Context Map's K13 takes 0.8 to 1.05 s, about as long as
+ * on windows-latest in PR 3's CI run, 1,040 ms; 518 ms on ubuntu-latest) tidy and
+ * repair took 0.9 to 1.1 s alone and 1.0 to 1.8 s with the package's other test
+ * files running beside them, and tidy on the pile below 1.4 s. So near the cap a
+ * layout may sit close to G9's 2 s on windows-latest, and a loaded run there would
+ * miss it: the bound here is 4 s. The figures print as diagnostics; whether VC
+ * meets G9, and so whether it needs the worker (docs/local-designiq-phase-2.md,
+ * section 5, "Worker fallback"), is read from windows-latest's before PR 7b
+ * registers the engine.
  */
 const K13_BOUND_MS = 4_000;
 
