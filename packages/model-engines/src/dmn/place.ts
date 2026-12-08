@@ -21,7 +21,10 @@
  *
  * A file without a diagram gets no shapes and no edges from an edit (a partial
  * diagram would make every element without a shape a `dmn/di` ERROR), and a
- * note that names the layout mode that draws one.
+ * note that names the layout mode that draws one. So does a file whose diagram
+ * draws none of its elements, which the validator reads as one without DMNDI
+ * (tidy and repair read it so too); one whose elements the batch removed all
+ * has none left for a shape to leave out.
  */
 import type { ToolWords } from "../core/contract.ts";
 import { EngineRefusal } from "../core/contract.ts";
@@ -361,7 +364,9 @@ export function drawChanges(
   words: ToolWords,
 ): { format: string[]; notes: string[] } {
   const drawing = Drawing.of(root, moddle, taken);
-  if (drawing === undefined) {
+  const added = new Set(changes.added.map((p) => p.el));
+  const older = (root.drgElement ?? []).some((el) => DRG_TYPES[el.$type] !== undefined && !added.has(el));
+  if (drawing === undefined || (!drawing.drawsAny && older)) {
     const drew = changes.added.length + changes.linked.length > 0;
     return {
       format: [],

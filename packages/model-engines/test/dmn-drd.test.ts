@@ -122,6 +122,10 @@ const ANNOTATED = await canonicalOf(
   ),
 );
 
+/** the example decision with a DMNDiagram that draws nothing: the validator reads it as a file without DMNDI */
+const EMPTY_DIAGRAM = await canonicalOf(
+  CREDIT.replace(/(<dmndi:DMNDiagram id="DMNDiagram_credit_limit_check">)[\s\S]*?(<\/dmndi:DMNDiagram>)/, "$1$2"),
+);
 /** the decisions package's inline fixtures, none of them with a diagram; VERSAND is the lossy one */
 const { VERSAND: _lossy, ...INLINE } = decisionFixtures;
 const INLINE_TEXTS = Object.entries(INLINE as Record<string, unknown>).flatMap(([name, text]) =>
@@ -744,6 +748,28 @@ test("repair routes again the edge of a requirement whose element it draws: the 
   const annotated = ANNOTATED.replace(/\s*<dmndi:DMNShape id="Shape_zone"[\s\S]*?<\/dmndi:DMNShape>/, "");
   const drawn = await layout(annotated, "repair");
   assert.ok(drawn.report.format?.includes("re-routed 1 association of a text annotation"));
+});
+
+test("an edit on a file whose diagram draws nothing draws nothing either, with the note; repair draws it whole", async () => {
+  const none = diFindings(EMPTY_DIAGRAM);
+  assert.ok(
+    none.length === 1 && /^WARN no DMNDI section/.test(none[0]!),
+    "the validator reads it as one without DMNDI",
+  );
+  const out = await apply(EMPTY_DIAGRAM, [
+    { op: "add", kind: "inputData", name: "Country", as: "$c" },
+    { op: "connect", source: "$c", target: "credit-limit-check" },
+  ]);
+  assert.equal(shapesOf(out.text).size, 0, "no shape drawn");
+  assert.deepEqual(diFindings(out.text), diFindings(EMPTY_DIAGRAM), "no dmn/di ERROR for the older elements");
+  assert.ok(
+    out.report.notes.some((n) => n.includes("layout_model repair draws a diagram")),
+    "the note says how a diagram comes",
+  );
+  const laid = await layout(out.text, "repair");
+  assert.deepEqual(diFindings(laid.text), []);
+  assert.deepEqual(undrawnElements(laid.text), []);
+  assert.deepEqual(undrawnRequirements(laid.text), []);
 });
 
 // ── the behaviour step on a DRD op (PR 10) ──────────────────────────────────
