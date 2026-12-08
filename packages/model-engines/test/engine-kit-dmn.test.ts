@@ -1019,6 +1019,50 @@ test("a variable rename rewrites the FEEL names that read it, never a context ke
   assert.equal(bad.code, "dmn-edit/usage");
 });
 
+test("a variable rename leaves a cell that binds the old name itself as it is, and counts such cells in a note", async () => {
+  const fileWith = (then: string): Promise<string> =>
+    canonicalOf(`<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_binds" name="Binds" namespace="http://designiq.dev/dmn/binds">
+  <inputData id="InputData_order_value" name="Order value"><variable id="Variable_order_value" name="orderValue" typeRef="number" /></inputData>
+  <decision id="fee" name="Fee">
+    <variable id="Variable_fee" name="fee" typeRef="number" />
+    <informationRequirement id="InformationRequirement_fee"><requiredInput href="#InputData_order_value" /></informationRequirement>
+    <literalExpression id="LiteralExpression_fee"><text>for orderValue in [1, 2] return orderValue * 2</text></literalExpression>
+  </decision>
+  <decision id="band" name="Band">
+    <variable id="Variable_band" name="band" typeRef="string" />
+    <informationRequirement id="InformationRequirement_band"><requiredInput href="#InputData_order_value" /></informationRequirement>
+    <decisionTable id="DecisionTable_band" hitPolicy="FIRST">
+      <input id="Input_value" label="Value"><inputExpression id="InputExpression_value" typeRef="number"><text>orderValue</text></inputExpression></input>
+      <output id="Output_band" name="band" />
+      <rule id="Rule_high"><inputEntry id="UnaryTests_high"><text>&gt; 2</text></inputEntry><outputEntry id="LiteralExpression_high"><text>${then}</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>`);
+  const one = await applied(await fileWith('"high"'), [
+    { op: "set", id: "InputData_order_value", set: { variable: "amount" } },
+  ]);
+  assert.deepEqual(one.report.changed, [
+    "inputData InputData_order_value: variable orderValue -> amount, rewritten in 1 cell of band",
+  ]);
+  assert.deepEqual(one.report.notes, [
+    "op 0 (set): 1 cell binds the name orderValue itself (for, some, every, a function's parameter) and stays as it is",
+  ]);
+  const graph = extractModelGraph("dmn", one.text)!;
+  assert.equal(
+    graph.nodes.find((n) => n.id === "fee")!.extra?.expression,
+    "for orderValue in [1, 2] return orderValue * 2",
+  );
+
+  const two = await applied(await fileWith("some orderValue in [1] satisfies orderValue &gt; 0"), [
+    { op: "set", id: "InputData_order_value", set: { variable: "amount" } },
+  ]);
+  assert.deepEqual(two.report.notes, [
+    "op 0 (set): 2 cells bind the name orderValue themselves (for, some, every, a function's parameter) and stay as they are",
+  ]);
+  assert.deepEqual(cellsOf(two.text, "Rule_high").then, ["some orderValue in [1] satisfies orderValue > 0"]);
+});
+
 test("a variable rename onto a name another element of the file has is refused (exists): a rename, never a merge", async () => {
   for (const [to, other] of [
     ["customerSegment", "InputData_segment"],

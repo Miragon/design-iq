@@ -923,7 +923,9 @@ export class DmnBatch {
     );
     if (binding > 0) {
       this.out.notes.push(
-        `${opAt(op.index, op.verb)}: ${plural(binding, "cell")} bind the name ${variableWords(from)} themselves (for, some, every, a function's parameter) and stay as they are`,
+        binding === 1
+          ? `${opAt(op.index, op.verb)}: 1 cell binds the name ${variableWords(from)} itself (for, some, every, a function's parameter) and stays as it is`
+          : `${opAt(op.index, op.verb)}: ${binding} cells bind the name ${variableWords(from)} themselves (for, some, every, a function's parameter) and stay as they are`,
       );
     }
   }
