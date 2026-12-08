@@ -67,6 +67,26 @@ const WHAT: Readonly<Record<ElementKind, string>> = {
 /** the modeler, where a person does what the engine does not (resize or place a team by hand) */
 const MODELER = "the Team Topology modeler";
 
+/**
+ * What one remove op looks up for each element it drops, read once per op, so
+ * a remove of many elements costs once, not once per element: the first
+ * request that places next to each element, the annotations on each element
+ * (in the topology's order), and the interactions the batch connected on each
+ * team.
+ */
+interface Removal {
+  readonly anchored: ReadonlyMap<string, PlaceRequest>;
+  readonly notes: ReadonlyMap<string, readonly TextAnnotation[]>;
+  readonly made: ReadonlyMap<string, readonly string[]>;
+}
+
+/** `value` appended to the list of `key` in `map` */
+function listed<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key);
+  if (list === undefined) map.set(key, [value]);
+  else list.push(value);
+}
+
 const byIdOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** an element's name, the one a reference may use: a team's, an interaction's or a flow's label, an annotation's text */
@@ -112,6 +132,12 @@ export class TopologyBatch implements AddressSpace<Named> {
   readonly #removedTeams = new Map<string, number>();
   /** the interactions' ends before the batch removed a team (read once, when first needed) */
   #before: Map<string, InteractionEnds> | undefined;
+  /** the interactions the topology had on each team, by those ends (read once, when a team is first removed) */
+  #onTeam: Map<string, string[]> | undefined;
+  /** the elements the batch dropped that the document still lists: out of its lists at once (#flush) */
+  readonly #gone = new Set<object>();
+  /** the ids of out.ids.changed, for a look-up that does not walk the list */
+  readonly #changedIds = new Set<string>();
   readonly out: BatchResult = {
     created: [],
     changed: [],
@@ -145,8 +171,31 @@ export class TopologyBatch implements AddressSpace<Named> {
    * (#remove reads them first), so a removal never changes them
    */
   #ends(): Map<string, InteractionEnds> {
-    this.#before ??= endsOf(this.doc, this.#fresh);
+    if (this.#before === undefined) {
+      this.#flush();
+      this.#before = endsOf(this.doc, this.#fresh);
+    }
     return this.#before;
+  }
+
+  /** the interactions the topology had on each team, by their ends before the batch */
+  #interactionsOnTeams(): Map<string, string[]> {
+    if (this.#onTeam === undefined) {
+      this.#onTeam = new Map();
+      for (const [id, ends] of this.#ends()) for (const team of ends.between ?? []) listed(this.#onTeam, team, id);
+    }
+    return this.#onTeam;
+  }
+
+  /** the dropped elements out of the document's lists, each list walked once */
+  #flush(): void {
+    if (this.#gone.size === 0) return;
+    const gone = this.#gone;
+    this.doc.nodes = this.doc.nodes.filter((x) => !gone.has(x));
+    this.doc.interactions = this.doc.interactions.filter((x) => !gone.has(x));
+    this.doc.flows = this.doc.flows.filter((x) => !gone.has(x));
+    this.doc.annotations = this.doc.annotations.filter((x) => !gone.has(x));
+    gone.clear();
   }
 
   #usage(op: ParsedOp, what: string, ids: readonly string[] = []): EngineRefusal {
@@ -243,6 +292,7 @@ export class TopologyBatch implements AddressSpace<Named> {
           break;
       }
     }
+    this.#flush();
   }
 
   #add(op: ParsedOp): void {
@@ -474,7 +524,9 @@ export class TopologyBatch implements AddressSpace<Named> {
 
   #changed(line: string, id: string): void {
     this.out.changed.push(line);
-    if (!this.out.ids.changed.includes(id)) this.out.ids.changed.push(id);
+    if (this.#changedIds.has(id)) return;
+    this.#changedIds.add(id);
+    this.out.ids.changed.push(id);
   }
 
   /**
@@ -554,6 +606,7 @@ export class TopologyBatch implements AddressSpace<Named> {
   }
 
   #remove(op: ParsedOp): void {
+    let removal: Removal | undefined;
     for (const ref of op.value.ids as string[]) {
       let e: Element;
       try {
@@ -562,22 +615,22 @@ export class TopologyBatch implements AddressSpace<Named> {
         if (err instanceof EngineRefusal && err.code === "not-found" && op.value.ifExists === true) continue;
         throw err;
       }
+      removal ??= this.#removal();
       if (e.kind === "team") {
         // the ends before the batch, read before the team goes
-        const before = this.#ends();
         const goes = new Set<string>();
-        for (const [id, ends] of before) if (ends.between?.includes(e.id) && this.#elements.has(id)) goes.add(id);
-        for (const [id, pair] of this.#made) if (pair.includes(e.id) && this.#elements.has(id)) goes.add(id);
-        this.#drop(op, e);
+        for (const id of this.#interactionsOnTeams().get(e.id) ?? []) if (this.#elements.has(id)) goes.add(id);
+        for (const id of removal.made.get(e.id) ?? []) if (this.#elements.has(id)) goes.add(id);
+        this.#drop(op, e, removal);
         this.out.removed.push(`${e.t.type} team ${cut(e.id)} ${quoted(e.t.label)}`);
         this.#removedTeams.set(e.id, op.index);
         for (const id of [...goes].sort(byIdOrder)) {
           const i = this.#elements.get(id) as Element & { kind: "interaction" };
-          this.#drop(op, i);
+          this.#drop(op, i, removal);
           this.out.removed.push(`${i.i.mode} interaction ${cut(id)}, with ${cut(e.id)}`);
         }
       } else {
-        this.#drop(op, e);
+        this.#drop(op, e, removal);
         const name = nameOf(e);
         this.out.removed.push(
           `${wordsOf(e)} ${cut(e.id)}${name !== undefined && e.kind !== "interaction" ? ` ${quoted(name)}` : ""}`,
@@ -586,10 +639,30 @@ export class TopologyBatch implements AddressSpace<Named> {
     }
   }
 
-  /** `e` out of the topology and the batch; the annotations on it detached, each a changed line */
-  #drop(op: ParsedOp, e: Element): void {
+  /** what a remove op looks up for each element it drops (Removal), read once */
+  #removal(): Removal {
+    const anchored = new Map<string, PlaceRequest>();
     for (const r of this.#requests) {
-      if (r.kind === "connect" || r.hint?.anchor !== e.id) continue;
+      if (r.kind !== "connect" && r.hint !== undefined && !anchored.has(r.hint.anchor)) anchored.set(r.hint.anchor, r);
+    }
+    const notes = new Map<string, TextAnnotation[]>();
+    for (const a of this.doc.annotations)
+      if (a.attachedTo !== undefined && this.#listed(a)) listed(notes, a.attachedTo, a);
+    const made = new Map<string, string[]>();
+    for (const [id, pair] of this.#made) for (const team of pair) listed(made, team, id);
+    return { anchored, notes, made };
+  }
+
+  /** whether `a` is an annotation of the batch, not one it dropped (that the document may still list) */
+  #listed(a: TextAnnotation): boolean {
+    const e = this.#elements.get(a.id);
+    return e?.kind === "annotation" && e.a === a;
+  }
+
+  /** `e` out of the topology and the batch; the annotations on it detached, each a changed line */
+  #drop(op: ParsedOp, e: Element, removal: Removal): void {
+    const r = removal.anchored.get(e.id);
+    if (r !== undefined) {
       throw this.#usage(
         op,
         `op ${r.op} (${r.kind}) places next to ${cut(e.id)}; name another neighbour there, or remove ${cut(e.id)} ` +
@@ -597,27 +670,14 @@ export class TopologyBatch implements AddressSpace<Named> {
         [e.id],
       );
     }
-    switch (e.kind) {
-      case "team":
-        this.doc.nodes = this.doc.nodes.filter((x) => x !== e.t);
-        break;
-      case "interaction":
-        this.doc.interactions = this.doc.interactions.filter((x) => x !== e.i);
-        this.#made.delete(e.id);
-        break;
-      case "flow":
-        this.doc.flows = this.doc.flows.filter((x) => x !== e.f);
-        break;
-      case "annotation":
-        this.doc.annotations = this.doc.annotations.filter((x) => x !== e.a);
-        break;
-    }
+    this.#gone.add(e.kind === "team" ? e.t : e.kind === "interaction" ? e.i : e.kind === "flow" ? e.f : e.a);
+    if (e.kind === "interaction") this.#made.delete(e.id);
     this.#elements.delete(e.id);
     this.#fresh.delete(e.id);
     this.out.ids.removed.push(e.id);
     if (e.kind === "annotation") return;
-    for (const a of this.doc.annotations) {
-      if (a.attachedTo !== e.id) continue;
+    for (const a of removal.notes.get(e.id) ?? []) {
+      if (a.attachedTo !== e.id || !this.#listed(a)) continue;
       delete a.attachedTo;
       this.#changed(`annotation ${cut(a.id)}: detached, ${cut(e.id)} removed`, a.id);
     }

@@ -939,6 +939,7 @@ test("K13 timings: one gated attempt on the large topology, by what it runs", as
   const text = largeTopology();
   const bytes = Buffer.byteLength(text, "utf8");
   assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, "the text lies near the cap");
+  const teams = parsed(text).nodes.map((n) => n.id);
   const tasks: [string, GateTask, string | undefined][] = [
     ["a title (no placement)", { kind: "apply", ops: [{ op: "title", name: "Large topology" }] }, undefined],
     ["a new column and an x-as-a-service to it (placement, E19, a push)", { kind: "apply", ops: LARGE_OPS }, undefined],
@@ -967,6 +968,16 @@ test("K13 timings: one gated attempt on the large topology, by what it runs", as
     [
       "remove a team (the ends after the removal)",
       { kind: "apply", ops: [{ op: "remove", ids: ["team_f_0_0"] }] },
+      undefined,
+    ],
+    [
+      "remove 2,000 teams in one op (their interactions go along)",
+      { kind: "apply", ops: [{ op: "remove", ids: teams.slice(0, 2_000) }] },
+      undefined,
+    ],
+    [
+      "remove every team in one op (every interaction goes along, every note is detached)",
+      { kind: "apply", ops: [{ op: "remove", ids: teams }] },
       undefined,
     ],
     [
