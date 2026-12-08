@@ -1190,6 +1190,73 @@ test("K13: tidy near the cap where every context of a tight column moves, one ga
   }
 });
 
+/** a large box: wider and taller than the 16 by 16 cells of 512 the kit's RectIndex files a rect under in its finest grid */
+const LARGE_BOX = { width: 9_000, height: 9_000 } as const;
+/** how far apart large boxes stand, and how many stand in a row across the map's bounds */
+const LARGE_BOX_SPREAD = 10_000;
+const LARGE_BOX_ROW = 198;
+
+/**
+ * K13 on boxes far larger than the cells of the kit's RectIndex
+ * (docs/local-designiq-phase-2.md, section 5, "Tidy near the cap"): a map near
+ * the cap of contexts of 9,000 by 9,000, 10,000 apart in rows of 198 across the
+ * map's bounds, none overlapping. Tidy asks the index once a context and moves
+ * none, so the gated attempt answers the map unchanged; it is timed as the piles
+ * above, under G9's 2 s. Before the index had a grid for large boxes, each such
+ * context was checked on every query and each query checked every context kept:
+ * 12.7 to 18.2 s gated on a loaded 12-core VM (5.5 s for the pass and 8.7 s gated
+ * on the machine section 5 was measured on).
+ */
+test("K13: tidy near the cap on contexts far larger than the index's cells, none overlapping", async (t) => {
+  const bound = kitBoundOn(SUBJECT.large.boundMs!);
+  const text = pileNearCap(
+    (i) => ({
+      x: -990_000 + (i % LARGE_BOX_ROW) * LARGE_BOX_SPREAD,
+      y: -990_000 + Math.floor(i / LARGE_BOX_ROW) * LARGE_BOX_SPREAD,
+    }),
+    LARGE_BOX,
+  );
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  const started = performance.now();
+  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+  const ms = Math.round(performance.now() - started);
+  const contexts = parsed(text).contexts.length;
+  t.diagnostic(
+    `K13 ${process.platform}: tidy on ${bytes} bytes of ${contexts} contexts of 9,000 by 9,000: ${ms} ms ` +
+      `(G9 here: under ${bound} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no context overlaps another: tidy moves none");
+  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+});
+
+/**
+ * Tidy on contexts that lie under the same cells of the kit's RectIndex without
+ * overlapping: 5,000 contexts of 990,000 by 1, stacked 2 apart, each under 121
+ * cells of 8,192 that the others lie under too. A query for the next one costs a
+ * scan of the contexts kept at most: when it walked those cells it met each of
+ * them 121 times, and the gated attempt took 6.5 to 7.9 s on a loaded 12-core VM
+ * (0.34 s with the index before it had coarser grids, which scanned every such
+ * context). Near the cap the shape still checks each context against every one
+ * kept, as that index did: 4.0 to 4.6 s gated, past G9 (docs/local-designiq-phase-2.md,
+ * section 5, "Tidy near the cap").
+ */
+test("tidy on thin contexts stacked closer than the index's cells: a query costs a scan at most", async (t) => {
+  const bound = kitBoundOn(SUBJECT.large.boundMs!);
+  const COUNT = 5_000;
+  const text = pileOf(COUNT, (i) => ({ x: -990_000, y: -990_000 + i * 2 }), { width: 990_000, height: 1 });
+  const bytes = Buffer.byteLength(text, "utf8");
+  const started = performance.now();
+  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `${process.platform}: tidy on ${bytes} bytes of ${COUNT} contexts of 990,000 by 1, 2 apart: ${ms} ms ` +
+      `(under ${bound} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no context overlaps another: tidy moves none");
+  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+});
+
 test("the engine reads back the text it writes: one the canvas would refuse is an engine bug, never a save", () => {
   const doc = parsed(SMALL);
   doc.contexts[0]!.position = { x: 2 * MAX_COORDINATE, y: 0 };

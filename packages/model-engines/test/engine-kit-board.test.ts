@@ -16,6 +16,7 @@
  * A failing assertion names the fixture, the op or the id, never a canary.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -38,6 +39,7 @@ import {
   type Box,
   gate,
   KIT,
+  KIT_BOUND_MS,
   KIT_MAX_DOC_BYTES,
   KIT_WORDS,
   kitBoundOn,
@@ -893,6 +895,45 @@ test("a new member grows its group, and the group pushes its neighbours out of i
   );
 });
 
+test("a group that grows and pushes a neighbour answers at once beside a note of a negative height and a huge width", () => {
+  // in a child process the test stops: the push's grid of siblings once walked the columns of such a note's cells one
+  // by one, each of them with no row (a board file may hold the note, the strict reader takes any finite size)
+  const text = board({
+    n_g: group("G", 0, 0, 640, 420),
+    n_m: note(32, 64, "Member", { parent: "n_g" }),
+    n_right: note(720, 0, "Right"),
+    n_flat: note(0, 2_000, "Flat", { width: 1e15, height: -600 }),
+  });
+  const ops = [
+    { op: "add", kind: "note", text: "Third", in: "n_g" },
+    { op: "add", kind: "note", text: "Fourth", in: "n_g" },
+  ];
+  const engine = JSON.stringify(new URL("../src/board/engine.ts", import.meta.url).href);
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+      const { boardEngine } = await import(${engine});
+      const ctx = { path: ${JSON.stringify(PATH)}, words: ${JSON.stringify(KIT_WORDS)} };
+      const out = await boardEngine.apply(${JSON.stringify(text)}, ${JSON.stringify(ops)}, ctx);
+      process.stderr.write(JSON.stringify(out.report.format));
+      `,
+    ],
+    { encoding: "utf8", timeout: 20_000 },
+  );
+  assert.equal(child.signal, null, "the child answered within 20 s");
+  assert.equal(child.status, 0, `the child ran to its end: ${child.stderr}`);
+  assert.deepEqual(JSON.parse(child.stderr.trimEnd().split("\n").at(-1)!), [
+    "placed n_note_third in n_g, in its next cell",
+    "grew n_g to hold n_note_third",
+    "placed n_note_fourth in n_g, in its next cell",
+    "grew n_g to hold n_note_fourth",
+    "moved n_right right to make room for n_g",
+  ]);
+});
+
 test("a neighbour hint in a group keeps out of its padding; near takes the first side free: right, below, left, above", async () => {
   // a group grows right and down only: left of or above its first member lies its padding, no room
   const grouped = board({ n_g: group("G", 0, 0, 640, 420), n_m: note(32, 64, "Member", { parent: "n_g" }) });
@@ -1194,4 +1235,78 @@ test("K13 timings: one gated attempt near the cap, by what it runs, the costly p
     if (ms >= bound) slow.push(`${what}: ${ms} ms`);
   }
   assert.deepEqual(slow, [], `every attempt under ${bound} ms`);
+});
+
+/**
+ * K13 on notes far larger than the cells of the kit's RectIndex
+ * (docs/local-designiq-phase-2.md, section 5, "Tidy near the cap"): a board
+ * near the cap of notes of 9,000 by 9,000 (wider and taller than the 16 by 16
+ * cells of 512 the index files a box under in its finest grid), 10,000 apart in
+ * rows of 198 across the board's bounds, none overlapping. Tidy asks the index
+ * once a note and moves none, so the gated attempt answers the board unchanged
+ * and never reaches the validator: it is timed as the attempts above, under
+ * G9's 2 s, not the board's K13 bound (which leaves room for the validator).
+ * Before the index had a grid for large boxes, each such note was checked on
+ * every query and each query checked every note kept: 18.4 to 21.0 s gated on a
+ * loaded 12-core VM.
+ */
+test("K13: tidy near the cap on notes far larger than the index's cells, none overlapping", async (t) => {
+  const bound = kitBoundOn(KIT_BOUND_MS);
+  const ROW_OF_LARGE = 198;
+  const notes = Object.fromEntries(
+    Array.from({ length: ROW_OF_LARGE * ROW_OF_LARGE }, (_, i): [string, Attrs] => {
+      const n = String(i).padStart(8, "0");
+      const [x, y] = [-990_000 + (i % ROW_OF_LARGE) * 10_000, -990_000 + Math.floor(i / ROW_OF_LARGE) * 10_000];
+      return [
+        `n_${n}`,
+        note(x, y, `Note ${n} of the large board, far larger than a cell of the kit's index.`, {
+          width: 9_000,
+          height: 9_000,
+        }),
+      ];
+    }),
+  );
+  const text = board(notes);
+  const bytes = Buffer.byteLength(text, "utf8");
+  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
+  const started = performance.now();
+  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `K13 ${process.platform}: tidy on ${bytes} bytes of ${Object.keys(notes).length} notes of 9,000 by 9,000: ` +
+      `${ms} ms (G9 here: under ${bound} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no note overlaps another: tidy moves none");
+  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+});
+
+/**
+ * Tidy on notes that lie under the same cells of the kit's RectIndex without
+ * overlapping: 5,000 notes of 2,000,000 by 1 across the board's bounds, stacked
+ * 2 apart, each under 245 cells of 8,192 that the others lie under too. A query
+ * for the next one costs a scan of the notes kept at most: when it walked those
+ * cells it met each of them 245 times, and the gated attempt took 19 to 35 s on
+ * a loaded 12-core VM (0.7 s with the index before it had coarser grids, which
+ * scanned every such note).
+ */
+test("tidy on thin notes stacked closer than the index's cells: a query costs a scan at most", async (t) => {
+  const bound = kitBoundOn(KIT_BOUND_MS);
+  const COUNT = 5_000;
+  const notes = Object.fromEntries(
+    Array.from({ length: COUNT }, (_, i): [string, Attrs] => {
+      const n = String(i).padStart(8, "0");
+      return [`n_${n}`, note(-1_000_000, -1_000_000 + i * 2, `Note ${n}`, { width: 2_000_000, height: 1 })];
+    }),
+  );
+  const text = board(notes);
+  const bytes = Buffer.byteLength(text, "utf8");
+  const started = performance.now();
+  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
+  const ms = Math.round(performance.now() - started);
+  t.diagnostic(
+    `${process.platform}: tidy on ${bytes} bytes of ${COUNT} notes of 2,000,000 by 1, 2 apart: ${ms} ms ` +
+      `(under ${bound} ms)`,
+  );
+  assert.equal(out.unchanged, true, "no note overlaps another: tidy moves none");
+  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
 });

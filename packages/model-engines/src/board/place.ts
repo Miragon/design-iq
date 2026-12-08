@@ -236,6 +236,9 @@ class SiblingGrid {
     const [x0, x1] = [Math.floor(r.x / GRID_CELL), Math.floor((r.x + r.width) / GRID_CELL)];
     const [y0, y1] = [Math.floor(r.y / GRID_CELL), Math.floor((r.y + r.height) / GRID_CELL)];
     if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= GRID_MAX_CELLS)) return undefined;
+    // a negative size (a board file may hold one) can leave a box no column or no row of cells, however many of the
+    // other: it lies under none, and its count of none passed the check above
+    if (x1 < x0 || y1 < y0) return [];
     const keys: string[] = [];
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) keys.push(`${x},${y}`);
     return keys;
