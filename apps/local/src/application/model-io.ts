@@ -8,7 +8,8 @@
  *
  * What the loop hands on reaches the model (the change report, the save's
  * warnings and errors, a refusal), so everything it gets from here is sanitized:
- * the save's findings as diagnostic lines, a gate refusal thrown as the AppError
+ * the save's findings as diagnostic lines (with the outline ids of the text they
+ * are of, read where outline-ids.ts reads them), a gate refusal thrown as the AppError
  * the loop expects (code content/invalid-model, status 422, as the Live Host's
  * writeContent throws it) with a sanitized message, a dry run's refusal likewise.
  * A stale save is the loop's conflict (PutOutcome `ok: false`); the loop applies its
@@ -24,11 +25,18 @@ import type { Finding } from "@miragon/design-iq-validator";
 import { diagnosticLines } from "../domain/sanitize.ts";
 import type { RepoContext } from "./context.ts";
 import { decisionBehaviour } from "./decisions.ts";
-import { gateRefusal, idsOf } from "./models.ts";
+import { gateRefusal } from "./models.ts";
+import { type IdsReader, readerOf } from "./outline-ids.ts";
 
-/** the sanitized WARN and ERROR lines of a text's findings */
-function lines(path: string, text: string, findings: readonly Finding[]): { warnings: string[]; errors: string[] } {
-  const ctx = { ids: idsOf(path, text), text };
+/** the sanitized WARN and ERROR lines of a text's findings; its outline ids read only where there are findings */
+async function lines(
+  ids: IdsReader,
+  path: string,
+  text: string,
+  findings: readonly Finding[],
+): Promise<{ warnings: string[]; errors: string[] }> {
+  if (findings.length === 0) return { warnings: [], errors: [] };
+  const ctx = { ids: await ids(path, text), text };
   return {
     warnings: diagnosticLines(
       findings.filter((f) => f.severity === "WARN"),
@@ -42,12 +50,20 @@ function lines(path: string, text: string, findings: readonly Finding[]): { warn
 }
 
 /** a gate refusal with the sanitized message, as the loop sees it */
-function refusalOf(path: string, text: string, refused: SaveRefusal, findings?: readonly Finding[]): SaveRefusal {
-  const r = gateRefusal(path, text, refused, findings);
+async function refusalOf(
+  ids: IdsReader,
+  path: string,
+  text: string,
+  refused: SaveRefusal,
+  findings?: readonly Finding[],
+): Promise<SaveRefusal> {
+  const r = await gateRefusal(ids, path, text, refused, findings);
   return { ok: false, code: refused.code, status: refused.status, message: r.message };
 }
 
-export function modelEditIo(ctx: RepoContext): ModelEditIo {
+/** the change loop's io over the store; `ids` reads the outline ids its sanitized findings keep (readerOf(ctx) unless
+ *  a change hands in its own, outline-ids.ts eachOnce) */
+export function modelEditIo(ctx: RepoContext, ids: IdsReader = readerOf(ctx)): ModelEditIo {
   return {
     async read(path) {
       const stored = await ctx.store.read(ctx.repo, path);
@@ -61,7 +77,7 @@ export function modelEditIo(ctx: RepoContext): ModelEditIo {
         lint: body.lint ?? "block",
       });
       if (out.ok) {
-        const { warnings, errors } = lines(path, out.next, out.findings);
+        const { warnings, errors } = await lines(ids, path, out.next, out.findings);
         return {
           ok: true,
           result: {
@@ -75,14 +91,14 @@ export function modelEditIo(ctx: RepoContext): ModelEditIo {
         };
       }
       if ("conflict" in out) return { ok: false, conflict: out.conflict };
-      const refused = refusalOf(path, body.content, out.refused, out.findings);
+      const refused = await refusalOf(ids, path, body.content, out.refused, out.findings);
       throw new AppError(refused.code, refused.message, { status: refused.status, expose: true });
     },
 
     async check(path, body): Promise<SaveCheck> {
       const out = await ctx.store.check(ctx.repo, path, { content: body.content, lint: body.lint ?? "block" });
-      if (!out.ok) return refusalOf(path, body.content, out.refused, out.findings);
-      const { warnings, errors } = lines(path, body.content, out.findings);
+      if (!out.ok) return refusalOf(ids, path, body.content, out.refused, out.findings);
+      const { warnings, errors } = await lines(ids, path, body.content, out.findings);
       return { ok: true, warnings, ...(errors.length > 0 ? { errors } : {}) };
     },
 

@@ -72,7 +72,8 @@ import { diagnosticLine, sanitizeFindings } from "../domain/sanitize.ts";
 import type { CreateOutcome } from "../ports/content-store.ts";
 import type { ImportSource, SourceKind } from "../ports/import-source.ts";
 import type { RepoContext } from "./context.ts";
-import { gateRefusal, idsOf } from "./models.ts";
+import { gateRefusal } from "./models.ts";
+import { readerOf } from "./outline-ids.ts";
 import { validateModels } from "./validate.ts";
 
 export interface ImportRequest {
@@ -630,8 +631,12 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
     };
   }
 
-  if (!created.ok) throw withFacts(gateRefusal(path, text, created.refused, created.findings), facts);
-  const { diagnostics, more } = sanitizeFindings(created.findings, { ids: idsOf(path, text), text });
+  if (!created.ok) {
+    throw withFacts(await gateRefusal(readerOf(ctx), path, text, created.refused, created.findings), facts);
+  }
+  // the outline ids only where a finding may name them (outline-ids.ts: a large text's off the server's thread)
+  const ids = created.findings.length > 0 ? await readerOf(ctx)(path, text) : undefined;
+  const { diagnostics, more } = sanitizeFindings(created.findings, { ids, text });
 
   let broughtTests: ImportResult["tests"];
   let testsNotImported: ImportResult["testsNotImported"];

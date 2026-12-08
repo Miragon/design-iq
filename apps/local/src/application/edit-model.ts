@@ -15,8 +15,10 @@
  * own words with the findings' fixed messages only) and the report is fitted to
  * ANSWER_LIMIT. The ids a finding may keep are the ones
  * the file's outline shows before the change and after it (host-internal: the
- * text after it is the one the loop hands the save gate). An engine refusal (an
- * exposed AppError) becomes a Refusal with the same treatment.
+ * text after it is the one the loop hands the save gate), read where
+ * outline-ids.ts reads them: off the server's thread for a large text, while the
+ * attempt and the save run. An engine refusal (an exposed AppError) becomes a
+ * Refusal with the same treatment.
  */
 import { AppError } from "@designiq/http-kit";
 import {
@@ -48,7 +50,7 @@ import { engineText, type EngineWords, engineWordsOf, localWords } from "../doma
 import { Refusal } from "../domain/refusal.ts";
 import type { RepoContext } from "./context.ts";
 import { modelEditIo } from "./model-io.ts";
-import { idsOf } from "./models.ts";
+import { eachOnce, readerOf } from "./outline-ids.ts";
 
 export { MAX_ATTEMPTS };
 
@@ -88,19 +90,20 @@ function refusalFacts(e: AppError): Record<string, unknown> | undefined {
 
 /**
  * `fn`, with an exposed engine error (AppError) turned into a Refusal in local
- * words without quoted source, with its op and rule as facts; `words`: the
- * engine's (BPMN's engineText unless named)
+ * words without quoted source, with its op and rule as facts; `ids`: the ids its
+ * findings may keep, read when there is such an error; `words`: the engine's
+ * (BPMN's engineText unless named)
  */
 export async function asRefusal<T>(
   fn: () => Promise<T>,
-  ids?: ReadonlySet<string>,
+  ids?: () => Promise<ReadonlySet<string>>,
   words: EngineWords = engineText,
 ): Promise<T> {
   try {
     return await fn();
   } catch (e) {
     if (e instanceof AppError && e.expose) {
-      throw new Refusal(e.code, words(e.message, ids), undefined, refusalFacts(e));
+      throw new Refusal(e.code, words(e.message, await ids?.()), undefined, refusalFacts(e));
     }
     throw e;
   }
@@ -208,19 +211,23 @@ function answerOf(path: string, notation: string, out: ModelEditResult, ids: Rea
  * The file's io for one change, and the ids a sanitized finding may keep: those
  * the outline shows of the text before the change, and of every text the loop
  * hands the save gate (the change's result), so a warning that names an element
- * the change created keeps its id. Host-internal: the ids never leave here but
- * inside the finding lines engineText keeps them in.
+ * the change created keeps its id. Each text's are read as it comes (outline-ids.ts:
+ * a large one off the server's thread, beside the attempt and the save), each
+ * text once, and `ids` gives those of every text handed on so far. Host-internal:
+ * the ids never leave here but inside the finding lines engineText keeps them in.
  */
 async function changeIo(
   ctx: RepoContext,
   engines: EditEngines,
   path: string,
-): Promise<{ io: ModelEditIoWithEngine; ids: Set<string> }> {
-  const ids = idsOf(path, (await ctx.store.read(ctx.repo, path)).content);
+): Promise<{ io: ModelEditIoWithEngine; ids: () => Promise<Set<string>> }> {
+  const read = eachOnce(readerOf(ctx));
+  const reading = [read(path, (await ctx.store.read(ctx.repo, path)).content)];
   const seen = (text: string): void => {
-    for (const id of idsOf(path, text)) ids.add(id);
+    reading.push(read(path, text));
   };
-  const base = modelEditIo(ctx);
+  const ids = async (): Promise<Set<string>> => new Set((await Promise.all(reading)).flatMap((set) => [...set]));
+  const base = modelEditIo(ctx, read);
   const io: ModelEditIoWithEngine = {
     ...base,
     engine: engines.bpmn,
@@ -254,7 +261,7 @@ export async function editModel(
     ids,
     engineWordsOf(notation),
   );
-  return answerOf(req.path, notation, out, ids);
+  return answerOf(req.path, notation, out, await ids());
 }
 
 /** layout_model: a mode the notation has (BPMN: tidy or redraw, with expand and collapse for redraw) */
@@ -275,7 +282,7 @@ export async function layoutModel(
     ids,
     engineWordsOf(notation),
   );
-  return answerOf(req.path, notation, out, ids);
+  return answerOf(req.path, notation, out, await ids());
 }
 
 /** describe_operations' answer */

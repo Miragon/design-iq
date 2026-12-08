@@ -12,10 +12,13 @@
  * on a temp copy of process-documentation with a board, a value chain and a
  * decision table near the size cap. While an attempt runs, the client pings it over and over; the longest
  * round trip is the longest the server's event loop stood still. What the server
- * still does on its own thread (the read, the outline ids of the text before and
- * after, the write) is part of what is measured. The measured times are printed
- * as diagnostics. Part of test:portable: it holds on Windows, with kitBoundOn's
- * factor.
+ * still does on its own thread (the read, the version and line endings, for a
+ * decision with stored test cases the behaviour diff, the answer, the write) is
+ * part of what is measured; the outline ids of a text this large it reads in
+ * the saves' worker (src/application/outline-ids.ts, server-thread.test.ts).
+ * Each case prints its time, its longest ping and the machine's load as
+ * diagnostics: a bound missed only under load shows as such. Part of
+ * test:portable: it holds on Windows, with kitBoundOn's factor.
  *
  * A second server, started as Claude Desktop starts it (--kind mcpb, a modeler
  * shown), takes the modelers' saves. Their content checks run in a worker thread
@@ -30,6 +33,7 @@
  */
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
+import { availableParallelism, loadavg } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -46,6 +50,9 @@ const DECISION = "processes/large.dmn";
 const BOUND_MS = kitBoundOn(KIT_BOUND_MS);
 /** the client's pause between two pings */
 const PING_GAP_MS = 10;
+
+/** the machine's load while a case ran, for its diagnostic (the 1-minute average; 0 where the OS has none) */
+const load = (): string => `the load ${loadavg()[0]!.toFixed(1)} on ${availableParallelism()} cores`;
 
 type Attrs = Record<string, unknown>;
 
@@ -352,7 +359,7 @@ for (const [what, call] of CASES) {
     const { answer, ms, longest, pings } = await whileRunning(call);
     t.diagnostic(
       `G9 ${process.platform}: ${what}: ${Math.round(ms)} ms, the longest ping ${Math.round(longest)} ms ` +
-        `of ${pings} (the bound: ${BOUND_MS} ms)`,
+        `of ${pings} (the bound: ${BOUND_MS} ms; ${load()})`,
     );
     assert.equal(answer.isError, false, `${what}: answered (${String(answer.structured?.code ?? "")})`);
     assert.equal(answer.structured?.written, true, `${what}: written`);
@@ -397,7 +404,7 @@ test("G9: a modeler's save of the board near the cap leaves the server's thread 
   t.diagnostic(
     `G9 ${process.platform}: save_model_content of the board: ${Math.round(ms)} ms, the longest ping ` +
       `${Math.round(longest)} ms of ${pings}, ${Math.round(stood)} ms in all (the bound: ${BOUND_MS} ms, and in all ` +
-      "under half the save's time)",
+      `under half the save's time; ${load()})`,
   );
   assert.equal(answer.isError, false, "the save answered");
   assert.equal((JSON.parse(answer.text) as Saved).ok, true, "the board is saved");
@@ -440,7 +447,7 @@ test("G9: while attempts on the board queue, two saves of another model answer w
   t.diagnostic(
     `G9 ${process.platform}: two saves of ${BPMN} behind three attempts on the board: ` +
       `${saves.map((x) => Math.round(x.ms)).join(" and ")} ms, answered at ${Math.round(savedAt)} ms; the attempts ` +
-      `done at ${editsDone.map(Math.round).join(", ")} ms (the bound: ${BOUND_MS} ms)`,
+      `done at ${editsDone.map(Math.round).join(", ")} ms (the bound: ${BOUND_MS} ms; ${load()})`,
   );
   for (const [i, { answer, ms }] of saves.entries()) {
     assert.equal(answer.isError, false, `save ${i + 1} answered without an error (no content/locked)`);

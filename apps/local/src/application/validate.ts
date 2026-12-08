@@ -14,7 +14,7 @@ import { Refusal } from "../domain/refusal.ts";
 import { type Diagnostic, DIAGNOSTICS_CAP, type RawFinding, sanitizeFinding } from "../domain/sanitize.ts";
 import type { RepoContext } from "./context.ts";
 import { loadDecisions } from "./decisions.ts";
-import { idsOf } from "./models.ts";
+import { readerOf } from "./outline-ids.ts";
 
 export interface ValidateResult {
   /** the root id */
@@ -90,7 +90,8 @@ export async function validateModels(
       found.push(...gate.findings);
       cases = { run: (cases?.run ?? 0) + gate.cases, failed: (cases?.failed ?? 0) + gate.failedCases };
     }
-    const ids = idsOf(path, text);
+    // the outline ids only where a finding may name them (outline-ids.ts: a large text's off the server's thread)
+    const ids = found.length > 0 ? await readerOf(ctx)(path, text) : undefined;
     for (const f of found) sanitized.push(sanitizeFinding(f, { ids, text }));
   }
 

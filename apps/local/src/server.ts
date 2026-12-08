@@ -36,9 +36,11 @@
  * change worker), started with the first change of such a model, and the store's
  * save gate on every save in another one (a second WorkerRunner on the same
  * worker script), started with the first save, so that a save never waits behind
- * an attempt. An attempt or a save near the size cap does not keep this thread
- * from answering (docs/local-designiq-phase-2.md, G9). All three are ended when
- * the client closes the connection or on SIGINT and SIGTERM.
+ * an attempt. That second one also reads the outline ids of a large text a
+ * change, a save or validate sanitizes findings with (application/outline-ids.ts).
+ * An attempt or a save near the size cap does not keep this thread from answering
+ * (docs/local-designiq-phase-2.md, G9). All three are ended when the client
+ * closes the connection or on SIGINT and SIGTERM.
  */
 import { homedir } from "node:os";
 import path, { dirname, join, resolve } from "node:path";
@@ -57,6 +59,7 @@ import { fsRepoInit } from "./adapters/fs/repo-init.ts";
 import { FileContentStore } from "./adapters/fs/store.ts";
 import { loadWidgetFiles } from "./adapters/fs/widget-files.ts";
 import { keyMatches, keyRotated, loadWidgetKey, rotateWidgetKey, widgetKeyGuard } from "./adapters/fs/widget-key.ts";
+import { idsReader } from "./application/outline-ids.ts";
 import type { Kind } from "./domain/folder.ts";
 import { caseInsensitive, defaultWorkspace, type PlacesInput, stateFile } from "./domain/places.ts";
 import type { WidgetDeps } from "./mcp/context.ts";
@@ -251,6 +254,9 @@ async function main(): Promise<void> {
     repoInit: fsRepoInit,
     importSource: fsImportSource({ caseInsensitive: caseInsensitive(process.platform) }),
     engines: { bpmn: bpmnEngine, runner: changeRunner, registry: ENGINES },
+    // a large text's outline ids (the sanitizer keeps only those) off this thread too, beside the saves: near the cap
+    // the longest step left on it (G9)
+    outlineIds: idsReader((path, text) => saveGates.graphIds(path, text)),
     ...(widgets ? { widgets } : {}),
     log,
     debug,

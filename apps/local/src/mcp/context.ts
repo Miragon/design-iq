@@ -9,6 +9,7 @@ import { getUiCapability, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-a
 import type { McpServer } from "@modelcontextprotocol/server";
 
 import type { RepoContext } from "../application/context.ts";
+import type { IdsReader } from "../application/outline-ids.ts";
 import {
   type Confirmation,
   FORM_TIMEOUT_MS,
@@ -89,6 +90,11 @@ export interface ServerDeps {
     readonly runner: ChangeRunner;
     readonly registry?: EngineRegistry;
   };
+  /**
+   * Where a large text's outline ids are read (application/outline-ids.ts idsReader; src/server.ts: the store's
+   * worker); without it, every text's on the server's thread
+   */
+  readonly outlineIds?: IdsReader;
   /** the mcpb kind's widgets and key; absent in the plugin kind, which registers neither */
   readonly widgets?: WidgetDeps;
   /** one line on stderr, prefixed */
@@ -168,7 +174,12 @@ export function refusalFacts(answer: Extract<FolderAnswer, { ok: false }>): Reco
 }
 
 export function createToolContext(server: McpServer, deps: ServerDeps, folders: FolderState): ToolContext {
-  const open = (root: string, id: string): RepoContext => ({ store: deps.store, repo: deps.store.open(root), id });
+  const open = (root: string, id: string): RepoContext => ({
+    store: deps.store,
+    repo: deps.store.open(root),
+    id,
+    ...(deps.outlineIds ? { ids: deps.outlineIds } : {}),
+  });
 
   const canElicit = (): boolean => {
     const elicitation = server.server.getClientCapabilities()?.elicitation as { form?: unknown } | undefined;

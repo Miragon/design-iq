@@ -56,9 +56,10 @@ import {
 } from "../domain/model-list.ts";
 import { ITEM_TEXT_CAP } from "../domain/outline/types.ts";
 import { Refusal } from "../domain/refusal.ts";
-import { diagnosticLine, diagnosticLines, outlineIds, sanitizeFindings } from "../domain/sanitize.ts";
+import { diagnosticLine, diagnosticLines, sanitizeFindings } from "../domain/sanitize.ts";
 import type { Lint, ListedModel } from "../ports/content-store.ts";
 import type { RepoContext } from "./context.ts";
+import { type IdsReader, readerOf } from "./outline-ids.ts";
 
 /** get_model_content: the file's text, for the widget only */
 export async function readModel(ctx: RepoContext, path: string): Promise<ContentWire> {
@@ -105,7 +106,7 @@ export async function saveModel(
       message: out.conflict.error,
     };
   }
-  throw gateRefusal(req.path, req.content, out.refused, out.findings);
+  throw await gateRefusal(readerOf(ctx), req.path, req.content, out.refused, out.findings);
 }
 
 /** model_version: the file's current token, null when it is gone */
@@ -135,7 +136,8 @@ export async function saveModelText(
     ...(req.wardley ? { wardley: req.wardley } : {}),
   });
   if (out.ok) {
-    const ids = idsOf(req.path, out.next);
+    // the outline ids only where a finding may name them
+    const ids = out.findings.length > 0 ? await readerOf(ctx)(req.path, out.next) : undefined;
     const warnings = diagnosticLines(
       out.findings.filter((f) => f.severity === "WARN"),
       { ids, text: out.next },
@@ -161,7 +163,7 @@ export async function saveModelText(
       message: `${out.conflict.path} changed on disk since your baseVersion; read its outline again and repeat the edit.`,
     };
   }
-  throw gateRefusal(req.path, req.content, out.refused, out.findings);
+  throw await gateRefusal(readerOf(ctx), req.path, req.content, out.refused, out.findings);
 }
 
 /** one row of list_models */
@@ -399,8 +401,9 @@ export async function createModel(ctx: RepoContext, req: { path: string; title?:
   if (content === undefined)
     throw new Refusal("create/no-template", `Refused: ${notation} models cannot be created here.`);
   const out = await ctx.store.create(ctx.repo, req.path, content);
-  if (!out.ok) throw gateRefusal(req.path, content, out.refused, out.findings);
-  const { diagnostics, more } = sanitizeFindings(out.findings, { ids: idsOf(req.path, out.file.content) });
+  if (!out.ok) throw await gateRefusal(readerOf(ctx), req.path, content, out.refused, out.findings);
+  const ids = out.findings.length > 0 ? await readerOf(ctx)(req.path, out.file.content) : undefined;
+  const { diagnostics, more } = sanitizeFindings(out.findings, { ids });
   return {
     repo: ctx.id,
     path: out.file.path,
@@ -415,17 +418,18 @@ export async function createModel(ctx: RepoContext, req: { path: string; title?:
 // ── shared ──
 
 /** a save gate refusal as a Refusal: the sanitized message for the model, the raw one for a widget; its facts the
- *  path and the sanitized findings the message lists */
-export function gateRefusal(
+ *  path and the sanitized findings the message lists, whose ids `ids` reads of the attempted text */
+export async function gateRefusal(
+  ids: IdsReader,
   path: string,
   attempted: string,
   refused: SaveRefusal,
   findings: readonly Finding[] = [],
-): Refusal {
+): Promise<Refusal> {
   if (refused.code !== "content/invalid-model") {
     return new Refusal(refused.code, `Refused: ${path}: ${refused.message}`, refused.message, { path });
   }
-  const ctx = { ids: idsOf(path, attempted), text: attempted };
+  const ctx = { ids: await ids(path, attempted), text: attempted };
   const errors = findings.filter((f) => f.severity === "ERROR");
   // the codec's strict read refuses without findings: its reason is one finding of its own
   const raw =
@@ -447,15 +451,6 @@ export function gateRefusal(
     refused.message,
     { path, diagnostics },
   );
-}
-
-/** the element ids the model's outline shows (the sanitizer keeps only these) */
-export function idsOf(path: string, text: string): Set<string> {
-  try {
-    return outlineIds(extractModelGraph(path, text));
-  } catch {
-    return new Set();
-  }
 }
 
 /** why a model file was not read: the gate's code or the disk's errno, never the error's message */
