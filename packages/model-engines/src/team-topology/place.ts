@@ -801,18 +801,59 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
     commit(tried.push, "down", r);
   }
 
+  /**
+   * Why the interaction on `pair` (in reading order) cannot become `mode` with
+   * `ends` (an x-as-a-service's provider first) the way it sits, by the rules a
+   * connect keeps; undefined when it can. Only then is its `set` offered.
+   */
+  function cannotBecome(
+    existing: string,
+    pair: readonly [string, string],
+    mode: InteractionMode,
+    ends: readonly [string, string],
+  ): string | undefined {
+    if (mode !== "x-as-a-service") return undefined;
+    const [upper, lower] = pair;
+    const face = facing(scene.box(upper), scene.box(lower));
+    const arrangement = face?.arrangement ?? before.get(existing)?.arrangement;
+    const cannot = `it cannot become an x-as-a-service`;
+    if (arrangement !== "stacked") {
+      return `${cannot}: ${cut(upper)} and ${cut(lower)} sit side by side, and an x-as-a-service needs its provider below the team it serves`;
+    }
+    if (scene.team(upper)?.type === "platform") {
+      return `${cannot}: the platform ${cut(upper)} sits above ${cut(lower)}, and a platform provides from below the team it serves`;
+    }
+    if (ends[0] !== lower) {
+      return `${cannot} from ${cut(ends[0])} to ${cut(ends[1])}: ${cut(upper)} sits above ${cut(lower)}, and the provider sits below the team it serves`;
+    }
+    return undefined;
+  }
+
   const pairExists = (
-    r: PlaceRequest,
+    r: PlaceRequest & { kind: "connect" },
     existing: string,
     pair: readonly [string, string],
     mode: InteractionMode,
   ): EngineRefusal => {
     const current = (scene.element(existing) as InteractionShape).mode;
-    const send = current !== mode && whole(existing) ? { op: "set", id: existing, set: { mode } } : undefined;
+    const cannot = cannotBecome(existing, pair, mode, r.ends);
+    const send =
+      cannot === undefined && current !== mode && whole(existing)
+        ? { op: "set", id: existing, set: { mode } }
+        : undefined;
+    const tail =
+      cannot !== undefined
+        ? `; ${cannot}; a person moves one of them in ${MODELER}`
+        : send
+          ? `; send instead ${JSON.stringify(send)}`
+          : current === mode
+            ? mode === "x-as-a-service"
+              ? `; it is an x-as-a-service from ${cut(pair[1])} already`
+              : `; it is ${mode} already`
+            : "";
     return new EngineRefusal(
       "pair-exists",
-      `${at(r)}${cut(existing)} already connects ${cut(pair[0])} and ${cut(pair[1])}` +
-        (send ? `; send instead ${JSON.stringify(send)}` : current === mode ? `; it is ${mode} already` : ""),
+      `${at(r)}${cut(existing)} already connects ${cut(pair[0])} and ${cut(pair[1])}${tail}`,
       "model",
       { ...opOf(r), ids: [cut(existing), cut(pair[0]), cut(pair[1])], ...(send ? { send } : {}) },
     );

@@ -627,6 +627,79 @@ test("connect: pair-exists, direction, an x-as-a-service side by side, and teams
   assert.match(between.message, /team_test_automation and team_checkout do not face each other/);
 });
 
+test("pair-exists offers the set of the mode only where that mode would pass on the pair, the way round it was asked", () => {
+  const connectOn = (text: string, mode: InteractionMode, ends: [string, string]): EngineRefusal =>
+    refused(() => pass(text, [{ interaction: "int_new", mode }], [{ kind: "connect", id: "int_new", op: 0, ends }]));
+
+  // sample.tt: Checkout and Fraud Detection sit side by side, and an x-as-a-service needs its provider below, either way round
+  for (const ends of [
+    ["team_fraud", "team_checkout"],
+    ["team_checkout", "team_fraud"],
+  ] as [string, string][]) {
+    const e = connectOn(SAMPLE, "x-as-a-service", ends);
+    assert.equal(e.code, "pair-exists");
+    assert.equal(e.details.send, undefined, `${ends.join(" to ")}: no set the engine itself would refuse`);
+    assert.match(
+      e.message,
+      /^op 0 \(connect\): int_checkout_fraud already connects team_checkout and team_fraud; it cannot become an x-as-a-service: team_checkout and team_fraud sit side by side/,
+    );
+    assert.doesNotMatch(e.message, /send instead/);
+  }
+  // Discovery over the platform, an x-as-a-service from the platform already: the other way round cannot be
+  const upside = connectOn(SAMPLE, "x-as-a-service", ["team_discovery", "team_platform"]);
+  assert.equal(upside.details.send, undefined);
+  assert.match(
+    upside.message,
+    /it cannot become an x-as-a-service from team_discovery to team_platform: team_discovery sits above team_platform/,
+  );
+  const same = connectOn(SAMPLE, "x-as-a-service", ["team_platform", "team_discovery"]);
+  assert.equal(same.details.send, undefined);
+  assert.match(same.message, /; it is an x-as-a-service from team_platform already$/);
+
+  // a collaboration over a stacked pair: the set is offered for the provider below, and what it makes passes
+  const stacked = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 350, width: 560 },
+    ],
+    [{ id: "int_ap", mode: "collaboration", x: 304, y: 287 }],
+  );
+  assert.deepEqual(pairs(parsed(stacked)), new Map([["int_ap", "team_a|team_p"]]));
+  const offered = connectOn(stacked, "x-as-a-service", ["team_p", "team_a"]);
+  assert.deepEqual(offered.details.send, { op: "set", id: "int_ap", set: { mode: "x-as-a-service" } });
+  const set = parsed(stacked);
+  set.interactions[0]!.mode = "x-as-a-service";
+  assert.equal(endsOf(set).get("int_ap")?.provider, "team_p", "the set makes team_p the provider, as asked");
+  assert.deepEqual(checkModel(serializeDocument(set), { path: "kit/set.tt", notation: "team-topology" }) ?? [], []);
+  const reversed = connectOn(stacked, "x-as-a-service", ["team_a", "team_p"]);
+  assert.equal(reversed.details.send, undefined, "team_a sits above: the set would make team_p the provider");
+  assert.match(reversed.message, /: team_a sits above team_p, and the provider sits below the team it serves/);
+
+  // a platform over a team provides from below or not at all
+  const platformOver = topology(
+    [
+      { id: "team_p", type: "platform", x: 240, y: 100, width: 560 },
+      { id: "team_a", type: "stream-aligned", x: 240, y: 284 },
+    ],
+    [{ id: "int_pa", mode: "collaboration", x: 304, y: 221 }],
+  );
+  assert.deepEqual(pairs(parsed(platformOver)), new Map([["int_pa", "team_p|team_a"]]));
+  for (const ends of [
+    ["team_a", "team_p"],
+    ["team_p", "team_a"],
+  ] as [string, string][]) {
+    const e = connectOn(platformOver, "x-as-a-service", ends);
+    assert.equal(e.details.send, undefined, `${ends.join(" to ")}: no set under a platform above`);
+    assert.match(
+      e.message,
+      /: the platform team_p sits above team_a, and a platform provides from below the team it serves/,
+    );
+  }
+  // a mode without a direction is offered on any pair that faces
+  const facilitating = connectOn(platformOver, "facilitating", ["team_a", "team_p"]);
+  assert.deepEqual(facilitating.details.send, { op: "set", id: "int_pa", set: { mode: "facilitating" } });
+});
+
 test("connect: an x-as-a-service between teams side by side is not-facing, with a move that would pass", () => {
   const side = topology([
     { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
