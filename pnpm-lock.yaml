@@ -730,6 +730,9 @@ importers:
       '@miragon/design-iq-validator':
         specifier: workspace:*
         version: link:../validator
+      '@miragon/team-topologies-schema-model':
+        specifier: 0.23.0
+        version: 0.23.0(zod@4.6.7)
       '@miragon/value-chain-schema-model':
         specifier: 0.7.3
         version: 0.7.3(zod@4.6.7)

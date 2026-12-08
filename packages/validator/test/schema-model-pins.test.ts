@@ -8,8 +8,8 @@
  * them: on a schema model of its own it would write a map by other patterns
  * and roles than the canvas draws. Read from the lockfile, whatever apps/web
  * declares itself.
- * The model engines designIQ local edits a Context Map or a Value Chain with
- * (@designiq/model-engines/engines) read and write it with the same schema model,
+ * The model engines designIQ local edits a Context Map, a Team Topology or a Value Chain with
+ * (@designiq/model-engines/engines) read and write them with the same schema models,
  * on the zod that schema model resolves: an engine on another one would write a
  * file the canvas reads differently (docs/local-designiq-phase-2.md, "Exact pins").
  * The model engines (@designiq/model-engines) read and write a decision with
@@ -76,6 +76,7 @@ test("apps/web's @miragon/context-maps-cml writes CML from the schema model its 
 const ENGINE_SCHEMA_MODELS = [
   ["@miragon/context-maps-renderer", "@miragon/context-maps-schema-model", true],
   ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model", true],
+  ["@miragon/team-topologies-renderer", "@miragon/team-topologies-schema-model", true],
   ["@miragon/board-renderer", "@miragon/board-schema-model", false],
 ] as const;
 
