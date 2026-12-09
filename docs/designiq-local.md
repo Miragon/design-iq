@@ -234,7 +234,9 @@ A modeler stays open while you move on to another model. Its menu starts with tw
   longer than 1,000 characters, is never sent: the modeler says so, and you ask Claude yourself.
   A Markdown document or a board says "No modeler here": no modeler of this extension shows it.
   A folder with more than 500 entries shows the first 500 and says how many there are, such as
-  "Showing 500 of 812. Type to filter.": what you type then searches all of them.
+  "Showing 500 of 812. Type to filter.": what you type then searches all of them. A folder whose
+  name the tree cannot open (a tab or a backslash in it, which macOS and Linux allow) is counted
+  the same way, and typing finds the models in it.
 - **New process…**, **New Wardley Map…** and so on ask for a name and the kind of model, the
   modeler's own chosen at first, and show the file they create: in the folder of the model you
   have open, with the extension of that kind. designIQ writes the same starter that Claude's
