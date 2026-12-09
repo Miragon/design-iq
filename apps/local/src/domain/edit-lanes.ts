@@ -19,6 +19,7 @@ import { EDIT_NOTATIONS } from "@designiq/model-engines/engines";
 import { byId, NOTATIONS } from "@designiq/notations";
 
 import { withArticle } from "./article.ts";
+import { SERVER_TITLE } from "./names.ts";
 import { TEXT_LANE } from "./text-edit/types.ts";
 
 /** the notations edit_model and layout_model change: BPMN and every registered engine's */
@@ -89,7 +90,7 @@ export function insteadOf(notation: string, edit: readonly string[] = EDIT_NOTAT
       return `edit_text changes it (one exact replacement in the ${label}), and ${personEdits(notation)}.`;
     default:
       return (
-        `No tool of designIQ local changes it: ${personEdits(notation)}` +
+        `No tool of ${SERVER_TITLE} changes it: ${personEdits(notation)}` +
         `${modelerTool(notation) ? "" : ", and validate checks it"}.`
       );
   }

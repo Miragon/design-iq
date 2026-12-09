@@ -38,10 +38,10 @@
  * Zero dependencies, Node 20 and later: node: builtins only, no network, only stat,
  * realpath and folder-listing calls plus reading a designiq.yml, since an
  * account-installed plugin runs it before every matching tool call in every session. It embeds the notation
- * registry's extensions, the modeler tool names and the notations edit_model changes;
- * apps/local/test/guard-drift.test.ts holds them to @designiq/notations,
- * @designiq/mcp-kit/widgets and @designiq/model-engines/engines (`--tables`, which also
- * prints the deny hint of every notation).
+ * registry's extensions, the modeler tool names, the notations edit_model changes and the
+ * name the user sees for the server; apps/local/test/guard-drift.test.ts holds them to
+ * @designiq/notations, @designiq/mcp-kit/widgets, @designiq/model-engines/engines and
+ * apps/local/src/domain/names.ts (`--tables`, which also prints the deny hint of every notation).
  * For the same reason it requires its builtins rather than importing them: an import of a
  * builtin builds that module's ES module facade at every start, and the facades of
  * node:process, node:fs and node:path took about 6 ms of each run (guard-latency.test.ts).
@@ -106,6 +106,8 @@ const CONFIG_FILES = ["designiq.yml", "bpmiq.yml"];
 const KEY_FILE = ".designiq-widget-key";
 /** the validator's flag that strips quoted source from its messages */
 const VALIDATOR_SAFE_FLAG = "--sanitize";
+/** the name the user sees for the server, embedded: its serverInfo.title (apps/local/src/domain/names.ts) */
+const SERVER_TITLE = "Miragon Design";
 /** a Markdown model up to this size may be read whole; a larger one needs a range */
 const MARKDOWN_READ_LIMIT = 16 * 1024;
 /** CI sets it to force the internal-error path */
@@ -1079,24 +1081,24 @@ function labelOf(notation) {
 function hintFor(notation) {
   // a decision also has its own tools to try a change with
   if (notation === "dmn" && EDIT_NOTATIONS.includes(notation)) {
-    return "Use the designIQ local tools: read it with get_outline, change it with edit_model (describe_operations lists the operations), try it with simulate_decision, analyze_decision and run_decision_tests, check it with validate.";
+    return `Use the ${SERVER_TITLE} tools: read it with get_outline, change it with edit_model (describe_operations lists the operations), try it with simulate_decision, analyze_decision and run_decision_tests, check it with validate.`;
   }
   if (EDIT_NOTATIONS.includes(notation)) {
-    return "Use the designIQ local tools: read it with get_outline, change it with edit_model (describe_operations lists the operations), check it with validate.";
+    return `Use the ${SERVER_TITLE} tools: read it with get_outline, change it with edit_model (describe_operations lists the operations), check it with validate.`;
   }
   switch (notation) {
     case "dmn":
-      return "Use the designIQ local tools: read it with get_outline and try it with simulate_decision, analyze_decision and run_decision_tests; a person edits a decision in its modeler (open_decision_modeler).";
+      return `Use the ${SERVER_TITLE} tools: read it with get_outline and try it with simulate_decision, analyze_decision and run_decision_tests; a person edits a decision in its modeler (open_decision_modeler).`;
     case "decision-tests":
-      return "Use the designIQ local tools: run_decision_tests shows its test cases; a person edits them in the decision's modeler (open_decision_modeler).";
+      return `Use the ${SERVER_TITLE} tools: run_decision_tests shows its test cases; a person edits them in the decision's modeler (open_decision_modeler).`;
     case "wardley":
     case "event-storming":
-      return 'Use the designIQ local tools: read it with get_outline (view "element" shows one element\'s own line, the exact find for edit_text), change it with edit_text, check it with validate.';
+      return `Use the ${SERVER_TITLE} tools: read it with get_outline (view "element" shows one element's own line, the exact find for edit_text), change it with edit_text, check it with validate.`;
     case "markdown":
       return 'Use get_outline (view "section", one section per call) or a Read with offset and limit, change it with Edit or edit_text, check it with validate.';
     default: {
       const tool = NOTATIONS[notation]?.openTool;
-      return `Use the designIQ local tools: read it with get_outline, check it with validate; a person edits it in its modeler${tool ? ` (${tool})` : ""}.`;
+      return `Use the ${SERVER_TITLE} tools: read it with get_outline, check it with validate; a person edits it in its modeler${tool ? ` (${tool})` : ""}.`;
     }
   }
 }
@@ -1128,7 +1130,7 @@ const reasons = {
   /** @param {Repo} repo */
   bashFolder: (repo) =>
     `designIQ blocked this command: it names the models folder ${repo.modelsRel} of the designIQ content ` +
-    `repository ${repo.root}. Use the designIQ local tools: list_models lists the models, get_outline reads one, ` +
+    `repository ${repo.root}. Use the ${SERVER_TITLE} tools: list_models lists the models, get_outline reads one, ` +
     `validate checks them. ${RULE}`,
   /** @param {string} sub @param {Repo} repo */
   git: (sub, repo) =>
@@ -1139,7 +1141,7 @@ const reasons = {
         : GIT_STAT_SUBS.has(sub) || sub === "stash"
           ? `Use git ${sub} --stat, --name-only or --name-status, or pass`
           : "Pass"
-    } a pathspec that leaves out the models folder ${repo.modelsRel}; get_outline and validate (designIQ local) ` +
+    } a pathspec that leaves out the models folder ${repo.modelsRel}; get_outline and validate (${SERVER_TITLE}) ` +
     `show what a model holds. ${RULE}`,
   /**
    * @param {ReaderPlan} plan @param {SourceHit} hit
@@ -1154,7 +1156,7 @@ const reasons = {
           ? "Name only folders that do not hold the models folder: a copy or an archive of a model file is read " +
             "past the guard."
           : "Name only folders that do not hold the models folder."
-    }${plan.note ? ` ${plan.note}` : ""} list_models, get_outline and validate (designIQ local) show what the ` +
+    }${plan.note ? ` ${plan.note}` : ""} list_models, get_outline and validate (${SERVER_TITLE}) show what the ` +
     `models hold. ${RULE}`,
   /** @param {ReaderPlan} plan @param {string} link @param {Repo} repo */
   link: (plan, link, repo) =>
@@ -1162,34 +1164,34 @@ const reasons = {
     `${repo.modelsRel} of the designIQ content repository ${repo.root} or a folder above it, and so ${plan.verb} ` +
     `model files. Keep links as links (tar without -h, cp -P, rsync without -L, -k or --copy-unsafe-links, zip ` +
     `-y, 7z -snl, diff --no-dereference), or name a folder without such a link. list_models, get_outline and ` +
-    `validate (designIQ local) show what the models hold. ${RULE}`,
+    `validate (${SERVER_TITLE}) show what the models hold. ${RULE}`,
   /** @param {ReaderPlan} plan @param {string} gitDir @param {Repo} repo */
   gitFolder: (plan, gitDir, repo) =>
     `designIQ blocked this command: it ${plan.verb} ${gitDir}, the git folder of the designIQ content repository ` +
     `${repo.root}. Its objects hold every model file ever committed, and git show in a copy prints them past the ` +
-    `guard. Work in the repository itself: list_models, get_outline and validate (designIQ local) show what the ` +
+    `guard. Work in the repository itself: list_models, get_outline and validate (${SERVER_TITLE}) show what the ` +
     `models hold. ${RULE}`,
   /** @param {string} what @param {Repo} repo */
   gitCopy: (what, repo) =>
     `designIQ blocked ${what}: it copies the model files in the models folder ${repo.modelsRel} of the designIQ ` +
     `content repository ${repo.root} to where the guard does not know them, and a copy of a model file is read ` +
-    `past the guard. Work in the repository itself: list_models, get_outline and validate (designIQ local) show ` +
+    `past the guard. Work in the repository itself: list_models, get_outline and validate (${SERVER_TITLE}) show ` +
     `what the models hold. ${RULE}`,
   /** @param {Repo} repo */
   validator: (repo) =>
     `designIQ blocked the validator on the designIQ content repository ${repo.root}: its messages can quote model ` +
-    `text. Use the validate tool of designIQ local, or run the validator with ${VALIDATOR_SAFE_FLAG}.`,
+    `text. Use the validate tool of ${SERVER_TITLE}, or run the validator with ${VALIDATOR_SAFE_FLAG}.`,
   /** @param {string} uri */
   resource: (uri) =>
     `designIQ blocked reading ${uri}: designIQ's widget resources are for the app that renders the modeler, not for ` +
-    `the conversation. To show a model, call its open_* tool (designIQ local).`,
+    `the conversation. To show a model, call its open_* tool (${SERVER_TITLE}).`,
   key: () =>
-    "designIQ blocked access to the designIQ widget key: it belongs to the designIQ local server and its modeler " +
+    `designIQ blocked access to the designIQ widget key: it belongs to the ${SERVER_TITLE} server and its modeler ` +
     "widgets only.",
   /** @param {string} p */
   logs: (p) =>
     `designIQ blocked access to ${p}: host logs can hold the designIQ modelers' traffic, model text included. For ` +
-    `diagnostics, call whereami (designIQ local).`,
+    `diagnostics, call whereami (${SERVER_TITLE}).`,
 };
 
 class Guard {
@@ -3769,7 +3771,7 @@ function run(input) {
     writeSync(
       2,
       `designIQ guard: an internal error (${name}) inside a designIQ content repository, so this call is blocked ` +
-        "to keep model files out of the conversation. Use the designIQ local tools (list_models, get_outline, " +
+        `to keep model files out of the conversation. Use the ${SERVER_TITLE} tools (list_models, get_outline, ` +
         "validate, edit_text, edit_model).\n",
     );
     process.exitCode = 2;
@@ -3798,6 +3800,7 @@ if (process.argv[2] === "--tables") {
     validatorFlag: VALIDATOR_SAFE_FLAG,
     editNotations: EDIT_NOTATIONS,
     hints: Object.fromEntries([...Object.keys(NOTATIONS), "decision-tests"].map((n) => [n, hintFor(n)])),
+    serverTitle: SERVER_TITLE,
   };
   writeSync(1, `${JSON.stringify(tables)}\n`);
 } else {

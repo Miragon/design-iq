@@ -7,4 +7,4 @@
 /** serverInfo.name: the server key both artifacts use (.mcp.json, the .mcpb manifest) */
 export const SERVER_NAME = "designiq-local";
 /** serverInfo.title: the one name the user sees, in both kinds, as the .mcpb manifest's display_name */
-export const SERVER_TITLE = "designIQ local";
+export const SERVER_TITLE = "Miragon Design";

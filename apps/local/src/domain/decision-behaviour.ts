@@ -16,6 +16,7 @@
  */
 import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
 
+import { SERVER_TITLE } from "./names.ts";
 import { cut as cutItem } from "./outline/budget.ts";
 import { ITEM_TEXT_CAP } from "./outline/types.ts";
 
@@ -78,7 +79,7 @@ export function caseWeight(view: DerivedDecision | undefined): number {
 /** what a host says when the stored cases' runs exceed BEHAVIOUR_BUDGET: `weight` at least */
 export const overBudget = (cases: number, weight: number): string =>
   `the ${verb(cases, "stored test case", "stored test cases")}, run on the decision before and after the ` +
-  `change, weigh at least ${thousands(weight)}, more than designIQ local runs for one change ` +
+  `change, weigh at least ${thousands(weight)}, more than ${SERVER_TITLE} runs for one change ` +
   `(${thousands(BEHAVIOUR_BUDGET)}; a case's run weighs ${thousands(PER_CASE)} and the characters of FEEL it reads)`;
 
 /** what a test file that does not read says: its rule and line are validate's to name */

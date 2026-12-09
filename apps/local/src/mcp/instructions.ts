@@ -14,6 +14,7 @@ import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byId } from "@designiq/notations";
 
 import { EDIT_NOTATIONS, joinWords, modelerTool, modelsWord, modelWord, unedited } from "../domain/edit-lanes.ts";
+import { SERVER_TITLE } from "../domain/names.ts";
 import { TEXT_LANE } from "../domain/text-edit/types.ts";
 
 const OPEN_TOOLS = MCP_APP_WIDGETS.map((w) => `\`${w.tool}\` (${byId(w.notation)?.label ?? w.notation})`).join(", ");
@@ -59,7 +60,7 @@ export function instructionsFor(edit: readonly string[]): string {
 }
 
 const INTRO = [
-  "designIQ local works on a designIQ content repository on this computer: a folder with a designiq.yml whose " +
+  `${SERVER_TITLE} works on a designIQ content repository on this computer: a folder with a designiq.yml whose ` +
     "models folder holds one model per file (BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event " +
     "Storming boards, Context Maps, Value Chains, Markdown documents and boards).",
   "The folder: the server finds it itself (the project folder, the client's roots, the working directory, and in " +

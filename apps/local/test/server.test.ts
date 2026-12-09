@@ -148,9 +148,14 @@ test("tools/list: the plugin kind has the model-visible tools only, no app-only 
 test("tools/list: the mcpb kind adds the seven app-only tools (visibility app) and the seven widget resources", async () => {
   const s = await open("mcpb ui", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
   // one name for what the user sees, as the extension's manifest says it; the server id stays
-  assert.equal(s.client.getServerVersion()?.title, "designIQ local", "mcpb: serverInfo.title");
+  assert.equal(s.client.getServerVersion()?.title, "Miragon Design", "mcpb: serverInfo.title");
   assert.equal(s.client.getServerVersion()?.name, "designiq-local", "mcpb: serverInfo.name");
   const { tools } = await s.client.listTools();
+  assert.match(
+    tools.find((t) => t.name === "whereami")?.description ?? "",
+    /^designIQ diagnostics: what this Miragon Design server sees \(/,
+    "whereami's description names the server as the user sees it",
+  );
   assert.deepEqual(
     tools.map((t) => t.name),
     [...MODEL_VISIBLE, ...APP_ONLY],
@@ -319,7 +324,7 @@ test("open_*: one header line and the hint per kind and declared UI capability, 
       "plugin ui",
       { kind: "plugin", ui: true },
       "plugin",
-      /No modeler shows here: .* Claude Desktop with the designIQ local desktop extension/,
+      /No modeler shows here: .* Claude Desktop with the Miragon Design desktop extension\./,
     ],
     ["plugin no-ui", { kind: "plugin", ui: false }, "plugin", /No modeler shows here/],
   ];
@@ -1146,6 +1151,7 @@ test("the folder: `root` wins, then the use_folder pin, then DESIGNIQ_ROOT, CLAU
 
 interface WhereamiStructured {
   server: {
+    title: string;
     version: string;
     kind: string;
     kindSource: string;
@@ -1199,7 +1205,11 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
   const same = (actual: string, expected: string, what: string): void =>
     assert.equal(actual, expected, `${label}: structuredContent states the ${what} line`);
 
-  const head = /^(\S+), kind (\S+) \((.+)\), pid (\d+), node (\S+), (.+), started (\S+)$/.exec(next("designIQ local "));
+  // the name the user sees leads the first line, and server.title states it
+  assert.equal(s.server.title, "Miragon Design", `${label}: server.title`);
+  const head = /^(\S+), kind (\S+) \((.+)\), pid (\d+), node (\S+), (.+), started (\S+)$/.exec(
+    next(`${s.server.title} `),
+  );
   assert.ok(head, `${label}: the first line`);
   const { server } = s;
   assert.deepEqual(
@@ -1465,7 +1475,7 @@ test("whereami: the plugin kind with a client that declares the UI extension say
     plugin.mcpApps,
     "the client declares io.modelcontextprotocol/ui, but the plugin kind registers no modeler widgets",
   );
-  assert.equal(plugin.modelerWidgets, "none in the plugin kind; the designIQ local desktop extension has them");
+  assert.equal(plugin.modelerWidgets, "none in the plugin kind; the Miragon Design desktop extension has them");
   const mcpb = await facts("whereami ui mcpb kind", { kind: "mcpb", ui: true });
   assert.match(mcpb.mcpApps, /^the client declares io\.modelcontextprotocol\/ui, so a modeler can show/);
   const none = await facts("whereami no ui plugin kind", { kind: "plugin" });

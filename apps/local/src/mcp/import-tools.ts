@@ -19,6 +19,7 @@ import { z } from "zod";
 
 import { importModel, type ImportResult } from "../application/import.ts";
 import { getOutline, type OutlineAnswer } from "../application/outline.ts";
+import { SERVER_TITLE } from "../domain/names.ts";
 import { OUTLINE_BUDGET, utf8Bytes } from "../domain/outline/index.ts";
 import { isRefusal } from "../domain/refusal.ts";
 import type { ToolContext } from "./context.ts";
@@ -36,7 +37,7 @@ export function importOpenLine(kind: "mcpb" | "plugin", notation: string): strin
   if (widget === undefined) return undefined;
   return kind === "mcpb"
     ? `${widget.tool} shows it to the user in the modeler.`
-    : `${widget.tool} names it; its modeler shows in Claude Desktop with the designIQ local desktop extension, not ` +
+    : `${widget.tool} names it; its modeler shows in Claude Desktop with the ${SERVER_TITLE} desktop extension, not ` +
         "in Claude Code.";
 }
 

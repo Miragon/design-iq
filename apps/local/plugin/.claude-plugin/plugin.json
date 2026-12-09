@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "design-iq-local",
-  "displayName": "designIQ local",
+  "displayName": "Miragon Design",
   "version": "5.20.0",
   "description": "designIQ on the content repository you have open: outlines, semantic edits and validation for BPMN, DMN, Wardley Maps, Team Topologies, Event Storming, Context Maps, Value Chains, Markdown and boards through a local MCP server, without login, git or live sync. A guard hook keeps Claude's own file tools, Bash and patch-printing git off the model files, so their text never flows through the conversation. Needs Node 20 or later with npx.",
   "author": {

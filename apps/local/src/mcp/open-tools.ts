@@ -33,6 +33,7 @@ import { z } from "zod";
 import { aboveCap } from "../application/models.ts";
 import { withArticle } from "../domain/article.ts";
 import type { Kind } from "../domain/folder.ts";
+import { SERVER_TITLE } from "../domain/names.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -104,7 +105,7 @@ export function openHint(
       return (
         `${opened} No modeler shows here: this designIQ server runs as a Claude Code plugin, which shows no ` +
         "MCP App. Do not read or print the file yourself; tell the user to open the model in Claude Desktop with " +
-        "the designIQ local desktop extension."
+        `the ${SERVER_TITLE} desktop extension.`
       );
   }
 }

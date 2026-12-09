@@ -260,7 +260,7 @@ const manifest = {
   display_name: SERVER_TITLE,
   version: pkg.version,
   description:
-    "designIQ on a content repository on your computer: the modelers for BPMN, DMN, Wardley Maps, Team " +
+    `${SERVER_TITLE} on a content repository on your computer: the modelers for BPMN, DMN, Wardley Maps, Team ` +
     "Topologies, Event Storming, Context Maps and Value Chains, outlines, semantic edits and validation.",
   long_description: LONG_DESCRIPTION,
   author: { name: "Miragon", url: "https://miragon.io" },

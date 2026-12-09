@@ -213,7 +213,7 @@ test(
     assert.equal(server.kind, "plugin", "whereami: kind plugin");
     assert.equal(server.version, pkg.version, "whereami: the package's version");
     assert.equal(server.node, spawnSync(NODE, ["--version"], { encoding: "utf8" }).stdout.trim(), "whereami: the node");
-    assert.match(where.text, /^designIQ local \S+, kind plugin \(--kind plugin\)/, "whereami: the first line");
+    assert.match(where.text, /^Miragon Design \S+, kind plugin \(--kind plugin\)/, "whereami: the first line");
     // the .mcpb's server, so the .mcpb's commit, in the build line as in server.build
     const build = (where.structured?.server as { build?: { from?: string; commit?: string | null } }).build;
     assert.equal(build?.from, "bundle", "whereami: a bundle, not the source");
@@ -269,7 +269,8 @@ test("the zip's guard, run as its hooks.json says, denies a Read of the .bpmn", 
   const denied = run(BPMN);
   assert.ok(denied.denied, "Read of the .bpmn: denied");
   assert.ok(denied.reason.includes("designIQ"), "the reason names designIQ");
-  assert.ok(denied.reason.includes("get_outline"), "the reason points to the designIQ local tools");
+  assert.ok(denied.reason.includes("get_outline"), "the reason points to the server's tools");
+  assert.ok(denied.reason.includes("Use the Miragon Design tools"), "by the name the user sees");
   assert.ok(!(denied.stdout + denied.stderr).includes(hidden), "no file text in the guard's output");
   const allowed = run("README.md");
   assert.ok(allowed.code === 0 && !allowed.denied && allowed.stdout.trim() === "", "Read of README.md: no decision");

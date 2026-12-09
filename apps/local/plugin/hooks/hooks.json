@@ -1,5 +1,5 @@
 {
-  "description": "designIQ local's guard: keeps Claude's own file tools, Bash and patch-printing git off the model files of a designIQ content repository (ADR 0010).",
+  "description": "Miragon Design's guard: keeps Claude's own file tools, Bash and patch-printing git off the model files of a designIQ content repository (ADR 0010).",
   "hooks": {
     "PreToolUse": [
       {

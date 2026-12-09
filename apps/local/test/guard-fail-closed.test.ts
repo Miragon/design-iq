@@ -18,6 +18,7 @@ const FORCE = { DESIGNIQ_GUARD_FORCE_ERROR: "1" };
 function deniedByExit(r: GuardRun, what: string): void {
   assert.ok(r.code === 2, `${what}: exit 2`);
   assert.ok(r.stderr.includes("designIQ"), `${what}: the reason on stderr names designIQ`);
+  assert.ok(r.stderr.includes("Use the Miragon Design tools"), `${what}: the server by the name the user sees`);
   assert.ok(r.stdout.trim() === "", `${what}: nothing on stdout`);
   assert.ok(!repo.canaries.some((c) => r.stderr.includes(c)), `${what}: no file text on stderr`);
 }
