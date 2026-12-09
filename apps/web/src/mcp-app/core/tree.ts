@@ -310,18 +310,22 @@ export function typeAhead(rows: readonly TreeRow[], active: number, typed: strin
   return active;
 }
 
+/** a text as the filter compares it: lower case, then composed (NFC), as the server's rule does */
+const fold = (text: string): string => text.toLowerCase().normalize("NFC");
+
 /**
  * The filter's rule, widget_list_models' own (apps/local/src/domain/model-list.ts
- * matchesQuery): every word of `text` in the model's path or name, in any case.
- * A model listed twice (by two answers) counts once.
+ * matchesQuery): every word of `text` in the model's path or name, in any case
+ * and either Unicode composition (a name macOS stores decomposed matches a word
+ * typed composed). A model listed twice (by two answers) counts once.
  */
 export function filterModels(models: readonly WidgetModelWire[], text: string): WidgetModelWire[] {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(text).split(/\s+/).filter(Boolean);
   const seen = new Set<string>();
   return models.filter((model) => {
     if (seen.has(model.path)) return false;
     seen.add(model.path);
-    const hay = `${model.path}\n${model.name ?? ""}`.toLowerCase();
+    const hay = fold(`${model.path}\n${model.name ?? ""}`);
     return words.every((w) => hay.includes(w));
   });
 }

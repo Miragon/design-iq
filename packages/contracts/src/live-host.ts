@@ -1061,7 +1061,8 @@ export interface WidgetListModelsArgs extends Omit<LocalAppCallArgs, "path" | "n
    *  is refused; absent: the models of every notation (the tree's filter) */
   notation?: string;
   /** the filter text: only the models whose path or name holds every word of
-   *  it, in any letter case (the rule the widget filters by itself); absent or
+   *  it, in any letter case and either Unicode composition (the rule the widget
+   *  filters by itself); absent or
    *  blank: every model. The widget sends it as the user types, so every model
    *  stays reachable by typing */
   query?: string;

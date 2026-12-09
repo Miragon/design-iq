@@ -1357,8 +1357,9 @@ implement them later.
   has none or the file does not read: the gate refuses it, or the disk denies the read, as for a
   file of another user or one another program holds on Windows). A file that does not read
   never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
-  With a `query`, only the models whose path or name holds every word of it, in any letter case:
-  the rule the tree filters the rows at hand by. The answer holds at most 500 models
+  With a `query`, only the models whose path or name holds every word of it, in any letter case
+  and either Unicode composition (NFC on both sides, since macOS often stores a name
+  decomposed): the rule the tree filters the rows at hand by. The answer holds at most 500 models
   (`WIDGET_LIST_CAP`), the first by path, and fewer when its JSON would pass 100,000 bytes
   (`WIDGET_LIST_MAX_BYTES`, UTF-8): where code execution is on, Claude Desktop hands a widget a
   pointer to a file instead of a tool result above about 150,000 characters
