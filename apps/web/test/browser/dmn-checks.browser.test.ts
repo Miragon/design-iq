@@ -39,6 +39,7 @@ const RAISED_CASE = "Key account above the ceiling goes to a human";
 const RAISED = credit.replace("&lt;= 50000", "&lt;= 60000");
 const UPDATE = "Update to today's result";
 const CONFIRM = "Update test case";
+const NO_UPDATE = `“${RAISED_CASE}” needs no update now: today's result meets its expectation.`;
 
 interface Call {
   name: string;
@@ -216,7 +217,9 @@ async function mountCard(opts: { readonly?: boolean; missing?: string[] } = {}) 
     server,
     toasts,
     announced,
+    /** the TR toggle's verdict, and the Test cases section's chip */
     verdict: () => document.getElementById("checks-verdict")?.textContent ?? "",
+    chip: () => cases().querySelector(".sect-row .sum")?.textContent ?? "",
     offers: () => buttons().filter((b) => b.textContent?.trim() === UPDATE),
     button: (label: string) => buttons().find((b) => b.textContent?.trim() === label),
     confirm: () => cases().querySelector<HTMLElement>('.case-update[role="group"]'),
@@ -355,6 +358,25 @@ test(
     await expect.poll(() => w.toasts.length, { timeout: CASE_MS }).toBe(1);
     const after = parseTestSuite(w.server.raw()).cases.find((c) => c.name === RAISED_CASE);
     expect(after?.expect).toEqual({ value: "manual-review", rules: ["Rule_key_account"] });
+  },
+);
+
+test(
+  "the run on the second click finds the case passes now: nothing is written, and the toggle's verdict follows the run",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard();
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    w.offers()[0]!.click();
+    // someone saves the decision back at the 50,000 ceiling: the case passes again
+    w.server.decide(credit);
+    w.button(CONFIRM)!.click();
+    await expect.poll(() => w.announced, { timeout: CASE_MS }).toContain(NO_UPDATE);
+    expect(w.confirm()).toBeNull();
+    expect(w.server.saves()).toHaveLength(0);
+    expect(w.chip()).toBe("7/7 pass");
+    expect(w.verdict(), "the verdict lives on the toggle: it says what the section says").toBe("7/7");
+    expect(w.focused()?.closest(".case")?.textContent).toContain(RAISED_CASE);
   },
 );
 

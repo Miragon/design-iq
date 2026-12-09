@@ -932,8 +932,8 @@ export function mountChecks(deps: {
     } finally {
       if (mine === generation) {
         saving = false;
-        renderScenario();
-        renderCases();
+        // the run before the save replaced `outcome`: the toggle carries its verdict too
+        render();
       }
     }
   }
