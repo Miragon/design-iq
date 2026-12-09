@@ -1875,8 +1875,8 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   local server in Desktop. The `.mcpb`'s size with all seven is measured ([Distribution](#distribution)).
 - **K1, a download from a desktop extension's modeler:** does Claude Desktop open its save dialog
   when Export as PNG or SVG asks the host to download a file from a local `.mcpb`'s modeler
-  (`ui/download-file`)? Checked: it opened the save dialog for both (December 2026, Claude
-  Desktop on macOS, designIQ local 5.19.0); the user docs say so.
+  (`ui/download-file`)? Checked: Export as PNG or SVG opened its save dialog (December 2026,
+  Claude Desktop on macOS, designIQ local 5.19.0); the user docs say so.
 - **K3, where a modeler shows:** the modelers showed inline in the chat (December 2026, Claude
   Desktop on macOS, designIQ local 5.19.0). Since then each `ui://` resource asks Claude for its
   side panel ([Widget changes](#widget-changes)). Unchecked: does a modeler open there without a

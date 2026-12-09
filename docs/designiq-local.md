@@ -200,10 +200,10 @@ named after the model's file. The DMN modeler exports its decision requirements 
 decision table the two entries stay off, with "Open the DRD to export an image".
 
 The modeler hands the image to Claude Desktop, which offers to save it where it supports downloads
-from a modeler. For this desktop extension Claude Desktop opened its save dialog on Export as PNG
-and Export as SVG (December 2026, Claude Desktop on macOS, designIQ local 5.19.0). Where a client
-does not support it, the modeler says that your client cannot save files from it. designIQ local
-never writes an exported image into your designIQ folder.
+from a modeler. For this desktop extension, Export as PNG or SVG opened Claude Desktop's save
+dialog (December 2026, Claude Desktop on macOS, designIQ local 5.19.0). Where a client does not
+support it, the modeler says that your client cannot save files from it. designIQ local never
+writes an exported image into your designIQ folder.
 
 ## Other models in the modeler
 
