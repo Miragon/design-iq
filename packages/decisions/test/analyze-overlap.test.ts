@@ -449,6 +449,34 @@ test("ANY: an overlap counts only where the results certainly differ", () => {
   const past = keyed(["a"], ['"x"', '"p"'], ['"x"', '"q"']);
   assertCertain(past, overlaps(past), "an entry past the outputs");
   assert.deepEqual(overlaps(past), [], "an entry past the outputs");
+
+  // the engine sets a result by assignment, and a literal assigned to `__proto__` is no key of the object it
+  // builds: under that key, by name or by label, the results of two rules never differ, whatever they write
+  const protos: [string[], string[], string[]][] = [
+    [["__proto__"], ['"x"'], ['"y"']],
+    [["|__proto__"], ["10"], ["null"]],
+    [
+      ["__proto__", "__proto__|b"],
+      ['"x"', '"z"'],
+      ['"y"', "true"],
+    ],
+  ];
+  for (const [outputs, first, second] of protos) {
+    const proto = keyed(outputs, first, second);
+    const outcome = simulateDecision(proto, { amount: 2 }).decisions[0]!;
+    assert.deepEqual(outcome.matchedRules, ["Rule_0", "Rule_1"], `${outputs.join(", ")}: both rules match`);
+    assert.equal(outcome.violation, undefined, `${outputs.join(", ")}: the engine sees no violation`);
+    assert.deepEqual(overlaps(proto), [], `${outputs.join(", ")}: no claim`);
+  }
+  const beside = keyed(["__proto__", "b"], ['"x"', '"z"'], ['"y"', '"w"']);
+  assert.equal(overlaps(beside).length, 1, "an output of its own name beside it still differs");
+  assertCertain(beside, overlaps(beside), "an output of its own name beside it");
+  // the other names an object has are keys of its own once assigned
+  for (const name of ["constructor", "toString", "hasOwnProperty", "valueOf", "__defineGetter__"]) {
+    const own = keyed([name], ['"x"'], ['"y"']);
+    assert.equal(overlaps(own).length, 1, `an output named ${name}`);
+    assertCertain(own, overlaps(own), `an output named ${name}`);
+  }
 });
 
 test("a rule already named a duplicate or shadowed gets no second finding for it", () => {

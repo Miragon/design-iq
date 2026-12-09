@@ -61,10 +61,11 @@ reports a violation only for an input that hits it, and every case of a test fil
 while the table breaks its hit policy (UNIQUE reports the first rule that matched). So for
 a UNIQUE table, and for an ANY table where two results certainly differ (literals of other
 values under one key the engine reports a result by: an output's name, else its label, else
-`result`, and of columns that share one only the last counts, since its value is the one the
-engine keeps), `rules-overlap` (a WARN, `overlap.ts`) names each rule with the first earlier
-rule one input matches together with it, and that input: in the message, and as `example`,
-by variable, the `given` of a simulation:
+`result`, and of columns that share one only the last counts, since its value is the one
+the engine keeps; never `__proto__`, under which the engine, setting a result by
+assignment, keeps no literal), `rules-overlap` (a WARN, `overlap.ts`) names each rule with
+the first earlier rule one input matches together with it, and that input: in the message,
+and as `example`, by variable, the `given` of a simulation:
 
 ```text
 rules 'Rule_key_account' and 'Rule_small_order' both match one input (customerSegment

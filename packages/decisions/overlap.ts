@@ -6,7 +6,8 @@
  * reports for an input that hits it. Results differ where two literals of
  * other values stand under one key the engine reports a result by
  * (outputKeyOf): of output columns that share a key only the last counts, as
- * the engine keeps its value.
+ * the engine keeps its value, and `__proto__` is none, as the engine sets a
+ * result by assignment, which keeps no literal under that key.
  *
  * A pair is named only when that is certain from the model alone: the check
  * finds one input both rules match, and the engine's own unary tests (feelin's,
@@ -624,9 +625,12 @@ export function overlapsOf(
   };
 
   // the output columns that tell results apart: the engine keys a rule's results by outputKeyOf, so of columns
-  // that share a key the last one's value is the result, and only it differs or not
+  // that share a key the last one's value is the result, and only it differs or not. It sets each by assignment,
+  // and a literal assigned to `__proto__` is no key of the object it builds (null makes the object's prototype,
+  // which no comparison of results reads): under that key no two results differ
   const lastOfKey = new Map<string, number>();
   view.outputs.forEach((output, n) => lastOfKey.set(outputKeyOf(output), n));
+  lastOfKey.delete("__proto__");
   const results = [...lastOfKey.values()];
   const differ = (a: Compared, b: Compared): boolean =>
     results.some((n) => a.then[n] !== undefined && b.then[n] !== undefined && a.then[n] !== b.then[n]);
