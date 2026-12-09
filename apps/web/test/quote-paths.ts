@@ -1,9 +1,10 @@
 /**
  * Paths for the one rule of a quoted path (core/local.ts quotablePath): what a
- * hand-off (handOffText), "Ask the assistant" (localAskText), the reports the
- * model hears (bridge.ts savedReport, switchReport), a todo's work order
- * (implementPrompt) and a toast (promptPath) do with each. Every invisible
- * character is written as an escape.
+ * hand-off (handOffText), "Ask the assistant" (localAskText, liveHostAskText),
+ * the reports the model hears (bridge.ts savedReport, switchReport, the checks
+ * card's and the Todos card's lines), a todo's work order (implementPrompt)
+ * and a toast (promptPath) do with each. Every invisible character is written
+ * as an escape.
  */
 
 /** what a message quotes: each span between two backticks, in order */

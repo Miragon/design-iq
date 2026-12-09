@@ -13,6 +13,7 @@ import { emptyTodoMessage, todosForElement } from "../../lib/todo-view.ts";
 export { addTodoTitle } from "../../lib/todo-view.ts";
 import type { PanelBadge } from "./feedback.ts";
 import type { ToastSpec } from "./lifecycle.ts";
+import { quotablePath } from "./local.ts";
 
 export const LOADING_TODOS = "Loading todos…";
 export const EMPTY_HINT = "Select an element, then add a todo to anchor it there.";
@@ -113,6 +114,14 @@ export const LOADING_TYPES = "Loading the todo types, try again in a moment.";
 export const typesNotLoaded = (message: string): string => `Could not load the todo types: ${message}`;
 
 /** Implement went through — the answer lands in the chat (the widget steps back inline) */
+/** what the model hears after Add todo (ui/update-model-context): the todo's number and its title between backticks
+ *  by the one rule of a quoted path (quotablePath), or no title; the tracker answers with the title, which between
+ *  double quotes could close its quote and add a quoted path of its own */
+export function filedContext(todo: Pick<TodoWire, "id" | "title">): string {
+  const title = quotablePath(todo.title) ? ` \`${todo.title}\`` : "";
+  return `User filed todo #${todo.id}${title} from the modeler widget.`;
+}
+
 export const implementSent = (id: string): ToastSpec => ({
   tone: "info",
   title: `Sent #${id} to the assistant`,
