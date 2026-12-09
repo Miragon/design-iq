@@ -21,8 +21,16 @@ export const ELEMENT_TEXT_CAP = 1000;
  */
 const cutNote = (further: string): string => `${CUT_MARK} marks a cut text; ${further}.`;
 
-/** the cut note of a graph outline (Wardley, Team Topology, Event Storming, Context Map, Value Chain, board) */
+/** the cut note of a graph outline whose links have ids (Team Topology, Context Map, Value Chain, board) */
 export const CUT_NOTE = cutNote(`view element shows free text and a link's label up to ${ELEMENT_TEXT_CAP} characters`);
+
+/**
+ * the cut note of a graph outline with a link that has no id (Wardley, Event Storming): no view opens
+ * such a link, and an element's view lists its links as the overview does
+ */
+export const FREE_TEXT_CUT_NOTE = cutNote(
+  `view element shows free text up to ${ELEMENT_TEXT_CAP} characters, no view more of a link's label`,
+);
 
 /** the cut note of a DMN outline but a rule's element view, which shows a cell and its text whole up to the cap */
 export const DMN_CUT_NOTE = cutNote(

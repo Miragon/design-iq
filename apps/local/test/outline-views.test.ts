@@ -604,6 +604,38 @@ test("the cut note promises what view element shows further, so it holds after a
   assert.ok(type.ok && type.text.split("\n").at(-1) === note, "board element: the same note, true there too");
 });
 
+test("a link without an id, which no view opens, gets a cut note that does not promise its label", () => {
+  const note =
+    "… marks a cut text; view element shows free text up to 1000 characters, no view more of a link's label.";
+  const label = "l".repeat(300);
+  for (const model of [
+    {
+      notation: "wardley",
+      path: "maps/long.owm",
+      text: `title Long\ncomponent Tea [0.5, 0.5]\ncomponent Cup [0.4, 0.4]\nTea->Cup; ${label}\n`,
+    },
+    {
+      notation: "event-storming",
+      path: "boards/long.storm",
+      text: `event Order placed [0, 0]\nevent Order paid [100, 0]\nOrder placed -> Order paid; ${label}\n`,
+    },
+  ] satisfies Model[]) {
+    const overview = ok_(model);
+    assert.ok(overview.text.includes(`${"l".repeat(119)}…`), `${model.notation} overview: the label, cut`);
+    assert.equal(overview.lines.at(-1), note, `${model.notation} overview: no promise for the label`);
+  }
+  const element = run(
+    {
+      notation: "wardley",
+      path: "maps/long.owm",
+      text: `component Tea [0.5, 0.5]\ncomponent Cup [0.4, 0.4]\nTea->Cup; ${label}\n`,
+    },
+    { kind: "element", id: "cmp_tea" },
+  );
+  assert.ok(element.ok && !element.text.includes("l".repeat(120)), "wardley element: the label stays cut");
+  assert.ok(element.ok && element.text.split("\n").at(-1) === note, "wardley element: the same note");
+});
+
 test("board: a file its strict reader refuses still outlines, with the line it fails on", () => {
   const model: Model = { ...MODELS["board"]!, text: `${BOARD}\nnot a line of JSON` };
   const result = run(model, { kind: "overview" });
