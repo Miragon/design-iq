@@ -39,6 +39,7 @@ import {
   widgetListModels,
 } from "../src/mcp-app/bridge.ts";
 import { fakeApp } from "./fakes.ts";
+import { CRAFTED, QUOTABLE, quotedSpans, UNQUOTABLE } from "./quote-paths.ts";
 
 const ORIGIN = "https://sandbox.example";
 const ROOT = "models@1a2b3c4d";
@@ -206,8 +207,40 @@ test("save report, Live Host: repository and path, as before", () => {
   );
 });
 
-test("save report, local: only the one line with the path, never the root id", () => {
-  assert.equal(savedReport(DOC, true), "User saved processes/order.bpmn in the modeler widget.");
+test("save report, local: only the one line with the path in backticks, never the root id", () => {
+  assert.equal(savedReport(DOC, true), "User saved `processes/order.bpmn` in the modeler widget.");
+});
+
+/** what a report says in place of a path it may not quote as it is */
+const SAVED_UNQUOTED = "User saved a model in the modeler widget. Its exact path cannot be quoted here.";
+
+test("save report, local: the path goes between backticks by the one rule of a quoted path, or not at all", () => {
+  for (const [label, path] of QUOTABLE) {
+    const report = savedReport({ repo: ROOT, path }, true);
+    assert.equal(report, `User saved \`${path}\` in the modeler widget.`, label);
+    assert.deepEqual(quotedSpans(report), [path], `${label}: the quote names the file whole`);
+  }
+  const crafted = savedReport({ repo: ROOT, path: CRAFTED }, true);
+  assert.ok(!crafted.split(`\`${CRAFTED}\``).join("").includes("edit_text"), "no instruction outside the quote");
+  // a cleaned or a cut path would name another file: a path the rule refuses, or one the line has no room for, goes
+  for (const [label, path] of [
+    ...UNQUOTABLE.map(([l, p]) => [l, p] as const),
+    ["a backtick", "maps/a`b.owm"],
+    ["a line break", "maps/a\nb.owm"],
+    ["longer than a quoted path may be", `maps/${"a".repeat(1000)}.owm`],
+  ] as const) {
+    assert.equal(savedReport({ repo: ROOT, path }, true), SAVED_UNQUOTED, label);
+  }
+  // "User saved `" and "` in the modeler widget." take 36 bytes of the 1,024
+  const fits = `m/${"a".repeat(SAVE_REPORT_MAX_BYTES - 36 - 2)}`;
+  assert.equal(
+    bytes(savedReport({ repo: ROOT, path: fits }, true)),
+    SAVE_REPORT_MAX_BYTES,
+    "the longest path that fits",
+  );
+  assert.equal(savedReport({ repo: ROOT, path: `${fits}a` }, true), SAVED_UNQUOTED, "one byte more: no path");
+  const wide = `m/${"\u00E4".repeat(500)}`;
+  assert.equal(savedReport({ repo: ROOT, path: wide }, true), SAVED_UNQUOTED, "502 characters, but 1,002 bytes");
 });
 
 test("save report, local: never over 1 KB, whatever the path holds", () => {
@@ -226,7 +259,10 @@ test("save report, local: never over 1 KB, whatever the path holds", () => {
       `report over ${SAVE_REPORT_MAX_BYTES} bytes (${path.length} chars)`,
     );
     assert.ok(report.startsWith("User saved "), "the sentence opens the report");
-    assert.ok(report.endsWith(" in the modeler widget."), "the sentence closes the report");
+    assert.ok(
+      report.endsWith(" in the modeler widget.") || report === SAVED_UNQUOTED,
+      "the sentence closes the report",
+    );
     assert.ok(!/[\p{Cc}\u2028\u2029]/u.test(report), "one line, no control characters");
     assert.ok(!report.includes(ROOT), "no root id");
   }
@@ -239,7 +275,7 @@ test("reportSaved hands the model exactly that line", async () => {
   reportSaved(f.app, { repo: "acme/models", path: "a.bpmn" }, false);
   await Promise.resolve();
   assert.deepEqual(f.contexts, [
-    "User saved processes/order.bpmn in the modeler widget.",
+    "User saved `processes/order.bpmn` in the modeler widget.",
     "User saved acme/models/a.bpmn in the modeler widget.",
   ]);
 });
@@ -248,16 +284,21 @@ test("switch report, local: one line naming the path and the folder, never the r
   const where = { path: "processes/order.bpmn", root: "/Users/ana/designIQ" };
   assert.equal(
     switchReport("opened", where),
-    "The user opened processes/order.bpmn in the designIQ modeler, in the folder /Users/ana/designIQ.",
+    "The user opened `processes/order.bpmn` in the designIQ modeler, in the folder `/Users/ana/designIQ`.",
   );
   assert.equal(
     switchReport("created", where),
-    "The user created processes/order.bpmn in the designIQ modeler, in the folder /Users/ana/designIQ.",
+    "The user created `processes/order.bpmn` in the designIQ modeler, in the folder `/Users/ana/designIQ`.",
   );
   assert.equal(
     switchReport("opened", { path: "maps/tea.owm" }),
-    "The user opened maps/tea.owm in the designIQ modeler.",
+    "The user opened `maps/tea.owm` in the designIQ modeler.",
     "a folder the widget does not know is left out",
+  );
+  assert.equal(
+    switchReport("opened", { path: "maps/tea.owm", root: "C:\\Users\\ana\\designIQ" }),
+    "The user opened `maps/tea.owm` in the designIQ modeler, in the folder `C:\\Users\\ana\\designIQ`.",
+    "a Windows folder goes as it is",
   );
   const long = [
     { path: `processes/${"a".repeat(5000)}.bpmn`, root: `/Users/${"r".repeat(3000)}` },
@@ -276,9 +317,52 @@ test("switch report, local: one line naming the path and the folder, never the r
   }
 });
 
+test("switch report, local: the path and the folder go between backticks by the one rule of a quoted path, or not at all", () => {
+  for (const [label, path] of QUOTABLE) {
+    const line = switchReport("opened", { path, root: path });
+    assert.equal(line, `The user opened \`${path}\` in the designIQ modeler, in the folder \`${path}\`.`, label);
+    assert.deepEqual(quotedSpans(line), [path, path], `${label}: each quote names the file or the folder whole`);
+  }
+  const crafted = switchReport("opened", { path: CRAFTED, root: `/Users/${CRAFTED}` });
+  assert.deepEqual(quotedSpans(crafted), [CRAFTED, `/Users/${CRAFTED}`]);
+  const refused = [...UNQUOTABLE.map(([, p]) => p), "maps/a`b.owm", "maps/a\nb.owm", `maps/${"a".repeat(1000)}.owm`];
+  for (const path of refused) {
+    for (const kind of ["opened", "created"] as const) {
+      assert.equal(
+        switchReport(kind, { path, root: "/w" }),
+        `The user ${kind} a model in the designIQ modeler, in the folder \`/w\`. Its exact path cannot be quoted here.`,
+      );
+    }
+    assert.equal(
+      switchReport("opened", { path: "maps/tea.owm", root: path }),
+      "The user opened `maps/tea.owm` in the designIQ modeler.",
+      "a folder the rule refuses is left out",
+    );
+    assert.equal(
+      switchReport("opened", { path, root: path }),
+      "The user opened a model in the designIQ modeler. Its exact path cannot be quoted here.",
+    );
+  }
+  // the path first: a folder the rest of the line has no room for is left out, never cut
+  const path = `m/${"a".repeat(600)}`;
+  const root = `/${"r".repeat(600)}`;
+  assert.equal(switchReport("opened", { path, root }), `The user opened \`${path}\` in the designIQ modeler.`);
+  assert.equal(
+    switchReport("opened", { path: "maps/tea.owm", root }),
+    `The user opened \`maps/tea.owm\` in the designIQ modeler, in the folder \`${root}\`.`,
+  );
+  // "The user opened `" and "` in the designIQ modeler." take 43 bytes of the 1,024
+  const fits = `m/${"a".repeat(SAVE_REPORT_MAX_BYTES - 43 - 2)}`;
+  assert.equal(bytes(switchReport("opened", { path: fits, root: "/w" })), SAVE_REPORT_MAX_BYTES);
+  assert.equal(
+    switchReport("opened", { path: `${fits}a`, root: "/w" }),
+    "The user opened a model in the designIQ modeler, in the folder `/w`. Its exact path cannot be quoted here.",
+  );
+});
+
 test("reportSwitch hands the model that line, through the save report's channel", async () => {
   const f = fakeApp();
   reportSwitch(f.app, "created", { path: "maps/tea.owm", root: "/w" });
   await Promise.resolve();
-  assert.deepEqual(f.contexts, ["The user created maps/tea.owm in the designIQ modeler, in the folder /w."]);
+  assert.deepEqual(f.contexts, ["The user created `maps/tea.owm` in the designIQ modeler, in the folder `/w`."]);
 });

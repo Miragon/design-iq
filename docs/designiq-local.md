@@ -251,9 +251,12 @@ go through (no connection, a change of Claude's that waits for your decision on 
 that failed), the model stays open and the modeler says why, so no change is lost. A decision
 also stays open while its Checks card holds a test case you have not saved yet. The modeler
 tells Claude the path of the model you opened or created and the folder it is in, never its
-content, where your client passes such notes on to Claude; Claude Desktop is reported not to
-([claude-ai-mcp#826](https://github.com/anthropics/claude-ai-mcp/issues/826)). So name the model
-when you ask Claude about it: Claude then reads it through its outline.
+content, each between backticks, such as
+``The user opened `processes/order.bpmn` in the designIQ modeler, in the folder `/Users/ana/designIQ`.``
+A path or a folder with a control or invisible character or a backtick is left out, and so is one
+too long for the note's 1 KB. Such a note reaches Claude where your client passes it on; Claude
+Desktop is reported not to ([claude-ai-mcp#826](https://github.com/anthropics/claude-ai-mcp/issues/826)).
+So name the model when you ask Claude about it: Claude then reads it through its outline.
 
 ### An empty model
 

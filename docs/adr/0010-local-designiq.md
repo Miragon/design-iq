@@ -79,7 +79,8 @@ volume too, so every model-visible result has a budget ([outline budget][d-budge
   these two views; whole files leave the server only in app-only results. Parser messages lose their
   quotes; `structuredContent` repeats the text, since Claude Code hands it to the model. A widget
   tells the model only that the user saved a path or, after the user opened or created another
-  model in it, which path and folder it shows now, at most 1 KB ([widgets][d-widgets]).
+  model in it, which path and folder it shows now, at most 1 KB, each in backticks by the one rule
+  of a quoted path (section 7) or left out ([widgets][d-widgets]).
 - **App-only calls need a widget key** in the widget HTML: only the host enforces
   `visibility: ["app"]`, and basic-host forwards every widget call (spike 1). **The app-only tools
   are gated on the kind**, never on the declared UI capability (basic-host renders without it,

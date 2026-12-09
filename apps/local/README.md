@@ -186,7 +186,8 @@ seven notations in the open model's folder, through `widget_create_model`, which
 `create_model`'s starter and never over a file; a new model of another notation goes to the
 assistant the same way). It saves the open model first and stays on it
 when that save does not go through. It tells the model the path and the folder of the model it
-shows now, nothing of the file, through `ui/update-model-context`, which Claude Desktop is
+shows now, each in backticks by the same rule or left out, nothing of the file, through
+`ui/update-model-context`, which Claude Desktop is
 reported not to pass on (claude-ai-mcp#826): the docs ask the user to name the model when asking
 Claude about it. A model that holds only its starter shows an empty card until the first
 edit, and a model whose file was moved or deleted outside the modeler shows a card that offers
