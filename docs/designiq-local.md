@@ -218,14 +218,17 @@ writes an exported image into your designIQ folder.
 
 ## Other models in the modeler
 
-A modeler stays open while you move on to another model of its notation. Its menu starts with two
-entries:
+A modeler stays open while you move on to another model. Its menu starts with two entries:
 
-- **Open…** lists the models of the modeler's notation in your designIQ folder, sorted by path,
-  each with its name. The model you have open is marked "Open now". Type to filter by name or
-  path; the arrow keys move through the list, Enter opens the model and Escape closes the list.
-  A folder with more than 500 models of the notation shows the first 500 and says how many there
-  are, such as "Showing 500 of 812. Type to filter.": what you type then searches all of them.
+- **Open…** shows every model in your designIQ folder as a folder tree, whatever its kind, each
+  with its icon and its name. The folders down to the model you have open show open, and that
+  model is marked "Open now". Click a folder or press the right and left arrow keys to open and
+  close it; the up and down arrow keys move through the tree, typing a name's first letters jumps
+  to it, Enter opens the model and Escape closes the tree. Type into the field above the tree to
+  filter by name or path across all folders. A model of the modeler's own kind opens in place.
+  A Markdown document or a board says "No modeler here": no modeler of this extension shows it.
+  A folder with more than 500 entries shows the first 500 and says how many there are, such as
+  "Showing 500 of 812. Type to filter.": what you type then searches all of them.
 - **New process…**, **New Wardley Map…** and so on ask for a name and show the file they create:
   in the folder of the model you have open, with its extension. designIQ writes the same starter
   that Claude's `create_model` writes, never over a file that exists and never with the file

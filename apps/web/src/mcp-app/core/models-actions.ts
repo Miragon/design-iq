@@ -1,30 +1,30 @@
 /**
  * designIQ local's "Open…" and "New <noun>…" as the models panel calls them
- * (models-panel.ts: list, open, create), composed from the switch rules
- * (core/switch.ts), the bridge's app-only calls (widget_list_models,
- * widget_create_model) and the switch report. core/widget.ts binds it to
- * the panel and the chrome; node --test drives it on the real lifecycle.
+ * (models-panel.ts: folder, list, open, create), composed from the switch rules
+ * (core/switch.ts), the bridge's app-only calls (widget_list_folder,
+ * widget_list_models, widget_create_model) and the switch report. core/widget.ts
+ * binds it to the panel and the chrome; node --test drives it on the real lifecycle.
  *
  * What the model hears of a switch or a create is decided here: one context
  * line with the path of the document the lifecycle shows after the load and
  * the folder the server named in its list or create answer. Never a model's
  * name from the list, never an argument of the open call (its `root`, its
- * title), never the file, never what the user typed into the picker's filter
- * (it goes to the server only, as the list's query); nothing when the switch
- * did not happen.
+ * title), never the file, never what the user typed into the tree's filter
+ * (it goes to the server only, as the list's query) and nothing of the folders
+ * the tree opened; nothing when the switch did not happen.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
-import type { WidgetListModelsWire } from "@designiq/contracts/live-host";
+import type { WidgetFolderWire, WidgetListModelsWire } from "@designiq/contracts/live-host";
 import type { App } from "@modelcontextprotocol/ext-apps";
 
-import { reportSwitch, widgetCreateModel, widgetListModels } from "../bridge.ts";
+import { reportSwitch, widgetCreateModel, widgetListFolder, widgetListModels } from "../bridge.ts";
 import type { DocRef, ModelInput } from "./lifecycle.ts";
 import { createThenOpen, type CreateVerdict, type SwitchHost, switchModel, type SwitchVerdict } from "./switch.ts";
 
 export interface ModelsActionsDeps {
   app: App;
-  /** the widget's registry notation: the only one it lists and creates */
+  /** the widget's registry notation: the one it creates */
   notation: string;
   /** the lifecycle as a switch drives it (the composition's load also closes the panel) */
   host: SwitchHost;
@@ -39,9 +39,12 @@ export interface ModelsActionsDeps {
 }
 
 export interface ModelsActions {
-  /** widget_list_models in the folder the widget reads from; `query`, the picker's
-   *  filter text, narrows it on the server (a blank one is none) */
-  list(query?: string): Promise<WidgetListModelsWire>;
+  /** widget_list_folder in the folder the widget reads from: `path`, a folder an
+   *  answer named, or the models folder without one */
+  folder(path?: string): Promise<WidgetFolderWire>;
+  /** widget_list_models of every notation in the folder the widget reads from;
+   *  `query`, the tree's filter text, narrows it on the server (a blank one is none) */
+  list(query: string): Promise<WidgetListModelsWire>;
   /** open a listed model; the reason when the model stays open, else undefined */
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
   /** create `path` and open it; the reason (the server's refusal among them) when not */
@@ -78,12 +81,8 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
   }
 
   return {
-    list: (query) =>
-      widgetListModels(d.app, {
-        ...where(),
-        notation: d.notation,
-        ...(query !== undefined && query.trim() !== "" ? { query } : {}),
-      }),
+    folder: (path) => widgetListFolder(d.app, { ...where(), ...(path !== undefined ? { folder: path } : {}) }),
+    list: (query) => widgetListModels(d.app, { ...where(), ...(query.trim() !== "" ? { query } : {}) }),
     open: (to) => after("opened", switchModel(d.host, { repo: to.repo, path: to.path }, discard()), () => to.root),
     create: (path) => {
       const { repo } = where();

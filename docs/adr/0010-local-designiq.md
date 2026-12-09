@@ -161,7 +161,9 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
 
 The seven `apps/web/dist` widgets (2026-12-03), with six [local-mode changes][d-widgets]. Board and
 Markdown get none in phase 1: the arch rules `widgets-carry-no-board` and `widgets-draw-no-mermaid`
-forbid both, and lifting them is a decision of its own.
+forbid both, and lifting them is a decision of its own. A local modeler's "Open…" lists the models
+of all nine notations as a folder tree, one folder per call of the app-only `widget_list_folder`
+(2026-12-09): a board or a Markdown document is a row there without a modeler.
 
 ### 8. Where the code lives
 

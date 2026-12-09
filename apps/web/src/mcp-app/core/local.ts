@@ -34,7 +34,7 @@ export interface WidgetPlan {
   todos: boolean;
   /** poll model_version while visible and reload a clean canvas that changed */
   probe: boolean;
-  /** the menu's Open… and New <noun>…, the picker and the name form (models-panel.ts) */
+  /** the menu's Open… and New <noun>…, the tree and the name form (models-panel.ts) */
   models: boolean;
   /** the empty card (LifecycleDeps.emptyCard) */
   empty: boolean;

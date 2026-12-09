@@ -1358,14 +1358,14 @@ implement them later.
   file of another user or one another program holds on Windows). A file that does not read
   never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
   With a `query`, only the models whose path or name holds every word of it, in any letter case:
-  the rule the picker filters by itself. The answer holds at most 500 models
+  the rule the tree filters the rows at hand by. The answer holds at most 500 models
   (`WIDGET_LIST_CAP`), the first by path, and fewer when its JSON would pass 100,000 bytes
   (`WIDGET_LIST_MAX_BYTES`, UTF-8): where code execution is on, Claude Desktop hands a widget a
   pointer to a file instead of a tool result above about 150,000 characters
   ([MCP Apps troubleshooting][doc-apps-troubleshooting], checked 2026-12-06), and a path is as
   long as the disk allows.
-  `more` counts the models that match and are left out, 0 when none are; the picker then asks
-  again with its filter text ([Widget changes](#widget-changes) 9). Each row costs a read of its
+  `more` counts the models that match and are left out, 0 when none are; the tree's filter then
+  asks again with its text ([Widget changes](#widget-changes) 9). Each row costs a read of its
   file for the name; a model left out is read only when its path alone does not decide the
   query. Neither the query nor a name reaches the log.
 - `widget_list_folder {widgetKey, repo, root?, folder?}` answers
@@ -1510,20 +1510,31 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
 9. **Other models in the modeler** (B2, 2026-12-06), local mode only (`widgetPlan` in
    `core/local.ts`); the Live Host's widgets keep their menu and cards. The menu starts with
    "Open…" and "New <noun>…" (no New in a viewer), and both open one panel
-   (`models-panel.ts`). "Open…" lists `widget_list_models` sorted by path with a filter on path
-   and name (a long path loses its folders first, never its file name, and shows whole on hover);
-   the open model is marked "Open now" and cannot be chosen; the arrow keys, Home, End
-   and Enter work from the filter field (a combobox over a listbox), and the panel says when there
-   is nothing to choose. When the answer left models out (`more`, past the server's 500), the
-   panel says "Showing `<shown>` of `<total>`. Type to filter." and the filter, once the typing
-   pauses (250 ms), asks `widget_list_models` again with its text as the `query`, so every model
-   stays reachable by typing; meanwhile it filters the rows it holds at once, says "Searching the
-   `<plural>` in this folder…" while none of them match, and shows only the newest request's
-   answer. A cleared filter shows the first answer again without a request, and a text typed
-   while the first answer loads counts once it arrives. Without `more` the picker filters its one
-   answer, as before. The filter text goes to the server only, never into
-   the context line below. "New <noun>…" asks for a name and shows the path it makes: the open
-   model's folder and extension; a refusal of `widget_create_model` shows the server's message
+   (`models-panel.ts`). "Open…" shows the models of every notation in the folder as a tree
+   (`core/tree.ts`, the WAI-ARIA tree view: one flat list of treeitems with level, set size and
+   place, `aria-activedescendant` on the tree; 2026-12-09): the models folder's `widget_list_folder`
+   answer first, then the folders down to the open model, which show open with it marked "Open now"
+   and active; any other folder is asked for when it first opens ("Loading…" under it meanwhile; a
+   failed one closes again and the callout says why). A folder row shows how many models it holds; a
+   model row its notation's Lucide icon (the SPA's `notation-icon.tsx`, held to it by a test) and
+   its name, else its file stem, with the file name where two models of a folder share a name, the
+   path on hover and the notation's noun for screen readers. A Markdown document and a board say "No
+   modeler here" and do nothing, by click or key, and neither does the open model; the keys pass
+   over them like any row, so none traps the focus. ↓/↑ in the filter field go into the tree; in it
+   ↓/↑, → (open a folder, then its first row), ← (close it, else go to its folder), Home, End, Enter
+   and Space (choose) and type-ahead work, and Escape closes the panel. A folder whose answer left
+   rows out (the server's 500) ends in "Showing `<shown>` of `<total>`. Type to filter." The filter
+   narrows the rows at hand at once with the server's word rule (every word in the path or the name)
+   and, once the typing pauses (250 ms), asks `widget_list_models` without a notation and with its
+   text as the `query`: the matches show under their folders, every folder open, with "Showing …
+   Type to filter." when the answer left matches out. It asks nothing when every folder is in and
+   none left rows out. Meanwhile it says "Searching the models in this folder…" while no row
+   matches, and it shows only the newest request's answer; a failed request is asked again when its
+   text is typed again, a cleared filter shows the folders again without a request (with the row
+   that was active there), and a text typed while the models folder loads counts once it arrives.
+   The filter text goes to the server only, never into the context line below, and neither does
+   anything of the folders the tree opened. "New <noun>…" asks for a name and shows the path it
+   makes: the open model's folder and extension; a refusal of `widget_create_model` shows the server's message
    and keeps the name. A name that is taken (the file exists, also when another create came
    first, or another model of the notation has the stem) is refused in the form's own words,
    such as "`<path>` exists already. Choose another name.", and so is a folder link on the way
