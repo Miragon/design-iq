@@ -4,7 +4,7 @@
  * panel mounts in local mode only, in any notation. Colours from the ui-kit
  * aliases; the active row wears the menu's selection look (.mi). */
 
-:is(.models-open, .models-form, .models-note)[hidden] {
+:is(.models-open, .models-form, .models-note, .models-hint)[hidden] {
   display: none;
 }
 
@@ -148,6 +148,17 @@
 .models-note {
   margin: 0;
   padding: 12px 14px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* what choosing the active row does, under the rows */
+.models-hint {
+  flex: none;
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1.45;

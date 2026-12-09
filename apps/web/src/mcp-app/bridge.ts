@@ -234,6 +234,14 @@ export const widgetListModels = (
   ref: Omit<WidgetListModelsArgs, "widgetKey">,
 ): Promise<WidgetListModelsWire> => call(app, "widget_list_models", { ...ref });
 
+/** designIQ local: ask the assistant, as the user, to open a model of another
+ *  notation in its own modeler (ui/message; the text is core/switch.ts
+ *  handOffText, a path and never a file's text). Sent whether or not the host
+ *  declares the message capability, as Implement on a todo is: a host that
+ *  cannot take it refuses (isError) or fails, and the widget says so */
+export const askAssistant = (app: App, text: string): Promise<{ isError?: boolean }> =>
+  app.sendMessage({ role: "user", content: [{ type: "text", text }] });
+
 /** designIQ local: one folder of the widget's models folder for the "Open…"
  *  tree, the models folder itself without `folder`: its folders with how many
  *  models each holds, then its models of every notation (paths, notations and

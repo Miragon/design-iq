@@ -296,6 +296,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         lastInput: () => life.lastInput(),
         gone: () => gone !== undefined,
         loadFailed: (err) => showLoadFailure(chrome, err),
+        toast: (t) => chrome.toast(t),
       }),
       // over a gone file's canvas the card takes the focus back
       returnFocus: () => (gone ? null : chrome.els.trigger),

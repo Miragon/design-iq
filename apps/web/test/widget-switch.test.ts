@@ -21,10 +21,20 @@ import {
   type LifecycleDeps,
   type LifecycleState,
   type ModelInput,
+  type ToastSpec,
 } from "../src/mcp-app/core/lifecycle.ts";
 import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
-import { createThenOpen, newModelPath, newModelPlace, switchModel, unsavedReason } from "../src/mcp-app/core/switch.ts";
+import {
+  createThenOpen,
+  handOffFailed,
+  handOffSent,
+  handOffText,
+  newModelPath,
+  newModelPlace,
+  switchModel,
+  unsavedReason,
+} from "../src/mcp-app/core/switch.ts";
 import { fakeApp, fakeChrome, fakeClaim, type FakeEngine, fakeEngine, fakeMounts, tick, TIMING } from "./fakes.ts";
 
 const ROOT = "models@1a2b3c4d";
@@ -438,7 +448,12 @@ test("the composition: a switch or a create that does not happen tells the model
 function composed(
   lc: ReturnType<typeof setup>["lc"],
   f: ReturnType<typeof setup>["f"],
-  o: { lastInput?: () => ModelInput | undefined; loadFailed?: (err: unknown) => void } = {},
+  o: {
+    lastInput?: () => ModelInput | undefined;
+    loadFailed?: (err: unknown) => void;
+    toasts?: ToastSpec[];
+    gone?: boolean;
+  } = {},
 ) {
   return modelsActions({
     app: f.app,
@@ -446,7 +461,90 @@ function composed(
     host: lc,
     linkTarget: () => (o.lastInput ? undefined : lc.linkTarget()),
     lastInput: o.lastInput ?? (() => lc.lastInput()),
-    gone: () => false,
+    gone: () => o.gone === true,
     loadFailed: o.loadFailed ?? ((err) => assert.fail(`no load fails here: ${String(err)}`)),
+    toast: (t) => void o.toasts?.push(t),
   });
 }
+
+// ── a model of another notation: the assistant opens it in its own modeler ──
+
+test("the hand-off's words: the repo-relative path in one line, no control character; the toasts name the file and the way on", () => {
+  assert.equal(handOffText("processes/order.bpmn"), "Open processes/order.bpmn in its designIQ modeler.");
+  assert.equal(handOffText("a\nb\u0007c\u2028d.dmn"), "Open a b c d.dmn in its designIQ modeler.");
+  assert.deepEqual(handOffSent("processes/sales/discount.dmn"), {
+    tone: "info",
+    title: "Asked the assistant to open discount.dmn",
+    detail: "It opens in its own designIQ modeler. Your chat client may ask you to approve the message first.",
+    key: "hand-off",
+  });
+  assert.deepEqual(handOffFailed("processes/sales/discount.dmn"), {
+    tone: "danger",
+    title: "Your client refused the message",
+    detail: "Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.",
+    key: "hand-off",
+  });
+  assert.deepEqual(handOffFailed("processes/sales/discount.dmn", "The host bridge is gone."), {
+    tone: "danger",
+    title: "Could not ask the assistant",
+    detail: "The host bridge is gone. Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.",
+    key: "hand-off",
+  });
+});
+
+test("the composition: a model of another notation saves the canvas first, then asks the assistant by ui/message with its path, and the model hears nothing else", async () => {
+  const { lc, f, engine, names } = setup();
+  const canary = `DIQ-${randomBytes(12).toString("hex")}`;
+  const toasts: ToastSpec[] = [];
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const actions = composed(lc, f, { toasts });
+  assert.equal(await actions.handOff({ path: "processes/order.bpmn", name: canary }), undefined, "it went ahead");
+  await tick(0);
+  assert.deepEqual(names(), [`get_model_content ${ONE}`, `save_model_content ${ONE}`], "saved first, nothing read");
+  assert.deepEqual(f.messages, [{ role: "user", text: "Open processes/order.bpmn in its designIQ modeler." }]);
+  assert.deepEqual(toasts, [handOffSent("processes/order.bpmn")]);
+  assert.deepEqual(
+    f.contexts,
+    [`User saved ${ONE} in the modeler widget.`],
+    "the save's own report and no switch line: the message is the model's word",
+  );
+  assert.ok(!JSON.stringify(f.messages).includes(canary), "never the model's name");
+  assert.ok(!JSON.stringify(f.messages).includes("canvas#1"), "never the file");
+  assert.deepEqual(lc.document(), { repo: ROOT, path: ONE }, "this modeler keeps its model");
+});
+
+test("the composition: a canvas that cannot be saved keeps the hand-off back with the reason; a host that refuses or fails shows the way on", async () => {
+  const held = setup({ save: () => new Error("The host bridge is gone.") });
+  await held.lc.load({ path: ONE });
+  held.engine.fire.dirty();
+  const reason = await composed(held.lc, held.f).handOff({ path: "processes/order.bpmn", name: null });
+  assert.match(reason ?? "", /could not be saved, so this model stays open/);
+  assert.deepEqual(held.f.messages, [], "nothing sent");
+
+  for (const [onMessage, toast] of [
+    ["refuse", handOffFailed("processes/order.bpmn")],
+    [new Error("The host bridge is gone."), handOffFailed("processes/order.bpmn", "The host bridge is gone.")],
+  ] as const) {
+    const { lc, f } = setup();
+    f.onMessage = onMessage;
+    const toasts: ToastSpec[] = [];
+    await lc.load({ path: ONE });
+    assert.equal(await composed(lc, f, { toasts }).handOff({ path: "processes/order.bpmn", name: null }), undefined);
+    await tick(0);
+    assert.equal(f.messages.length, 1);
+    assert.deepEqual(toasts, [toast]);
+  }
+
+  // a file that is gone: nothing to save, the canvas stays as its card said
+  const gone = setup();
+  await gone.lc.load({ path: ONE });
+  gone.engine.fire.dirty();
+  assert.equal(await composed(gone.lc, gone.f, { gone: true }).handOff({ path: "a.bpmn", name: null }), undefined);
+  assert.deepEqual(
+    gone.f.calls.map((c) => c.name),
+    ["get_model_content"],
+    "no save of a gone file",
+  );
+  assert.equal(gone.f.messages.length, 1);
+});
