@@ -203,6 +203,8 @@ test("numbers, ranges and their lists: an overlap is named with a value both acc
   assert.deepEqual(pair("number", huge, "-"), { x: 6e20 });
   assert.deepEqual(pair("integer", huge, "-"), { x: 6e20 });
   assert.deepEqual(pair("integer", "(9007199254740992..9007199254741000)", "-"), { x: 9007199254740996 });
+  // below -(2 ** 53) a number plus one is the same number again: the whole number between the ends is found anyway
+  assert.deepEqual(pair("integer", "(-9007199254740996..4.75)", "-"), { x: -5000000000000000 });
   assert.equal(pair("integer", "(1..2)", "(1.5..3)"), undefined);
   assert.deepEqual(pair("long", "(1..3)", "(1.5..3)"), { x: 2 });
 });

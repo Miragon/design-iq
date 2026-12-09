@@ -391,23 +391,23 @@ function stepsOf(a: Cell, b: Cell): number {
   return Math.max(1, Math.min(a.values.size, b.values.size));
 }
 
-/** a short decimal strictly between two finite numbers: `mid`, their midpoint, to as few digits as stay between */
-function shortBetween(lo: number, hi: number, mid: number): number {
+/** a short number strictly between two finite numbers: `from`, one between them, to as few digits as stay between */
+function shortBetween(lo: number, hi: number, from: number): number {
   for (let digits = 1; digits < 17; digits++) {
-    const x = Number(mid.toPrecision(digits));
+    const x = Number(from.toPrecision(digits));
     if (x > lo && x < hi) return x;
   }
-  return mid;
+  return from;
 }
 
 /**
  * A number in the range, a whole one where `integer`: an end it holds, else
- * a whole number near its start, else a short decimal between its ends. The
- * rounds of digits that shorten the decimal run only where they find one:
- * where the midpoint lies strictly between the ends and, in an integer
- * column, is whole (below 2 ** 53 the whole number near the start is the
- * first one there is). Any other range costs a few comparisons, the one step
- * the check counts for it.
+ * a whole number near its start, else a short one between its ends, worked
+ * out from their midpoint (in an integer column the whole number nearest it,
+ * which finds one where adding one to the start gives the start again, past
+ * 2 ** 53). The rounds of digits that shorten it run only once that number
+ * lies in the range, so they always find one: any other range costs a few
+ * comparisons, the one step the check counts for it.
  */
 function numberIn(r: Range, integer: boolean): number | undefined {
   const inside = (x: number): boolean => (x > r.lo || (r.loIn && x === r.lo)) && (x < r.hi || (r.hiIn && x === r.hi));
@@ -417,9 +417,10 @@ function numberIn(r: Range, integer: boolean): number | undefined {
   const near = Number.isFinite(r.lo) ? Math.floor(r.lo) + 1 : Number.isFinite(r.hi) ? Math.ceil(r.hi) - 1 : 0;
   if (fits(near)) return near;
   const mid = r.lo / 2 + r.hi / 2;
-  if (!(mid > r.lo && mid < r.hi) || (integer && !Number.isInteger(mid))) return undefined;
-  const short = shortBetween(r.lo, r.hi, mid);
-  return fits(short) ? short : mid;
+  const from = integer ? Math.round(mid) : mid;
+  if (!fits(from)) return undefined;
+  const short = shortBetween(r.lo, r.hi, from);
+  return fits(short) ? short : from;
 }
 
 /** one value a cell accepts, never a blank string; undefined when it accepts none such */
