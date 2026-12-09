@@ -878,7 +878,8 @@ the web app's Decision-checks order:
   **Save as test case** names the run and writes it into `<decision>.tests.yaml` via
   `save_decision_tests` with `record: true` and the file's `baseVersion`. The server
   evaluates and freezes what the decision produces, so a case records today's behaviour,
-  never an expectation nobody confirmed.
+  never an expectation nobody confirmed. The model hears one line: the case's name and the
+  tests file.
 - **Test cases**: the stored cases from `get_decision_tests`, run by
   `run_decision_tests` (failing first, with the expected and actual lines; a case
   without an expectation shows what it currently produces), plus the rules no case
@@ -894,7 +895,12 @@ the web app's Decision-checks order:
   server records today's result for that case (and for any other case without an
   expectation, which the confirm says); every other case stays as it was in the file.
   Someone else's save in between is reloaded and asks for one more click. The model
-  hears one line: the case and its new value. Hidden read-only, like Save as test case.
+  hears one line: the case, its new value and the tests file. Hidden read-only, like Save
+  as test case. Either line names the tests file by its path between backticks
+  (`` `processes/credit-limit-check.tests.yaml` ``), by the rule every quoted path of the
+  widgets follows (`quotablePath`), so a double quote in a name ends no quote; a path with
+  a control or invisible character or a backtick is not written: the line says "the
+  decision's tests file" instead.
 
 The suite runs from boot (discovery starts as soon as the path is known, so the toggle
 appears with its verdict, or never on a host without the decision tools) and again after

@@ -50,6 +50,7 @@ import type { PanelHandle, WidgetChrome } from "./chrome/contracts";
 import { h } from "./chrome/dom";
 import {
   canUpdateToToday,
+  capturedContext,
   capturedTitle,
   caseDraftReason,
   caseLines,
@@ -621,7 +622,7 @@ export function mountChecks(deps: {
       naming = undefined;
       chrome.toast({ tone: "success", title: capturedTitle(name, saved.path) });
       void app.updateModelContext({
-        content: [{ type: "text", text: `User saved a test case in ${saved.path}: "${name}".` }],
+        content: [{ type: "text", text: capturedContext(name, saved.path) }],
       });
       selected = next.length - 1; // the store still holds its values
       saving = false;

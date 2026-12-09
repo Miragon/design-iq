@@ -14,6 +14,7 @@ import { findingsTally } from "../src/lib/decision-view.ts";
 import {
   annotateRuleIds,
   canUpdateToToday,
+  capturedContext,
   capturedTitle,
   caseDraftReason,
   caseLines,
@@ -44,6 +45,7 @@ import {
 } from "../src/mcp-app/core/checks-view.ts";
 import type { ScenarioInput } from "../src/mcp-app/core/engine.ts";
 import { scenarioOutcome } from "../src/mcp-app/engines/dmn-outcome.ts";
+import { CRAFTED, QUOTABLE, quotedSpans, UNQUOTABLE } from "./quote-paths.ts";
 
 const RULES = ["Rule_blocked", "Rule_overdue", "Rule_key_account", "Rule_small", "Rule_review"];
 const coverage: SuiteOutcome["coverage"] = RULES.map((rule) => ({
@@ -418,7 +420,7 @@ test("after the update: the toast names the file, the model hears one short line
       "approve",
     ),
     'User set the test case "Key account above the ceiling goes to a human" in ' +
-      'processes/credit-limit-check.tests.yaml to today\'s result: "approve".',
+      '`processes/credit-limit-check.tests.yaml` to today\'s result: "approve".',
   );
   // one short line: a long name and a long value are cut, a line break is a space
   const long = "y".repeat(300);
@@ -427,6 +429,36 @@ test("after the update: the toast names the file, the model hears one short line
   assert.ok(line.length <= 330, `short: ${line.length} characters`);
   assert.match(
     line,
-    /^User set the test case "two lines y+…" in processes\/a\.tests\.yaml to today's result: \{"creditDecision":"y+…\.$/,
+    /^User set the test case "two lines y+…" in `processes\/a\.tests\.yaml` to today's result: \{"creditDecision":"y+…\.$/,
   );
+});
+
+test("the context lines quote the tests file in backticks by the one rule of a quoted path, or name none", () => {
+  assert.equal(
+    capturedContext("Key account at the ceiling", "processes/credit-limit-check.tests.yaml"),
+    'User saved a test case in `processes/credit-limit-check.tests.yaml`: "Key account at the ceiling".',
+  );
+  for (const [label, path] of QUOTABLE) {
+    const tests = path.replace(/\.[^./]+$/, ".tests.yaml");
+    assert.deepEqual(quotedSpans(capturedContext("A case", tests)), [tests], `${label}: saved`);
+    assert.deepEqual(quotedSpans(updatedContext("A case", tests, "approve")), [tests], `${label}: updated`);
+  }
+  // a double quote in a folder name ended no quote: the crafted one adds no instruction outside the backticks
+  const crafted = CRAFTED.replace(/\.owm$/, ".tests.yaml");
+  for (const line of [capturedContext("A case", crafted), updatedContext("A case", crafted, "approve")]) {
+    assert.ok(!line.split(`\`${crafted}\``).join("").includes("edit_text"), line);
+  }
+  // a cleaned path would name another file: a path the rule refuses is not written at all
+  for (const [label, path] of [...UNQUOTABLE.map(([l, p]) => [l, p] as const), ["a backtick", "a`b.tests.yaml"]]) {
+    assert.equal(
+      capturedContext("A case", path),
+      'User saved a test case in the decision\'s tests file: "A case".',
+      label,
+    );
+    assert.equal(
+      updatedContext("A case", path, "approve"),
+      'User set the test case "A case" in the decision\'s tests file to today\'s result: "approve".',
+      label,
+    );
+  }
 });
