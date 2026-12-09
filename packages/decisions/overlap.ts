@@ -34,16 +34,20 @@
  * one table. A pair of rules the check looks at is a step (under ANY, one
  * more per output), each pair of cells it compares one per value or range it
  * walks (two lists of numbers side by side, a list of strings looked up in
- * the other), working out an example as many again (a range costs that step
- * whatever it holds: the rounds of digits that make a decimal between its
- * ends short run only where they find one), and asking the engine about a
- * cell ENGINE_CALL_STEPS plus ENGINE_CHAR_STEPS per character of its text; a
- * cell and value the engine was asked about before cost nothing. The
- * engine is asked only once every variable has a value, so a pair one of
- * them rules out costs no engine call. Once a step would pass the bound the
- * check stops at the rule it compares, and the analysis says where. A rule
- * the analysis already named as a duplicate or as shadowed is not searched
- * again: what overlaps it overlaps the rule that subsumes it.
+ * the other), working out an example as many again (a range costs that
+ * step: its number is an end, a whole number near its start or the midpoint
+ * of its ends), and asking the engine about a cell ENGINE_CALL_STEPS plus
+ * ENGINE_CHAR_STEPS per character of its text; a cell and value the engine
+ * was asked about before cost nothing. The engine is asked only once every
+ * variable has a value, so a pair one of them rules out costs no engine
+ * call, and only then are the rounds of digits that make a midpoint short
+ * run (`0.15` for `(0.1..0.2)`, at most 16 per number): such an example ends
+ * in an overlap or in a rule the engine refuses it in, which the check
+ * compares no more, so they run at most twice per rule and variable, not
+ * once per pair. Once a step would pass the bound the check stops at the
+ * rule it compares, and the analysis says where. A rule the analysis
+ * already named as a duplicate or as shadowed is not searched again: what
+ * overlaps it overlaps the rule that subsumes it.
  */
 import type { DecisionView } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
@@ -400,47 +404,66 @@ function shortBetween(lo: number, hi: number, from: number): number {
   return from;
 }
 
+/** whether `x` is a number of the range, a whole one where `integer` */
+function fitsIn(r: Range, integer: boolean, x: number): boolean {
+  const inside = (x > r.lo || (r.loIn && x === r.lo)) && (x < r.hi || (r.hiIn && x === r.hi));
+  return Number.isFinite(x) && inside && (!integer || Number.isInteger(x));
+}
+
+/** a value picked for an example: as it is, or the midpoint of a range's ends, which shortIn makes short */
+type Pick =
+  | { readonly value: ExampleValue; readonly midpointOf?: undefined }
+  | { readonly value: number; readonly midpointOf: Range };
+
 /**
  * A number in the range, a whole one where `integer`: an end it holds, else
- * a whole number near its start, else a short one between its ends, worked
- * out from their midpoint (in an integer column the whole number nearest it,
- * which finds one where adding one to the start gives the start again, past
- * 2 ** 53). The rounds of digits that shorten it run only once that number
- * lies in the range, so they always find one: any other range costs a few
- * comparisons, the one step the check counts for it.
+ * a whole number near its start, else the midpoint of its ends (in an
+ * integer column the whole number nearest it, which finds one where adding
+ * one to the start gives the start again, past 2 ** 53). A few comparisons,
+ * the one step the check counts for a range: the midpoint is made short only
+ * once the example it is in has every value (shortIn).
  */
-function numberIn(r: Range, integer: boolean): number | undefined {
-  const inside = (x: number): boolean => (x > r.lo || (r.loIn && x === r.lo)) && (x < r.hi || (r.hiIn && x === r.hi));
-  const fits = (x: number): boolean => Number.isFinite(x) && inside(x) && (!integer || Number.isInteger(x));
-  if (r.loIn && fits(r.lo)) return r.lo;
-  if (r.hiIn && fits(r.hi)) return r.hi;
+function numberIn(r: Range, integer: boolean): Pick | undefined {
+  if (r.loIn && fitsIn(r, integer, r.lo)) return { value: r.lo };
+  if (r.hiIn && fitsIn(r, integer, r.hi)) return { value: r.hi };
   const near = Number.isFinite(r.lo) ? Math.floor(r.lo) + 1 : Number.isFinite(r.hi) ? Math.ceil(r.hi) - 1 : 0;
-  if (fits(near)) return near;
+  if (fitsIn(r, integer, near)) return { value: near };
   const mid = r.lo / 2 + r.hi / 2;
   const from = integer ? Math.round(mid) : mid;
-  if (!fits(from)) return undefined;
-  const short = shortBetween(r.lo, r.hi, from);
-  return fits(short) ? short : from;
+  return fitsIn(r, integer, from) ? { value: from, midpointOf: r } : undefined;
+}
+
+/**
+ * `mid`, the midpoint numberIn picked in the range, to as few digits as stay
+ * in it (`0.15` for `(0.1..0.2)`, not the midpoint's binary noise): at most
+ * 16 rounds of digits, and `mid` itself where none is shorter.
+ */
+function shortIn(r: Range, integer: boolean, mid: number): number {
+  const short = shortBetween(r.lo, r.hi, mid);
+  return fitsIn(r, integer, short) ? short : mid;
 }
 
 /** one value a cell accepts, never a blank string; undefined when it accepts none such */
-function valueIn(cell: Cell, integer: boolean): ExampleValue | undefined {
+function pickIn(cell: Cell, integer: boolean): Pick | undefined {
   if (cell.kind === "number") {
     for (const r of cell.ranges) {
-      const value = numberIn(r, integer);
-      if (value !== undefined) return value;
+      const pick = numberIn(r, integer);
+      if (pick !== undefined) return pick;
     }
     return undefined;
   }
-  if (cell.kind === "boolean") return [...cell.values][0];
+  if (cell.kind === "boolean") {
+    const [value] = cell.values;
+    return value === undefined ? undefined : { value };
+  }
   if (cell.kind !== "string") return undefined;
   if (!cell.negated) {
-    for (const v of cell.values) if (v.trim() !== "") return v;
+    for (const value of cell.values) if (value.trim() !== "") return { value };
     return undefined;
   }
   for (let n = 1; ; n++) {
     const value = n === 1 ? "other" : `other ${n}`;
-    if (!cell.values.has(value)) return value;
+    if (!cell.values.has(value)) return { value };
   }
 }
 
@@ -594,7 +617,7 @@ export function overlapsOf(
       if (!group || !cell || cell.kind === "any" || group.family === null || allowed[c] === null) return undefined;
       if (group.family !== "any" && cell.kind !== group.family) return undefined;
       // a cell no value of the variable's type passes (a blank string alone, no whole number) matches no input
-      if (valueIn(cell, group.integer) === undefined) return undefined;
+      if (pickIn(cell, group.integer) === undefined) return undefined;
       out.push(cell);
     }
     return { index, cells: out, then: of.then, refused: false };
@@ -613,10 +636,15 @@ export function overlapsOf(
    * variable's value one its columns' allowed values admit; undefined when
    * there is none, STOP when the bound stopped it. Asks the engine nothing:
    * a variable no value of which both rules accept rules a pair out before
-   * the engine is asked about any other.
+   * the engine is asked about any other. A midpoint is made short only once
+   * every variable has a value: such an example ends in an overlap or in a
+   * rule the engine refuses it in, which the check compares no more, so the
+   * rounds of digits run at most twice per rule and variable, not per pair.
    */
   const exampleOf = (a: Compared, b: Compared): Array<[string, ExampleValue]> | undefined | typeof STOP => {
     const example: Array<[string, ExampleValue]> = [];
+    // the midpoints picked, by their place in the example, and the range and column type each was picked for
+    const midpoints: Array<[number, number, Range, boolean]> = [];
     for (const group of groups.values()) {
       let cell: Cell | undefined = ANY;
       for (const c of group.columns) {
@@ -640,11 +668,19 @@ export function overlapsOf(
         cell = meet(cell, values);
         if (!cell) return undefined;
       }
-      const value =
-        lists.length > 0 ? listedIn(cell, lists) : spend(sizeOf(cell)) ? valueIn(cell, group.integer) : STOP;
-      if (value === STOP || value === undefined) return value;
-      example.push([group.variable, value]);
+      if (lists.length > 0) {
+        const value = listedIn(cell, lists);
+        if (value === STOP || value === undefined) return value;
+        example.push([group.variable, value]);
+        continue;
+      }
+      if (!spend(sizeOf(cell))) return STOP;
+      const pick = pickIn(cell, group.integer);
+      if (pick === undefined) return undefined;
+      if (pick.midpointOf) midpoints.push([example.length, pick.value, pick.midpointOf, group.integer]);
+      example.push([group.variable, pick.value]);
     }
+    for (const [at, mid, range, integer] of midpoints) example[at]![1] = shortIn(range, integer, mid);
     return example;
   };
 

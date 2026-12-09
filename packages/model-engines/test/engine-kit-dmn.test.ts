@@ -1694,6 +1694,17 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     outputValues: [],
   }));
   const manyOutputs: DerivedDecision = { ...unwritten, decisions: [{ ...unwritten.decisions[0]!, outputs }] };
+  // the rounds of digits that make an example's decimal short run once the example is complete, not for each pair:
+  // these rules meet in 100 ranges that hold no shorter decimal (16 rounds each) and share no whole number of the
+  // integer column, so no example is complete, and once each pair worked out the 100 short decimals it threw away
+  const shortless = [
+    ...Array.from({ length: 100 }, (_, c) => ({ expression: `x${c}`, typeRef: "number" })),
+    { expression: "y", typeRef: "integer" },
+  ];
+  const noExample = Array.from({ length: 950 }, (_, n) => ({
+    when: [...Array.from({ length: 100 }, () => "(0.5..0.5000000000000004)"), `${10 * (n + 1)}, (0.5..0.6)`],
+    then: ['"x"'],
+  }));
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1747,6 +1758,11 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       4_000,
     ],
     ["ANY, 1 input, 2,000 outputs, 3,000 rules without output entries", manyOutputs, 4_000],
+    [
+      "UNIQUE, 101 inputs, 950 rules that meet in 100 ranges without a short decimal but share no whole number",
+      tableView("UNIQUE", shortless, noExample),
+      4_000,
+    ],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

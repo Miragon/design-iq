@@ -523,6 +523,26 @@ test("under ANY a pair of rules costs one step more per output the table has, an
   );
 });
 
+test("the digits that make an example's decimal short are worked out once the example is complete: at most twice per rule and variable, not once per pair", (t) => {
+  // every pair meets in ten ranges that hold no decimal shorter than their midpoint (16 rounds of digits each, one
+  // toPrecision a round), and in an integer column where no two rules share a whole number: no example is complete
+  const k = 10;
+  const n = 200;
+  const columns = [
+    ...Array.from({ length: k }, (_, c) => ({ expression: `x${c}`, typeRef: "number" })),
+    { expression: "y", typeRef: "integer" },
+  ];
+  const rules = Array.from({ length: n }, (_, i) => ({
+    when: [...Array.from({ length: k }, () => "(0.5..0.5000000000000004)"), `${10 * (i + 1)}, (0.5..0.6)`],
+  }));
+  const rounds = t.mock.method(Number.prototype, "toPrecision");
+  const { findings } = analyzeDecision(table("UNIQUE", columns, rules));
+  const count = rounds.mock.callCount();
+  rounds.mock.restore();
+  assert.deepEqual(findings, [], "no pair has a whole number in common, and the check runs to the end");
+  assert.ok(count <= 2 * 16 * n * (k + 1), `${count} rounds of digits for ${n} rules of ${k + 1} variables`);
+});
+
 test("the bound counts what the check asks the engine: a table whose every rule overlaps the first stops long before its end", () => {
   // each overlap asks the engine about two cells of at most 4 characters, after five steps of its own
   const n = 2_500;
