@@ -1737,6 +1737,13 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     { when: ["-"], then: [`${" ".repeat(3_990_000)}"" + "x"`] },
     ...Array.from({ length: 29_800 }, (_, n) => ({ when: [`"s${n}"`], then: ['"y"'] })),
   ];
+  // a rule an earlier one subsumes is a duplicate where it is identical to it: each one once compared its entries with
+  // the earlier rule's, trimmed again, so an entry of 4 MB of spaces around its test took a minute under the 29,800
+  // rules of that test after it (about 7.4 MB of XML)
+  const spaced = [
+    { when: [`${" ".repeat(1_995_000)}"a"${" ".repeat(1_995_000)}`], then: ['"x"'] },
+    ...Array.from({ length: 29_800 }, () => ({ when: ['"a"'], then: ['"x"'] })),
+  ];
   // the shadow check's search for a rule no earlier rule subsumes takes every node of the earlier rules' entries that
   // its own entries match from its stack: rules over every mix of "-" and "v" in 13 columns that close with "q", then
   // 4,300 of "v" throughout that close with a value of their own, each search taking some 16,000 nodes, once took 6
@@ -1830,6 +1837,11 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     [
       "ANY, 1 input, a first rule whose output computes after 4 MB of spaces, then 29,800 rules",
       tableView("ANY", 1, padded),
+      4_000,
+    ],
+    [
+      "FIRST, 1 input, a first rule whose input entry tests within 4 MB of spaces, then 29,800 rules of that test",
+      tableView("FIRST", 1, spaced),
       4_000,
     ],
     [

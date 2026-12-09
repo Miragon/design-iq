@@ -178,16 +178,6 @@ function literalsOf(entry: string): string[] {
   return [...entry.matchAll(/"([^"]*)"/g)].map((m) => m[1] ?? "");
 }
 
-/** conservative subsumption: does `general` accept everything `specific` does?
- *  Only "any" and an identical test are compared — anything else is unknown. */
-function subsumes(general: string[], specific: string[]): boolean {
-  if (general.length !== specific.length) return false;
-  return general.every((entry, n) => {
-    const other = specific[n] ?? "";
-    return isAny(entry) || entry.trim() === other.trim();
-  });
-}
-
 /** hit policies where an earlier rule makes a subsumed later one unreachable */
 const FIRST_WINS = new Set(["FIRST", "UNIQUE", "ANY"]);
 
@@ -243,9 +233,13 @@ function resultsKeyOf(
 }
 
 /**
- * Which earlier rule subsumes a later one first (subsumes), found without
- * comparing it to each of them: the earlier rules' input entries form a trie
- * per arity, and a later rule's search follows, column by column, the entries
+ * Which earlier rule subsumes a later one first, found without comparing it
+ * to each of them. Subsumption is conservative: an earlier rule subsumes a
+ * later one of as many entries where each of its entries accepts anything or
+ * is the later one's test (both trimmed); any other pair is unknown. Two
+ * rules that subsume each other are duplicates: their identities
+ * (identityOf) are one. The earlier rules' input entries form a trie per
+ * arity, and a later rule's search follows, column by column, the entries
  * that accept anything and the one that tests what it tests. Each node keeps
  * the first rule below it, so the search goes depth first towards the
  * smallest index and leaves a subtree whose first rule comes after the best
@@ -259,7 +253,8 @@ function resultsKeyOf(
  * numbers, however long the texts a key holds (keys compared in full at each
  * node once took 15 seconds for two rules of 23,000 columns). A table near
  * the save gate's 8 MB holds some 20,000 rules, whose pairs took seconds to
- * compare (an editing engine analyses a decision before and after each edit).
+ * compare (an editing engine analyses a decision before and after each
+ * edit).
  *
  * Bounded all the same: a rule no earlier rule subsumes leaves no subtree
  * out, and its search takes every node its entries match from its stack
@@ -304,6 +299,11 @@ class EarlierRules {
       node.tests.set(key, child);
       node = child;
     }
+  }
+
+  /** the first rule added so far of the identity given (identityOf) */
+  identical(identity: string): number | undefined {
+    return this.#identical.get(identity);
   }
 
   /**
@@ -647,10 +647,16 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     // results certainly differ: a pair that may agree is no claim.
     const outputs = policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult, hiding)) : undefined;
     const identity = identityOf(rule.when);
+    const identical = earlierRules.identical(identity);
     const earlier = earlierRules.first(rule.when, identity, later, outputs);
     if (earlier !== undefined) {
       const before = view.rules[earlier]!;
-      const duplicate = subsumes(rule.when, before.when);
+      // a duplicate where this rule subsumes the earlier one too, that is where the two are identical: then the
+      // earlier one is the first identical rule, which subsumes this one as well (and counts under ANY whatever its
+      // results). This rule's identity alone is read: comparing the earlier rule's entries again cost as long as they
+      // are for each later rule (an entry of 4 MB of spaces around its test took a minute under the 29,800 rules of
+      // that test after it)
+      const duplicate = earlier === identical;
       const shadowed = !duplicate && FIRST_WINS.has(policy) && (policy !== "ANY" || certainlyDiffer(earlier, later));
       if (duplicate || shadowed) named.add(later);
       if (duplicate) {
