@@ -427,6 +427,9 @@ test("a create the system refuses after the gate (Windows checks a folder's ACL 
   const root = makeRepo();
   mkdirSync(join(root, "processes/acl"));
   const repo = openContentRepo(root);
+  // the store creates at the gate's path, which lies under the repository's real root (macOS: /private/var for
+  // /var, Windows: a long name for RUNNER~1), so the refusal is looked at there
+  const at = (path: string): string => join(repo.root, path);
   const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: ${root}`), { code });
   for (const code of ["EACCES", "EPERM"]) {
     for (const [path, folder] of [
@@ -434,20 +437,17 @@ test("a create the system refuses after the gate (Windows checks a folder's ACL 
       ["processes/acl/a/b/new.bpmn", "processes/acl"],
       ["processes/acl/new.tests.yaml", "processes/acl"],
     ] as const) {
-      const refused = createRefusal(repo, join(root, path), path, errno(code));
+      const refused = createRefusal(repo, at(path), path, errno(code));
       assert.equal(refused?.code, "path/no-access", `${code} ${path}: code`);
       assert.deepEqual(refused?.facts, { path, folder }, `${code} ${path}: facts`);
       assert.equal(refused?.message, noAccess(folder, path), `${code} ${path}: message`);
     }
   }
   // any other error stays the error it is
-  assert.equal(
-    createRefusal(repo, join(root, "processes/acl/new.bpmn"), "processes/acl/new.bpmn", errno("ENOSPC")),
-    undefined,
-  );
+  assert.equal(createRefusal(repo, at("processes/acl/new.bpmn"), "processes/acl/new.bpmn", errno("ENOSPC")), undefined);
   // on Windows Controlled folder access refuses a new file with the same errnos (lock.ts lockedOut): named too
   const windows = (path: string): string | undefined =>
-    createRefusal(repo, join(root, path), path, errno("EPERM"), "win32")?.message;
+    createRefusal(repo, at(path), path, errno("EPERM"), "win32")?.message;
   assert.equal(
     windows("processes/acl/new.bpmn"),
     "Refused: processes/acl on the way to processes/acl/new.bpmn is a folder designIQ may not open or write to; " +
