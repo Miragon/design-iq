@@ -226,7 +226,7 @@ test("ports, local: the read names the root first and the root id once known, an
   );
   ports.bridge.saved({ repo: ROOT, path: PATH });
   await tick(0);
-  assert.deepEqual(f.contexts, [`User saved ${PATH} in the modeler widget.`]);
+  assert.deepEqual(f.contexts, [`User saved \`${PATH}\` in the modeler widget.`]);
 });
 
 /** designIQ local's get_model_content near the size cap: `text` in parts of `size`, the part that starts at `from` */
@@ -466,7 +466,7 @@ test("local load: no live attempt, the pill names a file on disk, a save reports
   await tick(40);
   const save = f.calls.find((c) => c.name === "save_model_content");
   assert.equal(save?.args.repo, ROOT);
-  assert.deepEqual(f.contexts, [`User saved ${PATH} in the modeler widget.`]);
+  assert.deepEqual(f.contexts, [`User saved \`${PATH}\` in the modeler widget.`]);
   assert.equal(chrome.sync.at(-1)?.kind, "saved");
 });
 

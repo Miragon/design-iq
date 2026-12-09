@@ -1504,9 +1504,13 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    double quotes and let a crafted folder name add an instruction. A path that rule refuses is not
    written at all: the prompt says that the exact path cannot be quoted here and that
    `list_models` finds it, since a cleaned path would name no file.
-6. **Save reports.** A widget tells the model only "User saved `<path>` in the modeler widget."
+6. **Save reports.** A widget tells the model only ``User saved `<path>` in the modeler widget.``
    plus at most an outline diff, 1 KB in all (a bridge test enforces it), and, after the user
-   opened or created another model in it, which path and folder it shows now (item 9).
+   opened or created another model in it, which path and folder it shows now (item 9). A path in
+   a context line goes between backticks by the hand-off's rule (item 9), whole or not at all: a
+   path that rule refuses, or one the line has no room for, gives "User saved a model in the
+   modeler widget. Its exact path cannot be quoted here.", since a cleaned or a cut path would
+   name another file.
 7. **State cards name no designIQ app and no connector.** A load failure points to the assistant
    instead of "Open in designIQ", and the "No model received" card and its status line (no tool
    input within 8 s, or none with a path) ask the user to have the assistant open the model again
@@ -1601,9 +1605,13 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    modeler higher up in the chat can take a model from a newer one; a local modeler that was
    taken over therefore says "This model is open in another modeler" and sends the user to the
    modeler in this chat that opened it last, never to "the newest widget". The widget sends one
-   context line, "The user opened (or created)
-   `<path>` in the designIQ modeler, in the folder `<root>`.", within the save report's 1 KB,
-   never the file, its name or its title (`core/models-actions.ts` composes it, `switchReport`
+   context line (or "created" for "opened"),
+   ``The user opened `<path>` in the designIQ modeler, in the folder `<root>`.``,
+   within the save report's 1 KB, the path and the folder each between backticks by the one rule
+   of a quoted path or not at all: a path it refuses or has no room for reads "a model" and "Its
+   exact path cannot be quoted here." follows, and a folder it refuses or the line has no room
+   for after the path is left out. Never the file, its name or its title
+   (`core/models-actions.ts` composes it, `switchReport`
    in `bridge.ts` writes it; a canary test drives the composition on the real lifecycle). It reaches the model only where the host passes `ui/update-model-context` on, which
    Claude Desktop is reported not to do ([claude-ai-mcp#826][cam826]; not checked here yet), so
    the user docs ask the user to name the model when asking Claude about it.
@@ -2128,7 +2136,8 @@ Phase 1 ships these in CI:
   result over its budget (one large fixture per notation included); and on an edit report over
   4 KB. It fixes the [outline budget](#outline-budget).
 - **The bridge test**: what a widget tells the model on a save stays within 1 KB; on a switch or
-  a create it names the path and the folder only, with no canary of the file in a context line.
+  a create it names the path and the folder only, with no canary of the file in a context line;
+  each quote in a context line names the whole path or folder, a double quote in a name included.
 - **The two-process race** (two server processes, one of each kind, saving on one base version,
   400 rounds) and the **stale-lock test** (two processes break one stale lock).
 - **The two-conversation pin test**: two simulated conversations, a pin set in one, a write

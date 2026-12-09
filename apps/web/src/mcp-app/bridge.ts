@@ -59,6 +59,8 @@ import type { CaseOutcome, SuiteOutcome, TestCase, TestSuite } from "@designiq/d
 import { readInParts, unwrapToolResult } from "@designiq/mcp-kit";
 import { App } from "@modelcontextprotocol/ext-apps";
 
+import { quotablePath } from "./core/local.ts";
+
 export type BootConfig = WidgetBootWire;
 
 export interface ProcessRef {
@@ -258,70 +260,65 @@ export const widgetCreateModel = (
   ref: Omit<WidgetCreateModelArgs, "widgetKey">,
 ): Promise<WidgetCreateModelWire> => call(app, "widget_create_model", { ...ref });
 
-/** a control character would start a line of its own in the model's context */
-const oneLine = (text: string): string => text.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
-
 /** the most a designIQ local save report may hold, in UTF-8 bytes */
 export const SAVE_REPORT_MAX_BYTES = 1024;
 
+const encoder = new TextEncoder();
+const utf8Bytes = (text: string): number => encoder.encode(text).length;
+
+/** `path` between backticks, when a message may quote it as it is (quotablePath in core/local.ts, which refuses the
+ *  backtick, so nothing in it ends the quote) and it takes at most `room` bytes so; else undefined, never a cleaned
+ *  or a cut path, which would name another file */
+function quoted(path: string | undefined, room: number): string | undefined {
+  if (path === undefined || !quotablePath(path)) return undefined;
+  const quote = `\`${path}\``;
+  return utf8Bytes(quote) <= room ? quote : undefined;
+}
+
+/** what a report says when the path cannot go in it as it is */
+const UNQUOTED = " Its exact path cannot be quoted here.";
+
 /** what the model hears after a landed save (ui/update-model-context): the
  *  Live Host's names the repository too; designIQ local's is the one line
- *  "User saved <path> in the modeler widget.", never longer than
+ *  "User saved `<path>` in the modeler widget.", never longer than
  *  SAVE_REPORT_MAX_BYTES and never more than that line (ADR 0010: no file
- *  text, the model reads the change through get_outline) */
+ *  text, the model reads the change through get_outline). A path the line
+ *  may not quote as it is, or has no room for, is not written at all */
 export function savedReport(doc: { repo: string; path: string }, local: boolean): string {
   if (!local) return `User saved ${doc.repo}/${doc.path} in the modeler widget.`;
   const head = "User saved ";
   const tail = " in the modeler widget.";
-  const path = oneLine(doc.path);
-  return `${head}${clipUtf8(path, SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail))}${tail}`;
+  const path = quoted(doc.path, SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail));
+  return path !== undefined ? `${head}${path}${tail}` : `${head}a model${tail}${UNQUOTED}`;
 }
 
 /** tell the model a save landed — it re-reads instead of trusting stale text */
 export const reportSaved = (app: App, doc: { repo: string; path: string }, local: boolean): void =>
   void app.updateModelContext({ content: [{ type: "text", text: savedReport(doc, local) }] });
 
-/** the most of the folder a switch report repeats, in UTF-8 bytes: the path gets the rest */
-const SWITCH_ROOT_MAX_BYTES = 300;
-
 /**
  * What the model hears after the user opened another model or created one
  * in designIQ local's modeler (ui/update-model-context, as the save report):
- * one line, "The user opened <path> in the designIQ modeler, in the folder
- * <root>.", never longer than SAVE_REPORT_MAX_BYTES. The path and the folder
- * only: no root id, no model name and no word of the file, so the model
- * reads the model through its own tools (get_outline).
+ * one line, "The user opened `<path>` in the designIQ modeler, in the folder
+ * `<root>`.", never longer than SAVE_REPORT_MAX_BYTES. The path and the
+ * folder only, each between backticks by the one rule of a quoted path, or
+ * not at all: no root id, no model name and no word of the file, so the model
+ * reads the model through its own tools (get_outline). The path comes first;
+ * a folder the rest of the line has no room for is left out.
  */
 export function switchReport(kind: "opened" | "created", doc: { path: string; root?: string }): string {
   const head = `The user ${kind} `;
   const verb = " in the designIQ modeler";
-  const root = doc.root ? clipUtf8(oneLine(doc.root), SWITCH_ROOT_MAX_BYTES) : undefined;
-  const tail = root !== undefined ? `${verb}, in the folder ${root}.` : `${verb}.`;
-  return `${head}${clipUtf8(oneLine(doc.path), SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail))}${tail}`;
+  const path = quoted(doc.path, SAVE_REPORT_MAX_BYTES - utf8Bytes(`${head}${verb}.`));
+  const line = `${head}${path ?? "a model"}${verb}`;
+  const end = path !== undefined ? "." : `.${UNQUOTED}`;
+  const root = quoted(doc.root, SAVE_REPORT_MAX_BYTES - utf8Bytes(`${line}, in the folder ${end}`));
+  return root !== undefined ? `${line}, in the folder ${root}${end}` : `${line}${end}`;
 }
 
 /** tell the model which model the widget shows now (designIQ local's Open… and New …) */
 export const reportSwitch = (app: App, kind: "opened" | "created", doc: { path: string; root?: string }): void =>
   void app.updateModelContext({ content: [{ type: "text", text: switchReport(kind, doc) }] });
-
-const encoder = new TextEncoder();
-const utf8Bytes = (text: string): number => encoder.encode(text).length;
-
-/** `text` cut to at most `max` UTF-8 bytes on a code point boundary, an
- *  ellipsis marking the cut */
-function clipUtf8(text: string, max: number): string {
-  if (utf8Bytes(text) <= max) return text;
-  const ellipsis = "…";
-  let budget = max - utf8Bytes(ellipsis);
-  let out = "";
-  for (const ch of text) {
-    const size = utf8Bytes(ch);
-    if (size > budget) break;
-    out += ch;
-    budget -= size;
-  }
-  return out + ellipsis;
-}
 
 // ── DMN decision checks (the decision widget's Checks card) ─────────────────
 // The wire shapes below are the LIB's own types (@designiq/decisions, isomorphic —

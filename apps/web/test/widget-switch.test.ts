@@ -92,7 +92,7 @@ test("a switch saves the unsaved edit first, then loads the other model: the cla
   await lc.save();
   await tick(0);
   assert.equal(f.calls.at(-1)?.args.path, TWO);
-  assert.equal(f.contexts.at(-1), `User saved ${TWO} in the modeler widget.`);
+  assert.equal(f.contexts.at(-1), `User saved \`${TWO}\` in the modeler widget.`);
 });
 
 test("a clean canvas switches without a save", async () => {
@@ -363,9 +363,9 @@ test("the hard rule: what the model hears of a switch and a create is a path and
   await lc.save();
   await tick(0);
   assert.deepEqual(f.contexts, [
-    `The user opened ${TWO} in the designIQ modeler, in the folder /work/maps.`,
-    "The user created maps/three.owm in the designIQ modeler, in the folder /work/maps.",
-    "User saved maps/three.owm in the modeler widget.",
+    `The user opened \`${TWO}\` in the designIQ modeler, in the folder \`/work/maps\`.`,
+    "The user created `maps/three.owm` in the designIQ modeler, in the folder `/work/maps`.",
+    "User saved `maps/three.owm` in the modeler widget.",
   ]);
   assert.ok(!f.contexts.some((line) => line.includes(canary)));
   // the calls name the root id the widget read from, never the open call's root
@@ -548,7 +548,7 @@ test("the composition: a model of another notation saves the canvas first, then 
   assert.deepEqual(toasts, [handOffSent("processes/order.bpmn")]);
   assert.deepEqual(
     f.contexts,
-    [`User saved ${ONE} in the modeler widget.`],
+    [`User saved \`${ONE}\` in the modeler widget.`],
     "the save's own report and no switch line: the message is the model's word",
   );
   assert.ok(!JSON.stringify(f.messages).includes(canary), "never the model's name");
