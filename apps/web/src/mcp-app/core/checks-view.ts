@@ -432,9 +432,9 @@ export const capturedTitle = (name: string, path: string): string => `Saved “$
 const testsFile = (path: string): string => (quotablePath(path) ? `\`${path}\`` : "the decision's tests file");
 
 /** what the model hears after Save as test case (ui/update-model-context): the file and the case's name as
- *  caseName quotes it, or the file alone */
+ *  quotedItem quotes it, or the file alone */
 export function capturedContext(name: string, path: string): string {
-  const quoted = caseName(name);
+  const quoted = quotedItem(name);
   return `User saved a test case in ${testsFile(path)}${quoted ? `: ${quoted}` : ""}.`;
 }
 
@@ -518,28 +518,30 @@ function item(text: string): string {
 }
 
 /**
- * A case's name as a context line quotes it: between backticks, cut by item,
- * when the one rule of a quoted path (quotablePath) holds for the name and
- * for its cut, else undefined and the line leaves the name out. The name
- * comes from the tests file or the name field; between double quotes it could
- * close its quote and name another tests file before the real one.
+ * A case's name, or a value as show() writes it, as a context line quotes
+ * it: between backticks, cut by item, when the one rule of a quoted path
+ * (quotablePath) holds for the text and for its cut, else undefined and the
+ * line leaves it out. The name comes from the tests file or the name field,
+ * the value from the decision in the model file; between double quotes or
+ * bare either could close a quote and name another tests file.
  */
-function caseName(name: string): string | undefined {
-  if (!quotablePath(name)) return undefined;
-  const cut = item(name);
+function quotedItem(text: string): string | undefined {
+  if (!quotablePath(text)) return undefined;
+  const cut = item(text);
   return quotablePath(cut) ? `\`${cut}\`` : undefined;
 }
 
 /**
  * What the model hears after the update (ui/update-model-context): one short
- * line with the case's name as caseName quotes it (else "a test case") and
- * its new value, cut, and the tests file as testsFile names it, never the
- * file's YAML. run_decision_tests shows the model both anyway.
+ * line with the case's name (else "a test case") and its new value (else
+ * none), each as quotedItem quotes it, and the tests file as testsFile names
+ * it, never the file's YAML. run_decision_tests shows the model both anyway.
  */
 export function updatedContext(name: string, path: string, value: unknown): string {
-  const quoted = caseName(name);
+  const quoted = quotedItem(name);
   const which = quoted ? `the test case ${quoted}` : "a test case";
-  return `User set ${which} in ${testsFile(path)} to today's result: ${item(show(value ?? null))}.`;
+  const today = quotedItem(show(value ?? null));
+  return `User set ${which} in ${testsFile(path)} to today's result${today ? `: ${today}` : ""}.`;
 }
 
 /**

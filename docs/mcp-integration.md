@@ -915,8 +915,9 @@ the web app's Decision-checks order:
   widgets follows (`quotablePath`), so a double quote in a name ends no quote; a path with
   a control or invisible character or a backtick is not written: the line says "the
   decision's tests file" instead. The case's name, which the tests file or the name field
-  holds, goes between backticks by the same rule (cut at 120 characters), or is left out
-  ("a test case"), so a name cannot close a quote and name another tests file.
+  holds, and the update's new value, which the decision in the model file produces, go
+  between backticks by the same rule (cut at 120 characters), or are left out (a name reads
+  "a test case"), so neither can close a quote and name another tests file.
 
 The suite runs from boot (discovery starts as soon as the path is known, so the toggle
 appears with its verdict, or never on a host without the decision tools) and again after
