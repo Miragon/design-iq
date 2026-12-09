@@ -1722,6 +1722,14 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     when: [...Array.from({ length: 100 }, () => "(0.5..0.5000000000000004)"), `${10 * (n + 1)}, (0.5..0.6)`],
     then: ['"x"'],
   }));
+  // under ANY the shadow check compares two rules' results at each node of a rule's path through the earlier rules'
+  // entries, one node per input column: it once compared their keys, which hold the text a result computes (escaped
+  // twice), in full at every node, so two such rules of 23,000 columns (about 8 MB of XML) took 15 seconds
+  const quotes = `"" + "${'\\"'.repeat(990_000)}"`;
+  const computing = Array.from({ length: 2 }, () => ({
+    when: Array.from({ length: 23_000 }, () => "-"),
+    then: [quotes],
+  }));
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1784,6 +1792,11 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     [
       "UNIQUE, 101 inputs, 950 rules that meet in 100 ranges without a short decimal but share no whole number",
       tableView("UNIQUE", shortless, noExample),
+      4_000,
+    ],
+    [
+      "ANY, 23,000 inputs, 2 rules whose one output computes a text of 2 MB of escaped quotes",
+      tableView("ANY", 23_000, computing),
       4_000,
     ],
   ] as const) {

@@ -196,9 +196,9 @@ interface EntryNode {
   readonly tests: Map<string, EntryNode>;
   /** the entries that accept anything ("-" or "") */
   any?: EntryNode;
-  /** the first rule below this node (rules are added in their order), and its results (resultsKeyOf) */
+  /** the first rule below this node (rules are added in their order), and its results (their id, resultsKeyOf) */
   readonly first: number;
-  readonly firstOutputs: string;
+  readonly firstOutputs: number;
   /** the first rule below this node whose results differ from the first's */
   other?: number;
 }
@@ -217,12 +217,14 @@ const identityOf = (when: readonly string[]): string => JSON.stringify(when.map(
  * outputs and 60,000 rules without output entries take a minute or run out
  * of heap). Two rules with the same key agree, and with literals that differ
  * certainly differ; a result computed by another text counts as another one.
+ * A text stands in the key in a list of its own, so it is escaped once, as
+ * the key is written: a key that held it escaped twice was twice as long.
  */
 function resultsKeyOf(rule: DecisionView["rules"][number], cells: RuleCells, isResult: readonly boolean[]): string {
-  const written: [number, string][] = [];
+  const written: [number, string | [string]][] = [];
   rule.then.forEach((entry, c) => {
     if (!isResult[c]) return;
-    const value = entry.trim() === "" ? "null" : (cells.then[c] ?? JSON.stringify([entry.trim()]));
+    const value = entry.trim() === "" ? "null" : (cells.then[c] ?? [entry.trim()]);
     if (value !== "null") written.push([c, value]);
   });
   return JSON.stringify(written);
@@ -238,18 +240,21 @@ function resultsKeyOf(rule: DecisionView["rules"][number], cells: RuleCells, isR
  * found so far. Under ANY an earlier rule counts only when it is identical
  * or has other results (resultsKeyOf): the identical ones are a lookup of
  * their own, and each node also keeps the first rule below it whose results
- * differ from its first rule's, which bounds the search the same way. A
- * table near the save gate's 8 MB holds some 20,000 rules, whose pairs took
- * seconds to compare (an editing engine analyses a decision before and after
- * each edit).
+ * differ from its first rule's, which bounds the search the same way. The
+ * results are compared by the number the table gives each distinct key, so
+ * a node of a rule's path compares two numbers, however long the texts a key
+ * holds (keys compared in full at each node once took 15 seconds for two
+ * rules of 23,000 columns). A table near the save gate's 8 MB holds some
+ * 20,000 rules, whose pairs took seconds to compare (an editing engine
+ * analyses a decision before and after each edit).
  */
 class EarlierRules {
   readonly #byArity = new Map<number, EntryNode>();
   /** the first rule of each identity: the identical earlier rule ANY asks for */
   readonly #identical = new Map<string, number>();
 
-  /** adds the rule at `index`, after every rule before it, with its results (resultsKeyOf) */
-  add(when: readonly string[], outputs: string, index: number): void {
+  /** adds the rule at `index`, after every rule before it, with its results (the id of its resultsKeyOf) */
+  add(when: readonly string[], outputs: number, index: number): void {
     const identity = identityOf(when);
     if (!this.#identical.has(identity)) this.#identical.set(identity, index);
     const nodeAt = (node: EntryNode | undefined): EntryNode => {
@@ -273,10 +278,10 @@ class EarlierRules {
 
   /**
    * The smallest index of a rule added so far that subsumes `when`; with
-   * `outputs`, its results (ANY), of one that is identical to it or has
-   * other results.
+   * `outputs`, the id of its results (ANY), of one that is identical to it or
+   * has other results.
    */
-  first(when: readonly string[], outputs?: string): number | undefined {
+  first(when: readonly string[], outputs?: number): number | undefined {
     const root = this.#byArity.get(when.length);
     if (!root) return undefined;
     const bound = (node: EntryNode): number =>
@@ -525,6 +530,13 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
   const earlierRules = new EarlierRules();
   const isResult: boolean[] = [];
   if (policy === "ANY") for (const c of resultColumnsOf(view)) isResult[c] = true;
+  // each distinct results key once, as a number: the search compares those at every node of a rule's path
+  const resultIds = new Map<string, number>();
+  const resultIdOf = (key: string): number => {
+    let id = resultIds.get(key);
+    if (id === undefined) resultIds.set(key, (id = resultIds.size));
+    return id;
+  };
   for (let later = 0; later < view.rules.length; later++) {
     const rule = view.rules[later];
     if (!rule) continue;
@@ -532,7 +544,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     // ANY is the one policy that EXISTS to allow overlapping rules: it is violated only when the overlapping
     // rules disagree on the result, as the engine compares results. An agreeing overlap is well-formed DMN, so
     // the search skips it for a real one.
-    const outputs = policy === "ANY" ? resultsKeyOf(rule, cells[later]!, isResult) : undefined;
+    const outputs = policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult)) : undefined;
     const earlier = earlierRules.first(rule.when, outputs);
     const before = earlier === undefined ? undefined : view.rules[earlier];
     if (before) {
@@ -556,7 +568,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
         });
       }
     }
-    earlierRules.add(rule.when, outputs ?? "", later);
+    earlierRules.add(rule.when, outputs ?? 0, later);
   }
 
   if (!overlapChecked) return;
