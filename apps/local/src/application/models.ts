@@ -11,6 +11,9 @@
  *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names,
  *                 one notation or every one, at most WIDGET_LIST_CAP, a query; no
  *                 text, the modeler's "Open…");
+ *   listWidgetFolder widget_list_folder → WidgetFolderWire (one folder: its folders with
+ *                 their counts, its models' paths, notations and names; no text, the
+ *                 "Open…" tree);
  *                 widget_create_model is createModel
  * Model-visible (outlines, counts, ids, names and sanitized diagnostics only):
  *   saveModelText the text lane's save (edit_text): the write path with lint
@@ -29,6 +32,8 @@ import type {
   LocalContentWire,
   ModelVersionWire,
   PutContentResultWire,
+  WidgetFolderEntryWire,
+  WidgetFolderWire,
   WidgetListModelsWire,
   WidgetModelWire,
 } from "@designiq/contracts/live-host";
@@ -41,6 +46,7 @@ import { checkModel, type Finding } from "@miragon/design-iq-validator";
 
 import { partEnd } from "../domain/content-parts.ts";
 import {
+  folderContents,
   inListFolder,
   LIST_MODELS_CAP,
   LIST_MODELS_MAX_CHARS,
@@ -353,6 +359,16 @@ async function summarize(
   };
 }
 
+/** a listed model's own name for the modeler's lists; null when it has none or its file does not read */
+async function widgetName(ctx: RepoContext, m: ListedModel): Promise<string | null> {
+  try {
+    return describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
+  } catch {
+    // a file the gate refuses or the disk does not let us read is listed without a name, as list_models lists it
+    return null;
+  }
+}
+
 /**
  * widget_list_models: the models of one notation in the models folder, or of
  * every notation when `notation` is undefined (the filter of the modeler's
@@ -371,14 +387,7 @@ export async function listWidgetModels(
 ): Promise<WidgetListModelsWire> {
   const listing = await ctx.store.list(ctx.repo);
   const words = queryWords(opts.query);
-  const nameOf = async (m: ListedModel): Promise<string | null> => {
-    try {
-      return describe(m.path, m.notation, (await ctx.store.read(ctx.repo, m.path)).content).name;
-    } catch {
-      // a file the gate refuses or the disk does not let us read is listed without a name, as list_models lists it
-      return null;
-    }
-  };
+  const nameOf = (m: ListedModel): Promise<string | null> => widgetName(ctx, m);
   const models: WidgetModelWire[] = [];
   let more = 0;
   let full = false;
@@ -407,6 +416,66 @@ export async function listWidgetModels(
     used += size;
   }
   return { repo: ctx.id, root: ctx.repo.root, models, more };
+}
+
+/**
+ * widget_list_folder: one folder of the models folder for the modeler's "Open…"
+ * tree, the models folder itself when `folder` is undefined, else `folder` gated
+ * as list_models' folder argument (listFolder: inside the models folder, never a
+ * hidden or node_modules one). From the scan list_models reads, so the same
+ * duplicates rule and no hidden folder: the folders directly in it that hold
+ * models, each with the models below it, then its own models, each with its own
+ * name; never a text and never findings. At most WIDGET_LIST_CAP rows, folders
+ * first, and WIDGET_LIST_MAX_BYTES of JSON; `moreFolders` and `more` count what is
+ * left out. Only a listed model is read, for its name.
+ */
+export async function listWidgetFolder(ctx: RepoContext, folder: string | undefined): Promise<WidgetFolderWire> {
+  const scope = folder !== undefined ? listFolder(folder, ctx.repo.models) : ctx.repo.models;
+  const listing = await ctx.store.list(ctx.repo);
+  const contents = folderContents(listing.models, scope);
+  const folders: WidgetFolderEntryWire[] = [];
+  const models: WidgetModelWire[] = [];
+  let moreFolders = 0;
+  let more = 0;
+  let full = false;
+  // the answer without rows, with room for the digits of both counts
+  let used = utf8Bytes(
+    JSON.stringify({
+      repo: ctx.id,
+      root: ctx.repo.root,
+      folder: scope,
+      folders: [],
+      models: [],
+      moreFolders: Number.MAX_SAFE_INTEGER,
+      more: Number.MAX_SAFE_INTEGER,
+    }),
+  );
+  /** whether a row of this JSON still fits; a comma between rows */
+  const fits = (row: unknown): boolean => {
+    const size = utf8Bytes(JSON.stringify(row)) + 1;
+    if (full || folders.length + models.length >= WIDGET_LIST_CAP || used + size > WIDGET_LIST_MAX_BYTES) {
+      full = true;
+      return false;
+    }
+    used += size;
+    return true;
+  };
+  for (const entry of contents.folders) {
+    if (fits(entry)) folders.push(entry);
+    else moreFolders++;
+  }
+  for (const m of contents.models) {
+    // past the row cap a model is counted unread
+    if (folders.length + models.length >= WIDGET_LIST_CAP) full = true;
+    if (full) {
+      more++;
+      continue;
+    }
+    const row: WidgetModelWire = { path: m.path, notation: m.notation, name: await widgetName(ctx, m) };
+    if (fits(row)) models.push(row);
+    else more++;
+  }
+  return { repo: ctx.id, root: ctx.repo.root, folder: scope, folders, models, moreFolders, more };
 }
 
 export interface CreateModelResult {

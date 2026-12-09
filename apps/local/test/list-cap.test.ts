@@ -6,7 +6,9 @@
  * folder, gated lexically like a path), its structuredContent stating the same.
  * widget_list_models (app-only, the modeler's "Open…") answers at most
  * WIDGET_LIST_CAP rows and WIDGET_LIST_MAX_BYTES of JSON, says how many `more`, and
- * takes a query, the picker's own filter rule, so every model stays reachable.
+ * takes a query, the picker's own filter rule, so every model stays reachable;
+ * widget_list_folder (app-only, the "Open…" tree) answers one folder within the
+ * same caps, its folders first, and counts what it left out of each.
  * Part of test:portable: it holds on Windows.
  *
  * A failing assertion names the case, never a file's text.
@@ -16,7 +18,7 @@ import { realpathSync } from "node:fs";
 import { after, before, test } from "node:test";
 
 import type { RepoContext } from "../src/application/context.ts";
-import { listModels, listWidgetModels } from "../src/application/models.ts";
+import { listModels, listWidgetFolder, listWidgetModels } from "../src/application/models.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import {
   LIST_MODELS_CAP,
@@ -789,4 +791,53 @@ test("widget_list_models over stdio: the cap, more, the query; never a file's te
   } finally {
     await desk.close();
   }
+});
+
+// ── widget_list_folder ──────────────────────────────────────────────────────
+
+test("widget_list_folder's use-case: at most 500 rows, the folders first, more and moreFolders count the rest; only the rows are read", async () => {
+  const files: Record<string, string> = {};
+  // 30 folders of two maps each (a stem of its own each: the duplicates rule), and 520 maps directly in the models folder
+  for (let f = 0; f < 30; f++) {
+    files[`processes/f-${pad(f)}/one-${pad(f)}.owm`] = map(`One ${pad(f)}`);
+    files[`processes/f-${pad(f)}/deep/two-${pad(f)}.owm`] = map(`Two ${pad(f)}`);
+  }
+  for (let i = 0; i < 520; i++) files[`processes/m-${pad(i)}.owm`] = map(`Map ${pad(i)}`);
+  const { ctx, reads } = counted(contextFor(makeRepo(files)));
+  const listed = await listWidgetFolder(ctx, undefined);
+  assert.deepEqual(Object.keys(listed).sort(), ["folder", "folders", "models", "more", "moreFolders", "repo", "root"]);
+  assert.equal(listed.folders.length, 30, "every folder");
+  assert.deepEqual(listed.folders[0], { path: "processes/f-000", models: 2 }, "a folder counts the models below it");
+  assert.equal(listed.models.length, WIDGET_LIST_CAP - 30, "the rows left beside the folders");
+  assert.deepEqual([listed.moreFolders, listed.more], [0, 520 - (WIDGET_LIST_CAP - 30)]);
+  assert.deepEqual(
+    listed.models.map((m) => m.path),
+    Array.from({ length: WIDGET_LIST_CAP - 30 }, (_, i) => `processes/m-${pad(i)}.owm`),
+    "the first by path",
+  );
+  assert.deepEqual(
+    reads,
+    listed.models.map((m) => m.path),
+    "only the listed models are read, never a folder's",
+  );
+  // a folder of more folders than one answer holds: they come first, and the rest are counted
+  const wide: Record<string, string> = {};
+  for (let f = 0; f < 510; f++) wide[`processes/w-${pad(f)}/one-${pad(f)}.owm`] = map(`One ${pad(f)}`);
+  wide["processes/top.owm"] = map("Top");
+  const crowded = await listWidgetFolder(contextFor(makeRepo(wide)), undefined);
+  assert.deepEqual(
+    [crowded.folders.length, crowded.moreFolders, crowded.models.length, crowded.more],
+    [WIDGET_LIST_CAP, 10, 0, 1],
+  );
+});
+
+test("widget_list_folder's use-case: rows stop before 100,000 bytes of JSON, counted in UTF-8", async () => {
+  const folder = `processes/${"ein-langer-ordnername-".repeat(5)}ende`;
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 400; i++) files[`${folder}/karte-${pad(i)}.owm`] = map(`${pad(i)} ${"Ä".repeat(114)}`);
+  const listed = await listWidgetFolder(contextFor(makeRepo(files)), folder);
+  const bytes = new TextEncoder().encode(JSON.stringify(listed)).length;
+  assert.ok(bytes <= WIDGET_LIST_MAX_BYTES, `the answer: ${bytes} bytes`);
+  assert.ok(listed.models.length < 400 && listed.models.length > 100, `fewer rows (${listed.models.length})`);
+  assert.equal(listed.more, 400 - listed.models.length, "more counts the rest");
 });

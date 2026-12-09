@@ -5,10 +5,10 @@
  * stdio through validate, get_outline, open_*, edit_text, edit_model, layout_model, the
  * DMN tools and the save gate (edit_text's save, and the modeler's save_model_content
  * in the mcpb kind), the modeler's "Open…" and "New …" (widget_list_models,
- * widget_create_model), plus fixtures that read but carry canaries in extension
- * elements, unused attributes and DI, and a decision's test file with canaries past the cut of a
- * case name and a given key (edit_model's behaviour lines name its cases). Parsers quote their
- * input, so every refusal and every finding must arrive as rule id and line only.
+ * widget_list_folder, widget_create_model), plus fixtures that read but carry canaries in
+ * extension elements, unused attributes and DI, and a decision's test file with canaries past the
+ * cut of a case name and a given key (edit_model's behaviour lines name its cases). Parsers quote
+ * their input, so every refusal and every finding must arrive as rule id and line only.
  *
  * At the end: no model-visible result carries a canary or file syntax, and no stderr
  * line of either server carries a canary or a stack. A canary counts in part too (leaks,
@@ -932,7 +932,7 @@ test("import_model: a file's comments, DI, cut-off text and parse errors stay ou
 
 test("the modeler's Open… and New… over broken files: hidden from the model, paths and names only, no text without the key", async () => {
   const tools = new Map((await desk.client.listTools()).tools.map((t) => [t.name, t]));
-  for (const name of ["widget_list_models", "widget_create_model"]) {
+  for (const name of ["widget_list_models", "widget_list_folder", "widget_create_model"]) {
     const ui = (tools.get(name)?._meta as { ui?: { visibility?: string[] } } | undefined)?.ui;
     assert.deepEqual(ui?.visibility, ["app"], `${name}: tools/list hides it from the model`);
     assert.ok(!(await plugin.client.listTools()).tools.some((t) => t.name === name), `${name}: not in the plugin kind`);
@@ -982,6 +982,29 @@ test("the modeler's Open… and New… over broken files: hidden from the model,
       );
     }
   }
+  // the tree's folder over the broken files, and every notation's filter: paths, notations and names only
+  const folder = await desk.call("widget_list_folder", { repo: id });
+  assert.equal(folder.isError, false, "the models folder listed");
+  ours.push({ where: "widget_list_folder", text: folder.raw, decoded: folder.text, visible: true });
+  const tree = JSON.parse(folder.text) as { models: Array<Record<string, unknown>> };
+  for (const path of Object.keys(BROKEN).filter((p) => p.lastIndexOf("/") === "processes".length)) {
+    assert.ok(
+      tree.models.some((r) => r.path === path),
+      `widget_list_folder: ${path} is listed, by its path`,
+    );
+  }
+  for (const row of tree.models) assert.deepEqual(Object.keys(row).sort(), ["name", "notation", "path"], "a row");
+  const across = await desk.call("widget_list_models", { repo: id, query: "BROKEN" });
+  assert.equal(across.isError, false, "every notation's filter");
+  ours.push({ where: "widget_list_models query", text: across.raw, decoded: across.text, visible: true });
+  const keylessFolder = await desk.call("widget_list_folder", { repo: id }, { key: false });
+  assert.ok(keylessFolder.isError && !keylessFolder.text.includes("processes/"), "a folder without the key: refused");
+  ours.push({
+    where: "keyless widget_list_folder",
+    text: keylessFolder.raw,
+    decoded: keylessFolder.text,
+    visible: true,
+  });
   const title = canary();
   const keyless = await desk.call(
     "widget_create_model",
