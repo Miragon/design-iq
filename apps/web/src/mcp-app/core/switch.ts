@@ -1,7 +1,8 @@
 /**
  * designIQ local's "Open…" and "New <noun>…" (docs/local-designiq-design.md
- * "Widget changes" 9) as DOM-free rules: the switch itself and where a new
- * model goes (the tree's rows and keys are core/tree.ts's). models-panel.ts
+ * "Widget changes" 9) as DOM-free rules: the switch itself, the hand-off of
+ * a model of another notation to the assistant, and where a new model goes
+ * (the tree's rows and keys are core/tree.ts's). models-panel.ts
  * renders them; core/widget.ts binds them to the lifecycle and the app.
  *
  * A switch never drops unsaved work: it saves the canvas first
@@ -18,12 +19,15 @@
  * writes, and an edit made then is saved first or keeps this model open.
  * The one exception is a file that is gone: its card says that opening
  * another model discards the canvas, which nothing can save any more.
+ * A hand-off saves first by the same rule, then sends the assistant one
+ * line with the repo-relative path (ui/message), never the model's name
+ * or its text; the other modeler opens through the assistant's own call.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
 import { byId } from "@designiq/notations";
 
-import type { DocRef, LifecycleState, ModelInput } from "./lifecycle.ts";
+import type { DocRef, LifecycleState, ModelInput, ToastSpec } from "./lifecycle.ts";
 
 /** the lifecycle as a switch sees it */
 export interface SwitchHost {
@@ -121,6 +125,59 @@ export async function createThenOpen(
   const opened = await open(host, { repo: made.repo, path: made.path });
   if (!opened.ok) return opened;
   return { ok: true, doc: opened.doc, ...(made.root !== undefined ? { root: made.root } : {}) };
+}
+
+// ── a model of another notation ─────────────────────────────────────────────
+
+/** a path in one line: every control and line separator character a space */
+function oneLine(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const c = ch.codePointAt(0)!;
+    out += c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029 ? " " : ch;
+  }
+  return out;
+}
+
+/** what the assistant is asked (ui/message, as the user): the repo-relative path, never a name or the file */
+export const handOffText = (path: string): string => `Open ${oneLine(path)} in its designIQ modeler.`;
+
+const fileOf = (path: string): string => {
+  const line = oneLine(path);
+  return line.slice(line.lastIndexOf("/") + 1);
+};
+
+/** the host took the message: where the model opens */
+export const handOffSent = (path: string): ToastSpec => ({
+  tone: "info",
+  title: `Asked the assistant to open ${fileOf(path)}`,
+  detail: "It opens in its own designIQ modeler. Your chat client may ask you to approve the message first.",
+  key: "hand-off",
+});
+
+/** the host refused the message, or it failed (`message`): the user asks in the chat instead */
+export function handOffFailed(path: string, message?: string): ToastSpec {
+  const ask = `Ask the assistant to open ${oneLine(path)} in its designIQ modeler.`;
+  return message === undefined
+    ? { tone: "danger", title: "Your client refused the message", detail: ask, key: "hand-off" }
+    : { tone: "danger", title: "Could not ask the assistant", detail: `${message} ${ask}`, key: "hand-off" };
+}
+
+/**
+ * "Open…" on a model of another notation a designIQ modeler opens: after the
+ * canvas is saved, `send` asks the assistant to open it in its own modeler;
+ * this modeler keeps its model. The reason when the canvas holds work that
+ * does not save. `discard`: the open file is gone, nothing to save.
+ */
+export async function handOff(
+  host: SwitchHost,
+  send: () => void,
+  o: { discard?: boolean } = {},
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const held = await settle(host, o.discard === true);
+  if (held !== undefined) return { ok: false, reason: held };
+  send();
+  return { ok: true };
 }
 
 // ── a new model ─────────────────────────────────────────────────────────────

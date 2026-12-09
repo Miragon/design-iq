@@ -1533,7 +1533,19 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    text is typed again, a cleared filter shows the folders again without a request (with the row
    that was active there), and a text typed while the models folder loads counts once it arrives.
    The filter text goes to the server only, never into the context line below, and neither does
-   anything of the folders the tree opened. "New <noun>…" asks for a name and shows the path it
+   anything of the folders the tree opened. A model of another notation a designIQ modeler opens
+   is handed to the assistant: the line under the tree says "Choosing it asks the assistant to
+   open it in its own designIQ modeler." while its row is active (and is the row's description),
+   and choosing it first runs the switch's save (below), then sends one `ui/message` as the user,
+   "Open `<path>` in its designIQ modeler." with the repo-relative path and no control character
+   (`handOffText` in `core/switch.ts`), never the model's name or its text, and no context line.
+   The widget sends it whether or not the host declares the message capability, as Implement on a
+   todo does; a toast says "Asked the assistant to open `<file>`" (the chat client may ask the
+   user to approve the message), and a refusal (`isError`) or an error (also the SDK's request
+   timeout) says "Ask the assistant to open `<path>` in its designIQ modeler." instead. The
+   widget keeps its model and its display mode: in Claude's side panel it reports full screen,
+   and stepping back inline, as Implement does, would take it out of the panel. "New <noun>…"
+   asks for a name and shows the path it
    makes: the open model's folder and extension; a refusal of `widget_create_model` shows the server's message
    and keeps the name. A name that is taken (the file exists, also when another create came
    first, or another model of the notation has the stem) is refused in the form's own words,
@@ -2128,6 +2140,13 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   click in Claude Desktop on a Mac, and do the panel's title-bar buttons make it fill the chat
   area? A report says Claude ignored the preference for a local server on 2026-11-11
   ([EndeavorMCP#303][endeavor303]).
+- **K4, Open… on a model of another notation:** the modeler sends Claude a `ui/message`, "Open
+  `<path>` in its designIQ modeler." ([Widget changes](#widget-changes) 9). Unchecked in Claude
+  Desktop: does the message arrive from a local `.mcpb`'s modeler and how does its approval look;
+  does the host declare the message capability; is the prompt visible while the modeler fills
+  the side panel or the chat area; does the model call the right `open_*` tool with the path in
+  the folder in use (an older modeler's folder after a `use_folder`), and does the new modeler
+  take the side panel from the one that asked?
 - **A model file attached to the chat:** with a `.bpmn` attached and "import the attached file",
   does Claude ask for the file's path and call `import_model`, or work from the attachment?
   Unchecked; the docs tell the user not to attach a model file either way, since its text reaches

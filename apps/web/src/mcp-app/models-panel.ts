@@ -12,7 +12,9 @@
  *    active; any other folder is asked for when it first opens. A row shows
  *    the notation's icon and the model's name (its file name too where two
  *    of a folder share one); Markdown documents and boards say "No modeler
- *    here" and do nothing. The filter field keeps the focus while typed in:
+ *    here" and do nothing; a model of another notation a designIQ modeler
+ *    opens is handed to the assistant (the line under the tree says so
+ *    while it is active). The filter field keeps the focus while typed in:
  *    ↓/↑ go into the tree, Enter chooses the active row. In the tree: ↓/↑,
  *    → and ← (open, enter, close a folder, or go to its folder), Home/End,
  *    Enter and Space choose, type-ahead; Escape closes the panel and the
@@ -29,9 +31,10 @@
  *    folder and extension); the server's refusal shows its words and the
  *    typed name stays.
  *
- * What a choice does is the composition's (core/widget.ts): `open` and
- * `create` resolve with the reason the model stays open, or undefined when
- * the switch went ahead, and the panel closes then.
+ * What a choice does is the composition's (core/widget.ts): `open`,
+ * `handOff` and `create` resolve with the reason the model stays open, or
+ * undefined when the switch or the hand-off went ahead, and the panel closes
+ * then.
  * Colours from chrome.css and models.css on the ui-kit aliases.
  */
 import type { WidgetFolderWire, WidgetListModelsWire } from "@designiq/contracts/live-host";
@@ -70,6 +73,9 @@ export interface ModelsPanelDeps {
   debounceMs?: number;
   /** open the listed model `path` (of its answer's `repo` and `root`); the reason when the model stays open */
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
+  /** ask the assistant to open the listed model `path` of another notation in its own modeler; the reason when the
+   *  canvas holds work that does not save */
+  handOff(to: { path: string; notation: string }): Promise<string | undefined>;
   /** create `path` and open it; the reason (the server's refusal) when not */
   create(path: string): Promise<string | undefined>;
   /** where the focus goes back on close (null: nowhere, a card takes it);
@@ -160,11 +166,18 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   });
   const tree = h("ul", { id: "models-tree", role: "tree", tabindex: "0", "aria-label": "Models in this folder" });
   const note = h("p", { class: "models-note", role: "status" });
+  // what choosing the active row does, when it is a model of another notation (its row's description too)
+  const hint = h(
+    "p",
+    { id: "models-hint", class: "models-hint", hidden: "" },
+    "Choosing it asks the assistant to open it in its own designIQ modeler.",
+  );
   const pick = h(
     "div",
     { class: "models-open" },
     h("div", { class: "models-row" }, filter),
     h("div", { class: "panel-scroll" }, tree, note),
+    hint,
   );
   // ── New <noun>… ──
   const name = h("input", {
@@ -289,6 +302,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     } else if (row.kind === "model") {
       li.title = row.path;
       if (!actionable(row)) li.setAttribute("aria-disabled", "true");
+      if (row.action === "hand-off") li.setAttribute("aria-describedby", "models-hint");
       const tag = row.action === "current" ? "Open now" : row.action === "none" ? "No modeler here" : undefined;
       li.append(
         h("span", { class: "tree-icon" }, icon(notationIcon(row.notation))),
@@ -317,6 +331,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     tree.querySelectorAll<HTMLElement>('[role="treeitem"]').forEach((li, i) => {
       li.setAttribute("aria-selected", String(i === active));
     });
+    const row = rows[active];
+    hint.hidden = row?.kind !== "model" || row.action !== "hand-off";
     if (active < 0) tree.removeAttribute("aria-activedescendant");
     else {
       tree.setAttribute("aria-activedescendant", rowId(active));
@@ -461,13 +477,17 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     render();
   }
 
+  /** a model of the widget's notation opens in place, one of another notation through the assistant */
   async function choose(row: TreeRow): Promise<void> {
-    if (busy || row.kind !== "model" || row.action !== "switch") return;
+    if (busy || !actionable(row) || row.kind !== "model") return;
     busy = true;
     say(undefined);
     let reason: string | undefined;
     try {
-      reason = await deps.open({ repo: row.repo, path: row.path, root: row.root });
+      reason =
+        row.action === "switch"
+          ? await deps.open({ repo: row.repo, path: row.path, root: row.root })
+          : await deps.handOff({ path: row.path, notation: row.notation });
     } catch (err) {
       reason = errorText(err);
     } finally {

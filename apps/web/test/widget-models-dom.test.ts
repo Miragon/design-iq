@@ -137,6 +137,7 @@ async function panelOf(
     slow?: (call: string) => Promise<void>;
     debounceMs?: number;
     open?: (to: { repo: string; path: string; root: string }) => Promise<string | undefined>;
+    handOff?: (to: { path: string; notation: string }) => Promise<string | undefined>;
     create?: (path: string) => Promise<string | undefined>;
   } = {},
 ) {
@@ -169,6 +170,10 @@ async function panelOf(
     open: async (to) => {
       calls.push(`open ${to.repo} ${to.path} ${to.root}`);
       return o.open?.(to);
+    },
+    handOff: async (to) => {
+      calls.push(`hand-off ${to.path} ${to.notation}`);
+      return o.handOff?.(to);
     },
     create: async (path) => {
       calls.push(`create ${path}`);

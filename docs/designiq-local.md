@@ -226,7 +226,11 @@ A modeler stays open while you move on to another model. Its menu starts with tw
   close it; the up and down arrow keys move through the tree, typing a name's first letters jumps
   to it, Enter opens the model and Escape closes the tree. Type into the field above the tree to
   filter by name or path across all folders. A model of the modeler's own kind opens in place.
-  A Markdown document or a board says "No modeler here": no modeler of this extension shows it.
+  A model of another kind opens in its own modeler: the modeler saves your work, then asks
+  Claude in the chat, as a message from you, to open it, such as "Open processes/order.bpmn in
+  its designIQ modeler." Your chat client may ask you to approve that message first. When your
+  client refuses it, the modeler says so: then ask Claude in the chat yourself. A Markdown
+  document or a board says "No modeler here": no modeler of this extension shows it.
   A folder with more than 500 entries shows the first 500 and says how many there are, such as
   "Showing 500 of 812. Type to filter.": what you type then searches all of them.
 - **New process…**, **New Wardley Map…** and so on ask for a name and show the file they create:

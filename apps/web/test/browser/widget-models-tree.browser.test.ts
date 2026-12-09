@@ -16,6 +16,9 @@ import { userEvent } from "vitest/browser";
 
 import skeleton from "../../mcp-app-miragon.html?raw";
 import type { ChromeActions, WidgetChrome } from "../../src/mcp-app/chrome/contracts.ts";
+import type { ToastSpec } from "../../src/mcp-app/core/lifecycle.ts";
+import { modelsActions } from "../../src/mcp-app/core/models-actions.ts";
+import type { SwitchHost } from "../../src/mcp-app/core/switch.ts";
 import { LUCIDE_ICONS, notationIcon } from "../../src/mcp-app/icons.ts";
 import { type ModelsPanel, type ModelsPanelDeps, mountModelsPanel } from "../../src/mcp-app/models-panel.ts";
 import { mountChrome } from "../../src/mcp-app/shell.ts";
@@ -87,6 +90,7 @@ interface Scenario {
   folder(path?: string): Promise<WidgetFolderWire>;
   list(query: string): Promise<WidgetListModelsWire>;
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
+  handOff(to: { path: string; notation: string }): Promise<string | undefined>;
   create(path: string): Promise<string | undefined>;
   current: string | undefined;
 }
@@ -99,6 +103,7 @@ function scenario(o: Partial<Omit<Scenario, "calls">> = {}): Scenario {
     folder: async (path) => FOLDERS[path ?? "processes"] ?? folderAnswer(path ?? "processes", [], []),
     list: async (query) => serverList(query),
     open: async () => undefined,
+    handOff: async () => undefined,
     create: async () => undefined,
     ...o,
   };
@@ -166,6 +171,10 @@ beforeAll(() => {
     open: (to) => {
       now.calls.push(`open ${to.repo} ${to.path} ${to.root}`);
       return now.open(to);
+    },
+    handOff: (to) => {
+      now.calls.push(`hand-off ${to.path}`);
+      return now.handOff(to);
     },
     create: (path) => {
       now.calls.push(`create ${path}`);
@@ -398,4 +407,94 @@ test("the filter over more matches than an answer holds says so; a failed answer
     "  v old1",
     "    Tea shop 2019, Wardley Map",
   ]);
+});
+
+/** a host behind the real composition (core/models-actions.ts): what it is sent by ui/message, and whether it takes it */
+function fakeHost(o: { refuse?: boolean } = {}) {
+  const messages: Array<{ role: string; text: string }> = [];
+  const toasts: ToastSpec[] = [];
+  let flushes = 0;
+  const app = {
+    async sendMessage(p: { role: string; content: Array<{ type: string; text: string }> }) {
+      for (const block of p.content) messages.push({ role: p.role, text: block.text });
+      return o.refuse ? { isError: true } : {};
+    },
+  };
+  const host: SwitchHost = {
+    flushNow: async () => void flushes++,
+    state: () => ({
+      dirty: false,
+      live: false,
+      inactive: false,
+      paused: false,
+      saving: false,
+      failed: false,
+      baseVersion: "b1",
+    }),
+    load: async () => {},
+    document: () => ({ repo: REPO, path: CURRENT }),
+  };
+  const actions = modelsActions({
+    app: app as never,
+    notation: "wardley",
+    host,
+    linkTarget: () => ({ repo: REPO, path: CURRENT }),
+    lastInput: () => undefined,
+    gone: () => false,
+    loadFailed: () => {},
+    toast: (t) => {
+      toasts.push(t);
+      chrome.toast(t);
+    },
+  });
+  return { messages, toasts, actions, flushes: () => flushes };
+}
+
+const toastText = (): string =>
+  [...document.querySelectorAll<HTMLElement>(".toast")].map((t) => t.textContent ?? "").join(" | ");
+
+test("a model of another notation: the row says what choosing it does; Enter saves, asks the assistant through the host with its path, closes the panel and a toast says so", async () => {
+  const host = fakeHost();
+  now = scenario({ handOff: (to) => host.actions.handOff(to) });
+  await showOpen();
+  const hint = $("#models-hint");
+  expect(hint.hidden, "the open model is active: no hint").toBe(true);
+  await userEvent.keyboard("{ArrowDown}{End}{ArrowUp}");
+  expect(active()).toBe("Order");
+  expect(hint.hidden).toBe(false);
+  expect(hint.textContent).toBe("Choosing it asks the assistant to open it in its own designIQ modeler.");
+  const order = items().find((li) => li.title === "processes/order.bpmn")!;
+  expect(order.getAttribute("aria-describedby"), "a screen reader hears it with the row").toBe("models-hint");
+  expect(order.getAttribute("aria-disabled")).toBeNull();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => $("#models").hidden).toBe(true);
+  expect(host.flushes(), "the canvas saved first").toBe(1);
+  expect(host.messages).toEqual([{ role: "user", text: "Open processes/order.bpmn in its designIQ modeler." }]);
+  await expect.poll(() => toastText()).toContain("Asked the assistant to open order.bpmn");
+  expect(toastText()).toContain("Your chat client may ask you to approve the message first.");
+  expect(
+    now.calls.some((c) => c.startsWith("open")),
+    "no switch in place",
+  ).toBe(false);
+});
+
+test("a host that refuses the message: the toast says how to ask the assistant instead; a canvas that does not save keeps the panel and says why", async () => {
+  const host = fakeHost({ refuse: true });
+  now = scenario({ handOff: (to) => host.actions.handOff(to) });
+  await showOpen();
+  await userEvent.keyboard("discount");
+  await expect.poll(() => view()).toEqual(["v sales1", "  Discount, decision"]);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => toastText()).toContain("Your client refused the message");
+  expect(toastText()).toContain("Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.");
+  expect(host.messages).toHaveLength(1);
+
+  const reason = "Your last change could not be saved, so this model stays open.";
+  now = scenario({ handOff: async () => reason });
+  await showOpen();
+  await userEvent.keyboard("order");
+  await expect.poll(() => view()).toEqual(["Order, process"]);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => $(".models-error").textContent).toBe(reason);
+  expect($("#models").hidden).toBe(false);
 });
