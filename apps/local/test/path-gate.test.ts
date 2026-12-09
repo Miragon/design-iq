@@ -370,10 +370,15 @@ test(
   },
 );
 
-/** the refusal of a create in `folder` on the way to `path`, an ordinary folder this user may not open or write to */
+/**
+ * the refusal of a create in `folder` on the way to `path`, an ordinary folder this user may not open or write
+ * to; a decision's test file has its path from the .dmn, so it offers no other path
+ */
 const noAccess = (folder: string, path: string): string =>
   `Refused: ${folder} on the way to ${path} is a folder designIQ may not open or write to; nothing is created ` +
-  "in it. Pass another path, or change the folder's permissions.";
+  (path.endsWith(".tests.yaml")
+    ? "in it. A decision's test file lies beside its .dmn: change the folder's permissions."
+    : "in it. Pass another path, or change the folder's permissions.");
 
 test(
   "POSIX: a create in an ordinary folder this user may not open or write to is refused as path/no-access, by its repo path",
@@ -427,6 +432,7 @@ test("a create the system refuses after the gate (Windows checks a folder's ACL 
     for (const [path, folder] of [
       ["processes/acl/new.bpmn", "processes/acl"],
       ["processes/acl/a/b/new.bpmn", "processes/acl"],
+      ["processes/acl/new.tests.yaml", "processes/acl"],
     ] as const) {
       const refused = createRefusal(repo, join(root, path), path, errno(code));
       assert.equal(refused?.code, "path/no-access", `${code} ${path}: code`);

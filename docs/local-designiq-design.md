@@ -730,8 +730,10 @@ an errno; a link to a file there is `path/not-a-folder`, as a file is, and a lin
 nowhere at the name itself is `path/exists`. A read or a write through such a link finds no file
 (`path/not-found`). When that entry is an ordinary folder this user may not search or write to
 (its mode or owner: `EACCES` or `EPERM`), the create is refused as `path/no-access`, naming the
-folder by its repo-relative path (facts `path` and `folder`); Windows checks a folder's ACL only
-on the write itself, so a write it refuses that way gets the same refusal. A create also refuses
+folder by its repo-relative path (facts `path` and `folder`), with another path or the folder's
+permissions as the way on (a decision's test file, whose path its `.dmn` gives, offers only the
+permissions); Windows checks a folder's ACL only on the write itself, so a write it refuses that
+way gets the same refusal. A create also refuses
 a path with the notation and the file stem of another model file anywhere in the models folder
 (`path/same-name`, its facts the `path` and the `other`): stems are unique per notation, and
 the second file would either drop the model the user has out of every listing or never show in

@@ -260,14 +260,18 @@ function leadsNowhere(repo: ContentRepo, probe: string, path: string): Refusal {
 /**
  * The refusal of a create in `folder`, the deepest existing folder on the way to `path`,
  * which this user may not search or write to (its mode, its owner): by its repo-relative
- * path, never the system's error with its absolute path and errno.
+ * path, never the system's error with its absolute path and errno. A decision's test file
+ * has its path from its .dmn, so its refusal offers no other path.
  */
 function noAccess(repo: ContentRepo, folder: string, path: string): Refusal {
   const shown = relative(repo.root, folder).split(sep).join("/") || ".";
+  const remedy = path.endsWith(TESTS_EXTENSION)
+    ? "A decision's test file lies beside its .dmn: change the folder's permissions."
+    : "Pass another path, or change the folder's permissions.";
   return new Refusal(
     "path/no-access",
     `Refused: ${shown} on the way to ${path} is a folder designIQ may not open or write to; nothing is created ` +
-      "in it. Pass another path, or change the folder's permissions.",
+      `in it. ${remedy}`,
     undefined,
     { path, folder: shown },
   );
