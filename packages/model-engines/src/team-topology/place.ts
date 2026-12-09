@@ -32,12 +32,14 @@
  *   keeps) next to another stream-aligned team and next to a neighbour at or
  *   past the arrangement's end, where a new column or lane goes on past what is
  *   in the way, and stay in line with it where they then still face the
- *   neighbour; notes keep NOTE_GAP beside a neighbour, as a new note keeps it
- *   right of its target; everything else keeps STACK_GAP below or above a
- *   neighbour and SIDE_GAP beside it, centred on it. So a move to where an add
- *   put an element changes nothing: N4's Payments, 80 right of Fraud Detection,
- *   stays there, a new lane below the platform too, and a note 40 right of the
- *   team it notes.
+ *   neighbour; the only stream-aligned team goes above a platform left-aligned
+ *   with it, as the first one does; notes keep NOTE_GAP beside a neighbour, as
+ *   a new note keeps it right of its target; everything else keeps STACK_GAP
+ *   below or above a neighbour and SIDE_GAP beside it, centred on it. So a move
+ *   to where an add put an element changes nothing: N4's Payments, 80 right of
+ *   Fraud Detection, stays there, a new lane below the platform too, the first
+ *   stream-aligned team above the platform, and a note 40 right of the team it
+ *   notes.
  * - **A new interaction** is seated on its two teams by the measured rule
  *   (arrange.ts seatOf). It must sit on exactly those two (`not-facing`), on a
  *   pair no interaction connects yet (`pair-exists`); an x-as-a-service's
@@ -618,10 +620,11 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
    * end of the arrangement, where a new column or lane goes on past what is in
    * the way; and they stay in line with it (the columns' top, the lanes' left
    * edge, as a new column or lane does) where they then still face the
-   * neighbour. Notes keep NOTE_GAP beside a neighbour, as a new note keeps it
-   * right of its target. Everything else keeps the hint's gap (a stack's, a
-   * side's), a column next to an enabling team inside the row too, centred on
-   * the neighbour.
+   * neighbour. The only stream-aligned team goes above a platform left-aligned
+   * with it, as the first one does. Notes keep NOTE_GAP beside a neighbour, as
+   * a new note keeps it right of its target. Everything else keeps the hint's
+   * gap (a stack's, a side's), a column next to an enabling team inside the row
+   * too, centred on the neighbour.
    */
   function slotBeside(ids: readonly string[], size: Size, side: Side, anchor: string): { rect: Rect; gap: number } {
     const a = scene.box(anchor);
@@ -635,6 +638,10 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const arrangement = arrangementAlong(scene.teams(), new Set(ids));
     const { members, orientation, gap } = arrangement;
     const last = members.at(-1);
+    if (last === undefined && side === "above" && scene.team(anchor)?.type === "platform") {
+      // the first stream-aligned team: above the platform, left-aligned with it, as placeStream puts it
+      return { rect: { ...beside(a, size, side, STACK_GAP), x: Math.round(a.x) }, gap: STACK_GAP };
+    }
     if (!along(orientation, side) || last === undefined) return centred(hintGap(side));
     if (scene.team(anchor)?.type !== "stream-aligned") {
       // the arrangement's extent along `side`, and the anchor's far edge that way, as numbers that grow that way

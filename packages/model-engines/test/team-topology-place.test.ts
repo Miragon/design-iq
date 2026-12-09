@@ -684,6 +684,26 @@ test("along its arrangement a stream-aligned team stays in line with it where it
   assert.deepEqual(boxes(beside("team_p").doc).get("team_x"), { x: 1020, y: 417, width: 240, height: 96 }, "centred");
 });
 
+test("the first stream-aligned team goes above the platform left-aligned with it, by default, by a hint and by a move", () => {
+  const alone = topology([{ id: "team_p", type: "platform", x: 240, y: 400 }]);
+  const first = pass(alone, [{ team: "team_a", type: "stream-aligned" }], [{ kind: "add", id: "team_a", op: 0 }]);
+  assert.deepEqual(first.format, ["placed team_a as the first stream-aligned team, above team_p"]);
+  const above = { x: 240, y: 250, width: 240, height: 96 };
+  assert.deepEqual(boxes(first.doc).get("team_a"), above);
+  const stays = pass(
+    writeChanged(first.doc),
+    [],
+    [{ kind: "move", ids: ["team_a"], op: 0, hint: { side: "above", anchor: "team_p" } }],
+  );
+  assert.deepEqual(stays.format, [], "a move above the platform leaves it there");
+  const hinted = pass(
+    alone,
+    [{ team: "team_a", type: "stream-aligned" }],
+    [{ kind: "add", id: "team_a", op: 0, hint: { side: "above", anchor: "team_p" } }],
+  );
+  assert.deepEqual(boxes(hinted.doc).get("team_a"), above, "an add above the platform goes there too");
+});
+
 test("a note keeps 40 beside its neighbour, added on its target or by a hint, and moved; 54 below or above it", () => {
   const note = (side?: "rightOf" | "leftOf" | "below" | "above", anchor?: string) =>
     pass(
