@@ -182,11 +182,15 @@ the modeler fill the chat area or put it back into the conversation; the modeler
 fullscreen button at its top right puts it back too. A modeler opened later takes the panel over,
 and the one before it goes back into the conversation. Claude has the side panel only in a
 conversation with its unified experience, which combines Chat and Cowork, and not in every
-organization. It leaves the modeler in the conversation in a narrow window, when the panel shows
-something else (a file, another app), and after you closed the panel on a designIQ modeler in the
-same conversation. There the modeler's Open fullscreen button makes it fill the chat area, where
-Claude offers that. Before designIQ asked for the side panel, its modelers showed in the
-conversation (December 2026, Claude Desktop on macOS, designIQ local 5.19.0).
+organization. It leaves the modeler in the conversation when the panel shows something else (a
+file, another app), after you closed the panel on a designIQ modeler in the same conversation
+(until you open one with Claude's expand button above it, or reload), in a narrow window, and in a
+conversation without the side panel. Where the panel shows something else or you closed it, the
+modeler's Open fullscreen button, or Claude's expand button, opens it in the side panel. In a
+narrow window, or in a conversation without the side panel, the Open fullscreen button makes it
+fill the chat area, where Claude offers that. Before designIQ asked for the side panel, its
+modelers showed in the conversation (December 2026, Claude Desktop on macOS, designIQ local
+5.19.0).
 
 ### Export an image
 
