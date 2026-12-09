@@ -176,6 +176,22 @@ rest, [claude-ai-mcp#1133](https://github.com/anthropics/claude-ai-mcp/issues/11
 showed in December 2026. Claude Desktop changes often; `whereami` names the connection a chat
 uses (its client name), which helps when a report on GitHub needs it.
 
+designIQ asks Claude to open each modeler in Claude's side panel, beside the conversation, at about
+half the chat's width. Drag the panel's edge to widen it. The buttons in the panel's title bar make
+the modeler fill the chat area or put it back into the conversation; the modeler's own Exit
+fullscreen button at its top right puts it back too. A modeler opened later takes the panel over,
+and the one before it goes back into the conversation. Claude has the side panel only in a
+conversation with its unified experience, which combines Chat and Cowork, and not in every
+organization. It leaves the modeler in the conversation when the panel shows something else (a
+file, another app), after you closed the panel on a designIQ modeler in the same conversation
+(until you open one with Claude's expand button above it, or reload), in a narrow window, and in a
+conversation without the side panel. Where the panel shows something else or you closed it, the
+modeler's Open fullscreen button, or Claude's expand button, opens it in the side panel. In a
+narrow window, or in a conversation without the side panel, the Open fullscreen button makes it
+fill the chat area, where Claude offers that. Before designIQ asked for the side panel, its
+modelers showed in the conversation (December 2026, Claude Desktop on macOS, designIQ local
+5.19.0).
+
 ### Export an image
 
 Every modeler's menu offers Export as PNG and Export as SVG: the BPMN and DMN modelers as well as
@@ -184,9 +200,10 @@ named after the model's file. The DMN modeler exports its decision requirements 
 decision table the two entries stay off, with "Open the DRD to export an image".
 
 The modeler hands the image to Claude Desktop, which offers to save it where it supports downloads
-from a modeler. Whether it does that for a desktop extension like this one is not checked yet.
-Where it does not, the modeler says that your client cannot save files from it. designIQ local
-never writes an exported image into your designIQ folder.
+from a modeler. For this desktop extension, Export as PNG or SVG opened Claude Desktop's save
+dialog (December 2026, Claude Desktop on macOS, designIQ local 5.19.0). Where a client does not
+support it, the modeler says that your client cannot save files from it. designIQ local never
+writes an exported image into your designIQ folder.
 
 ## Other models in the modeler
 

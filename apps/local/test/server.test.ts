@@ -13,6 +13,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -183,6 +184,36 @@ test("tools/list: the mcpb kind adds the seven app-only tools (visibility app) a
     } else {
       assert.equal(ui, undefined, `${t.name}: no ui meta`);
     }
+  }
+});
+
+test("resources: every ui:// resource asks Claude for its side panel on the read content, and nothing else changes", async () => {
+  const s = await open("mcpb side panel", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
+  const { resources } = await s.client.listResources();
+  assert.equal(resources.length, 7, "seven widget resources");
+  for (const r of resources) {
+    // the listing as before: Claude reads the preference on the content of resources/read
+    assert.deepEqual(Object.keys(r).sort(), ["description", "mimeType", "name", "uri"], `${r.uri}: the listed fields`);
+    assert.equal(r.mimeType, "text/html;profile=mcp-app", `${r.uri}: listed mime type`);
+    const read = await s.client.readResource({ uri: r.uri });
+    assert.deepEqual(Object.keys(read), ["contents"], `${r.uri}: no result-level _meta`);
+    assert.equal(read.contents.length, 1, `${r.uri}: one content item`);
+    const item = read.contents[0] as { uri: string; mimeType?: string; text?: string; _meta?: unknown };
+    assert.deepEqual(Object.keys(item).sort(), ["_meta", "mimeType", "text", "uri"], `${r.uri}: the content's fields`);
+    assert.deepEqual(
+      item._meta,
+      { ui: { preferredDisplayMode: "fullscreen" } },
+      `${r.uri}: the side panel, nothing else`,
+    );
+    assert.equal(item.uri, r.uri, `${r.uri}: the read uri`);
+    assert.equal(item.mimeType, "text/html;profile=mcp-app", `${r.uri}: read mime type`);
+    const html = item.text ?? "";
+    // assert.ok: a failing compare would print the html, the key in it
+    assert.ok(html === s.resources.get(r.uri), `${r.uri}: the html a host read at connect`);
+    assert.ok(!html.includes("__DESIGNIQ_BOOT__") && html.includes(s.key ?? "?"), `${r.uri}: the boot in place`);
+    // the hash in the uri still folds in the served html alone, not the _meta beside it
+    const hash = createHash("sha256").update(html).digest("hex").slice(0, 8);
+    assert.ok(r.uri.endsWith(`-${hash}.html`), `${r.uri}: the hash of the served html`);
   }
 });
 

@@ -11,16 +11,41 @@
  * by URI, so a new widget build or a rotated key must mint a new URI, or a cached
  * widget keeps booting with the old key. The hash of a 32-byte random key tells
  * nothing about it.
+ *
+ * The read content asks Claude to open the modeler in its side panel
+ * (WIDGET_RESOURCE_UI), where Claude has one.
  */
 import { createHash } from "node:crypto";
 
 import type { WidgetBootWire } from "@designiq/contracts/live-host";
 import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
 import { byId } from "@designiq/notations";
-import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import {
+  type McpUiAppResourceConfig,
+  registerAppResource,
+  RESOURCE_MIME_TYPE,
+} from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 
 import type { WidgetDeps } from "./context.ts";
+
+/** ext-apps 2.0.4's `_meta.ui` of a `ui://` resource (McpUiResourceMeta, which /server does not export) */
+type McpUiResourceMeta = NonNullable<NonNullable<McpUiAppResourceConfig["_meta"]>["ui"]>;
+
+/**
+ * `_meta.ui` of every widget's read content. `preferredDisplayMode` is Claude's own
+ * extension, in neither the MCP Apps spec nor ext-apps' types, so other hosts ignore
+ * it: "fullscreen" asks Claude to move the view into its side panel once, without a
+ * click, after the open call returned without an error (the view then reports the
+ * display mode fullscreen). Claude reads it on the content of `resources/read`, not
+ * on the listing (claude.com/docs/connectors/building/mcp-apps/display-modes, read
+ * 2026-12-09). Where Claude has no side panel the view stays in the chat.
+ */
+interface WidgetResourceUi extends McpUiResourceMeta {
+  readonly preferredDisplayMode: "fullscreen";
+}
+
+const WIDGET_RESOURCE_UI: WidgetResourceUi = { preferredDisplayMode: "fullscreen" };
 
 /** the marker apps/web leaves in each widget's head, a quoted JS string */
 export const BOOT_MARKER = '"__DESIGNIQ_BOOT__"';
@@ -68,7 +93,9 @@ export function registerWidgetResources(server: McpServer, served: readonly Serv
       uri,
       { mimeType: RESOURCE_MIME_TYPE, description: `The designIQ ${label} modeler widget` },
       async (requested) => ({
-        contents: [{ uri: requested.toString(), mimeType: RESOURCE_MIME_TYPE, text: html }],
+        contents: [
+          { uri: requested.toString(), mimeType: RESOURCE_MIME_TYPE, text: html, _meta: { ui: WIDGET_RESOURCE_UI } },
+        ],
       }),
     );
   }
