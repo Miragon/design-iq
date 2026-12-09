@@ -248,6 +248,37 @@ test("Open… shows the models folder as a tree of every notation; a folder is a
   p.close();
 });
 
+test("the filter is a combobox over the tree: a screen reader hears the row Enter in the field chooses, and what it does", async () => {
+  const p = await panelOf({ models: MIXED, debounceMs: 5 });
+  p.panel.showOpen();
+  await tick();
+  const filter = p.filter();
+  assert.equal(filter.getAttribute("role"), "combobox");
+  assert.equal(filter.getAttribute("aria-haspopup"), "tree");
+  assert.equal(filter.getAttribute("aria-expanded"), "true");
+  assert.equal(filter.getAttribute("aria-autocomplete"), "list");
+  assert.equal(filter.getAttribute("aria-controls"), "models-tree");
+  const active = () => p.items().find((i) => i.selected)?.id;
+  assert.equal(filter.getAttribute("aria-activedescendant"), active(), "the open model, as the tree points to it");
+  // a match of another notation: the field points to it, and its description says it goes to the assistant
+  p.type(filter, "order");
+  await tick(20);
+  const row = p.$<HTMLElement>(`#${filter.getAttribute("aria-activedescendant")!}`)!;
+  assert.match(row.textContent ?? "", /^Order/);
+  assert.equal(row.getAttribute("aria-describedby"), "models-hint");
+  assert.equal(p.$("#models-hint")!.hidden, false);
+  // the keys in the tree move the field's pointer too
+  p.key(filter, "ArrowDown");
+  p.key(p.tree(), "Home");
+  assert.equal(filter.getAttribute("aria-activedescendant"), p.tree().getAttribute("aria-activedescendant"));
+  // no match: no row to point to
+  p.type(filter, "nothing like it");
+  await tick(20);
+  assert.equal(filter.hasAttribute("aria-activedescendant"), false);
+  assert.equal(p.tree().hasAttribute("aria-activedescendant"), false);
+  p.close();
+});
+
 test("a folder that cannot be listed says so and closes; a models folder that cannot be listed says so; Open… again asks afresh", async () => {
   let fail = "folder maps/flows";
   const p = await panelOf({

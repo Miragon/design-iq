@@ -1513,10 +1513,12 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    "Open…" and "New <noun>…" (no New in a viewer), and both open one panel
    (`models-panel.ts`). "Open…" shows the models of every notation in the folder as a tree
    (`core/tree.ts`, the WAI-ARIA tree view: one flat list of treeitems with level, set size and
-   place, `aria-activedescendant` on the tree; 2026-12-09): the models folder's `widget_list_folder`
-   answer first, then the folders down to the open model, which show open with it marked "Open now"
-   and active; any other folder is asked for when it first opens ("Loading…" under it meanwhile; a
-   failed one closes again and the callout says why). A folder row shows how many models it holds; a
+   place, `aria-activedescendant` on the tree and on the filter field, a combobox whose popup is
+   the tree, so a screen reader hears the row Enter in the field chooses and what it does;
+   2026-12-09): the models folder's `widget_list_folder` answer first, then the folders down to the
+   open model, which show open with it marked "Open now" and active; any other folder is asked for
+   when it first opens ("Loading…" under it meanwhile; a failed one closes again and the callout
+   says why). A folder row shows how many models it holds; a
    model row its notation's Lucide icon (the SPA's `notation-icon.tsx`, held to it by a test) and
    its name, else its file stem, with the file name where two models of a folder share a name, the
    path on hover and the notation's noun for screen readers. A Markdown document and a board say "No
