@@ -459,15 +459,17 @@ an add next to the same neighbour keeps, so a move to where an add put an elemen
 (engine kit K18): in a Team Topology a stream-aligned team along its columns or lanes keeps their
 gap (the one a new column or lane keeps, measured on the teams it does not move) next to another
 stream-aligned team and next to a neighbour at or past their end, where N4 puts Payments 80 right
-of Fraud Detection; a note keeps 40 beside a neighbour, as a new note keeps it right of its target;
-everything else keeps 60 beside a neighbour and 54 below or above it. An `add` with a hint still
-sweeps and its line says so ("further along where it was free"), and so does a Board `out`, whose
-place right of the group is the engine's, not a neighbour's. A Value Chain `move` re-splices its
-step and sweeps its box down where a slot is taken ("further down where it was free"); a step it
-splices in where it stands is "put" there, not "moved". A DMN `move` of rules or columns says the
-same of its `changed` lines: one that leaves them in their order changes nothing and a note says so
-("op 0 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already; nothing
-moved"), and a moved rule or column that keeps its place has no line.
+of Fraud Detection, and stays in line with them where it then still faces the neighbour, as a new
+lane goes below `ride-hailing.tt`'s platform at the lanes' x; a note keeps 40 beside a neighbour,
+as a new note keeps it right of its target; everything else keeps 60 beside a neighbour and 54
+below or above it, centred on it. An `add` with a hint still sweeps and its line says so ("further
+along where it was free"), and so does a Board `out`, whose place right of the group is the
+engine's, not a neighbour's. A Value Chain `move` re-splices its step and sweeps its box down where
+a slot is taken ("further down where it was free"); a step it splices in where it stands is "put"
+there, not "moved". A DMN `move` of rules or columns says the same of its `changed` lines: one that
+leaves them in their order changes nothing and a note says so ("op 0 (move): rule Rule_small_order
+of decision credit-limit-check is row 5 of 5 already; nothing moved"), and a moved rule or column
+that keeps its place has no line.
 
 | Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
