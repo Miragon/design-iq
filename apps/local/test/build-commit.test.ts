@@ -189,6 +189,33 @@ test("a changed or staged tracked file stamps -dirty; an untracked file does not
   assert.equal(buildStamp({ app }), `${short}-dirty`, "a staged change");
 });
 
+test("a git hook's environment (GIT_DIR, GIT_INDEX_FILE) names no other repository: the build stamps its own", () => {
+  const { top, app, short } = checkout();
+  const other = checkout();
+  const names = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] as const;
+  const saved = names.map((k) => [k, process.env[k]] as const);
+  const as = (env: Partial<Record<(typeof names)[number], string>>): string => {
+    for (const k of names) delete process.env[k];
+    Object.assign(process.env, env);
+    try {
+      return buildStamp({ app });
+    } finally {
+      for (const [k, v] of saved) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  };
+  // a hook runs at the top of the work tree with GIT_DIR=.git, which apps/local lacks
+  assert.equal(as({ GIT_DIR: ".git", GIT_INDEX_FILE: ".git/index" }), short, "a hook's relative GIT_DIR");
+  assert.equal(as({ GIT_DIR: join(top, ".git") }), short, "this checkout's GIT_DIR, without GIT_WORK_TREE");
+  assert.equal(
+    as({ GIT_DIR: join(other.top, ".git"), GIT_WORK_TREE: other.top }),
+    short,
+    "another repository's GIT_DIR and GIT_WORK_TREE",
+  );
+});
+
 test("without git the build still stamps, unknown: no checkout (a tarball), another repository's folder, no git", () => {
   const tarball = join(tempDir("designiq-build-tarball-"), "apps/local");
   mkdirSync(tarball, { recursive: true });

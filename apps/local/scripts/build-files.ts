@@ -36,19 +36,26 @@ export const UNKNOWN_COMMIT = "unknown";
  * the same), "-dirty" after them when `git status` finds a tracked file changed or staged
  * (untracked files do not count), and UNKNOWN_COMMIT when git cannot say: no git to run, no
  * checkout (a tarball), or `app` not apps/local of the checkout it lies in (a tarball
- * unpacked inside another repository, whose commit is not the build's). It never throws, so
- * a build without git succeeds. `git` names another binary (tests).
+ * unpacked inside another repository, whose commit is not the build's). It asks about the
+ * checkout `app` lies in, whatever repository the caller's environment names: a git hook
+ * exports GIT_DIR, GIT_INDEX_FILE and the like, and git runs without the variables its
+ * `rev-parse --local-env-vars` lists, as githooks(5) advises. It never throws, so a build
+ * without git succeeds. `git` names another binary (tests).
  */
 export function buildStamp(opts: { readonly app?: string; readonly git?: string } = {}): string {
-  const git = (...args: string[]): string | undefined => {
+  const run = (env: NodeJS.ProcessEnv, args: readonly string[]): string | undefined => {
     const r = spawnSync(opts.git ?? "git", ["--no-optional-locks", ...args], {
       cwd: opts.app ?? APP,
+      env,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
     });
     return r.status === 0 ? r.stdout : undefined;
   };
+  const repoVars = new Set((run(process.env, ["rev-parse", "--local-env-vars"]) ?? "").split("\n"));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !repoVars.has(k)));
+  const git = (...args: string[]): string | undefined => run(env, args);
   const [prefix, head = ""] = (git("rev-parse", "--show-prefix", "HEAD") ?? "").split("\n");
   if (prefix !== "apps/local/" || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head)) return UNKNOWN_COMMIT;
   const status = git("status", "--porcelain", "--untracked-files=no");
