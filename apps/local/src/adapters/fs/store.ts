@@ -254,7 +254,7 @@ export class FileContentStore implements ContentStore {
   async create(repo: ContentRepo, path: string, content: string, options: CreateOptions = {}): Promise<CreateOutcome> {
     const tooLarge = sizeRefusal(content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
-    const file = gatePath(repo, path, { intent: "create" });
+    const file = gatePath(repo, path, { intent: "create", platform: this.#platform });
     // stems are unique per notation: a second file with this one would shadow a model or be shadowed itself
     const other = await this.#sameName(repo, path);
     if (other !== undefined) {
@@ -295,7 +295,7 @@ export class FileContentStore implements ContentStore {
   async createTests(repo: ContentRepo, path: string, text: string): Promise<StoredText> {
     const tooLarge = sizeRefusal(text, this.#maxBytes);
     if (tooLarge) throw new Refusal(tooLarge.code, `${path}: ${tooLarge.message}`);
-    const file = gatePath(repo, path, { intent: "create", kind: "tests" });
+    const file = gatePath(repo, path, { intent: "create", kind: "tests", platform: this.#platform });
     this.#createFile(repo, file, text, path);
     return { path, content: text, baseVersion: baseVersionOf(text) };
   }
@@ -448,7 +448,7 @@ export class FileContentStore implements ContentStore {
       mkdirSync(dirname(file.abs), { recursive: true });
       created = createExclusive(file.abs, text, 0o644, { platform: this.#platform });
     } catch (e) {
-      throw createRefusal(repo, file.abs, path, e) ?? e;
+      throw createRefusal(repo, file.abs, path, e, this.#platform) ?? e;
     }
     if (!created)
       throw new Refusal("path/exists", `Refused: ${path} exists already; it is never replaced by a create.`);

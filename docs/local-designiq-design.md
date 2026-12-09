@@ -733,7 +733,8 @@ nowhere at the name itself is `path/exists`. A read or a write through such a li
 folder by its repo-relative path (facts `path` and `folder`), with another path or the folder's
 permissions as the way on (a decision's test file, whose path its `.dmn` gives, offers only the
 permissions); Windows checks a folder's ACL only on the write itself, so a write it refuses that
-way gets the same refusal. A create also refuses
+way gets the same refusal, which there names Controlled folder access (Windows Security) beside
+the permissions, as a lock's `content/locked-out` does. A create also refuses
 a path with the notation and the file stem of another model file anywhere in the models folder
 (`path/same-name`, its facts the `path` and the `other`): stems are unique per notation, and
 the second file would either drop the model the user has out of every listing or never show in

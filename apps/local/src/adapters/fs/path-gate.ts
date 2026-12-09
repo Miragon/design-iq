@@ -88,7 +88,10 @@ export function gatePath(
   }: {
     intent: GateIntent;
     kind?: GateKind;
-    /** process.platform by default; on "win32" the removal of a create's leftover link waits out a scan */
+    /**
+     * process.platform by default; on "win32" the removal of a create's leftover link waits out a scan, and a
+     * create's path/no-access names Controlled folder access
+     */
     platform?: string;
     /**
      * refuse a name Windows cannot hold before the disk is asked about the path: always for a create, and for
@@ -158,14 +161,14 @@ export function gatePath(
       // the way on from a folder that this user may not search: a link's target is out of reach, an ordinary
       // folder is closed to it
       if (OUT_OF_REACH.has((e as NodeJS.ErrnoException).code ?? ""))
-        throw isLink(probe) ? leadsNowhere(repo, probe, path) : noAccess(repo, probe, path);
+        throw isLink(probe) ? leadsNowhere(repo, probe, path) : noAccess(repo, probe, path, platform);
       throw e;
     }
     if (escaped !== undefined) refuse("path/symlink", `Refused: ${path} ${escaped}.`);
     if (!folderOnTheWay(repo, probe, path).isDirectory())
       refuse("path/not-a-folder", `Refused: a folder on the way to ${path} is a file.`);
     // a folder this user may search but not write to: the create could only fail there, with the system's error
-    if (!mayCreateIn(probe)) throw noAccess(repo, probe, path);
+    if (!mayCreateIn(probe)) throw noAccess(repo, probe, path, platform);
     return { path, abs, real: abs, notation };
   }
 
@@ -261,13 +264,20 @@ function leadsNowhere(repo: ContentRepo, probe: string, path: string): Refusal {
  * The refusal of a create in `folder`, the deepest existing folder on the way to `path`,
  * which this user may not search or write to (its mode, its owner): by its repo-relative
  * path, never the system's error with its absolute path and errno. A decision's test file
- * has its path from its .dmn, so its refusal offers no other path.
+ * has its path from its .dmn, so its refusal offers no other path. On Windows Controlled
+ * folder access refuses a new file with the same errnos, so it is named as lock.ts's
+ * lockedOut names it.
  */
-function noAccess(repo: ContentRepo, folder: string, path: string): Refusal {
+function noAccess(repo: ContentRepo, folder: string, path: string, platform: string): Refusal {
   const shown = relative(repo.root, folder).split(sep).join("/") || ".";
-  const remedy = path.endsWith(TESTS_EXTENSION)
-    ? "A decision's test file lies beside its .dmn: change the folder's permissions."
-    : "Pass another path, or change the folder's permissions.";
+  const tests = path.endsWith(TESTS_EXTENSION);
+  const remedy =
+    platform === "win32"
+      ? "Controlled folder access (Windows Security) or the folder's permissions can do that; allow the app there" +
+        (tests ? " (a decision's test file lies beside its .dmn)." : " or pass another path.")
+      : tests
+        ? "A decision's test file lies beside its .dmn: change the folder's permissions."
+        : "Pass another path, or change the folder's permissions.";
   return new Refusal(
     "path/no-access",
     `Refused: ${shown} on the way to ${path} is a folder designIQ may not open or write to; nothing is created ` +
@@ -295,12 +305,19 @@ function mayCreateIn(dir: string): boolean {
  * The refusal of a create of `abs` (gated as `path`) that the system refused with `error`
  * after the gate let it pass: EACCES or EPERM names the deepest existing folder on the
  * way, as the gate's own look does; anything else is undefined and stays the error it is.
+ * `platform` is process.platform by default.
  */
-export function createRefusal(repo: ContentRepo, abs: string, path: string, error: unknown): Refusal | undefined {
+export function createRefusal(
+  repo: ContentRepo,
+  abs: string,
+  path: string,
+  error: unknown,
+  platform: string = process.platform,
+): Refusal | undefined {
   if (!OUT_OF_REACH.has((error as NodeJS.ErrnoException | undefined)?.code ?? "")) return undefined;
   let folder = dirname(abs);
   while (!exists(folder) && dirname(folder) !== folder) folder = dirname(folder);
-  return noAccess(repo, folder, path);
+  return noAccess(repo, folder, path, platform);
 }
 
 /** whether `path` is a link (a symlink, a junction on Windows) */

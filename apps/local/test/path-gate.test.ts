@@ -445,6 +445,21 @@ test("a create the system refuses after the gate (Windows checks a folder's ACL 
     createRefusal(repo, join(root, "processes/acl/new.bpmn"), "processes/acl/new.bpmn", errno("ENOSPC")),
     undefined,
   );
+  // on Windows Controlled folder access refuses a new file with the same errnos (lock.ts lockedOut): named too
+  const windows = (path: string): string | undefined =>
+    createRefusal(repo, join(root, path), path, errno("EPERM"), "win32")?.message;
+  assert.equal(
+    windows("processes/acl/new.bpmn"),
+    "Refused: processes/acl on the way to processes/acl/new.bpmn is a folder designIQ may not open or write to; " +
+      "nothing is created in it. Controlled folder access (Windows Security) or the folder's permissions can do " +
+      "that; allow the app there or pass another path.",
+  );
+  assert.equal(
+    windows("processes/acl/new.tests.yaml"),
+    "Refused: processes/acl on the way to processes/acl/new.tests.yaml is a folder designIQ may not open or write " +
+      "to; nothing is created in it. Controlled folder access (Windows Security) or the folder's permissions can " +
+      "do that; allow the app there (a decision's test file lies beside its .dmn).",
+  );
 });
 
 test("a link to a file on the way and a link that leads nowhere at the name keep their refusals; a read finds nothing", (t) => {
