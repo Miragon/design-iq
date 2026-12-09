@@ -455,10 +455,11 @@ or Board refusal offers, as `send instead`, another side free as it is, where th
 element. `near` takes a side free as it is. The elements of one Context Map or Board move line up,
 the first next to the neighbour, each next one next to the one before ("moved ctx_b below ctx_a",
 "moved ctx_c below ctx_b"); a Team Topology move shifts its elements as one. A move keeps the gap
-an add next to the same neighbour keeps, so a move to where an add put an element changes nothing:
-in a Team Topology a stream-aligned team along its columns or lanes keeps their gap (the one a new
-column or lane keeps, measured on the teams it does not move) next to another stream-aligned team
-and next to a neighbour at or past their end, where N4 puts Payments 80 right of Fraud Detection;
+an add next to the same neighbour keeps, so a move to where an add put an element changes nothing
+(engine kit K18): in a Team Topology a stream-aligned team along its columns or lanes keeps their
+gap (the one a new column or lane keeps, measured on the teams it does not move) next to another
+stream-aligned team and next to a neighbour at or past their end, where N4 puts Payments 80 right
+of Fraud Detection; a note keeps 40 beside a neighbour, as a new note keeps it right of its target;
 everything else keeps 60 beside a neighbour and 54 below or above it. An `add` with a hint still
 sweeps and its line says so ("further along where it was free"), and so does a Board `out`, whose
 place right of the group is the engine's, not a neighbour's. A Value Chain `move` re-splices its
@@ -1741,6 +1742,7 @@ synthetic fixture near `MAX_DOC_BYTES`. A `.cm` web fixture runs under a `.cm.js
 | K15   | Every refusal code in the catalog has a test that provokes it                                                                                                                                                                                                                                                            |
 | K16   | The worker runner (`WorkerRunner`) answers as the inline run, byte for byte: the gated attempt and the engine's task alone, on every text's empty batch, rename and layout modes, every example, provocation and unreadable text and the text near the cap                                                               |
 | K17   | A line says only what changed: an answer that changes nothing has no line of change, and a drawing line of a one-op answer or a layout that says an element moved names a new one or one whose box changed (examples, layouts, each element moved next to each other one, a subject's own moves, each move sent again)   |
+| K18   | An add and a move keep one gap: a line that places an element on a side of a neighbour ("placed ctx_b right of ctx_a", not one that swept on) puts it where a move of it to that side of that neighbour leaves it, so that move changes nothing (every example)                                                          |
 | K-VC  | `repair` on modeler-made fixtures leaves the routes as stored; the renderer's `layoutConnection` gives the engine's waypoints (browser, 7a and 7b)                                                                                                                                                                       |
 | K-TT  | `interactionEnds` resolves every fixture interaction; pairs are kept under every op and mode; `repair` leaves `sample.tt`, `ride-hailing.tt` and `online-shop.tt` byte-identical; the N4 golden of 4.4                                                                                                                   |
 | K-DMN | `toXML(fromXML(x))` is a fixed point after one write (PR 9b: holds for every example's output and every fixture)                                                                                                                                                                                                         |

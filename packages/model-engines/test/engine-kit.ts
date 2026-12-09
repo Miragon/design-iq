@@ -15,7 +15,9 @@
  * save gate on what a save then gets and the graph's ids a host reads included.
  * K17 holds the lines to what changed: a drawing line that says an element moved
  * names one whose box moved, and an answer that changes nothing has no line of
- * change, a move sent again where it put what it moves included.
+ * change, a move sent again where it put what it moves included. K18 holds an
+ * add and a move to one gap: a line that places an element next to a neighbour
+ * puts it where a move of it next to that neighbour leaves it.
  *
  * What a host adds on top stays the host's to test: designIQ local's fitLists
  * and its ANSWER_LIMIT, its store's line endings and its sanitizer have their own
@@ -1020,6 +1022,66 @@ const K17: Check = async (s) => {
   }
 };
 
+/**
+ * A drawing line that places an element on a side of a neighbour: the element,
+ * the side and the neighbour, cut as the line cuts them ("placed ctx_b right of
+ * ctx_a", "placed team_p as the next column, right of team_f, the first slot
+ * ..."). A neighbour that is no element ("right of the board's content") names
+ * no id of the text.
+ */
+const PLACED_LINE = /^placed (\S+) (?:[^,;]*, )?(right of|left of|below|above) (\S+?)(?=[ ,;]|$)/;
+
+/** the neighbour key of a side's words */
+const SIDE_KEY: Readonly<Record<string, string>> = {
+  "right of": "rightOf",
+  "left of": "leftOf",
+  below: "below",
+  above: "above",
+};
+
+/**
+ * K18: an add and a move keep one gap. A line that places an element on a side
+ * of a neighbour (PLACED_LINE) puts it where a move of it to that side of that
+ * neighbour leaves it, so the move changes nothing: over every example, by the
+ * neighbour key of the catalog's move. A line that says the element swept on
+ * ("further along where it was free") names a neighbour it does not stand next
+ * to and is left out, and so is one of an element a later line of the answer
+ * moves again. A move the engine refuses there fails the check, as one it fails
+ * on does.
+ */
+const K18: Check = async (s) => {
+  const move = s.engine.catalog.ops.find((o) => o.op === "move");
+  if (move === undefined) return;
+  const keys = new Set(
+    Object.keys(move.schema.shape).filter(
+      (k) => k !== "ids" && s.engine.catalog.placement.includes(k) && takesId(move.schema.shape[k]),
+    ),
+  );
+  for (const c of await changes(s)) {
+    const format = c.out.report.format ?? [];
+    const ids = new Set(s.boxes(c.out.text).map((b) => b.id));
+    const byLine = new Map([...ids].map((id) => [cut(id), id]));
+    for (const line of format) {
+      const placed = PLACED_LINE.exec(line);
+      if (placed === null || /\bfurther\b/.test(line)) continue;
+      const [, shown, words, near] = placed as unknown as [string, string, string, string];
+      const key = SIDE_KEY[words]!;
+      const id = byLine.get(shown) ?? shown;
+      const anchor = byLine.get(near) ?? near;
+      if (!keys.has(key) || !ids.has(id) || !ids.has(anchor)) continue;
+      if (format.filter((l) => MOVED_LINE.exec(l)?.[1] === shown).length > 1) continue;
+      const ops = [{ op: "move", ids: [id], [key]: anchor }];
+      let out: Applied;
+      try {
+        out = await gate(s, c.out.text, { kind: "apply", ops }, "warn");
+      } catch (e) {
+        assert.fail(`K18 ${c.where}: "${line}", then ${JSON.stringify(ops[0])} is answered (${(e as Error).message})`);
+      }
+      assert.ok(out.unchanged, `K18 ${c.where}: "${line}", then ${JSON.stringify(ops[0])} changes nothing`);
+    }
+  }
+};
+
 /** every check of the kit, by its number */
 export const KIT: Readonly<Record<string, Check>> = {
   K1,
@@ -1039,4 +1101,5 @@ export const KIT: Readonly<Record<string, Check>> = {
   K15,
   K16,
   K17,
+  K18,
 };

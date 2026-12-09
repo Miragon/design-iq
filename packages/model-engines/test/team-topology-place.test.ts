@@ -635,6 +635,32 @@ test("along its arrangement a stream-aligned team keeps the arrangement's gap, a
   });
 });
 
+test("a note keeps 40 beside its neighbour, added on its target or by a hint, and moved; 54 below or above it", () => {
+  const note = (side?: "rightOf" | "leftOf" | "below" | "above", anchor?: string) =>
+    pass(
+      SAMPLE,
+      [{ annotation: "ann_x", on: "team_fraud" }],
+      [{ kind: "add", id: "ann_x", op: 0, ...(side && anchor ? { hint: { side, anchor } } : {}) }],
+    );
+  // a new note goes 40 right of its target, and a move right of its target leaves it there
+  const on = note();
+  assert.deepEqual(on.format, ["placed ann_x right of team_fraud"]);
+  assert.deepEqual(boxes(on.doc).get("ann_x"), { x: 1080, y: 218, width: 200, height: 64 });
+  const stays = pass(
+    writeChanged(on.doc),
+    [],
+    [{ kind: "move", ids: ["ann_x"], op: 0, hint: { side: "rightOf", anchor: "team_fraud" } }],
+  );
+  assert.deepEqual(stays.format, [], "a move right of its target changes nothing");
+  // a hint beside a team keeps the same 40, below or above it the stack's 54
+  const left = note("leftOf", "team_test_automation");
+  assert.deepEqual(left.format, ["placed ann_x left of team_test_automation"]);
+  assert.deepEqual(boxes(left.doc).get("ann_x"), { x: -180, y: 218, width: 200, height: 64 });
+  const below = note("below", "team_test_automation");
+  assert.deepEqual(below.format, ["placed ann_x below team_test_automation"]);
+  assert.deepEqual(boxes(below.doc).get("ann_x"), { x: 20, y: 404, width: 200, height: 64 });
+});
+
 // ── moves and connects ──────────────────────────────────────────────────────
 
 test("move: a seated interaction follows when both its teams move, is re-seated when it can be, else pair-broken", () => {

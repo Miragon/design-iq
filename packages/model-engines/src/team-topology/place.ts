@@ -31,9 +31,11 @@
  *   arrangement's gap (arrange.ts arrangementAlong, the one a new column or lane
  *   keeps) next to another stream-aligned team and next to a neighbour at or
  *   past the arrangement's end, where a new column or lane goes on past what is
- *   in the way; everything else keeps STACK_GAP below or above a neighbour and
- *   SIDE_GAP beside it. So a move to where an add put an element changes
- *   nothing: N4's Payments, 80 right of Fraud Detection, stays there.
+ *   in the way; notes keep NOTE_GAP beside a neighbour, as a new note keeps it
+ *   right of its target; everything else keeps STACK_GAP below or above a
+ *   neighbour and SIDE_GAP beside it. So a move to where an add put an element
+ *   changes nothing: N4's Payments, 80 right of Fraud Detection, stays there,
+ *   and so does a note 40 right of the team it notes.
  * - **A new interaction** is seated on its two teams by the measured rule
  *   (arrange.ts seatOf). It must sit on exactly those two (`not-facing`), on a
  *   pair no interaction connects yet (`pair-exists`); an x-as-a-service's
@@ -611,12 +613,17 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
    * the arrangement's gap (arrangementAlong), the one a new column or lane
    * keeps: next to another stream-aligned team, and next to a neighbour at or
    * past the end of the arrangement, where a new column or lane goes on past
-   * what is in the way. Everything else keeps the hint's gap (a stack's, a
-   * side's), a column next to an enabling team inside the row too.
+   * what is in the way. Notes keep NOTE_GAP beside a neighbour, as a new note
+   * keeps it right of its target. Everything else keeps the hint's gap (a
+   * stack's, a side's), a column next to an enabling team inside the row too.
    */
   function gapBeside(ids: readonly string[], side: Side, anchor: string): number {
     const shapes = ids.filter((id) => scene.kind(id) !== "interaction");
-    if (shapes.length === 0 || !shapes.every((id) => scene.team(id)?.type === "stream-aligned")) return hintGap(side);
+    if (shapes.length === 0) return hintGap(side);
+    if (shapes.every((id) => scene.kind(id) === "annotation")) {
+      return side === "rightOf" || side === "leftOf" ? NOTE_GAP : hintGap(side);
+    }
+    if (!shapes.every((id) => scene.team(id)?.type === "stream-aligned")) return hintGap(side);
     const arrangement = arrangementAlong(scene.teams(), new Set(ids));
     const { members } = arrangement;
     if (!along(arrangement.orientation, side) || members.length === 0) return hintGap(side);
