@@ -374,8 +374,10 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     rows = computeRows();
     tree.replaceChildren(...rows.map(rowNode));
     if (query() !== "" && !touched) {
-      // the filter chooses its first match that opens; Enter in the field opens it
-      active = rows.findIndex(actionable);
+      // the filter chooses its first match this modeler opens in place, else the first it hands to the assistant;
+      // Enter in the field chooses it
+      const inPlace = rows.findIndex((r) => r.kind === "model" && r.action === "switch");
+      active = inPlace >= 0 ? inPlace : rows.findIndex(actionable);
       if (active >= 0) activeKey = rows[active]!.key;
     } else active = activeKey === undefined ? -1 : rows.findIndex((r) => r.key === activeKey);
     const text = noteText();
