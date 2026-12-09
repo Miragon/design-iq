@@ -422,7 +422,7 @@ test("ports: a conflict that carries the file's text is passed on as it came, wi
   }
 });
 
-test("ports, Live Host: the read and the report as before, a live port, no version port, no key", async () => {
+test("ports, Live Host: the read as before, the report with the path in backticks, a live port, no version port, no key", async () => {
   const f = fakeApp();
   f.reply("get_model_content", () => ({
     repo: "acme/models",
@@ -440,7 +440,7 @@ test("ports, Live Host: the read and the report as before, a live port, no versi
   });
   ports.bridge.saved({ repo: "acme/models", path: "processes/a.bpmn" });
   await tick(0);
-  assert.deepEqual(f.contexts, ["User saved acme/models/processes/a.bpmn in the modeler widget."]);
+  assert.deepEqual(f.contexts, ["User saved `processes/a.bpmn` in acme/models in the modeler widget."]);
 });
 
 // ── the lifecycle on those ports ────────────────────────────────────────────
@@ -525,7 +525,7 @@ test("local load: no live attempt, the pill names a file on disk, a save reports
   assert.equal(chrome.sync.at(-1)?.kind, "saved");
 });
 
-test("Live Host load on the same ports: the live upgrade is attempted, the pill and the report as before", async () => {
+test("Live Host load on the same ports: the live upgrade is attempted, the pill as before, the report with the path in backticks", async () => {
   const { lc, f, engine } = localSetup({ local: false });
   await lc.load({ repo: "acme/models", path: PATH });
   assert.ok(
@@ -535,7 +535,7 @@ test("Live Host load on the same ports: the live upgrade is attempted, the pill 
   assert.equal(lc.sync().mode, "autosave-unavailable");
   engine.fire.dirty();
   await tick(40);
-  assert.deepEqual(f.contexts, [`User saved acme/models/${PATH} in the modeler widget.`]);
+  assert.deepEqual(f.contexts, [`User saved \`${PATH}\` in acme/models in the modeler widget.`]);
 });
 
 test("a read that names no repository for an input without one fails as a read", async () => {
