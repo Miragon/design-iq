@@ -232,6 +232,7 @@ A modeler stays open while you move on to another model. Its menu starts with tw
   approve that message first. When your client refuses it, the modeler says so: then ask Claude
   in the chat yourself. A path with a control or invisible character or a backtick, or one
   longer than 1,000 characters, is never sent: the modeler says so, and you ask Claude yourself.
+  A joiner inside a word (Persian, Sinhala) and an emoji sequence go as they are.
   A Markdown document or a board says "No modeler here": no modeler of this extension shows it.
   A folder with more than 500 entries shows the first 500 and says how many there are, such as
   "Showing 500 of 812. Type to filter.": what you type then searches all of them. A folder whose

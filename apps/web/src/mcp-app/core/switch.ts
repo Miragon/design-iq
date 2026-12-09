@@ -30,7 +30,7 @@
 import { byId } from "@designiq/notations";
 
 import type { DocRef, LifecycleState, ModelInput, ToastSpec } from "./lifecycle.ts";
-import { promptPath } from "./local.ts";
+import { promptPath, quotablePath, QUOTED_PATH_MAX } from "./local.ts";
 
 /** the lifecycle as a switch sees it */
 export interface SwitchHost {
@@ -132,36 +132,30 @@ export async function createThenOpen(
 
 // ── a model of another notation ─────────────────────────────────────────────
 
-/** the longest path a hand-off sends, in characters: its message stays far below what a chat client takes (Claude
- *  Desktop: 8,000 characters) */
-export const HAND_OFF_PATH_MAX = 1000;
-
-/** a character a hand-off never sends: a control, format (a bidi override or isolate, a zero-width character),
- *  surrogate, private-use or unassigned one, a line or paragraph separator, or a backtick, which would end the quote */
-const UNSENDABLE = /[\p{C}\p{Zl}\p{Zp}`]/u;
-
 /**
  * What the assistant is asked (ui/message, as the user): the repo-relative path
- * in backticks, never a name or the file. Undefined when the path cannot go as
- * it is: a character UNSENDABLE names, or longer than HAND_OFF_PATH_MAX. A
- * hidden character could make the approval prompt show another text than the
- * model reads, and a cleaned path would name another file, so such a path is
- * not sent at all (HAND_OFF_UNSENDABLE, NEW_UNSENDABLE say why).
+ * in backticks, never a name or the file. Undefined when the path cannot be
+ * quoted as it is (quotablePath in core/local.ts: a control or invisible
+ * character, a joiner or a selector where it joins or selects nothing, a
+ * backtick, longer than QUOTED_PATH_MAX). A hidden character could make the
+ * approval prompt show another text than the model reads, and a cleaned path
+ * would name another file, so such a path is not sent at all
+ * (HAND_OFF_UNSENDABLE, NEW_UNSENDABLE say why).
  */
 export function handOffText(path: string): string | undefined {
-  if (path === "" || path.length > HAND_OFF_PATH_MAX || UNSENDABLE.test(path)) return undefined;
+  if (!quotablePath(path)) return undefined;
   return `Open \`${path}\` in its designIQ modeler.`;
 }
 
 /** why "Open…" does not hand a model off whose path cannot be sent as it is */
 export const HAND_OFF_UNSENDABLE =
   "The modeler does not send this path to the assistant: it holds a control or invisible character or a backtick, " +
-  `or is longer than ${HAND_OFF_PATH_MAX.toLocaleString("en-US")} characters. Ask the assistant in the chat to open it.`;
+  `or is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. Ask the assistant in the chat to open it.`;
 
 /** why "New <noun>…" of another notation creates nothing when the new model's path cannot be sent as it is */
 export const NEW_UNSENDABLE =
   "The modeler could not hand this model to the assistant once created: the name holds a control or invisible " +
-  `character or a backtick, or the path is longer than ${HAND_OFF_PATH_MAX.toLocaleString("en-US")} characters. ` +
+  `character or a backtick, or the path is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. ` +
   "Choose another name.";
 
 const fileOf = (path: string): string => {

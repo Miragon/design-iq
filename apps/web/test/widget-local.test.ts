@@ -41,6 +41,7 @@ import {
   tick,
   TIMING,
 } from "./fakes.ts";
+import { QUOTABLE, UNQUOTABLE } from "./quote-paths.ts";
 
 const ROOT = "models@1a2b3c4d";
 const OTHER = "models@9f8e7d6c";
@@ -125,15 +126,40 @@ test("ask the assistant, local: the path and a one-line error, no word of the pa
   assert.equal(errorSummary(parsers[1]!), "the modeler could not read it");
 });
 
-test("ask the assistant, local: a path is one bounded line without a hidden character", () => {
+test("ask the assistant, local: a path that cannot be quoted as it is is not quoted at all; list_models finds it", () => {
+  // a line break, and longer than a quoted path may be
   const text = localAskText("model", `a\nb${"x".repeat(1000)}.bpmn`, "boom");
   assert.ok(!text.includes("\n"));
   assert.ok(text.length < 900);
-  // a bidi override, a bidi isolate, a zero-width space, a byte order mark: each a space, so what the user approves
-  // reads as what the model reads
-  const hidden = localAskText("model", "a\u202Eb\u2066c\u200Bd\uFEFF.bpmn", "boom");
-  assert.ok(hidden.includes("a b c d .bpmn"), "each hidden character a space");
-  assert.doesNotMatch(hidden, /[\p{Cc}\p{Cf}]/u);
+  // a bidi override, a bidi isolate, a zero-width space, a byte order mark: a cleaned path would name no file, and
+  // the hidden one would make what the user approves read otherwise than what the model reads
+  for (const [label, path] of [
+    ["hidden characters", "a\u202Eb\u2066c\u200Bd\uFEFF.bpmn"],
+    ...UNQUOTABLE.map(([l, p]) => [l, p] as const),
+  ] as const) {
+    const hidden = localAskText("Wardley Map", path, "boom");
+    assert.equal(
+      hidden,
+      "The Wardley Map in the designIQ modeler widget could not be displayed: the modeler could not read it. " +
+        "Its exact path cannot be quoted here; list_models finds it. Use the designIQ tools validate for its " +
+        "findings and get_outline for its structure. Do not read or print the file itself.",
+      label,
+    );
+  }
+});
+
+test("ask the assistant, local: a joiner inside a word or an emoji sequence is quoted as it is, so the path names the file", () => {
+  for (const [label, path] of QUOTABLE) {
+    const text = localAskText("Wardley Map", path, "boom");
+    assert.ok(text.startsWith(`The Wardley Map ${path} could not be displayed`), label);
+    assert.ok(text.includes(`validate (path "${path}")`), label);
+  }
+});
+
+test("a path for the eye: a joiner or a selector where it belongs stays, each character the reader would not see a space", () => {
+  for (const [label, path] of QUOTABLE) assert.equal(promptPath(path), path, label);
+  for (const [label, path, shown] of UNQUOTABLE) assert.equal(promptPath(path), shown, label);
+  assert.equal(promptPath("maps/a`b.owm"), "maps/a`b.owm", "a backtick is seen: it stays");
 });
 
 test("a path for the eye is cut on characters, never inside one: no lone surrogate before the ellipsis", () => {

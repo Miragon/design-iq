@@ -23,11 +23,11 @@ import {
   type ModelInput,
   type ToastSpec,
 } from "../src/mcp-app/core/lifecycle.ts";
+import { QUOTED_PATH_MAX } from "../src/mcp-app/core/local.ts";
 import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
 import {
   createThenOpen,
-  HAND_OFF_PATH_MAX,
   HAND_OFF_UNSENDABLE,
   handOffFailed,
   handOffSent,
@@ -39,6 +39,7 @@ import {
   unsavedReason,
 } from "../src/mcp-app/core/switch.ts";
 import { fakeApp, fakeChrome, fakeClaim, type FakeEngine, fakeEngine, fakeMounts, tick, TIMING } from "./fakes.ts";
+import { QUOTABLE, UNQUOTABLE } from "./quote-paths.ts";
 
 const ROOT = "models@1a2b3c4d";
 const ONE = "maps/one.owm";
@@ -498,7 +499,7 @@ test("the hand-off's words: the repo-relative path quoted, or nothing when it ca
   ] as const) {
     assert.equal(handOffText(path), undefined, label);
   }
-  const longest = `${"a".repeat(HAND_OFF_PATH_MAX - 5)}.bpmn`;
+  const longest = `${"a".repeat(QUOTED_PATH_MAX - 5)}.bpmn`;
   assert.equal(handOffText(longest), `Open \`${longest}\` in its designIQ modeler.`, "the bound itself goes");
   assert.ok(handOffText(longest)!.length < 8_000, "far below what Claude Desktop takes");
   // a toast shows such a path with a space for each hidden character
@@ -524,6 +525,13 @@ test("the hand-off's words: the repo-relative path quoted, or nothing when it ca
     detail: "The host bridge is gone. Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.",
     key: "hand-off",
   });
+});
+
+test("the hand-off's character rule: a joiner inside a word or an emoji sequence goes as it is, a character the approval prompt would not show never", () => {
+  for (const [label, path] of QUOTABLE) {
+    assert.equal(handOffText(path), `Open \`${path}\` in its designIQ modeler.`, label);
+  }
+  for (const [label, path] of UNQUOTABLE) assert.equal(handOffText(path), undefined, label);
 });
 
 test("the composition: a model of another notation saves the canvas first, then asks the assistant by ui/message with its path, and the model hears nothing else", async () => {
