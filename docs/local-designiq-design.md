@@ -1534,11 +1534,15 @@ and is compact below 600 px. A preference never opens full screen: the panel's t
 do, and the widget's own button in the panel (Exit fullscreen) puts it back into the chat. The
 listing, the URI's hash and the HTML stay as they were; the Live Host's widgets keep opening
 inline. A probe on 2026-12-09 (the real server and HTML in Chromium, displayMode fullscreen) laid
-out each of the seven widgets at 320, 400 and 560 px: no chrome, menu or panel (Checks, Open…)
-leaves the frame and the page never scrolls sideways. Only the renderers' own content does: a
-decision table wider than the frame in dmn-js's table container, and a Miragon palette behind
-Tools, which the modeler shell lays out as one row that scrolls with its scrollbar hidden below
-760 px.
+out each of the seven widgets at 320, 400 and 560 px, without safe-area insets and with a left
+inset of 24 px: in the side panel Claude reports an inset on the edge next to the conversation and
+does not document its size. With that inset the document menu ran past the frame's right edge at
+320 px; its width is now clamped between the insets as the popover's is (`chrome.css`, held by
+`apps/web/test/browser/widget-side-panel.browser.test.ts`). With that fix no chrome, menu or panel
+(Checks, Open…) leaves the frame and the page never scrolls sideways. Only the renderers' own
+content does: a decision table wider than the frame in dmn-js's table container, and a Miragon
+palette behind Tools, which the modeler shell lays out as one row that scrolls with its scrollbar
+hidden below 760 px.
 
 **Board and Markdown get no widget in phase 1.** The arch rules `widgets-carry-no-board` and
 `widgets-draw-no-mermaid` forbid both in `apps/web/src/mcp-app`, and lifting them is a decision of
