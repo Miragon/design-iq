@@ -1,5 +1,42 @@
 # Changelog
 
+## [5.20.0](https://github.com/Miragon/design-iq/compare/v5.19.0...v5.20.0) (2026-12-09)
+
+
+### Features
+
+* **local:** edit_model, describe_operations and layout_model through the engine registry ([#510](https://github.com/Miragon/design-iq/issues/510)) ([cbdeab1](https://github.com/Miragon/design-iq/commit/cbdeab194172958d2d47574c179325732b3dc111))
+* **local:** the modelers open in Claude's side panel ([#538](https://github.com/Miragon/design-iq/issues/538)) ([edecbbd](https://github.com/Miragon/design-iq/commit/edecbbd9ea06063dc098083e607ec4cba4dc862f))
+* **model-engines, local:** DMN behaviour diff and accept ([#526](https://github.com/Miragon/design-iq/issues/526)) ([325a7f3](https://github.com/Miragon/design-iq/commit/325a7f3761fe6c1657ec320dc973025fd0c252af))
+* **model-engines, local:** the Board engine ([#515](https://github.com/Miragon/design-iq/issues/515)) ([fcfcdeb](https://github.com/Miragon/design-iq/commit/fcfcdebdff57316bc3c02c5643a2a76ba54f4eeb))
+* **model-engines, local:** the Context Map engine ([#511](https://github.com/Miragon/design-iq/issues/511)) ([aeb0b1f](https://github.com/Miragon/design-iq/commit/aeb0b1fe29bc4f08ee0e8c41b342935d1b879edf))
+* **model-engines, local:** the Team Topology engine ([#519](https://github.com/Miragon/design-iq/issues/519)) ([15b99b8](https://github.com/Miragon/design-iq/commit/15b99b8d36c84f96b5cdd29eb2e581509d8bdbbe))
+* **model-engines, local:** the Value Chain engine ([#517](https://github.com/Miragon/design-iq/issues/517)) ([96f374d](https://github.com/Miragon/design-iq/commit/96f374d5a94db61fb4a0581e609d9c1d3e2032df))
+* **model-engines:** DMN cell checks ([#509](https://github.com/Miragon/design-iq/issues/509)) ([e51b092](https://github.com/Miragon/design-iq/commit/e51b0922527d51bb284947e5137481d77de6f2a8))
+* **model-engines:** DMN decision tables ([#518](https://github.com/Miragon/design-iq/issues/518)) ([2a3ff7e](https://github.com/Miragon/design-iq/commit/2a3ff7e84bb5992a80620b2e9d0c432cc25ef223))
+* **model-engines:** DMN requirements diagram ([#530](https://github.com/Miragon/design-iq/issues/530)) ([39643dd](https://github.com/Miragon/design-iq/commit/39643ddeb923aaf55794a821b28a1430890e41af))
+* **model-engines:** Team Topology arrangement and placement ([#514](https://github.com/Miragon/design-iq/issues/514)) ([936b22c](https://github.com/Miragon/design-iq/commit/936b22c14942548c530d935940bf8ccab14accf8))
+* **model-engines:** the Value Chain layouter ([#513](https://github.com/Miragon/design-iq/issues/513)) ([50375e4](https://github.com/Miragon/design-iq/commit/50375e4d47db13b3410063e9a418ba420ef125b8))
+* **notations, validator, local:** Team Topology interaction ends and warnings ([#505](https://github.com/Miragon/design-iq/issues/505)) ([19e68b6](https://github.com/Miragon/design-iq/commit/19e68b67f8c04f38cc35fc913e4d51724d175354))
+* **web:** a person sets a failing test case to today's result in the decision modeler ([#539](https://github.com/Miragon/design-iq/issues/539)) ([db70775](https://github.com/Miragon/design-iq/commit/db70775e2561f8d1e1477b7ba091ec4089e44c22))
+
+
+### Bug Fixes
+
+* **local:** a create through a dangling folder link is refused in words ([#533](https://github.com/Miragon/design-iq/issues/533)) ([1c085ad](https://github.com/Miragon/design-iq/commit/1c085ad337e45fabd92c81d132bb117f8c895b15))
+* **local:** a modeler loads a model near the size cap ([#529](https://github.com/Miragon/design-iq/issues/529)) ([0ebff02](https://github.com/Miragon/design-iq/commit/0ebff028ecf286c3cd9ddd427bfb3ee54554122f))
+* **local:** every free-text field of a graph outline is cut ([#534](https://github.com/Miragon/design-iq/issues/534)) ([20ff0d2](https://github.com/Miragon/design-iq/commit/20ff0d272cb4d71ffc44439fdf74d6d88497deab))
+* **model-engines, local:** the save gate line agrees with the warnings a change added ([#536](https://github.com/Miragon/design-iq/issues/536)) ([4540e7f](https://github.com/Miragon/design-iq/commit/4540e7f344cf7a8ec78fbe592668d02e0443762d))
+* **model-engines:** a move goes next to its neighbour or is refused in words ([#537](https://github.com/Miragon/design-iq/issues/537)) ([7cbd9c0](https://github.com/Miragon/design-iq/commit/7cbd9c01dfaa1dc7c265c459168960904646c8d1))
+* **model-engines:** a Team Topology redraw seats a widened platform under every column it serves ([#523](https://github.com/Miragon/design-iq/issues/523)) ([5116b3e](https://github.com/Miragon/design-iq/commit/5116b3e54b35af90435342aaf049780a8342beca))
+* **model-engines:** RectIndex bounds the work for large boxes ([#525](https://github.com/Miragon/design-iq/issues/525)) ([26be14b](https://github.com/Miragon/design-iq/commit/26be14b03212e6a093aefb8f7da994cb0a233d3a))
+* **model-engines:** the Context Map tidy moves an element a bounded number of times ([#516](https://github.com/Miragon/design-iq/issues/516)) ([f9cedf2](https://github.com/Miragon/design-iq/commit/f9cedf28992818c7bba792a1c00ccfd15b572b92))
+
+
+### Performance Improvements
+
+* **local:** the outline ids of a change are read off the server thread ([#528](https://github.com/Miragon/design-iq/issues/528)) ([d3c185a](https://github.com/Miragon/design-iq/commit/d3c185a119778a470a8bfa4c444c502a45be8c19))
+
 ## [5.19.0](https://github.com/Miragon/design-iq/compare/v5.18.1...v5.19.0) (2026-12-07)
 
 

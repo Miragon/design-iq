@@ -2,7 +2,7 @@
   "name": "design-iq",
   "displayName": "designIQ",
   "description": "Developer Preview. Collaborative modeling and architecture with AI, in your editor: opens the live models of a designIQ Live Host (designiq://), synced in real time. BPMN opens in the Miragon BPMN Modeler, a board read-only (it is edited in the web app), every other notation as text.",
-  "version": "5.19.0",
+  "version": "5.20.0",
   "preview": true,
   "private": true,
   "publisher": "miragon-gmbh",
