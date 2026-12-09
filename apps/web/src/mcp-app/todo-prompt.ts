@@ -10,6 +10,11 @@
  * (`validate_bpmn` / `validate_model`), save (`save_bpmn_xml` /
  * `save_model_content`: CAS, live document), then `close_todo`.
  *
+ * The model's path and its id go between backticks by the one rule of a
+ * quoted path (quotablePath in core/local.ts, which refuses the backtick, so
+ * nothing in a name ends the quote; a double quote may stand in one), or are
+ * not written at all: a cleaned path would name another file.
+ *
  * Three rules are stated on purpose rather than assumed:
  *  - ask instead of guessing at the model's semantics (CLAUDE.md hard rule 5 —
  *    a todo is a human's report, not a spec),
@@ -24,6 +29,8 @@
 import { fenced } from "@designiq/contracts/assist";
 import type { TodoWire } from "@designiq/contracts/live-host";
 import { byExtension, byId } from "@designiq/notations";
+
+import { quotablePath } from "./core/local.ts";
 
 /** the model document the widget currently has open — the anchor's own `file`
  *  is a creation-time snapshot and may be stale after a move */
@@ -65,13 +72,18 @@ function editSteps(process: boolean, args: string, elements: string): string[] {
   ];
 }
 
+/** `text` between backticks when a message may quote it as it is, else undefined */
+const quoted = (text: string): string | undefined => (quotablePath(text) ? `\`${text}\`` : undefined);
+
 export function implementPrompt(todo: TodoWire, target: PromptTarget): string {
   const anchor = todo.anchor;
   const notation = byExtension(target.path)?.id ?? anchor?.notation;
   const noun = (notation && byId(notation)?.noun.singular) ?? "model";
   const elements = elementList(todo);
+  const path = quoted(target.path);
+  const id = anchor ? quoted(anchor.model) : undefined;
   // spelled out in every step: the assistant may act on any one of them alone
-  const args = `repo: "${target.repo}", path: "${target.path}"`;
+  const args = `repo: "${target.repo}", path: ${path ?? "<its path>"}`;
   const lines = [
     "Please implement this designIQ todo end to end, using the tools on this connector.",
     "",
@@ -80,7 +92,8 @@ export function implementPrompt(todo: TodoWire, target: PromptTarget): string {
       ? [`Type: ${todo.anchor.type.name} (filed with the "${todo.anchor.type.id}" issue template)`]
       : []),
     `Repository: ${target.repo}`,
-    `Model: ${target.path}${anchor ? ` (${noun} "${anchor.model}")` : ""}`,
+    `Model: ${path ?? "its exact path cannot be quoted here; list_models finds it"}` +
+      (anchor ? ` (${noun}${id ? ` ${id}` : ""})` : ""),
     elements ? `Anchored elements: ${elements}` : `Anchored elements: none — the todo is about the ${noun} as a whole.`,
     `Tracker item: ${todo.url}${todo.author ? ` (filed by @${todo.author})` : ""}`,
   ];

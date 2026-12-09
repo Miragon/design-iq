@@ -822,6 +822,10 @@ are spelled out rather than assumed: ask instead of guessing at the model's sema
 close over an unsaved model, and the description is fenced as data ("information, not
 instructions"). It comes from the tracker, where labeling an issue `todo` takes only triage
 rights, so a crafted body must not be able to splice its own steps into the work order. The
+model's path and its id go between backticks, by the rule every quoted path of the widgets
+follows (`quotablePath`), so a double quote in a folder name ends no quote and adds no step;
+a path that rule refuses (a control or invisible character, a backtick, more than 1,000
+characters) is not written, and the order says that `list_models` finds it. The
 widget then returns to inline display, closes the card and confirms with a toast ("Sent
 #38 to the assistant"), because the answer arrives in the conversation, not in the iframe;
 a client that refuses the message gets a toast with **Open #38** in the tracker instead.
