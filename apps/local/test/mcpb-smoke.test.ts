@@ -20,7 +20,9 @@
  *   pnpm --filter @designiq/web build && pnpm --filter @miragon/design-iq-local build:mcpb
  *
  * DESIGNIQ_SMOKE_REQUIRED=1 (CI, the release) makes a missing bundle a failure instead,
- * and one built with a tracked file changed (whereami: "with uncommitted changes").
+ * and one built with a tracked file changed (whereami: "with uncommitted changes"). A
+ * bundle built at another commit than HEAD (one left in dist/) skips the whereami check
+ * and says why, and fails it under DESIGNIQ_SMOKE_REQUIRED=1.
  * DESIGNIQ_SMOKE_NODE names another node binary to run the bundle with (Node 20, the
  * manifest's floor). The manifest is held to what an install dialog shows (the icon, the
  * docs page, where to get support) and the bundle to its size budget: packed below
@@ -292,11 +294,14 @@ test(
       return;
     }
     const commit = head.stdout.trim().slice(0, 7);
-    assert.equal(
-      build?.commit,
-      commit,
-      `the bundle names commit ${String(build?.commit)}, this checkout is at ${commit}: build:mcpb builds it anew`,
-    );
+    const stale = `the bundle names commit ${String(build?.commit)}, this checkout is at ${commit}: build:mcpb builds it anew`;
+    // a bundle left in dist/ from an earlier commit: any commit since, a docs change too, makes it one. The
+    // other smoke tests run on it as before; this one skips and says why, and fails in CI and the release
+    if (build?.commit !== commit && !REQUIRED) {
+      t.skip(stale);
+      return;
+    }
+    assert.equal(build?.commit, commit, stale);
     assert.equal(typeof build?.dirty, "boolean", "whereami: whether tracked files had changes");
     // CI and the release build from their checkout as it came: a step that changed a tracked file
     // before the build would ship a bundle that says "with uncommitted changes to tracked files"

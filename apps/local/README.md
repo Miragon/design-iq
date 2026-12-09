@@ -198,8 +198,8 @@ with the manifest's command line, driven over stdio) and skips when there is no 
 `DESIGNIQ_SMOKE_REQUIRED=1` (CI, the release) makes a missing bundle a failure, and one built
 with a tracked file changed. It holds the manifest to the icon, the docs page and support, and the
 bundle to its size budget: packed below 6,000,000 bytes, each `ui://` resource below 2,500,000,
-and its `whereami` to the commit of the checkout it runs in (a bundle built at another commit
-fails there: build it anew).
+and its `whereami` to the commit of the checkout it runs in (a bundle built at another commit,
+one left in `dist/`, skips that check and says why, and fails it under the flag: build it anew).
 `DESIGNIQ_SMOKE_NODE=<path to node>` runs it with another Node, such as Node 20.
 `test/mcpb-pack.test.ts` holds the pack to its bytes, `test/build-commit.test.ts` the build commit.
 
@@ -236,9 +236,10 @@ test build: the plugin reaches its users through npm and the Miragon/skills mark
 package is published.
 
 `test/plugin-zip-smoke.test.ts` unpacks the zip, starts its server the way the zip's `.mcp.json`
-says on a copy of `process-documentation`, checks `tools/list`, `whereami` (the checkout's commit
-too), `list_models` and an `edit_model` on a Value Chain (the bundled change worker), and runs the
-zip's guard hook on a Read of a `.bpmn`; it skips when there is no zip.
+says on a copy of `process-documentation`, checks `tools/list`, `whereami` (the `.mcpb`'s commit,
+with a note when it is not the checkout's), `list_models` and an `edit_model` on a Value Chain
+(the bundled change worker), and runs the zip's guard hook on a Read of a `.bpmn`; it skips when
+there is no zip.
 `DESIGNIQ_SMOKE_NODE=<path to node>` puts another Node first on the `PATH`, such as Node 20.
 
 ## What the guard does not cover

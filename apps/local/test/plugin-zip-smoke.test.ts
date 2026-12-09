@@ -5,7 +5,8 @@
  * PATH, CLAUDE_PLUGIN_ROOT set) in a temp copy of process-documentation, and driven
  * over stdio: initialize, tools/list (the model-visible tools only, no ui://
  * resource), whereami (the plugin kind, the folder from the working directory, the
- * node on the PATH), list_models and edit_model on a Value Chain (the bundled change
+ * node on the PATH, the .mcpb's commit, with a note when it is not this checkout's
+ * HEAD), list_models and edit_model on a Value Chain (the bundled change
  * worker). Then the zip's guard runs the way its hooks.json says, on a Read of the
  * process's .bpmn, and denies it. A canary in that file shows in no model-visible
  * result and in no output of the guard.
@@ -205,7 +206,7 @@ test("initialize and tools/list: the model-visible tools only, no ui:// resource
 test(
   "whereami says kind plugin and the folder of its working directory; list_models answers",
   { skip: SKIP },
-  async () => {
+  async (t) => {
     const where = await s.call("whereami");
     assert.equal(where.isError, false, "whereami answered");
     const server = where.structured?.server as { kind: string; node: string; version: string };
@@ -213,17 +214,20 @@ test(
     assert.equal(server.version, pkg.version, "whereami: the package's version");
     assert.equal(server.node, spawnSync(NODE, ["--version"], { encoding: "utf8" }).stdout.trim(), "whereami: the node");
     assert.match(where.text, /^designIQ local \S+, kind plugin \(--kind plugin\)/, "whereami: the first line");
-    // the .mcpb's server, so the .mcpb's commit: this checkout's HEAD when it was built from it
-    const build = (where.structured?.server as { build?: { from?: string; commit?: unknown } }).build;
+    // the .mcpb's server, so the .mcpb's commit, in the build line as in server.build
+    const build = (where.structured?.server as { build?: { from?: string; commit?: string | null } }).build;
     assert.equal(build?.from, "bundle", "whereami: a bundle, not the source");
+    assert.match(
+      where.text.split("\n")[1] ?? "",
+      new RegExp(`^build: commit ${build?.commit ?? "unknown"}\\b`),
+      "whereami: the build line",
+    );
+    // a zip left in dist/ from an earlier commit names that one: said, not failed (test/mcpb-smoke.test.ts)
     const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: APP, encoding: "utf8" });
-    if (head.status === 0) {
-      const commit = head.stdout.trim().slice(0, 7);
-      assert.equal(build?.commit, commit, `whereami: the commit of this checkout, ${commit}`);
-      assert.match(
-        where.text.split("\n")[1] ?? "",
-        new RegExp(`^build: commit ${commit}\\b`),
-        "whereami: the build line",
+    const commit = head.status === 0 ? head.stdout.trim().slice(0, 7) : undefined;
+    if (commit !== undefined && build?.commit !== commit) {
+      t.diagnostic(
+        `the zip names commit ${String(build?.commit)}, this checkout is at ${commit}: build:mcpb and then build:plugin-zip build it anew`,
       );
     }
     const current = where.structured?.current as { root?: string; via?: string };
