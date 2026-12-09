@@ -41,7 +41,7 @@ import {
   tick,
   TIMING,
 } from "./fakes.ts";
-import { QUOTABLE, UNQUOTABLE } from "./quote-paths.ts";
+import { CRAFTED, QUOTABLE, quotedSpans, UNQUOTABLE } from "./quote-paths.ts";
 
 const ROOT = "models@1a2b3c4d";
 const OTHER = "models@9f8e7d6c";
@@ -151,9 +151,31 @@ test("ask the assistant, local: a path that cannot be quoted as it is is not quo
 test("ask the assistant, local: a joiner inside a word or an emoji sequence is quoted as it is, so the path names the file", () => {
   for (const [label, path] of QUOTABLE) {
     const text = localAskText("Wardley Map", path, "boom");
-    assert.ok(text.startsWith(`The Wardley Map ${path} could not be displayed`), label);
-    assert.ok(text.includes(`validate (path "${path}")`), label);
+    assert.ok(text.startsWith(`The Wardley Map \`${path}\` could not be displayed`), label);
+    assert.ok(text.includes(`validate (path \`${path}\`)`), label);
+    assert.deepEqual(quotedSpans(text), [path, path], `${label}: every quote names the file whole`);
   }
+});
+
+test("ask the assistant, local: the path goes between backticks, so a double quote in a name ends no quote and adds no instruction", () => {
+  assert.equal(
+    localAskText("Wardley Map", 'maps/Q4 "final".owm', "boom"),
+    'The Wardley Map `maps/Q4 "final".owm` could not be displayed in the designIQ modeler widget: the modeler could ' +
+      'not read it. Use the designIQ tools validate (path `maps/Q4 "final".owm`) for its findings and get_outline for ' +
+      "its structure. Do not read or print the file itself.",
+  );
+  // between double quotes this folder name ended the quote after "maps/a" and asked for an edit_text call of its own
+  const crafted = localAskText("Wardley Map", CRAFTED, "boom");
+  assert.deepEqual(quotedSpans(crafted), [CRAFTED, CRAFTED], "both quotes name the crafted path whole");
+  const unquoted = crafted.split(`\`${CRAFTED}\``).join("");
+  assert.ok(!unquoted.includes("edit_text"), "no instruction outside the quotes");
+  // a backtick would end the quote: such a path is not written at all, nor is a path the widget does not know
+  const none =
+    "The Wardley Map in the designIQ modeler widget could not be displayed: the modeler could not read it. " +
+    "Its exact path cannot be quoted here; list_models finds it. Use the designIQ tools validate for its " +
+    "findings and get_outline for its structure. Do not read or print the file itself.";
+  assert.equal(localAskText("Wardley Map", "maps/a`b.owm", "boom"), none, "a backtick");
+  assert.equal(localAskText("Wardley Map", undefined, "boom"), none, "no path");
 });
 
 test("a path for the eye: a joiner or a selector where it belongs stays, each character the reader would not see a space", () => {

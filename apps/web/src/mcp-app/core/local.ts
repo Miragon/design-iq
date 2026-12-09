@@ -13,10 +13,10 @@
  *  - acceptToolInput: a local open tool takes {path, root?}; the root id the
  *    widget then names comes from the server (the first read, the open
  *    result's `_meta`: openedRepo), never from the model's arguments.
- *  - localAskText: "Ask the assistant" names the path (quoted only when it
- *    can be as it is, quotablePath), a one-line error without the parser's
- *    message and the tools that answer without file text, because the model
- *    must never read the file itself.
+ *  - localAskText: "Ask the assistant" names the path (in backticks, only
+ *    when it can be quoted as it is, quotablePath), a one-line error without
+ *    the parser's message and the tools that answer without file text,
+ *    because the model must never read the file itself.
  *  - the state cards' copy (core/feedback.ts stateCopy, noInputStatus): no
  *    designIQ app and no connector to point to; the assistant opens the
  *    model again.
@@ -192,19 +192,21 @@ export function errorSummary(message: string): string {
 }
 
 /** "Ask the assistant" in local mode: the path, the sanitized error, and the
- *  designIQ tools that show what is wrong without the file's text. A path a
- *  message may not quote as it is (quotablePath) is not written at all: the
- *  text says so and that list_models finds it. */
-export function localAskText(noun: string, path: string, error: string): string {
+ *  designIQ tools that show what is wrong without the file's text. The path
+ *  goes between backticks, as the hand-off's does, since quotablePath refuses
+ *  the backtick and so nothing in a name ends the quote (a double quote may
+ *  stand in one). A path a message may not quote as it is, or none, is not
+ *  written at all: the text says so and that list_models finds it. */
+export function localAskText(noun: string, path: string | undefined, error: string): string {
   const tools = "for its findings and get_outline for its structure. Do not read or print the file itself.";
-  if (!quotablePath(path)) {
+  if (path === undefined || !quotablePath(path)) {
     return (
       `The ${noun} in the designIQ modeler widget could not be displayed: ${errorSummary(error)}. ` +
       `Its exact path cannot be quoted here; list_models finds it. Use the designIQ tools validate ${tools}`
     );
   }
   return (
-    `The ${noun} ${path} could not be displayed in the designIQ modeler widget: ${errorSummary(error)}. ` +
-    `Use the designIQ tools validate (path "${path}") ${tools}`
+    `The ${noun} \`${path}\` could not be displayed in the designIQ modeler widget: ${errorSummary(error)}. ` +
+    `Use the designIQ tools validate (path \`${path}\`) ${tools}`
   );
 }

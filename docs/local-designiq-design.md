@@ -1498,7 +1498,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
 5. **"Ask the assistant"** sends the path and a sanitized one-line error and names `validate` and
    `get_outline`. Today it quotes the parser's message and asks Claude to "fix the file", which in
    local mode pushes Claude towards a file it must not read. It quotes the path only as it is, by
-   the hand-off's rule (item 9, `quotablePath` in `core/local.ts`); a path that rule refuses is not
+   the hand-off's rule (item 9, `quotablePath` in `core/local.ts`), and between backticks as the
+   hand-off does, ``validate (path `<path>`)``: the rule refuses the backtick, so nothing in a name
+   ends the quote, whereas a double quote, which a name may hold, would have ended a quote in
+   double quotes and let a crafted folder name add an instruction. A path that rule refuses is not
    written at all: the prompt says that the exact path cannot be quoted here and that
    `list_models` finds it, since a cleaned path would name no file.
 6. **Save reports.** A widget tells the model only "User saved `<path>` in the modeler widget."
