@@ -20,6 +20,7 @@ import { BpmnError } from "@miragon/bpmn-cli";
 import { engineError } from "../src/bpmn/edit.ts";
 import { EngineRefusal } from "../src/core/contract.ts";
 import { ENGINES } from "../src/engines.ts";
+import { oneOff } from "../src/kit/address.ts";
 
 const CLAUSE = "ids a dry run answered were never saved";
 
@@ -170,4 +171,18 @@ test("a numbered new id one number off a saved sibling is no typo: it gets the w
     }),
   ).message;
   assert.ok(bpmn.includes(CLAUSE), bpmn);
+});
+
+test("telling a numbered sibling takes time in step with an id's length, also for a long run of digits", () => {
+  // an id is the file's: a run of digits that does not end the id must not cost a pass per digit
+  const long = "1".repeat(100_000) + "x";
+  const started = performance.now();
+  assert.equal(oneOff("a1", [long]), false);
+  assert.equal(oneOff(long + "1", [long + "2"]), false, "numbered siblings, however long, are no typo");
+  const took = performance.now() - started;
+  assert.ok(took < 1000, `two looks at a 100,000-digit id took ${Math.round(took)} ms`);
+  // what it tells stays the same
+  assert.equal(oneOff("Rule_x_2", ["Rule_x_1"]), false, "a numbered sibling is no typo");
+  assert.equal(oneOff("Rule_y_1", ["Rule_x_1"]), true, "one character off is a typo");
+  assert.equal(oneOff("Rule_x", ["Rule_y"]), true, "an id without a number one character off is a typo");
 });

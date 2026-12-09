@@ -107,9 +107,23 @@ export function closestScored(ref: string, ids: Iterable<string>): [distance: nu
 /** Up to CANDIDATES ids closest to `ref`, closest first, then by id (closestScored) */
 export const closestIds = (ref: string, ids: Iterable<string>): string[] => closestScored(ref, ids).map(([, id]) => id);
 
+/**
+ * `text` without its trailing digits, by a loop: a regular expression anchored at the end
+ * (`/\d+$/`) tries again from every digit of a run that does not end the text, which an id
+ * from the file can hold many thousands of
+ */
+function withoutNumber(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) >= 48 && text.charCodeAt(end - 1) <= 57) end--;
+  return text.slice(0, end);
+}
+
 /** a numbered sibling: two ids that differ in their trailing number alone (`Rule_x_1`, `Rule_x_2`), as an engine numbers a new one */
-const numbered = (ref: string, id: string): boolean =>
-  ref !== id && /\d$/.test(ref) && ref.replace(/\d+$/, "") === id.replace(/\d+$/, "");
+function numbered(ref: string, id: string): boolean {
+  if (ref === id) return false;
+  const stem = withoutNumber(ref);
+  return stem.length < ref.length && stem === withoutNumber(id);
+}
 
 /**
  * whether `ref` is a typo of an id of `ids`: one character off it (an edit distance of at most 1 to what
