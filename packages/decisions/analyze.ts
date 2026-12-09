@@ -12,12 +12,25 @@
  * Deliberately conservative: a finding is only raised when it is certain from
  * the model alone. Shadowing, for instance, is reported only for entries that
  * literally subsume each other ("-" or an identical test), never for ranges
- * that would need interval arithmetic to compare.
+ * that would need interval arithmetic to compare. Two rules of a UNIQUE table
+ * (or of an ANY table, with results that differ) that one input matches
+ * together are named with that input (`rules-overlap`, overlap.ts): ranges,
+ * comparisons and literal lists are compared there, and only a pair whose
+ * input the engine's own unary tests accept in every cell of both is named.
  */
 import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
 import { type DecisionVariable, decisionVariables, variableOf } from "./model.ts";
+import {
+  cellOf,
+  type ExampleValue,
+  type FeelTree,
+  OVERLAP_BUDGET,
+  overlapsOf,
+  resultOf,
+  type RuleCells,
+} from "./overlap.ts";
 
 export type Severity = "ERROR" | "WARN" | "INFO";
 
@@ -32,6 +45,12 @@ export interface DecisionFinding {
   rule?: string;
   /** the column label, when the finding is about one cell */
   column?: string;
+  /**
+   * rules-overlap: one input both rules match, by variable name as a scenario
+   * states it (simulate_decision's `given`); a variable both rules leave open
+   * is not in it
+   */
+  example?: Record<string, ExampleValue>;
 }
 
 /** the raw material for writing test cases against one variable */
@@ -63,7 +82,27 @@ interface FeelNode {
   from: number;
   to: number;
 }
-type FeelParse = () => { iterate(spec: { enter(node: FeelNode): void }): void };
+type FeelParse = () => FeelTree & { iterate(spec: { enter(node: FeelNode): void }): void };
+
+/**
+ * `parse`, run once however often it is asked: its tree again, or its error
+ * thrown again. A cell is checked for its syntax, for an exponent and, under
+ * UNIQUE and ANY, read for the overlap check, all on one parse.
+ */
+function once(parse: FeelParse): FeelParse {
+  let done: { tree: ReturnType<FeelParse> } | { error: unknown } | undefined;
+  return () => {
+    if (done === undefined) {
+      try {
+        done = { tree: parse() };
+      } catch (error) {
+        done = { error };
+      }
+    }
+    if ("error" in done) throw done.error;
+    return done.tree;
+  };
+}
 
 /** does the lezer parse tree contain error nodes? feelin's parsers are
  *  error-tolerant and return a tree with ⚠ nodes rather than throwing */
@@ -81,8 +120,8 @@ function hasSyntaxError(parse: FeelParse) {
   return broken;
 }
 
-const unaryTestBroken = (text: string) => hasSyntaxError(() => parseUnaryTests(text, {}, undefined));
-const expressionBroken = (text: string) => hasSyntaxError(() => parseExpression(text, {}, undefined));
+const unaryTestOf = (text: string): FeelParse => once(() => parseUnaryTests(text, {}, undefined));
+const expressionOf = (text: string): FeelParse => once(() => parseExpression(text, {}, undefined));
 
 /**
  * The first number `text` writes with an exponent (`1e2`), which FEEL has no
@@ -106,9 +145,6 @@ function exponentIn(parse: FeelParse, text: string): string | undefined {
   }
   return found;
 }
-
-const unaryTestExponent = (text: string) => exponentIn(() => parseUnaryTests(text, {}, undefined), text);
-const expressionExponent = (text: string) => exponentIn(() => parseExpression(text, {}, undefined), text);
 
 /** what an exponent finding says: what the engine reads, and the number to write instead */
 function exponentMessage(literal: string): string {
@@ -252,7 +288,37 @@ class EarlierRules {
   }
 }
 
-function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
+/** a number as the analysis's messages write it: with thousands separated */
+const counted = (n: number): string => n.toLocaleString("en-US");
+
+/** a value of an example in a message: a string quoted as FEEL writes it, cut after 40 characters */
+function exampleValue(value: ExampleValue): string {
+  if (typeof value !== "string") return String(value);
+  const points = Array.from(value);
+  return points.length <= 40
+    ? JSON.stringify(value)
+    : `${JSON.stringify(points.slice(0, 40).join("")).slice(0, -1)}..."`;
+}
+
+/** an example input in a message: at most six of its variables, then how many more */
+function exampleWords(example: ReadonlyArray<readonly [string, ExampleValue]>): string {
+  const shown = example.slice(0, 6).map(([name, value]) => `${name} ${exampleValue(value)}`);
+  return example.length > shown.length
+    ? `${shown.join(", ")} and ${example.length - shown.length} more`
+    : shown.join(", ");
+}
+
+/** the names a caller states, and the names the decisions of the file bind */
+interface Inputs {
+  readonly variables: readonly DecisionVariable[];
+  readonly produced: ReadonlySet<string>;
+}
+
+function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFinding[]): void {
+  const policy = view.hitPolicy ?? "UNIQUE";
+  // UNIQUE and ANY forbid rules that match together (ANY where their results differ): the overlap check reads the cells
+  const overlapChecked = policy === "UNIQUE" || policy === "ANY";
+  const cells: RuleCells[] = [];
   const at = (rule?: string, column?: string): Pick<DecisionFinding, "decision" | "rule" | "column"> => ({
     decision: view.id,
     ...(rule ? { rule } : {}),
@@ -311,7 +377,10 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         message: `input column '${column}' has no expression — it reads nothing, so no rule can match on it`,
         ...at(undefined, column),
       });
-    } else if (expressionBroken(input.expression)) {
+      return;
+    }
+    const parse = expressionOf(input.expression);
+    if (hasSyntaxError(parse)) {
       findings.push({
         severity: "ERROR",
         code: "feel-syntax",
@@ -319,7 +388,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         ...at(undefined, column),
       });
     } else {
-      const literal = expressionExponent(input.expression);
+      const literal = exponentIn(parse, input.expression);
       if (literal) {
         findings.push({
           severity: "ERROR",
@@ -348,10 +417,18 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         ...at(rule.id),
       });
     }
+    const when: RuleCells["when"][number][] = [];
+    const then: RuleCells["then"][number][] = [];
+    if (overlapChecked) cells.push({ when, then });
     rule.when.forEach((entry, n) => {
-      if (isAny(entry)) return;
+      if (isAny(entry)) {
+        when.push(undefined);
+        return;
+      }
       const column = view.inputs[n]?.label || `#${n + 1}`;
-      if (unaryTestBroken(entry)) {
+      const parse = unaryTestOf(entry);
+      if (hasSyntaxError(parse)) {
+        when.push(undefined);
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
@@ -360,7 +437,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         });
         return;
       }
-      const literal = unaryTestExponent(entry);
+      const literal = exponentIn(parse, entry);
       if (literal) {
         findings.push({
           severity: "ERROR",
@@ -369,6 +446,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           ...at(rule.id, view.inputs[n]?.label),
         });
       }
+      when.push(overlapChecked && !literal ? cellOf(parse(), entry) : undefined);
     });
     rule.then.forEach((entry, n) => {
       const output = view.outputs[n]?.name || `#${n + 1}`;
@@ -379,9 +457,12 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           message: `rule '${rule.id}' leaves output '${output}' empty — it yields null when this rule fires`,
           ...at(rule.id, output),
         });
+        then.push("null");
         return;
       }
-      if (expressionBroken(entry)) {
+      const parse = expressionOf(entry);
+      if (hasSyntaxError(parse)) {
+        then.push(undefined);
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
@@ -390,7 +471,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         });
         return;
       }
-      const literal = expressionExponent(entry);
+      const literal = exponentIn(parse, entry);
       if (literal) {
         findings.push({
           severity: "ERROR",
@@ -399,6 +480,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           ...at(rule.id, output),
         });
       }
+      then.push(overlapChecked && !literal ? resultOf(parse(), entry) : undefined);
       const allowed = view.outputs[n]?.outputValues ?? [];
       if (allowed.length > 0 && !allowed.some((v) => v.trim() === entry.trim())) {
         findings.push({
@@ -412,7 +494,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
   }
 
   // shadowing / duplicates — only where subsumption is certain
-  const policy = view.hitPolicy ?? "UNIQUE";
+  const named = new Set<number>();
   const earlierRules = new EarlierRules();
   for (let later = 0; later < view.rules.length; later++) {
     const rule = view.rules[later];
@@ -423,6 +505,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
     const earlier = earlierRules.first(rule.when, policy === "ANY" ? rule.then : undefined);
     const before = earlier === undefined ? undefined : view.rules[earlier];
     if (before) {
+      if (subsumes(rule.when, before.when) || FIRST_WINS.has(policy)) named.add(later);
       if (subsumes(rule.when, before.when)) {
         findings.push({
           severity: "WARN",
@@ -443,6 +526,33 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
       }
     }
     earlierRules.add(rule.when, rule.then, later);
+  }
+
+  if (!overlapChecked) return;
+  const { overlaps, stoppedAt } = overlapsOf(view, cells, inputs.variables, inputs.produced, named, policy === "ANY");
+  for (const { later, earlier, example } of overlaps) {
+    const [a, b] = [view.rules[earlier]!.id, view.rules[later]!.id];
+    findings.push({
+      severity: "WARN",
+      code: "rules-overlap",
+      message:
+        `rules '${a}' and '${b}' both match one input (${exampleWords(example)})` +
+        `${policy === "ANY" ? " with different results" : ""}: it violates ${policy}`,
+      ...at(b),
+      example: Object.fromEntries(example),
+    });
+  }
+  if (stoppedAt !== undefined) {
+    const rule = view.rules[stoppedAt]!;
+    findings.push({
+      severity: "INFO",
+      code: "rules-overlap-unchecked",
+      message:
+        `decision '${view.id}': the overlap check stopped before rule '${rule.id}' (${counted(stoppedAt + 1)} of ` +
+        `${counted(view.rules.length)}): it compares at most ${counted(OVERLAP_BUDGET)} pairs of cells in one table, ` +
+        "so the rules from there on are not checked for one",
+      ...at(rule.id),
+    });
   }
 }
 
@@ -598,11 +708,16 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   if (view.decisions.length === 0) {
     findings.push({ severity: "ERROR", code: "no-decisions", message: "the file declares no decision" });
   }
+  // ONCE, not per decision nor per step: every call evaluates FEEL for every
+  // column of every decision, and `usedBy` already carries the per-decision answer
+  const variables = decisionVariables(view);
+  const inputs: Inputs = { variables, produced: new Set(view.decisions.map((d) => d.variable)) };
   for (const decision of view.decisions) {
-    if (decision.kind === "decisionTable") analyzeTable(decision, findings);
+    if (decision.kind === "decisionTable") analyzeTable(decision, inputs, findings);
     else if (decision.kind === "literalExpression") {
       const expression = decision.expression ?? "";
-      if (expression.trim() === "" || expressionBroken(expression)) {
+      const parse = expressionOf(expression);
+      if (expression.trim() === "" || hasSyntaxError(parse)) {
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
@@ -610,7 +725,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
           decision: decision.id,
         });
       } else {
-        const literal = expressionExponent(expression);
+        const literal = exponentIn(parse, expression);
         if (literal) {
           findings.push({
             severity: "ERROR",
@@ -629,9 +744,6 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
       });
     }
   }
-  // ONCE, not per decision nor per step: every call evaluates FEEL for every
-  // column of every decision, and `usedBy` already carries the per-decision answer
-  const variables = decisionVariables(view);
   analyzeWiring(view, variables, findings);
 
   return {

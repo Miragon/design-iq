@@ -1,0 +1,494 @@
+/**
+ * The overlap check of analyzeDecision (analyze.ts, overlap.ts): under UNIQUE,
+ * and under ANY where the results differ, two rules that one input can match
+ * together are named, with that input. Only what is certain from the model:
+ * every example a finding gives is run through the simulator here and matches
+ * both rules, and on random tables of the shapes the check reads, the first
+ * earlier rule a later one overlaps with is the one a search over every value
+ * that matters finds.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
+import { unaryTest } from "feelin";
+
+import { analyzeDecision, type DecisionFinding } from "../analyze.ts";
+import { checkDecision } from "../gate.ts";
+import { OVERLAP_BUDGET } from "../overlap.ts";
+import { simulateDecision } from "../simulate.ts";
+import { view } from "./fixtures.ts";
+
+const EXAMPLE = join(import.meta.dirname, "../../../process-documentation/processes");
+const CREDIT = readFileSync(join(EXAMPLE, "credit-limit-check.dmn"), "utf8");
+const CREDIT_TESTS = readFileSync(join(EXAMPLE, "credit-limit-check.tests.yaml"), "utf8");
+const withPolicy = (policy: string): string => CREDIT.replace('hitPolicy="FIRST"', `hitPolicy="${policy}"`);
+
+const overlaps = (derived: DerivedDecision): DecisionFinding[] =>
+  analyzeDecision(derived).findings.filter((f) => f.code === "rules-overlap");
+
+/** a column of a test table: its expression, and its type, allowed values and label when given */
+interface Column {
+  readonly expression: string;
+  readonly typeRef?: string;
+  readonly inputValues?: string[];
+}
+
+/** a decision table of the given columns and rules (`when` per column, `then` one output) */
+function table(
+  hitPolicy: HitPolicy,
+  columns: readonly (Column | string)[],
+  rules: readonly { when: string[]; then?: string[] }[],
+  extra: Partial<DerivedDecision> = {},
+): DerivedDecision {
+  const decision: DecisionView = {
+    id: "d",
+    name: null,
+    variable: "d",
+    typeRef: "string",
+    kind: "decisionTable",
+    hitPolicy,
+    inputs: columns.map((c, n) => {
+      const column = typeof c === "string" ? { expression: c } : c;
+      return {
+        id: `Input_${n}`,
+        label: `c${n}`,
+        expression: column.expression,
+        typeRef: column.typeRef ?? "",
+        inputValues: column.inputValues ?? [],
+      };
+    }),
+    outputs: [{ id: "Output_1", name: "o", label: "o", typeRef: "string", outputValues: [] }],
+    rules: rules.map((r, n) => ({ id: `Rule_${n}`, when: r.when, then: r.then ?? [`"r${n}"`] })),
+    requires: { inputData: [], decisions: [] },
+  };
+  return {
+    name: null,
+    decisions: [decision, ...(extra.decisions ?? [])],
+    inputData: extra.inputData ?? [],
+    stats: { decisions: 1, inputData: 0, rules: rules.length },
+  };
+}
+
+/** the example of the one overlap of two one-column rules, or undefined when none is named */
+function pair(typeRef: string, a: string, b: string, inputValues?: string[]): DecisionFinding["example"] {
+  const found = overlaps(table("UNIQUE", [{ expression: "x", typeRef, inputValues }], [{ when: [a] }, { when: [b] }]));
+  assert.ok(found.length <= 1, `${a} / ${b}: at most one finding`);
+  if (found[0]) assert.equal(found[0].rule, "Rule_1", `${a} / ${b}: about the later rule`);
+  return found[0]?.example;
+}
+
+/** each finding's example, simulated: the rules it names both match it */
+function assertCertain(derived: DerivedDecision, findings: readonly DecisionFinding[], what: string): void {
+  for (const f of findings) {
+    const [earlier] = [...f.message.matchAll(/'([^']*)'/g)].map((m) => m[1]).filter((id) => id !== f.rule);
+    const outcome = simulateDecision(derived, f.example ?? {}).decisions.find((d) => d.id === f.decision);
+    assert.ok(outcome, `${what}: the decision runs`);
+    assert.ok(
+      outcome.matchedRules.includes(f.rule!) && outcome.matchedRules.includes(earlier!),
+      `${what}: ${JSON.stringify(f.example)} matches ${f.rule} and ${earlier}, got ${outcome.matchedRules.join(", ")}`,
+    );
+    assert.match(outcome.violation ?? "", /hit policy violated/, `${what}: the simulator reports the violation`);
+  }
+}
+
+test("the example decision under UNIQUE: each rule after the first matches one input together with an earlier one, named with it", () => {
+  const unique = view(withPolicy("UNIQUE"));
+  const found = overlaps(unique);
+  assert.deepEqual(
+    found.map((f) => [f.severity, f.decision, f.rule, f.message, f.example]),
+    [
+      [
+        "WARN",
+        "credit-limit-check",
+        "Rule_too_many_overdue",
+        "rules 'Rule_blocked_customer' and 'Rule_too_many_overdue' both match one input " +
+          '(customerSegment "blocked", overdueInvoices 3): it violates UNIQUE',
+        { customerSegment: "blocked", overdueInvoices: 3 },
+      ],
+      [
+        "WARN",
+        "credit-limit-check",
+        "Rule_key_account",
+        "rules 'Rule_too_many_overdue' and 'Rule_key_account' both match one input " +
+          '(customerSegment "key-account", orderValue 50000, overdueInvoices 3): it violates UNIQUE',
+        { customerSegment: "key-account", orderValue: 50000, overdueInvoices: 3 },
+      ],
+      [
+        "WARN",
+        "credit-limit-check",
+        "Rule_small_order",
+        "rules 'Rule_blocked_customer' and 'Rule_small_order' both match one input " +
+          '(customerSegment "blocked", orderValue 1000, overdueInvoices 0): it violates UNIQUE',
+        { customerSegment: "blocked", orderValue: 1000, overdueInvoices: 0 },
+      ],
+      [
+        "WARN",
+        "credit-limit-check",
+        "Rule_manual_review",
+        "rules 'Rule_blocked_customer' and 'Rule_manual_review' both match one input " +
+          '(customerSegment "blocked"): it violates UNIQUE',
+        { customerSegment: "blocked" },
+      ],
+    ],
+  );
+  assertCertain(unique, found, "the example under UNIQUE");
+  assert.deepEqual(
+    analyzeDecision(unique).findings.filter((f) => f.code !== "rules-overlap"),
+    [],
+    "nothing else: the old checks only compared an earlier rule that subsumes a later one",
+  );
+
+  // the overlap the probe found: two ranges, <= 50000 and <= 1000, which only interval arithmetic compares
+  const ranges = overlaps(
+    view(
+      withPolicy("UNIQUE").replace(
+        /<rule id="Rule_blocked_customer">[\s\S]*?<rule id="Rule_key_account">/,
+        '<rule id="Rule_key_account">',
+      ),
+    ),
+  ).find((f) => f.rule === "Rule_small_order");
+  assert.deepEqual(ranges?.example, { customerSegment: "key-account", orderValue: 1000, overdueInvoices: 0 });
+
+  for (const policy of ["FIRST", "PRIORITY", "COLLECT", "RULE ORDER", "OUTPUT ORDER"]) {
+    assert.deepEqual(overlaps(view(withPolicy(policy))), [], `${policy} allows rules to match together`);
+  }
+});
+
+test("the gate reports each overlap as a WARN on the model, never an ERROR: the cases still run", () => {
+  const result = checkDecision("processes/credit-limit-check.dmn", withPolicy("UNIQUE"), CREDIT_TESTS);
+  assert.deepEqual(
+    result.findings.map((f) => [f.severity, f.ruleId, f.file]),
+    Array.from({ length: 4 }, () => ["WARN", "decision/rules-overlap", "processes/credit-limit-check.dmn"]),
+  );
+  assert.equal(
+    result.findings[0]?.message,
+    "(credit-limit-check/Rule_too_many_overdue) rules 'Rule_blocked_customer' and 'Rule_too_many_overdue' both " +
+      'match one input (customerSegment "blocked", overdueInvoices 3): it violates UNIQUE',
+  );
+  assert.deepEqual([result.cases, result.failedCases], [7, 0]);
+});
+
+test("numbers, ranges and their lists: an overlap is named with a value both accept, a touching or disjoint pair is not", () => {
+  const cases: [string, string, unknown][] = [
+    ["<= 50000", "<= 1000", 1000],
+    ["< 3", ">= 3", undefined],
+    ["[1..5)", "[5..10]", undefined],
+    ["(1..5]", "[5..10]", 5],
+    ["]1..5[", "[4..4]", 4],
+    ["> 10", "< 0, > 20", 21],
+    ["not([1..5])", "3", undefined],
+    ["not(3)", "[3..4]", 4],
+    ["!= 5", "5", undefined],
+    ["= 5", "5", 5],
+    ["-2", "[-5..0]", -2],
+    ["1, 7", "[5..10]", 7],
+    ["< 0.5", ">= 0.25", 0.25],
+  ];
+  for (const [a, b, value] of cases) {
+    assert.deepEqual(pair("number", a, b), value === undefined ? undefined : { x: value }, `${a} / ${b}`);
+  }
+  // an integer column takes no fraction: the two ranges share none
+  assert.deepEqual(pair("number", "(1..2)", "(1.5..3)"), { x: 1.75 });
+  assert.equal(pair("integer", "(1..2)", "(1.5..3)"), undefined);
+  assert.deepEqual(pair("long", "(1..3)", "(1.5..3)"), { x: 2 });
+});
+
+test("strings and booleans: literal lists, not(...) of them, = and !=", () => {
+  const strings: [string, string, unknown][] = [
+    ['"a","b"', '"c"', undefined],
+    ['"a","b"', 'not("a")', "b"],
+    ['= "a"', '"a","c"', "a"],
+    ['!= "a"', '"a"', undefined],
+    ['"y", "z"', '"z", "x"', "z"],
+    // a blank string is no value: the simulator reads it as a missing one
+    ['""', '"", "x"', undefined],
+  ];
+  for (const [a, b, value] of strings) {
+    assert.deepEqual(pair("string", a, b), value === undefined ? undefined : { x: value }, `${a} / ${b}`);
+  }
+  // two exclusions share every other string: the example is one neither names
+  const other = pair("string", 'not("a")', 'not("b")');
+  assert.ok(typeof other?.x === "string" && other.x !== "a" && other.x !== "b", JSON.stringify(other));
+
+  const booleans: [string, string, unknown][] = [
+    ["true", "false", undefined],
+    ["not(true)", "false", false],
+    ["= true", "true", true],
+  ];
+  for (const [a, b, value] of booleans) {
+    assert.deepEqual(pair("boolean", a, b), value === undefined ? undefined : { x: value }, `${a} / ${b}`);
+  }
+  // a column without a type takes any of them, as a simulation does
+  assert.deepEqual(pair("", '"a"', '"a","b"'), { x: "a" });
+  assert.deepEqual(pair("Any", "> 3", "5"), { x: 5 });
+});
+
+test("allowed values bound the example: a value outside them is no input the model allows", () => {
+  const allowed = ['"a"', '"b"'];
+  assert.deepEqual(pair("string", 'not("a")', "-", allowed), { x: "b" });
+  assert.equal(pair("string", '"c"', "-", allowed), undefined);
+  assert.deepEqual(pair("number", "> 5", "-", ["[1..10]"]), { x: 10 });
+  assert.equal(pair("number", "> 5", "-", ["[1..3]"]), undefined);
+  // allowed values the check does not read leave a column it has to pick a value for unclaimed
+  assert.equal(pair("number", "> 5", "-", ["< limit"]), undefined);
+});
+
+test("no claim where the model alone cannot say: references, functions, dates, computed columns, upstream results, types that disagree", () => {
+  const none: [string, string, string][] = [
+    ["number", "< limit", "-"],
+    ["number", "[1..limit]", "5"],
+    ["string", 'starts with(?, "a")', '"abc"'],
+    ["date", '< date("2024-01-01")', "-"],
+    ["number", "[5..1]", "3"],
+    ["number", '"5"', "-"],
+    ["string", "5", "-"],
+    ["boolean", '"true"', "-"],
+    ["tSegment", '"a"', "-"],
+    ["number", "1e2", "-"],
+    ["number", ">= ", "-"],
+    ["string", 'not("a", 5)', '"b"'],
+    ["number", "null", "-"],
+  ];
+  for (const [typeRef, a, b] of none) assert.equal(pair(typeRef, a, b), undefined, `${typeRef}: ${a} / ${b}`);
+
+  // a column that computes: its value is no input anyone states
+  const computed = table(
+    "UNIQUE",
+    [{ expression: "amount * 2", typeRef: "number" }],
+    [{ when: ["> 5"] }, { when: ["< 10"] }],
+  );
+  assert.deepEqual(overlaps(computed), []);
+  // ...unless both rules leave it open: then any value of it matches both
+  const open = table(
+    "UNIQUE",
+    [
+      { expression: "amount * 2", typeRef: "number" },
+      { expression: "y", typeRef: "number" },
+    ],
+    [{ when: ["-", "> 5"] }, { when: ["", "< 10"] }],
+  );
+  assert.deepEqual(
+    overlaps(open).map((f) => f.example),
+    [{ y: 6 }],
+  );
+
+  // a column that reads another decision's result: only what that decision gives can come
+  const upstream: DecisionView = {
+    id: "zone",
+    name: null,
+    variable: "zone",
+    typeRef: "string",
+    kind: "literalExpression",
+    expression: '"inland"',
+    inputs: [],
+    outputs: [],
+    rules: [],
+    requires: { inputData: [], decisions: [] },
+  };
+  const chained = table("UNIQUE", [{ expression: "zone", typeRef: "string" }], [{ when: ['"eu"'] }, { when: ["-"] }], {
+    decisions: [upstream],
+  });
+  chained.decisions[0]!.requires.decisions.push("zone");
+  assert.deepEqual(overlaps(chained), []);
+});
+
+test("two columns that read one variable are one input: a claim needs one value that both rules accept in each", () => {
+  const columns = [
+    { expression: "x", typeRef: "number" },
+    { expression: "x", typeRef: "number" },
+  ];
+  assert.deepEqual(overlaps(table("UNIQUE", columns, [{ when: ["> 5", "-"] }, { when: ["-", "< 3"] }])), []);
+  assert.deepEqual(
+    overlaps(table("UNIQUE", columns, [{ when: ["> 5", "-"] }, { when: ["-", "< 10"] }])).map((f) => f.example),
+    [{ x: 6 }],
+  );
+});
+
+test("ANY: an overlap counts only where the results certainly differ", () => {
+  const rules = (a: string, b: string) => [
+    { when: ['"a"', "-"], then: [a] },
+    { when: ["-", "> 5"], then: [b] },
+  ];
+  const columns = [
+    { expression: "s", typeRef: "string" },
+    { expression: "n", typeRef: "number" },
+  ];
+  const differing = overlaps(table("ANY", columns, rules('"x"', '"y"')));
+  assert.deepEqual(
+    differing.map((f) => [f.rule, f.message, f.example]),
+    [
+      [
+        "Rule_1",
+        "rules 'Rule_0' and 'Rule_1' both match one input (s \"a\", n 6) with different results: it violates ANY",
+        { s: "a", n: 6 },
+      ],
+    ],
+  );
+  assertCertain(table("ANY", columns, rules('"x"', '"y"')), differing, "ANY");
+  assert.deepEqual(overlaps(table("ANY", columns, rules('"x"', ' "x" '))), [], "the same result");
+  assert.deepEqual(overlaps(table("ANY", columns, rules("10", "10.0"))), [], "the same number");
+  assert.deepEqual(overlaps(table("ANY", columns, rules("n * 2", '"y"'))), [], "a result the input computes");
+  assert.equal(overlaps(table("ANY", columns, rules("10", '"10"'))).length, 1, "a number and a string differ");
+});
+
+test("a rule already named a duplicate or shadowed gets no second finding for it", () => {
+  const derived = table(
+    "UNIQUE",
+    [
+      { expression: "s", typeRef: "string" },
+      { expression: "n", typeRef: "number" },
+    ],
+    [{ when: ['"a"', "-"] }, { when: ['"a"', "> 5"] }, { when: ['"a"', ""] }, { when: ["-", "< 3"] }],
+  );
+  const { findings } = analyzeDecision(derived);
+  assert.deepEqual(
+    findings.map((f) => [f.code, f.rule]),
+    [
+      ["rule-shadowed", "Rule_1"],
+      ["duplicate-rule", "Rule_2"],
+      ["rules-overlap", "Rule_3"],
+    ],
+  );
+  assert.match(findings[2]!.message, /^rules 'Rule_0' and 'Rule_3' both match one input \(s "a", n 2\)/);
+});
+
+test("the check is bounded: past its pairs of cells it names where it stopped, as an INFO", () => {
+  // disjoint ranges, but rule 1 overlaps rule 0 and the last rule overlaps rule 2
+  const n = Math.ceil(Math.sqrt(2 * OVERLAP_BUDGET)) + 10;
+  const rules = Array.from({ length: n }, (_, i) => ({
+    when: [i === 0 ? "[0..1]" : i === 1 ? "[1..2]" : i === n - 1 ? "21" : `[${10 * i}..${10 * i + 1}]`],
+  }));
+  const derived = table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules);
+  // the check charges each later rule its pairs with the rules before it, times the columns, before it compares them
+  let stop = 1;
+  for (let spent = 0; spent + stop <= OVERLAP_BUDGET; stop++) spent += stop;
+  const { findings, ok } = analyzeDecision(derived);
+  assert.equal(ok, true);
+  assert.deepEqual(
+    findings.map((f) => [f.severity, f.code, f.rule]),
+    [
+      ["WARN", "rules-overlap", "Rule_1"],
+      ["INFO", "rules-overlap-unchecked", `Rule_${stop}`],
+    ],
+  );
+  assert.equal(
+    findings[1]!.message,
+    `decision 'd': the overlap check stopped before rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
+      `${n.toLocaleString("en-US")}): it compares at most ${OVERLAP_BUDGET.toLocaleString("en-US")} pairs of cells ` +
+      "in one table, so the rules from there on are not checked for one",
+  );
+  assert.ok(stop < n - 1, "the last rule is past the bound");
+});
+
+// ── random tables: certain, and complete on the shapes the check reads ────────
+
+const NUMBER_ENTRIES = [
+  "-",
+  "",
+  "< 3",
+  "<= 3",
+  "> 3",
+  ">= 3",
+  "3",
+  "= 5",
+  "!= 5",
+  "[1..5]",
+  "(1..5)",
+  "[1..5)",
+  "]1..5]",
+  "[3..8]",
+  "1, 7",
+  "< 0, > 10",
+  "not(3)",
+  "not([1..5])",
+  "not((1..5))",
+  "not(< 3)",
+  "-2",
+  "[-2..0]",
+  "< limit",
+  "[8..1]",
+  "0.5",
+];
+const STRING_ENTRIES = [
+  "-",
+  '"a"',
+  '"b"',
+  '"a","b"',
+  '"c"',
+  'not("a")',
+  'not("a","b")',
+  '= "b"',
+  '!= "c"',
+  '""',
+  '< "m"',
+];
+const BOOLEAN_ENTRIES = ["-", "true", "false", "not(true)", "= false"];
+const OUTPUTS = ['"x"', '"y"', "10", "10.0", "n * 2"];
+/** the values a brute-force search tries per column: every region the entries above draw borders between */
+const NUMBERS = [-2, 0, 0.5, 1, 3, 5, 7, 8, 10].flatMap((b) => [b - 0.25, b, b + 0.25]);
+const STRINGS = ["a", "b", "c", "m", "zz"];
+const BOOLEANS = [true, false];
+/** entries the check makes no claim on: a reference, a range read backwards, a string comparison */
+const UNREAD = new Set(["< limit", "[8..1]", '< "m"']);
+
+const matches = (entry: string, value: unknown): boolean =>
+  entry.trim() === "" || entry.trim() === "-" || unaryTest(entry, { "?": value }).value === true;
+
+test("random tables: every example matches both rules, and the earlier rule named is the first one a brute-force search finds", () => {
+  let seed = 23;
+  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  const columns = [
+    { expression: "n", typeRef: "number", entries: NUMBER_ENTRIES, values: NUMBERS as unknown[] },
+    { expression: "s", typeRef: "string", entries: STRING_ENTRIES, values: STRINGS as unknown[] },
+    { expression: "b", typeRef: "boolean", entries: BOOLEAN_ENTRIES, values: BOOLEANS as unknown[] },
+  ];
+  let named = 0;
+  for (let t = 0; t < 400; t++) {
+    const policy: HitPolicy = next(3) === 0 ? "ANY" : "UNIQUE";
+    const used = columns.slice(0, 1 + next(3));
+    const rules = Array.from({ length: 2 + next(9) }, () => ({
+      when: used.map((c) => c.entries[next(c.entries.length)]!),
+      then: [OUTPUTS[next(OUTPUTS.length)]!],
+    }));
+    const derived = table(policy, used, rules);
+    const { findings } = analyzeDecision(derived);
+    const skipped = new Set(
+      findings.filter((f) => f.code === "duplicate-rule" || f.code === "rule-shadowed").map((f) => f.rule),
+    );
+    const literal = (text: string): unknown =>
+      text === "n * 2" ? undefined : text.startsWith('"') ? text.slice(1, -1) : Number(text);
+    const differ = (a: string, b: string): boolean => {
+      const [x, y] = [literal(a.trim()), literal(b.trim())];
+      return x !== undefined && y !== undefined && x !== y;
+    };
+    const overlap = (i: number, j: number): boolean =>
+      used.every((c, n) => {
+        const [a, b] = [rules[i]!.when[n]!, rules[j]!.when[n]!];
+        if (UNREAD.has(a) || UNREAD.has(b)) return false;
+        return c.values.some((v) => matches(a, v) && matches(b, v));
+      });
+    const expected: [string, string][] = [];
+    rules.forEach((_, j) => {
+      if (skipped.has(`Rule_${j}`)) return;
+      for (let i = 0; i < j; i++) {
+        if (policy === "ANY" && !differ(rules[i]!.then[0]!, rules[j]!.then[0]!)) continue;
+        if (overlap(i, j)) {
+          expected.push([`Rule_${j}`, `Rule_${i}`]);
+          return;
+        }
+      }
+    });
+    const found = findings.filter((f) => f.code === "rules-overlap");
+    assert.deepEqual(
+      found.map((f) => [f.rule, [...f.message.matchAll(/'([^']*)'/g)].map((m) => m[1]).find((id) => id !== f.rule)]),
+      expected,
+      `table ${t} (${policy}): ${JSON.stringify(rules)}`,
+    );
+    assertCertain(derived, found, `table ${t}`);
+    named += found.length;
+  }
+  assert.ok(named > 200, `${named} overlaps named`);
+});

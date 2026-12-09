@@ -67,6 +67,48 @@ test("invalid FEEL is an ERROR with --decisions, the one model filter included",
   assert.match(r.stdout, /\(0 process\(es\), 1 decision\(s\) checked, 7 decision test case\(s\) run, 1 failed\)$/m);
 });
 
+test("rules a UNIQUE table lets match together are WARNs with --decisions, each with an input both match: the run passes", () => {
+  const root = example();
+  const dmn = join(root, "processes/credit-limit-check.dmn");
+  writeFileSync(dmn, readFileSync(dmn, "utf8").replace('hitPolicy="FIRST"', 'hitPolicy="UNIQUE"'));
+  const r = run("--root", root, "--decisions", "--format", "json");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const report = JSON.parse(r.stdout) as CliReport;
+  assert.deepEqual(
+    report.findings
+      .filter((f) => f.ruleId.startsWith("decision/"))
+      .map((f) => [f.severity, f.ruleId, "message" in f ? f.message : undefined]),
+    [
+      [
+        "WARN",
+        "decision/rules-overlap",
+        "(credit-limit-check/Rule_too_many_overdue) rules 'Rule_blocked_customer' and 'Rule_too_many_overdue' both " +
+          'match one input (customerSegment "blocked", overdueInvoices 3): it violates UNIQUE',
+      ],
+      [
+        "WARN",
+        "decision/rules-overlap",
+        "(credit-limit-check/Rule_key_account) rules 'Rule_too_many_overdue' and 'Rule_key_account' both match one " +
+          'input (customerSegment "key-account", orderValue 50000, overdueInvoices 3): it violates UNIQUE',
+      ],
+      [
+        "WARN",
+        "decision/rules-overlap",
+        "(credit-limit-check/Rule_small_order) rules 'Rule_blocked_customer' and 'Rule_small_order' both match one " +
+          'input (customerSegment "blocked", orderValue 1000, overdueInvoices 0): it violates UNIQUE',
+      ],
+      [
+        "WARN",
+        "decision/rules-overlap",
+        "(credit-limit-check/Rule_manual_review) rules 'Rule_blocked_customer' and 'Rule_manual_review' both match " +
+          'one input (customerSegment "blocked"): it violates UNIQUE',
+      ],
+    ],
+  );
+  assert.deepEqual(report.decisionCases, { run: 7, failed: 0 }, "the cases still pass: UNIQUE reports the first rule");
+  rmSync(root, { recursive: true, force: true });
+});
+
 test("--format json carries the cases and the decision rule ids, and stays one JSON object", () => {
   const root = example((tests) => tests.replace("value: reject", "value: approve"));
   const r = run("--root", root, "--decisions", "--format", "json");

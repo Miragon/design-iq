@@ -1543,7 +1543,7 @@ function tableView(hitPolicy: HitPolicy, inputs: number, rules: { when: string[]
   };
 }
 
-test("K13: the analysis of a table whose first rules are general, and of an ANY table whose overlapping rules agree, stays within its bound", (t) => {
+test("K13: the analysis of a table whose first rules are general, of an ANY table whose overlapping rules agree, and of UNIQUE tables the overlap check compares up to its bound, stays within its bound", (t) => {
   // the engine analyses a decision before and after each edit; its shadow check once walked every earlier rule
   // that subsumes a later one (FIRST: the first half general, the second half specific; ANY: every overlap agrees)
   let seed = 7;
@@ -1556,9 +1556,19 @@ test("K13: the analysis of a table whose first rules are general, and of an ANY 
     when: [n < 7_000 ? "-" : '"b"', '"a"'],
     then: ['"same"'],
   }));
+  // UNIQUE (the columns read strings): rules no two of which match together, and rules of which each matches one
+  // value together with the rule before it, compared pair by pair until the check's bound stops it, each overlap
+  // named with an input the engine is asked about
+  const disjoint = Array.from({ length: 20_000 }, (_, n) => ({ when: [`"s${n}"`, "-", "-"], then: ['"x"'] }));
+  const neighbours = Array.from({ length: 20_000 }, (_, n) => ({
+    when: ['"v"', `"a${n}","a${n + 1}"`, n % 3 === 0 ? "-" : `not("w${n % 7}")`],
+    then: [n % 2 === 0 ? '"approve"' : '"reject"'],
+  }));
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
+    ["UNIQUE, 3 inputs, 20,000 rules, none overlapping", tableView("UNIQUE", 3, disjoint), 4_000],
+    ["UNIQUE, 3 inputs, 20,000 rules, each overlapping the one before", tableView("UNIQUE", 3, neighbours), 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

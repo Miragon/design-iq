@@ -54,6 +54,42 @@ Findings are conservative by design. Rule shadowing, for instance, is only repor
 one entry literally subsumes another (`-`, or an identical test) — never for ranges that
 would need interval arithmetic, because a false "unreachable" is worse than a missed one.
 
+### Rules that match together
+
+UNIQUE allows one rule per input, ANY several only when their results agree; the simulator
+reports a violation only for an input that hits it, and every case of a test file can pass
+while the table breaks its hit policy (UNIQUE reports the first rule that matched). So for
+a UNIQUE table, and for an ANY table where two results certainly differ (literals of other
+values), `rules-overlap` (a WARN, `overlap.ts`) names each rule with the first earlier rule
+one input matches together with it, and that input: in the message, and as `example`, by
+variable, the `given` of a simulation:
+
+```text
+rules 'Rule_key_account' and 'Rule_small_order' both match one input (customerSegment
+"key-account", orderValue 1000, overdueInvoices 0): it violates UNIQUE
+```
+
+The claim is certain or there is none. The check reads `-` and empty cells, number, string
+and boolean literals, comparisons with a number (`<`, `<=`, `>`, `>=`, `=`, `!=`), ranges of
+numbers (`[1..5]`, `(1..5)`, `]1..5[` and their mixes), `=` and `!=` with a string or a
+boolean, lists of one kind of these and `not(...)` of such a list. A cell of any other shape
+(a function, a name, a date, a range read backwards) makes no claim for its rule. A column
+whose value nobody states as it is (an expression that computes, another decision's result)
+counts only where both rules leave it open, and two columns that read one variable take
+one value. The value respects the variable's and the columns' types (a whole number for an
+`integer` or `long`) and the column's allowed values, and is never a blank string, which
+the simulator reads as missing. Last, the engine's own unary tests are asked whether every
+cell of both rules accepts it. A rule already reported as a duplicate or as shadowed gets
+no second finding: whatever matches together with it matches the rule that subsumes it.
+
+The check is bounded, since an editing engine analyses a decision before and after each
+edit: each later rule is charged its pairs with the earlier rules it is compared with,
+times the columns compared, and once a charge would pass 4,000,000 pairs of cells
+(`OVERLAP_BUDGET`, about 2,800 rules of one column or 1,600 of three) it stops. An INFO,
+`rules-overlap-unchecked`, names the rule it stopped before; the gate leaves INFOs out. On
+a table of 20,000 rules the whole analysis takes about as long as it did before the check:
+every cell is parsed once now, where its syntax and its exponent checks parsed it twice.
+
 ### The analysis on its own
 
 ```ts

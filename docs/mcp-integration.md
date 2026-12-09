@@ -502,6 +502,15 @@ not parse, rules that can never fire (or that guarantee a UNIQUE violation), req
 whose result variable nothing reads, and cycles. It also returns, per variable, the literals and
 numeric boundaries the rules use: the raw material for writing test cases.
 
+Under UNIQUE, and under ANY where two results certainly differ, it names two rules that one
+input matches together (`rules-overlap`, a WARN), with that input in the message and as the
+finding's `example`, keyed by variable: pass it to `simulate_decision` as `given` to see the
+violation. It names a pair only when that is certain from the model: ranges, comparisons and
+literal lists are compared, a cell of any other shape (a function, a reference, a date) makes
+no claim, and the engine's own unary tests accept the input in every cell of both rules. The
+check compares at most 4,000,000 pairs of cells in one table and says, as an INFO
+(`rules-overlap-unchecked`), where it stopped (packages/decisions/README.md).
+
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.
 
