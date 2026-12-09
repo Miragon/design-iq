@@ -13,7 +13,7 @@ import { test } from "node:test";
 
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 
-import { analyzeDecision } from "../analyze.ts";
+import { analyzeDecision, SHADOW_BUDGET } from "../analyze.ts";
 import { simulateDecision } from "../simulate.ts";
 
 const isAny = (entry: string): boolean => entry.trim() === "" || entry.trim() === "-";
@@ -320,5 +320,91 @@ test("ANY: a rule an earlier one subsumes is named only where the engine reads t
       `${what}: the simulator ${differ ? "reports" : "sees no"} violation`,
     );
     assert.deepEqual(named(derived), claim ? ["rule-shadowed Rule_1"] : [], what);
+  }
+});
+
+test("the shadow check is bounded by its steps, each node its search takes from its stack: past them it names where it stopped, as an INFO, and then names a rule only as a duplicate", () => {
+  // the first 1,024 rules hold every mix of "-" and "v" in 10 columns and close with "q" (the first subsumes the
+  // others); the rules after them test "v" throughout and close with a value of their own, so no earlier rule
+  // subsumes one, and the search for each takes every one of the 2,047 nodes of those 10 columns from its stack
+  const columns = 10;
+  const nodes = 2 ** (columns + 1) - 1;
+  const mixes = 2 ** columns;
+  const unsubsumed = Math.ceil(SHADOW_BUDGET / nodes) + 10;
+  const n = mixes + unsubsumed;
+  const rules = [
+    ...Array.from({ length: mixes }, (_, i) => ({
+      when: [...Array.from({ length: columns }, (_, k) => ((i >> k) & 1 ? '"v"' : "-")), '"q"'],
+      then: ['"x"'],
+    })),
+    ...Array.from({ length: unsubsumed }, (_, j) => ({
+      when: [...Array.from({ length: columns }, () => '"v"'), `"r${j}"`],
+      then: ['"y"'],
+    })),
+    // past the bound: a rule identical to the first, one identical to a rule after the mixes, and one the first
+    // subsumes that is identical to none
+    { when: [...Array.from({ length: columns }, () => "-"), '"q"'], then: ['"z"'] },
+    { when: [...Array.from({ length: columns }, () => '"v"'), '"r3"'], then: ['"z"'] },
+    { when: ['"w"', ...Array.from({ length: columns - 1 }, () => "-"), '"q"'], then: ['"z"'] },
+  ];
+  const view = (hitPolicy: HitPolicy): DerivedDecision => ({
+    name: null,
+    decisions: [
+      {
+        id: "d",
+        name: null,
+        variable: "d",
+        typeRef: "string",
+        kind: "decisionTable",
+        hitPolicy,
+        inputs: Array.from({ length: columns + 1 }, (_, c) => ({
+          id: `Input_${c}`,
+          label: `c${c}`,
+          expression: `c${c}`,
+          typeRef: "string",
+          inputValues: [],
+        })),
+        outputs: [{ id: "Output_1", name: "o", label: "o", typeRef: "string", outputValues: [] }],
+        rules: rules.map((r, i) => ({ id: `Rule_${i}`, ...r })),
+        requires: { inputData: [], decisions: [] },
+      },
+    ],
+    inputData: [],
+    stats: { decisions: 1, inputData: 0, rules: rules.length },
+  });
+  // the steps the first rules' searches take are some 20 each, so the bound stops the search for an unsubsumed rule
+  // at most 16 before the one that would pass it alone
+  const last = mixes + Math.floor(SHADOW_BUDGET / nodes);
+  for (const policy of ["FIRST", "UNIQUE", "ANY"] as const) {
+    const { findings, ok } = analyzeDecision(view(policy));
+    assert.equal(ok, true, policy);
+    const infos = findings.filter((f) => f.severity === "INFO" && f.code === "rules-shadow-unchecked");
+    assert.equal(infos.length, 1, `${policy}: ${JSON.stringify(findings.filter((f) => f.severity === "INFO"))}`);
+    const stop = Number(/^Rule_(\d+)$/.exec(infos[0]!.rule ?? "")?.[1]);
+    assert.ok(stop >= last - 16 && stop <= last, `${policy}: stopped at ${stop}, the bound passes at ${last}`);
+    assert.equal(
+      infos[0]!.message,
+      `decision 'd': the shadow check stopped at rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
+        `${(n + 3).toLocaleString("en-US")}), at its bound of ${SHADOW_BUDGET.toLocaleString("en-US")} steps in ` +
+        "one table, so that rule and the ones after it are named only where an earlier rule is identical to one",
+    );
+    // past the bound, the rules identical to an earlier one are named as before, and the one the first subsumes not
+    const shadows = findings.filter((f) => f.code === "duplicate-rule" || f.code === "rule-shadowed");
+    assert.deepEqual(
+      shadows.filter((f) => Number(f.rule?.slice("Rule_".length)) >= stop).map((f) => [f.code, f.rule, otherOf(f)]),
+      [
+        ["duplicate-rule", `Rule_${n}`, "Rule_0"],
+        ["duplicate-rule", `Rule_${n + 1}`, `Rule_${mixes + 3}`],
+      ],
+      policy,
+    );
+    // before it, what the comparison of every pair names: under FIRST and UNIQUE each mix but the first shadowed
+    if (policy !== "ANY") {
+      assert.deepEqual(
+        shadows.filter((f) => Number(f.rule?.slice("Rule_".length)) < stop).map((f) => [f.code, f.rule, otherOf(f)]),
+        Array.from({ length: mixes - 1 }, (_, i) => ["rule-shadowed", `Rule_${i + 1}`, "Rule_0"]),
+        policy,
+      );
+    }
   }
 });

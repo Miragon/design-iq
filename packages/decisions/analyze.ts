@@ -191,6 +191,9 @@ function subsumes(general: string[], specific: string[]): boolean {
 /** hit policies where an earlier rule makes a subsumed later one unreachable */
 const FIRST_WINS = new Set(["FIRST", "UNIQUE", "ANY"]);
 
+/** at most this many steps for the shadow check in one table: a node its search takes from its stack is one */
+export const SHADOW_BUDGET = 4_000_000;
+
 /** a trie node of the rules' input entries: one level per column */
 interface EntryNode {
   /** the entries that test a value, by their trimmed text */
@@ -257,16 +260,33 @@ function resultsKeyOf(
  * node once took 15 seconds for two rules of 23,000 columns). A table near
  * the save gate's 8 MB holds some 20,000 rules, whose pairs took seconds to
  * compare (an editing engine analyses a decision before and after each edit).
+ *
+ * Bounded all the same: a rule no earlier rule subsumes leaves no subtree
+ * out, and its search takes every node its entries match from its stack
+ * (8,192 rules over every mix of "-" and one test in 13 columns, then 4,300
+ * none of them subsumes, took 6 to 7 seconds). Each node taken from a stack
+ * is a step, and once a step would pass SHADOW_BUDGET in the table the
+ * search stops at the rule it searches for (`stoppedAt`): from that rule on,
+ * only the identical earlier rule is looked up, a duplicate is named as
+ * before, and a rule the analysis leaves unnamed goes to the overlap check,
+ * which has a bound of its own.
  */
 class EarlierRules {
   readonly #byArity = new Map<number, EntryNode>();
-  /** the first rule of each identity: the identical earlier rule ANY asks for */
+  /** the first rule of each identity (identityOf): the identical earlier rule, for ANY and past the bound */
   readonly #identical = new Map<string, number>();
+  /** the nodes the searches took from their stacks so far */
+  #spent = 0;
+  /** the index of the rule whose search passed SHADOW_BUDGET: it and the rules after it are searched no more */
+  stoppedAt: number | undefined;
 
-  /** adds the rule at `index`, after every rule before it, with its results (the id of its resultsKeyOf) */
-  add(when: readonly string[], outputs: number, index: number): void {
-    const identity = identityOf(when);
+  /**
+   * adds the rule at `index`, after every rule before it, with its identity (identityOf) and its results (the id of
+   * its resultsKeyOf); past the bound, its identity alone
+   */
+  add(when: readonly string[], identity: string, outputs: number, index: number): void {
     if (!this.#identical.has(identity)) this.#identical.set(identity, index);
+    if (this.stoppedAt !== undefined) return;
     const nodeAt = (node: EntryNode | undefined): EntryNode => {
       if (node === undefined) return { tests: new Map(), first: index, firstOutputs: outputs };
       if (node.other === undefined && node.firstOutputs !== outputs) node.other = index;
@@ -287,16 +307,19 @@ class EarlierRules {
   }
 
   /**
-   * The smallest index of a rule added so far that subsumes `when`; with
-   * `outputs`, the id of its results key (ANY), of one that is identical to
-   * it or has another key.
+   * The smallest index of a rule added so far that subsumes `when`, the rule
+   * at `index` of the identity given; with `outputs`, the id of its results
+   * key (ANY), of one that is identical to it or has another key. Once the
+   * searches pass the bound, the first rule identical to it.
    */
-  first(when: readonly string[], outputs?: number): number | undefined {
+  first(when: readonly string[], identity: string, index: number, outputs?: number): number | undefined {
+    const identical = this.#identical.get(identity);
+    if (this.stoppedAt !== undefined) return identical;
     const root = this.#byArity.get(when.length);
     if (!root) return undefined;
     const bound = (node: EntryNode): number =>
       outputs === undefined || node.firstOutputs !== outputs ? node.first : (node.other ?? Infinity);
-    let best = outputs === undefined ? Infinity : (this.#identical.get(identityOf(when)) ?? Infinity);
+    let best = outputs === undefined ? Infinity : (identical ?? Infinity);
     const keys = when.map((e) => e.trim());
     // depth first, on a stack of its own rather than one call per column (a table of some 8,000 input columns
     // overflowed the call stack): the nodes still to search and their depths, the last one next. A node is left
@@ -309,6 +332,10 @@ class EarlierRules {
       depths.push(depth);
     };
     while (nodes.length > 0) {
+      if (++this.#spent > SHADOW_BUDGET) {
+        this.stoppedAt = index;
+        return identical;
+      }
       const node = nodes.pop()!;
       const depth = depths.pop()!;
       if (bound(node) >= best) continue;
@@ -619,7 +646,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     // the search skips a rule of the same results key for one of another, and names it only where their
     // results certainly differ: a pair that may agree is no claim.
     const outputs = policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult, hiding)) : undefined;
-    const earlier = earlierRules.first(rule.when, outputs);
+    const identity = identityOf(rule.when);
+    const earlier = earlierRules.first(rule.when, identity, later, outputs);
     if (earlier !== undefined) {
       const before = view.rules[earlier]!;
       const duplicate = subsumes(rule.when, before.when);
@@ -644,7 +672,19 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
         });
       }
     }
-    earlierRules.add(rule.when, outputs ?? 0, later);
+    earlierRules.add(rule.when, identity, outputs ?? 0, later);
+  }
+  if (earlierRules.stoppedAt !== undefined) {
+    const rule = view.rules[earlierRules.stoppedAt]!;
+    findings.push({
+      severity: "INFO",
+      code: "rules-shadow-unchecked",
+      message:
+        `decision '${view.id}': the shadow check stopped at rule '${rule.id}' (${counted(earlierRules.stoppedAt + 1)} ` +
+        `of ${counted(view.rules.length)}), at its bound of ${counted(SHADOW_BUDGET)} steps in one table, so that ` +
+        "rule and the ones after it are named only where an earlier rule is identical to one",
+      ...at(rule.id),
+    });
   }
 
   if (!overlapChecked) return;

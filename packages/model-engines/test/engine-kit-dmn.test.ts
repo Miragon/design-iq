@@ -1737,6 +1737,20 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     { when: ["-"], then: [`${" ".repeat(3_990_000)}"" + "x"`] },
     ...Array.from({ length: 29_800 }, (_, n) => ({ when: [`"s${n}"`], then: ['"y"'] })),
   ];
+  // the shadow check's search for a rule no earlier rule subsumes takes every node of the earlier rules' entries that
+  // its own entries match from its stack: rules over every mix of "-" and "v" in 13 columns that close with "q", then
+  // 4,300 of "v" throughout that close with a value of their own, each search taking some 16,000 nodes, once took 6
+  // to 7 seconds (about 7.9 MB of XML) before the steps of the search were bounded
+  const mixed = [
+    ...Array.from({ length: 2 ** 13 }, (_, i) => ({
+      when: [...Array.from({ length: 13 }, (_, k) => ((i >> k) & 1 ? '"v"' : "-")), '"q"'],
+      then: ['"x"'],
+    })),
+    ...Array.from({ length: 4_300 }, (_, j) => ({
+      when: [...Array.from({ length: 13 }, () => '"v"'), `"r${j}"`],
+      then: ['"x"'],
+    })),
+  ];
   // the shadow check's search goes one level down per input column: it once did so by recursion, and a table of
   // some 8,000 input columns overflowed the stack (a RangeError out of the analysis and the gate)
   const deep = (policy: HitPolicy): DerivedDecision =>
@@ -1816,6 +1830,16 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     [
       "ANY, 1 input, a first rule whose output computes after 4 MB of spaces, then 29,800 rules",
       tableView("ANY", 1, padded),
+      4_000,
+    ],
+    [
+      'FIRST, 14 inputs, 8,192 rules over every mix of "-" and a test, then 4,300 that none of them subsumes',
+      tableView("FIRST", 14, mixed),
+      4_000,
+    ],
+    [
+      'UNIQUE, 14 inputs, 8,192 rules over every mix of "-" and a test, then 4,300 that none of them subsumes',
+      tableView("UNIQUE", 14, mixed),
       4_000,
     ],
     ["UNIQUE, 20,000 inputs, 2 rules, the first one more general", deep("UNIQUE"), 4_000],

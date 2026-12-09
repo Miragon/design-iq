@@ -499,8 +499,11 @@ behaving like a rule that did not match.
 engine treats a broken expression as "did not match": a typo in a rule is otherwise
 indistinguishable from a rule that legitimately did not apply. It reports FEEL that does
 not parse, rules that can never fire (or that guarantee a UNIQUE violation), requirements
-whose result variable nothing reads, and cycles. It also returns, per variable, the literals and
-numeric boundaries the rules use: the raw material for writing test cases.
+whose result variable nothing reads, and cycles. The search for such rules takes at most
+4,000,000 steps in one table and says, as an INFO (`rules-shadow-unchecked`), where it
+stopped; past it only a rule identical to an earlier one is named. It also returns, per
+variable, the literals and numeric boundaries the rules use: the raw material for writing
+test cases.
 
 Under UNIQUE, and under ANY where two results certainly differ, it names two rules that one
 input matches together (`rules-overlap`, a WARN), with that input in the message and as the

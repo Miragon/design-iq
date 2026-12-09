@@ -60,6 +60,16 @@ keys the engine reports results by, and neither can hide its results under `__pr
 `toJSON` ([below](#rules-that-match-together)). A result an entry computes may be the other
 rule's (`5 + 5` and `10`, `null + 1` and an empty entry), so it tells no two apart.
 
+The shadow check finds the first earlier rule that subsumes a rule by a search over the
+earlier rules' entries, column by column, and leaves out what cannot come first. A rule no
+earlier rule subsumes leaves nothing out: its search visits each earlier entry its own
+entries match, so 8,192 rules over every mix of `-` and one test in 13 columns, then 4,300
+that none of them subsumes, took seconds. Each entry the search visits is a step, at most
+4,000,000 in one table (`SHADOW_BUDGET`). Once a step would pass it the search stops, and
+an INFO, `rules-shadow-unchecked`, names the rule it stopped at: from that rule on, a rule
+is named only as a duplicate of an identical earlier one, and the others go to the overlap
+check below, which is bounded on its own.
+
 ### Rules that match together
 
 UNIQUE allows one rule per input, ANY several only when their results agree; the simulator
