@@ -309,8 +309,9 @@ test(
       ?.ui?.resourceUri;
     assert.match(uri ?? "", /^ui:\/\/designiq-local\/[a-z-]+-[0-9a-f]{8}\.html$/, "open_modeler names its resource");
     const read = await s.client.readResource({ uri: uri! });
-    const first = read.contents[0] as { mimeType?: string; text?: string };
+    const first = read.contents[0] as { mimeType?: string; text?: string; _meta?: unknown };
     assert.equal(first.mimeType, "text/html;profile=mcp-app");
+    assert.deepEqual(first._meta, { ui: { preferredDisplayMode: "fullscreen" } }, "Claude's side panel, asked for");
     const html = first.text ?? "";
     assert.ok(html.length > 100_000, "the real modeler, not a placeholder");
     assert.ok(!html.includes('"__DESIGNIQ_BOOT__"'), "the marker is gone");

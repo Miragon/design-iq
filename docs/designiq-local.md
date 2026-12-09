@@ -176,6 +176,18 @@ rest, [claude-ai-mcp#1133](https://github.com/anthropics/claude-ai-mcp/issues/11
 showed in December 2026. Claude Desktop changes often; `whereami` names the connection a chat
 uses (its client name), which helps when a report on GitHub needs it.
 
+designIQ asks Claude to open each modeler in Claude's side panel, beside the conversation, at about
+half the chat's width. Drag the panel's edge to widen it. The buttons in the panel's title bar make
+the modeler fill the chat area or put it back into the conversation; the modeler's own Exit
+fullscreen button at its top right puts it back too. A modeler opened later takes the panel over,
+and the one before it goes back into the conversation. Claude has the side panel only in a
+conversation with its unified experience, which combines Chat and Cowork, and not in every
+organization. It leaves the modeler in the conversation in a narrow window, when the panel shows
+something else (a file, another app), and after you closed the panel on a designIQ modeler in the
+same conversation. There the modeler's Open fullscreen button makes it fill the chat area, where
+Claude offers that. Before designIQ asked for the side panel, its modelers showed in the
+conversation (December 2026, Claude Desktop on macOS, designIQ local 5.19.0).
+
 ### Export an image
 
 Every modeler's menu offers Export as PNG and Export as SVG: the BPMN and DMN modelers as well as

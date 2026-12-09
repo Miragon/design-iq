@@ -1524,6 +1524,22 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    - **After a chat reload** the host replays the tool call that opened the widget, so the
      widget shows the model it was opened with, not the one it switched to.
 
+**Where a modeler opens** (2026-12-09) is the server's choice: the content of each `ui://`
+resource's `resources/read` carries `_meta.ui.preferredDisplayMode: "fullscreen"`
+(`apps/local/src/mcp/widgets.ts`), Claude's own extension, in neither the MCP Apps spec nor
+ext-apps 2.0.4's types ([display modes][doc-display-modes], read 2026-12-09). Where the
+conversation has Claude's side panel and it shows nothing else, Claude moves the view there once,
+without a click, after the open call returned without an error; the view reports fullscreen there
+and is compact below 600 px. A preference never opens full screen: the panel's title-bar buttons
+do, and the widget's own button in the panel (Exit fullscreen) puts it back into the chat. The
+listing, the URI's hash and the HTML stay as they were; the Live Host's widgets keep opening
+inline. A probe on 2026-12-09 (the real server and HTML in Chromium, displayMode fullscreen) laid
+out each of the seven widgets at 320, 400 and 560 px: no chrome, menu or panel (Checks, Open…)
+leaves the frame and the page never scrolls sideways. Only the renderers' own content does: a
+decision table wider than the frame in dmn-js's table container, and a Miragon palette behind
+Tools, which the modeler shell lays out as one row that scrolls with its scrollbar hidden below
+760 px.
+
 **Board and Markdown get no widget in phase 1.** The arch rules `widgets-carry-no-board` and
 `widgets-draw-no-mermaid` forbid both in `apps/web/src/mcp-app`, and lifting them is a decision of
 its own. A board widget would inline React, React Flow and yjs, and embedding the real editors
@@ -1856,6 +1872,12 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
 - **K1, a download from a desktop extension's modeler:** does Claude Desktop open its save dialog
   when Export as PNG or SVG asks the host to download a file from a local `.mcpb`'s modeler
   (`ui/download-file`)? Unchecked; until it is, the docs say the export depends on it.
+- **K3, where a modeler shows:** the modelers showed inline in the chat (December 2026, Claude
+  Desktop on macOS, designIQ local 5.19.0). Since then each `ui://` resource asks Claude for its
+  side panel ([Widget changes](#widget-changes)). Unchecked: does a modeler open there without a
+  click in Claude Desktop on a Mac, and do the panel's title-bar buttons make it fill the chat
+  area? A report says Claude ignored the preference for a local server on 2026-11-11
+  ([EndeavorMCP#303][endeavor303]).
 - **A model file attached to the chat:** with a `.bpmn` attached and "import the attached file",
   does Claude ask for the file's path and call `import_model`, or work from the attachment?
   Unchecked; the docs tell the user not to attach a model file either way, since its text reaches
@@ -1913,6 +1935,7 @@ GitHub issues (state as of 2026-12-03):
 [doc-changelog]: https://claude.com/docs/cowork/changelog
 [doc-cc-mcp]: https://code.claude.com/docs/en/mcp
 [doc-apps-troubleshooting]: https://claude.com/docs/connectors/building/mcp-apps/troubleshooting
+[doc-display-modes]: https://claude.com/docs/connectors/building/mcp-apps/display-modes
 [doc-cc-changelog]: https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md
 [doc-cowork-web]: https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile
 [doc-contain]: https://www.anthropic.com/engineering/how-we-contain-claude
@@ -1937,6 +1960,7 @@ GitHub issues (state as of 2026-12-03):
 [cc106708]: https://github.com/anthropics/claude-code/issues/106708
 [cc108122]: https://github.com/anthropics/claude-code/issues/108122
 [cc112594]: https://github.com/anthropics/claude-code/issues/112594
+[endeavor303]: https://github.com/jowch/EndeavorMCP/pull/303
 [ea696]: https://github.com/modelcontextprotocol/ext-apps/issues/696
 [ea825]: https://github.com/modelcontextprotocol/ext-apps/issues/825
 [mcpb276]: https://github.com/modelcontextprotocol/mcpb/issues/276
