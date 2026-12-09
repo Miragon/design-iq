@@ -260,6 +260,32 @@ test("wardley element: another component's evolve line is not one of its own, th
   assert.deepEqual(lines("cmp_tea_cup"), ["  L2: component Tea Cup [0.6, 0.4]", "  L3: evolve Tea Cup 0.8"]);
 });
 
+test("wardley: an evolve that renames (`A->B`) is no link: the element evolves under the name the map gives it", () => {
+  // the canvas draws the evolved component (still cmp_tea) at its target, labelled with the new name
+  for (const evolve of ["evolve Tea->Leaf Tea 0.7", "evolve Tea -> Leaf Tea 0.7 (build)"]) {
+    const map: Model = {
+      notation: "wardley",
+      path: "maps/cups.owm",
+      text: `component Tea [0.5, 0.5]\ncomponent Cup [0.6, 0.4]\nTea -> Cup\n${evolve}\n`,
+    };
+    const expected = 'component cmp_tea "Tea" evo 0.50 vis 0.50 (product) · evolves to 0.70 as "Leaf Tea"';
+    has(ok_(map).lines, `  ${expected}`, `wardley overview: ${evolve}`);
+    const element = run(map, { kind: "element", id: "cmp_tea" });
+    assert.ok(element.ok, `wardley element: ${evolve}`);
+    assert.equal(element.text.split("\n")[1], expected, `wardley element: ${evolve}`);
+    assert.ok(element.text.includes(`  L4: ${evolve}`), `wardley element: its evolve line, ${evolve}`);
+  }
+  // as the parser reads it: a link when both sides of the arrow are declared names
+  const link: Model = {
+    notation: "wardley",
+    path: "maps/odd.owm",
+    text: "component evolve Tea [0.5, 0.5]\ncomponent Leaf Tea 0.7 [0.6, 0.4]\ncomponent Tea [0.2, 0.2]\nevolve Tea->Leaf Tea 0.7\n",
+  };
+  const { text, lines } = ok_(link);
+  has(lines, "  cmp_evolve_tea -> cmp_leaf_tea_0_7", "wardley overview: a link that begins with evolve");
+  assert.ok(!text.includes("evolves to"), "wardley overview: that link evolves nothing");
+});
+
 test("wardley around, scope and find", () => {
   const around = ok("wardley", { kind: "around", id: "cmp_tea" });
   has(around.lines, "around cmp_tea, depth 1: 1 neighbour, 1 link", "wardley around");
