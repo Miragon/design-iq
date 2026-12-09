@@ -53,11 +53,12 @@ hit policy, requirements whose result variable nothing reads, cycles.
 Findings are conservative by design. Rule shadowing, for instance, is only reported when
 one entry literally subsumes another (`-`, or an identical test) — never for ranges that
 would need interval arithmetic, because a false "unreachable" is worse than a missed one.
-Under ANY a subsumed rule counts only where its results and the earlier rule's differ as
-the engine compares them: by the value a literal yields (`10` and `10.0` agree, as do an
-empty entry, one the rule leaves out and `null`), under the keys the engine reports results
-by, and never where one of the two can hide its results under `__proto__` or `toJSON`
-([below](#rules-that-match-together)); a result an entry computes counts by its text.
+Under ANY a subsumed rule counts only where its results and the earlier rule's certainly
+differ as the engine compares them: in some output both yield a literal, of other values
+(`10` and `10.0` agree, as do an empty entry, one the rule leaves out and `null`), under the
+keys the engine reports results by, and neither can hide its results under `__proto__` or
+`toJSON` ([below](#rules-that-match-together)). A result an entry computes may be the other
+rule's (`5 + 5` and `10`, `null + 1` and an empty entry), so it tells no two apart.
 
 ### Rules that match together
 

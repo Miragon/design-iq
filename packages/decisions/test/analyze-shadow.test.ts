@@ -2,14 +2,16 @@
  * The shadow and duplicate checks of analyzeDecision (analyze.ts): an index of
  * the earlier rules' entries finds what a comparison of every earlier rule
  * with every later one found, the findings and their order alike. The pairwise
- * loop is kept here as the reference; random tables of every hit policy run
- * through both.
+ * loop is kept here as the reference, which asks the simulator whether two
+ * rules' results agree under ANY; random tables of every hit policy run
+ * through both. Under ANY the analysis names a shadowed rule only where the
+ * results certainly differ, so where an entry computes a result it names a
+ * part of what the reference names, and never anything else.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
-import { evaluate } from "feelin";
 
 import { analyzeDecision } from "../analyze.ts";
 import { simulateDecision } from "../simulate.ts";
@@ -20,22 +22,43 @@ const subsumes = (general: string[], specific: string[]): boolean =>
   general.length === specific.length &&
   general.every((entry, n) => isAny(entry) || entry.trim() === (specific[n] ?? "").trim());
 
-/** the value an output entry yields, as the engine evaluates it (null for an empty one): each text once */
-const values = new Map<string, string>();
-const valueOf = (entry: string): string => {
-  let value = values.get(entry);
-  if (value === undefined) {
-    value = JSON.stringify(entry.trim() === "" ? null : evaluate(entry, {}).value);
-    values.set(entry, value);
-  }
-  return value;
-};
 /**
- * whether two rules of these tables (outputs of names of their own) yield the same results, as the engine compares
- * them: per output, an entry the rule leaves out yields null, and one past the outputs yields nothing
+ * whether two rules of these tables yield the same results under ANY, as the simulator says: both match in a table
+ * of the two with the outputs given, and it reports no violation (each pair of outputs and entries asked once)
  */
-const sameOutputs = (a: string[], b: string[], outputs: number): boolean =>
-  Array.from({ length: outputs }, (_, n) => n).every((n) => valueOf(a[n] ?? "") === valueOf(b[n] ?? ""));
+const agreed = new Map<string, boolean>();
+const sameOutputs = (outputs: DecisionView["outputs"], a: string[], b: string[]): boolean => {
+  const key = JSON.stringify([outputs.map((o) => [o.name, o.label]), a, b]);
+  let same = agreed.get(key);
+  if (same === undefined) {
+    const decision: DecisionView = {
+      id: "d",
+      name: null,
+      variable: "d",
+      typeRef: "string",
+      kind: "decisionTable",
+      hitPolicy: "ANY",
+      inputs: [{ id: "Input_0", label: "c0", expression: "c0", typeRef: "string", inputValues: [] }],
+      outputs,
+      rules: [
+        { id: "Rule_0", when: ["-"], then: a },
+        { id: "Rule_1", when: ["-"], then: b },
+      ],
+      requires: { inputData: [], decisions: [] },
+    };
+    const derived = {
+      name: null,
+      decisions: [decision],
+      inputData: [],
+      stats: { decisions: 1, inputData: 0, rules: 2 },
+    };
+    const outcome = simulateDecision(derived, { c0: "v" }).decisions[0]!;
+    assert.deepEqual(outcome.matchedRules, ["Rule_0", "Rule_1"], `${key}: both rules match`);
+    same = outcome.violation === undefined;
+    agreed.set(key, same);
+  }
+  return same;
+};
 
 /** a finding of the check: its code, the rule it is about and the earlier rule its message names */
 interface Shadow {
@@ -44,7 +67,7 @@ interface Shadow {
   readonly other: string;
 }
 
-/** the check as it compared every pair of rules, kept as the reference */
+/** the check as it compared every pair of rules, kept as the reference: under ANY, by what the simulator says */
 function reference(view: DecisionView): Shadow[] {
   const found: Shadow[] = [];
   const policy = view.hitPolicy ?? "UNIQUE";
@@ -56,7 +79,7 @@ function reference(view: DecisionView): Shadow[] {
       if (subsumes(rule.when, before.when)) {
         found.push({ code: "duplicate-rule", rule: rule.id, other: before.id });
       } else if (["FIRST", "UNIQUE", "ANY"].includes(policy)) {
-        if (policy === "ANY" && sameOutputs(before.then, rule.then, view.outputs.length)) continue;
+        if (policy === "ANY" && sameOutputs(view.outputs, before.then, rule.then)) continue;
         found.push({ code: "rule-shadowed", rule: rule.id, other: before.id });
       }
       break;
@@ -67,11 +90,17 @@ function reference(view: DecisionView): Shadow[] {
 
 const POLICIES: HitPolicy[] = ["UNIQUE", "FIRST", "ANY", "PRIORITY", "COLLECT", "RULE ORDER", "OUTPUT ORDER"];
 
+/** the earlier rule a finding's message names beside the rule it is about */
+const otherOf = (f: { message: string; rule?: string }): string | undefined =>
+  [...f.message.matchAll(/'([^']*)'/g)].map((m) => m[1]).find((id) => id !== f.rule);
+
 test("the shadow and duplicate findings are the pairwise comparison's: random tables of every hit policy", () => {
   // few distinct entries, so that rules subsume each other often; spaces around a test and a rule of
   // another arity (a broken table) among them, and rules that leave outputs out or write one past them
   const entries = ["-", "", " - ", '"a"', ' "a" ', '"b"', ">= 3", "< 3"];
-  const outputs = ['"x"', '"y"', ' "x" ', "10", "10.0", "", "null"];
+  // literals, and entries that compute a result the engine may read as one of them (10, null, null, "x")
+  const literals = ['"x"', '"y"', ' "x" ', "10", "10.0", "", "null"];
+  const outputs = [...literals, "5 + 5", "null + 1", '"x', '"" + "x"'];
   let seed = 41;
   // a draw from the seed's high bits: its low bits repeat every few draws (the lowest three every eight), which once
   // made nearly every rule of these tables a duplicate of an earlier one and none a shadowed one
@@ -81,6 +110,10 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
   };
   let compared = 0;
   const shadowed = new Map<HitPolicy, number>();
+  // under ANY, where an entry computes a result: the shadows the analysis names, and the ones it leaves to the
+  // reference since the results may agree
+  let claimed = 0;
+  let left = 0;
   for (let i = 0; i < 3_000; i++) {
     const columns = 1 + next(3);
     const policy = POLICIES[next(POLICIES.length)]!;
@@ -119,27 +152,29 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
     const found = analyzeDecision(view).findings.filter(
       (f) => f.code === "duplicate-rule" || f.code === "rule-shadowed",
     );
-    const expected = reference(decision);
+    const all = reference(decision);
+    const computing = policy === "ANY" && rules.some((r) => r.then.some((entry) => !literals.includes(entry)));
+    // where every result is a literal the analysis names what the reference names; else a part of it
+    const named = new Set(found.map((f) => f.rule));
+    const expected = computing ? all.filter((e) => named.has(e.rule)) : all;
+    if (computing) {
+      claimed += expected.filter((e) => e.code === "rule-shadowed").length;
+      left += all.length - expected.length;
+    }
     compared += expected.length;
     const shadows = expected.filter((e) => e.code === "rule-shadowed").length;
     shadowed.set(policy, (shadowed.get(policy) ?? 0) + shadows);
     assert.deepEqual(
-      found.map((f) => ({ severity: f.severity, code: f.code, decision: f.decision, rule: f.rule })),
-      expected.map((e) => ({ severity: "WARN", code: e.code, decision: "d", rule: e.rule })),
-      `table ${i} (${policy})`,
+      found.map((f) => ({ severity: f.severity, code: f.code, decision: f.decision, rule: f.rule, other: otherOf(f) })),
+      expected.map((e) => ({ severity: "WARN", code: e.code, decision: "d", rule: e.rule, other: e.other })),
+      `table ${i} (${policy}): ${JSON.stringify(rules)}`,
     );
-    found.forEach((f, n) => {
-      const { rule, other } = expected[n]!;
-      assert.ok(
-        f.message.includes(`'${rule}'`) && f.message.includes(`'${other}'`),
-        `table ${i}: ${f.code} names both`,
-      );
-    });
   }
   assert.ok(compared > 1_000, `${compared} findings compared`);
   for (const policy of ["FIRST", "UNIQUE", "ANY"] as const) {
     assert.ok((shadowed.get(policy) ?? 0) > 100, `${policy}: ${shadowed.get(policy) ?? 0} shadowed rules compared`);
   }
+  assert.ok(claimed > 100 && left > 50, `ANY with computed results: ${claimed} shadows named, ${left} left`);
 });
 
 test("the shadow and duplicate findings are the pairwise comparison's on the tables the search prunes: the first rules general, an ANY table whose overlaps agree", () => {
@@ -235,7 +270,9 @@ test("ANY: a rule an earlier one subsumes is named only where the engine reads t
     analyzeDecision(derived)
       .findings.filter((f) => ["rule-shadowed", "duplicate-rule", "rules-overlap"].includes(f.code))
       .map((f) => `${f.code} ${f.rule}`);
-  const cases: [string, string[], string[], string[], boolean][] = [
+  // per case: the outputs, each rule's entries, whether the simulator reports a violation and, where it differs from
+  // that, whether the analysis names the later rule
+  const cases: [string, string[], string[], string[], boolean, boolean?][] = [
     ["one number written two ways", ["a"], ["10"], ["10.0"], false],
     ["an empty entry and null", ["a"], [""], ["null"], false],
     ["an entry the rule leaves out and null", ["a", "b"], ['"x"', "null"], ['"x"'], false],
@@ -243,6 +280,12 @@ test("ANY: a rule an earlier one subsumes is named only where the engine reads t
     ["two outputs of one key, the last agreeing", ["a", "a"], ['"x"', '"z"'], ['"y"', '"z"'], false],
     ["two outputs of one label, the last agreeing", ["|g", "g|G"], ['"x"', '"z"'], ['"y"', '"z"'], false],
     ["an entry past the outputs", ["a"], ['"x"', '"p"'], ['"x"', '"q"'], false],
+    // a result an entry computes may be the other rule's: no claim on it, though a literal beside it can differ
+    ["a sum and the number it gives", ["a"], ["5 + 5"], ["10.0"], false],
+    ["null + 1 and an entry the rule leaves out", ["a", "b"], ['"x"', "null + 1"], ['"x"'], false],
+    ["an entry with a syntax error and null + 1", ["a"], ['"x'], ["null + 1"], false],
+    ["a sum beside literals that differ", ["a", "b"], ['"x"', "5 + 5"], ['"y"', "5 + 5"], true],
+    ["a sum and a number it does not give: the analysis computes none", ["a"], ["5 + 5"], ["11"], true, false],
     ["an output keyed __proto__", ["__proto__"], ['"x"'], ['"y"'], false],
     // a value an entry computes under `__proto__` or `toJSON` can write the object the engine compares by its JSON
     ["a date under __proto__", ["a", "__proto__"], ['"x"', 'date("2020-01-01")'], ['"y"', 'date("2020-01-01")'], false],
@@ -267,7 +310,7 @@ test("ANY: a rule an earlier one subsumes is named only where the engine reads t
     ["an entry the rule leaves out and a string", ["a", "b"], ['"x"', '"y"'], ['"x"'], true],
     ["no output entries and a string", ["a", "b"], [], ["null", '"y"'], true],
   ];
-  for (const [what, outputs, first, second, differ] of cases) {
+  for (const [what, outputs, first, second, differ, claim = differ] of cases) {
     const derived = table(outputs, first, second);
     const outcome = simulateDecision(derived, { amount: 2 }).decisions[0]!;
     assert.deepEqual(outcome.matchedRules, ["Rule_0", "Rule_1"], `${what}: both rules match`);
@@ -276,6 +319,6 @@ test("ANY: a rule an earlier one subsumes is named only where the engine reads t
       differ,
       `${what}: the simulator ${differ ? "reports" : "sees no"} violation`,
     );
-    assert.deepEqual(named(derived), differ ? ["rule-shadowed Rule_1"] : [], what);
+    assert.deepEqual(named(derived), claim ? ["rule-shadowed Rule_1"] : [], what);
   }
 });

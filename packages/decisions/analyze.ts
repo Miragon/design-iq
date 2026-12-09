@@ -200,7 +200,7 @@ interface EntryNode {
   /** the first rule below this node (rules are added in their order), and its results (their id, resultsKeyOf) */
   readonly first: number;
   readonly firstOutputs: number;
-  /** the first rule below this node whose results differ from the first's */
+  /** the first rule below this node whose results key differs from the first's */
   other?: number;
 }
 
@@ -211,22 +211,30 @@ const identityOf = (when: readonly string[]): string => JSON.stringify(when.map(
  * A rule's results as the engine compares them under ANY, whose legality
  * condition is that they agree: per output column that tells results apart
  * (`isResult`, from resultColumnsOf) and that the rule writes, the literal it
- * yields, else the text that computes it. A null is left out, as is a column
- * the rule leaves out (it yields null too), so an empty entry, a missing one
- * and `null` agree, and the key is as long as what the rule writes, not as
- * the table's outputs (a key over every output once made a table of 20,000
- * outputs and 60,000 rules without output entries take a minute or run out
- * of heap). Two rules with the same key agree, and with literals that differ
- * certainly differ; a result computed by another text counts as another one.
- * A text stands in the key in a list of its own, so it is escaped once, as
- * the key is written: a key that held it escaped twice was twice as long.
+ * yields, else the text that computes it, and per column where such a text
+ * can hide the others (`hiding`, from hidingColumnsOf) that text. A null is
+ * left out, as is a column the rule leaves out (it yields null too), so an
+ * empty entry, a missing one and `null` agree, and the key is as long as what
+ * the rule writes, not as the table's outputs (a key over every output once
+ * made a table of 20,000 outputs and 60,000 rules without output entries take
+ * a minute or run out of heap). Two rules with the same key agree; two with
+ * other keys may agree as well (`5 + 5` and `10`), which certainlyDiffer
+ * tells. A text stands in the key in a list of its own, so it is escaped
+ * once, as the key is written: a key that held it escaped twice was twice as
+ * long.
  */
-function resultsKeyOf(rule: DecisionView["rules"][number], cells: RuleCells, isResult: readonly boolean[]): string {
+function resultsKeyOf(
+  rule: DecisionView["rules"][number],
+  cells: RuleCells,
+  isResult: readonly boolean[],
+  hiding: readonly boolean[],
+): string {
   const written: [number, string | [string]][] = [];
   rule.then.forEach((entry, c) => {
-    if (!isResult[c]) return;
+    if (!isResult[c] && !hiding[c]) return;
     const value: string | [string] = entry.trim() === "" ? "null" : (cells.then[c] ?? [entry.trim()]);
-    if (value !== "null") written.push([c, value]);
+    // a literal counts in a column that tells results apart, a text that computes a value in either
+    if (value !== "null" && (isResult[c] || typeof value !== "string")) written.push([c, value]);
   });
   return JSON.stringify(written);
 }
@@ -239,14 +247,14 @@ function resultsKeyOf(rule: DecisionView["rules"][number], cells: RuleCells, isR
  * the first rule below it, so the search goes depth first towards the
  * smallest index and leaves a subtree whose first rule comes after the best
  * found so far. Under ANY an earlier rule counts only when it is identical
- * or has other results (resultsKeyOf): the identical ones are a lookup of
- * their own, and each node also keeps the first rule below it whose results
- * differ from its first rule's, which bounds the search the same way. The
- * results are compared by the number the table gives each distinct key, so
- * a node of a rule's path compares two numbers, however long the texts a key
- * holds (keys compared in full at each node once took 15 seconds for two
- * rules of 23,000 columns). A table near the save gate's 8 MB holds some
- * 20,000 rules, whose pairs took seconds to compare (an editing engine
+ * or may have other results (another resultsKeyOf): the identical ones are a
+ * lookup of their own, and each node also keeps the first rule below it whose
+ * results key differs from its first rule's, which bounds the search the
+ * same way. The keys are compared by the number the table gives each distinct
+ * one, so a node of a rule's path compares two numbers, however long the
+ * texts a key holds (keys compared in full at each node once took 15 seconds
+ * for two rules of 23,000 columns). A table near the save gate's 8 MB holds
+ * some 20,000 rules, whose pairs took seconds to compare (an editing engine
  * analyses a decision before and after each edit).
  */
 class EarlierRules {
@@ -279,8 +287,8 @@ class EarlierRules {
 
   /**
    * The smallest index of a rule added so far that subsumes `when`; with
-   * `outputs`, the id of its results (ANY), of one that is identical to it or
-   * has other results.
+   * `outputs`, the id of its results key (ANY), of one that is identical to
+   * it or has another key.
    */
   first(when: readonly string[], outputs?: number): number | undefined {
     const root = this.#byArity.get(when.length);
@@ -543,21 +551,63 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     if (id === undefined) resultIds.set(key, (id = resultIds.size));
     return id;
   };
+  /**
+   * the literal a rule's entry in an output column yields, as resultOf keys it: null for an empty or missing entry,
+   * undefined for one that computes
+   */
+  const literalAt = (index: number, c: number): string | undefined =>
+    (view.rules[index]!.then[c] ?? "").trim() === "" ? "null" : cells[index]!.then[c];
+  // per earlier rule a later one is compared with: its result columns that hold a literal other than null
+  const literalsOf = new Map<number, Map<number, string>>();
+  const literalsAt = (index: number): Map<number, string> => {
+    let literals = literalsOf.get(index);
+    if (literals === undefined) {
+      literals = new Map();
+      for (let c = 0; c < view.rules[index]!.then.length; c++) {
+        const value = isResult[c] ? literalAt(index, c) : undefined;
+        if (value !== undefined && value !== "null") literals.set(c, value);
+      }
+      literalsOf.set(index, literals);
+    }
+    return literals;
+  };
+  /**
+   * Under ANY: whether the results of two rules certainly differ as the engine compares them. In some result
+   * column both yield a literal (null for an empty or missing entry) and the two differ, and neither rule may hide
+   * its results (hidingColumnsOf); a result an entry computes may be anything. One pass over the later rule's
+   * entries, with the earlier rule's literals read once for every later rule.
+   */
+  const certainlyDiffer = (earlier: number, later: number): boolean => {
+    if (cells[earlier]!.hides || cells[later]!.hides) return false;
+    const literals = literalsAt(earlier);
+    // the columns where the earlier rule's literal meets a value of the later rule's other than null
+    let met = 0;
+    for (let c = 0; c < view.rules[later]!.then.length; c++) {
+      const value = isResult[c] ? literalAt(later, c) : "null";
+      if (value === "null") continue;
+      const literal = literals.get(c);
+      if (literal !== undefined) met++;
+      if (value === undefined) continue;
+      const other = literal ?? literalAt(earlier, c);
+      if (other !== undefined && other !== value) return true;
+    }
+    // a literal of the earlier rule's where the later rule yields null
+    return literals.size > met;
+  };
   for (let later = 0; later < view.rules.length; later++) {
     const rule = view.rules[later];
     if (!rule) continue;
     // the first earlier rule that subsumes this one: what a check of every earlier rule in order stops at.
     // ANY is the one policy that EXISTS to allow overlapping rules: it is violated only when the overlapping
     // rules disagree on the result, as the engine compares results. An agreeing overlap is well-formed DMN, so
-    // the search skips it for a real one.
-    const outputs = policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult)) : undefined;
+    // the search skips a rule of the same results key for one of another, and names it only where their
+    // results certainly differ: a pair that may agree is no claim.
+    const outputs = policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult, hiding)) : undefined;
     const earlier = earlierRules.first(rule.when, outputs);
     if (earlier !== undefined) {
       const before = view.rules[earlier]!;
       const duplicate = subsumes(rule.when, before.when);
-      // under ANY a rule that may hide its results (hidingColumnsOf), or whose earlier rule may, claims no shadow
-      const shadowed =
-        !duplicate && FIRST_WINS.has(policy) && !(policy === "ANY" && (cells[later]!.hides || cells[earlier]!.hides));
+      const shadowed = !duplicate && FIRST_WINS.has(policy) && (policy !== "ANY" || certainlyDiffer(earlier, later));
       if (duplicate || shadowed) named.add(later);
       if (duplicate) {
         findings.push({
