@@ -249,9 +249,10 @@ export const askAssistant = (app: App, text: string): Promise<{ isError?: boolea
 export const widgetListFolder = (app: App, ref: Omit<WidgetListFolderArgs, "widgetKey">): Promise<WidgetFolderWire> =>
   call(app, "widget_list_folder", { ...ref });
 
-/** designIQ local: a new model of the widget's own notation, from the blank
- *  template create_model writes, never over a file, for "New …"; a refusal
- *  throws with the server's words */
+/** designIQ local: a new model of a notation a designIQ modeler opens (the
+ *  widget's own or another the user chose), from the blank template
+ *  create_model writes, never over a file, for "New …"; a refusal throws with
+ *  the server's words */
 export const widgetCreateModel = (
   app: App,
   ref: Omit<WidgetCreateModelArgs, "widgetKey">,

@@ -536,11 +536,12 @@ export function registerAppOnlyTools(
     {
       title: "Create a model (designIQ modeler widget only)",
       description:
-        "Internal to the designIQ modeler widget (needs its key): a new model of the widget's notation in the " +
-        "folder it loaded from, from its blank template, for its New… command. Never over an existing file.",
+        "Internal to the designIQ modeler widget (needs its key): a new model of a notation a designIQ modeler " +
+        "opens in the folder it loaded from, from its blank template, for its New… command. Never over an " +
+        "existing file.",
       inputSchema: z.object({
         ...widgetArgs,
-        path: z.string().describe("repo-relative path of the new model, with an extension of the widget's notation"),
+        path: z.string().describe("repo-relative path of the new model, with an extension of its notation"),
         title: z.string().optional().describe("the model's title (default: the file name)"),
       }),
       // it writes to the user's disk (destructive, as a connector directory reads it), never over a file

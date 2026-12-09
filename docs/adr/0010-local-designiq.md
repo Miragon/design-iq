@@ -165,7 +165,8 @@ forbid both, and lifting them is a decision of its own. A local modeler's "Openâ
 of all nine notations as a folder tree, one folder per call of the app-only `widget_list_folder`
 (2026-12-09): a board or a Markdown document is a row there without a modeler, and a model of
 another notation is handed to the assistant as one `ui/message` with its repo-relative path, never
-its text, so the model opens it with its own `open_*` tool.
+its text, so the model opens it with its own `open_*` tool; "New â€¦" makes a model of any of the
+seven notations and hands one of another notation on the same way.
 
 ### 8. Where the code lives
 

@@ -1136,12 +1136,13 @@ export interface WidgetFolderWire {
 }
 
 /** designIQ local (ADR 0010): the arguments of the app-only `widget_create_model`,
- *  which the modeler's "New …" calls: a new model of the widget's own notation
- *  from create_model's starter text, gated as create_model is */
+ *  which the modeler's "New …" calls: a new model of a notation a designIQ
+ *  modeler opens (the widget's own, or another the user chose) from
+ *  create_model's starter text, gated as create_model is */
 export interface WidgetCreateModelArgs extends Omit<LocalAppCallArgs, "repo" | "notation"> {
   /** the root id the widget loaded from: a write needs it, as save_model_content does */
   repo: string;
-  /** the widget's registry notation: a path with another notation's extension is refused */
+  /** the new model's registry notation, one a modeler opens: a path with another notation's extension is refused */
   notation: string;
   /** the model's title; the file stem when absent or blank */
   title?: string;

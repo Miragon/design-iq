@@ -1383,7 +1383,8 @@ implement them later.
   row cap is counted unread. The widget asks it once per folder it opens, never for a folder no
   answer named.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
-  `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
+  `create_model` writes, of any notation a modeler opens (New… offers all seven, the widget's own
+  chosen at first), gated exactly as `create_model` (the models folder, the path gate,
   [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file nor with another model's
   file name), and answers
   `WidgetCreateModelWire {repo, path, version, notation, root}`. A write needs the root id the
@@ -1545,9 +1546,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    timeout) says "Ask the assistant to open `<path>` in its designIQ modeler." instead. The
    widget keeps its model and its display mode: in Claude's side panel it reports full screen,
    and stepping back inline, as Implement does, would take it out of the panel. "New <noun>…"
-   asks for a name and shows the path it
-   makes: the open model's folder and extension; a refusal of `widget_create_model` shows the server's message
-   and keeps the name. A name that is taken (the file exists, also when another create came
+   asks for a name and a notation (a select of the seven a designIQ modeler opens, in the SPA's
+   words such as "BPMN process", the widget's own chosen; the heading follows it) and shows the
+   path it makes: the open model's folder, with its extension when it is of the chosen notation,
+   else that notation's first; a refusal of `widget_create_model` shows the server's message and
+   keeps the name. A name that is taken (the file exists, also when another create came
    first, or another model of the notation has the stem) is refused in the form's own words,
    such as "`<path>` exists already. Choose another name.", and so is a folder link on the way
    that leads nowhere ("`<link>` on the way to `<path>` is a link that leads to no folder. Choose
@@ -1560,7 +1563,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    (`WidgetExtras.unsaved`). A create flushes once more after the server wrote the file, since the
    canvas beside the form stays live meanwhile; when that save does not go through, the new file
    exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
-   other path and root. A switch claims the model as a newly opened widget does, so an older
+   other path and root. A new model of another notation passes the same two saves
+   (`createThenHandOff`), then goes to the assistant as a model of another notation does, with
+   a toast "Created `<file>`"; nothing loads here. A switch claims the model as a newly opened widget does, so an older
    modeler higher up in the chat can take a model from a newer one; a local modeler that was
    taken over therefore says "This model is open in another modeler" and sends the user to the
    modeler in this chat that opened it last, never to "the newest widget". The widget sends one

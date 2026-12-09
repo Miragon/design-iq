@@ -28,7 +28,10 @@ import { modelStem } from "@designiq/notations";
  */
 export type ModelAction = "current" | "switch" | "hand-off" | "none";
 
-const MODELERS: ReadonlySet<string> = new Set(MCP_APP_WIDGETS.map((w) => w.notation));
+/** the notations a designIQ modeler opens, in the widgets' order: what New… offers */
+export const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
+
+const MODELERS: ReadonlySet<string> = new Set(MODELER_NOTATIONS);
 
 /** whether a designIQ modeler opens the notation */
 export const hasModeler = (notation: string): boolean => MODELERS.has(notation);

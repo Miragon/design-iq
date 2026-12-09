@@ -175,8 +175,8 @@ async function panelOf(
       calls.push(`hand-off ${to.path} ${to.notation}`);
       return o.handOff?.(to);
     },
-    create: async (path) => {
-      calls.push(`create ${path}`);
+    create: async (path, notation) => {
+      calls.push(`create ${path} ${notation}`);
       return o.create?.(path);
     },
   });
@@ -560,7 +560,7 @@ test("New <noun>… asks for a name in the panel: the open model's folder and ex
   assert.equal(p.$(".models-where")!.textContent, "Creates maps/Tea shop.owm");
   p.$<HTMLButtonElement>('#models-new button[type="submit"]')!.click();
   await tick();
-  assert.deepEqual(p.calls, ["create maps/Tea shop.owm"]);
+  assert.deepEqual(p.calls, ["create maps/Tea shop.owm wardley"]);
   assert.equal(p.$(".models-error")!.textContent, refuse);
   assert.equal(name.value, "Tea shop", "the typed name stays");
   assert.equal(p.aside.hidden, false);
@@ -568,8 +568,56 @@ test("New <noun>… asks for a name in the panel: the open model's folder and ex
   p.type(name, "Tea house");
   p.$<HTMLButtonElement>('#models-new button[type="submit"]')!.click();
   await tick();
-  assert.deepEqual(p.calls, ["create maps/Tea shop.owm", "create maps/Tea house.owm"]);
+  assert.deepEqual(p.calls, ["create maps/Tea shop.owm wardley", "create maps/Tea house.owm wardley"]);
   assert.equal(p.aside.hidden, true, "created and opened: the panel closes");
+  p.close();
+});
+
+test("New <noun>… makes a model of any notation a modeler opens: the choice, the heading and the path follow it", async () => {
+  const p = await panelOf();
+  p.panel.showNew();
+  await tick();
+  const select = p.$<HTMLSelectElement>("#models-notation")!;
+  const name = p.$<HTMLInputElement>("#models-name")!;
+  assert.equal(p.$('label[for="models-notation"]')!.textContent, "Notation");
+  assert.deepEqual(
+    [...select.options].map((o) => [o.value, o.textContent]),
+    [
+      ["bpmn", "BPMN process"],
+      ["dmn", "DMN decision"],
+      ["wardley", "Wardley Map"],
+      ["team-topology", "Team Topology"],
+      ["event-storming", "Event Storming"],
+      ["context-map", "Context Map"],
+      ["value-chain", "Value Chain"],
+    ],
+    "the seven a designIQ modeler opens; no board, no Markdown",
+  );
+  assert.equal(select.value, "wardley", "the widget's own by default");
+  assert.equal(p.document.activeElement, name, "the name field takes the focus");
+  const choose = (value: string): void => {
+    select.value = value;
+    select.dispatchEvent(new p.window.Event("change", { bubbles: true }));
+  };
+  choose("bpmn");
+  assert.equal(p.$("#models-h")!.textContent, "New process");
+  assert.equal(p.$(".models-where")!.textContent, "Creates maps/….bpmn");
+  p.type(name, "Order");
+  assert.equal(p.$(".models-where")!.textContent, "Creates maps/Order.bpmn");
+  choose("team-topology");
+  assert.equal(p.$("#models-h")!.textContent, "New Team Topology");
+  assert.equal(p.$(".models-where")!.textContent, "Creates maps/Order.tt", "the typed name stays, the first extension");
+  choose("bpmn");
+  p.$<HTMLButtonElement>('#models-new button[type="submit"]')!.click();
+  await tick();
+  assert.deepEqual(p.calls, ["create maps/Order.bpmn bpmn"]);
+  assert.equal(p.aside.hidden, true, "handed on: the panel closes");
+  // shown again: the widget's own notation
+  p.panel.showNew();
+  await tick();
+  assert.equal(select.value, "wardley");
+  assert.equal(p.$("#models-h")!.textContent, "New Wardley Map");
+  assert.equal(p.$(".models-where")!.textContent, "Creates maps/….owm");
   p.close();
 });
 
