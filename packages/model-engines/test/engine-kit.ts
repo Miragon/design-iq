@@ -1042,8 +1042,9 @@ const SIDE_KEY: Readonly<Record<string, string>> = {
 /**
  * K18: an add and a move keep one gap. A line that places an element on a side
  * of a neighbour (PLACED_LINE) puts it where a move of it to that side of that
- * neighbour leaves it, so the move changes nothing: over every example, by the
- * neighbour key of the catalog's move. A line that says the element swept on
+ * neighbour leaves it, so the move changes nothing: over every example and
+ * every layout mode on every fixture (`changes`), by the neighbour key of the
+ * catalog's move. A line that says the element swept on
  * ("further along where it was free") names a neighbour it does not stand next
  * to and is left out, and so is one of an element a later line of the answer
  * moves again. A move the engine refuses there fails the check, as one it fails
