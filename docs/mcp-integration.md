@@ -861,7 +861,18 @@ the web app's Decision-checks order:
   `run_decision_tests` (failing first, with the expected and actual lines; a case
   without an expectation shows what it currently produces), plus the rules no case
   decides. Clicking a case replays it: the widget switches from the DRD to that
-  decision's table, fills the scenario and scrolls the lit rule into view.
+  decision's table, fills the scenario and scrolls the lit rule into view. Under a
+  failing case, **Update to today's result** makes what the decision produces now its
+  expectation (not on a case that names an input the decision does not read: that
+  case would fail again), and only a person clicks it: the first click shows what changes
+  (`Expected "manual-review" from Rule_manual_review (rule 5).` and
+  `Today: "approve" from Rule_key_account (rule 3).`), the second runs the suite
+  again, so that what it showed is what gets written, and saves the stored suite with
+  that case's `expect` removed, `record: true` and the file's `baseVersion`. The
+  server records today's result for that case (and for any other case without an
+  expectation, which the confirm says); every other case stays as it was in the file.
+  Someone else's save in between is reloaded and asks for one more click. The model
+  hears one line: the case and its new value. Hidden read-only, like Save as test case.
 
 The suite runs from boot (discovery starts as soon as the path is known, so the toggle
 appears with its verdict, or never on a host without the decision tools) and again after

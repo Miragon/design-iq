@@ -424,6 +424,93 @@ export function runToast(o: Pick<SuiteOutcome, "passed" | "failed" | "pending" |
 /** the success toast after Save as test case */
 export const capturedTitle = (name: string, path: string): string => `Saved “${name}” to ${fileName(path)}`;
 
+// ── Update to today's result (a failing case, a person's two clicks) ────────
+
+/** the offer under a failing case: its expectation becomes what the saved decision produces now */
+export const UPDATE_TO_TODAY = "Update to today's result";
+
+/**
+ * A failing case whose expectation is unmet: what the save records for it
+ * (recordExpectations, the suite's decision's value and rules) is its result
+ * today. A case without an expectation fails nothing, and every save records
+ * it anyway (`record: true`). A case that names an input the decision does
+ * not read would fail again, whatever its expectation (runDecisionTests
+ * writes one failure per unknown input): its own red line asks to fix the
+ * input, so it is not offered.
+ */
+export function canUpdateToToday(row: Pick<CaseRow, "testCase" | "result" | "status">): boolean {
+  const r = row.result;
+  return (
+    row.status === "fail" &&
+    row.testCase.expect !== undefined &&
+    !!r &&
+    r.unknownInputs.length === 0 &&
+    r.failures.length > 0
+  );
+}
+
+/** "from Rule_key_account (rule 3)": the server's ids with the number the table shows */
+const fromRules = (rules: string[], ids: Map<string, number>): string =>
+  rules.length === 0 ? "from no rule" : `from ${rules.map((r) => annotateRuleIds(r, ids)).join(", ")}`;
+
+/**
+ * What the update changes, in words, before anything is written: the
+ * expectation that goes and the result the save records in its place, the
+ * suite's decision's value and rules (recordExpectations). Expectations of
+ * other decisions are not recorded, and a save with `record: true` also
+ * records every other case without an expectation (`alsoRecorded`): both are
+ * said.
+ */
+export function todayLines(
+  testCase: Pick<TestCase, "expect">,
+  result: Pick<CaseOutcome, "actual">,
+  ids: Map<string, number>,
+  alsoRecorded: number,
+): string[] {
+  const expect = testCase.expect ?? {};
+  const lines: string[] = [];
+  const value = "value" in expect ? show(expect.value ?? null) : undefined;
+  if (value !== undefined && expect.rules) lines.push(`Expected ${value} ${fromRules(expect.rules, ids)}.`);
+  else if (value !== undefined) lines.push(`Expected ${value}.`);
+  else if (expect.rules) lines.push(`Expected a result ${fromRules(expect.rules, ids)}.`);
+  const { actual } = result;
+  lines.push(
+    actual.rules.length > 0
+      ? `Today: ${show(actual.value)} ${fromRules(actual.rules, ids)}.`
+      : `Today: ${show(actual.value)}.`,
+  );
+  const others = Object.keys(expect.decisions ?? {});
+  if (others.length > 0) {
+    lines.push(
+      `The expectations for ${others.length === 1 ? "decision" : "decisions"} ${others.join(", ")} are removed.`,
+    );
+  }
+  if (alsoRecorded > 0) {
+    lines.push(`The save also records today's result for ${plural(alsoRecorded, "case")} without an expectation.`);
+  }
+  return lines;
+}
+
+/** the success toast after the update */
+export const updatedTitle = (name: string, path: string): string => `Updated “${name}” in ${fileName(path)}`;
+
+/** the most of a case name or a value the model's line repeats, in characters (the outline's item slot) */
+const CONTEXT_ITEM_CAP = 120;
+
+/** one line, cut at CONTEXT_ITEM_CAP with an ellipsis */
+function item(text: string): string {
+  const flat = [...text.replace(/[\p{Cc}\u2028\u2029]/gu, " ")];
+  return flat.length <= CONTEXT_ITEM_CAP ? flat.join("") : `${flat.slice(0, CONTEXT_ITEM_CAP - 1).join("")}…`;
+}
+
+/**
+ * What the model hears after the update (ui/update-model-context): one short
+ * line with the case's name and its new value, each cut, never the file's
+ * YAML. run_decision_tests shows the model both anyway.
+ */
+export const updatedContext = (name: string, path: string, value: unknown): string =>
+  `User set the test case "${item(name)}" in ${path} to today's result: ${item(show(value ?? null))}.`;
+
 /**
  * Why designIQ local's Open… and New decision… wait for the Checks card: a
  * test case it holds and has not saved (its name field is open), or one whose

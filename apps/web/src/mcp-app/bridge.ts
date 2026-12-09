@@ -327,13 +327,16 @@ export const getDecisionTests = (app: App, ref: ProcessRef): Promise<StoredTests
   call(app, "get_decision_tests", { repo: ref.repo, path: ref.path });
 
 /** write the suite; `record` freezes the current behaviour of cases without an
- *  expectation — how "capture this scenario as a test" is implemented */
+ *  expectation: how "capture this scenario as a test" and "Update to today's
+ *  result" are implemented. A landed save answers the run of the saved suite
+ *  (`outcome`; designIQ local cuts its lists to one message, so a case may be
+ *  missing there) */
 export const saveDecisionTests = (
   app: App,
   ref: ProcessRef,
   cases: DecisionTestCase[],
   opts: { baseVersion?: string; record?: boolean } = {},
-): Promise<{ ok?: boolean; conflict?: true; path: string; baseVersion: string }> =>
+): Promise<{ ok?: boolean; conflict?: true; path: string; baseVersion: string; outcome?: SuiteRunWire }> =>
   call(app, "save_decision_tests", { repo: ref.repo, path: ref.path, cases, ...opts });
 
 /** the stored decision's static analysis (broken FEEL, rules that never fire,

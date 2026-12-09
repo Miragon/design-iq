@@ -226,7 +226,7 @@ button.sect-row:focus-visible {
   white-space: nowrap;
 }
 
-:is(.sect-row, .scn-strip, .case) code {
+:is(.sect-row, .scn-strip, .case, .case-update) code {
   font-family: var(--designiq-font-mono);
   font-size: 11px;
   font-weight: 500;
@@ -525,6 +525,40 @@ button.sect-row:focus-visible {
 .case .outcome.unrun {
   color: var(--muted-foreground);
   font-weight: 500;
+}
+
+/* a failing case's "Update to today's result": under its row, in line with
+   the row's text (padding + status icon + gap); once clicked, the confirm
+   that says what changes, as a card of its own */
+.case-update {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: -2px 0 2px 34px;
+}
+
+.case-update.confirm {
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--cd-radius-md);
+  background: var(--card);
+}
+
+.case-update .today p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.case-update .today p + p {
+  margin-top: 2px;
+}
+
+.case-update .scn-error {
+  margin: 0;
 }
 
 .info-line {
