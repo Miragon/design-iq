@@ -497,6 +497,32 @@ test("the check is bounded by its steps: a pair of rules, and each pair of cells
   }
 });
 
+test("under ANY a pair of rules costs one step more per output the table has, an output a rule writes no entry for too", () => {
+  // rules without output entries (an entry-arity ERROR, still analysed): no result of theirs differs, and telling
+  // that walks every output of the table for each pair
+  const outputs = 2_000;
+  let stop = 1;
+  while (stop * (stop + 1) * (outputs + 1) <= 2 * OVERLAP_BUDGET) stop++;
+  const n = stop + 10;
+  const rules = Array.from({ length: n }, (_, i) => ({ when: [`"s${i}"`], then: [] }));
+  const derived = table("ANY", [{ expression: "s", typeRef: "string" }], rules);
+  const columns = Array.from({ length: outputs }, (_, k) => ({
+    id: `Output_${k}`,
+    name: `o${k}`,
+    label: "",
+    typeRef: "string",
+    outputValues: [],
+  }));
+  const wide = { ...derived, decisions: [{ ...derived.decisions[0]!, outputs: columns }] };
+  assert.deepEqual(
+    analyzeDecision(wide)
+      .findings.filter((f) => f.code.startsWith("rules-overlap"))
+      .map((f) => [f.severity, f.code, f.rule]),
+    [["INFO", "rules-overlap-unchecked", `Rule_${stop}`]],
+    "the rule whose pairs pass the bound, and none after it, is not checked",
+  );
+});
+
 test("the bound counts what the check asks the engine: a table whose every rule overlaps the first stops long before its end", () => {
   // each overlap asks the engine about two cells of at most 4 characters, after five steps of its own
   const n = 2_500;

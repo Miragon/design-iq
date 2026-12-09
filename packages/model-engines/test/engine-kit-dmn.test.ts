@@ -1679,6 +1679,21 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
   };
   const oneUlp = tight(() => 1);
   const noWhole = tight((k) => 1 + (k % 2));
+  // under ANY a pair's results are compared by every output of the table, so a pair costs a step per output: rules
+  // without output entries (an entry-arity ERROR, still analysed) once cost one step a pair, however many outputs
+  const unwritten = tableView(
+    "ANY",
+    1,
+    Array.from({ length: 3_000 }, (_, n) => ({ when: [`"s${n}"`], then: [] })),
+  );
+  const outputs = Array.from({ length: 2_000 }, (_, n) => ({
+    id: `Output_${n}`,
+    name: `o${n}`,
+    label: "",
+    typeRef: "string",
+    outputValues: [],
+  }));
+  const manyOutputs: DerivedDecision = { ...unwritten, decisions: [{ ...unwritten.decisions[0]!, outputs }] };
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1731,6 +1746,7 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       tableView("UNIQUE", [{ expression: "x", typeRef: "integer" }], noWhole),
       4_000,
     ],
+    ["ANY, 1 input, 2,000 outputs, 3,000 rules without output entries", manyOutputs, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

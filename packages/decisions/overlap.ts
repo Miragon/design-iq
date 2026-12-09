@@ -705,8 +705,8 @@ export function overlapsOf(
     const stopped = { overlaps, stoppedAt: index };
     if (!skip.has(index)) {
       for (const before of earlier) {
-        // a pair of rules is a step, and their results under ANY one per output
-        if (!spend(differing ? 1 + rule.then.length : 1)) return stopped;
+        // a pair of rules is a step, and under ANY one more per result differ walks, whether the rules write it or not
+        if (!spend(differing ? 1 + results.length : 1)) return stopped;
         if (before.refused || (differing && !differ(before, rule))) continue;
         let all = true;
         for (const c of read) {
