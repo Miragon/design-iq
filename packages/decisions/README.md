@@ -74,9 +74,10 @@ and boolean literals, comparisons with a number (`<`, `<=`, `>`, `>=`, `=`, `!=`
 numbers (`[1..5]`, `(1..5)`, `]1..5[` and their mixes), `=` and `!=` with a string or a
 boolean, lists of one kind of these and `not(...)` of such a list. A cell of any other shape
 (a function, a name, a date, a range read backwards) makes no claim for its rule. A column
-whose value nobody states as it is (an expression that computes, another decision's result)
-counts only where both rules leave it open, and two columns that read one variable take
-one value. The value respects the variable's and the columns' types (a whole number for an
+reads a variable when its expression is the variable's name, of any script and of words too
+(`größe`, `Kunden Typ`). A column whose value nobody states as it is (an expression that
+computes, another decision's result) counts only where both rules leave it open, and two
+columns that read one variable take one value. The value respects the variable's and the columns' types (a whole number for an
 `integer` or `long`) and the column's allowed values (a cell that excludes values takes one
 the column lists, and stays an exclusion until then), and is never a blank string, which
 the simulator reads as missing. Last, the engine's own unary tests are asked whether every

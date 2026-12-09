@@ -332,6 +332,32 @@ test("two columns that read one variable are one input: a claim needs one value 
   );
 });
 
+test("a column that reads a variable by a name of any script, or of words, is compared like any other", () => {
+  for (const name of ["größe", "Kunden Typ", "très_grand 2"]) {
+    const derived = table(
+      "UNIQUE",
+      [{ expression: name, typeRef: "number" }],
+      [{ when: ["<= 50000"] }, { when: ["<= 1000"] }],
+    );
+    const found = overlaps(derived);
+    assert.deepEqual(
+      found.map((f) => f.example),
+      [{ [name]: 1000 }],
+      name,
+    );
+    assertCertain(derived, found, name);
+  }
+  // no claim where the text is not that one name: two spaces, an operator between names, a call
+  for (const expression of ["Kunden  Typ", "a - b", "x and y", "abs(größe)"]) {
+    const derived = table(
+      "UNIQUE",
+      [{ expression, typeRef: "number" }],
+      [{ when: ["<= 50000"] }, { when: ["<= 1000"] }],
+    );
+    assert.deepEqual(overlaps(derived), [], expression);
+  }
+});
+
 test("ANY: an overlap counts only where the results certainly differ", () => {
   const rules = (a: string, b: string) => [
     { when: ['"a"', "-"], then: [a] },

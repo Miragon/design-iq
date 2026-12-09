@@ -13,10 +13,12 @@
  * ]a..b[ and their mixes), = or != with a string or a boolean, a list of these
  * of one kind, or not(...) of such a list. Anything else (a function, a name,
  * a date, a range read backwards, a list of mixed kinds) makes no claim for
- * the rule it stands in. A column whose value no one states as it is (an
- * expression that computes, another decision's result, no expression) makes a
- * claim only where both rules leave it open, and the columns that read one
- * variable take one value: the example is per variable. Its value is one the
+ * the rule it stands in. A column reads a variable when its expression is a
+ * stated variable's name, of any script and of words too (`größe`, `Kunden
+ * Typ`). A column whose value no one states as it is (an expression that
+ * computes, another decision's result, no expression) makes a claim only
+ * where both rules leave it open, and the columns that read one variable
+ * take one value: the example is per variable. Its value is one the
  * variable's type and the columns' types and allowed values admit (those read
  * as a cell is, once per column, and applied only when the value is picked: a
  * cell that excludes values takes one its column lists), never a blank string
@@ -41,7 +43,7 @@
 import type { DecisionView } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
 
-import { type DecisionVariable, isUntyped, variableOf } from "./model.ts";
+import { type DecisionVariable, freeVariablesOf, isUntyped, variableOf } from "./model.ts";
 
 /** at most this many steps in one table (the module comment says what a step is) */
 export const OVERLAP_BUDGET = 4_000_000;
@@ -426,6 +428,26 @@ function accepts(text: string, value: ExampleValue): boolean {
   }
 }
 
+/** a word of a FEEL name: letters, digits and `_` of any script */
+const NAME_WORD = /^[\p{L}\p{N}_]+$/u;
+
+/**
+ * The variable a column reads as it is: its expression is a stated
+ * variable's name, of ASCII (variableOf) or of words of any script with one
+ * space between them (`größe`, `Kunden Typ`) that the engine reads as that
+ * one name; undefined for anything else.
+ */
+function readName(expression: string, stated: ReadonlyMap<string, DecisionVariable>): string | undefined {
+  const ascii = variableOf(expression);
+  if (ascii !== undefined) return ascii;
+  const text = expression.trim();
+  if (!stated.has(text) || /^\p{N}/u.test(text) || !text.split(" ").every((word) => NAME_WORD.test(word))) {
+    return undefined;
+  }
+  const read = freeVariablesOf(text);
+  return read.length === 1 && read[0] === text ? text : undefined;
+}
+
 type Family = "number" | "string" | "boolean";
 const NUMBER_TYPES = new Set(["number", "integer", "long", "int", "double", "decimal", "float"]);
 const INTEGER_TYPES = new Set(["integer", "long", "int"]);
@@ -501,7 +523,7 @@ export function overlapsOf(
   const stated = new Map(variables.map((v) => [v.name, v]));
   const groups = new Map<string, Group>();
   const groupOf = view.inputs.map((input, c) => {
-    const name = variableOf(input.expression);
+    const name = readName(input.expression, stated);
     const variable = name === undefined || produced.has(name) ? undefined : stated.get(name);
     if (variable === undefined) return undefined;
     let group = groups.get(variable.name);
