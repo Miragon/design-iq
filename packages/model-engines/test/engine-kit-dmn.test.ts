@@ -848,6 +848,30 @@ test("still-tested: an input column a rule still tests goes only with dropCondit
   ]);
 });
 
+test("a hit policy set to UNIQUE on rules that match together: each overlap in the engine's words, with an input by column", async () => {
+  const unique = [{ op: "set", id: "credit-limit-check", set: { hitPolicy: "UNIQUE" } }];
+  const out = await applied(CREDIT_CANON, unique, "warn");
+  assert.deepEqual(out.report.changed, ["decision credit-limit-check: hit policy UNIQUE"]);
+  assert.deepEqual(out.report.warnings, [
+    "rule Rule_too_many_overdue of decision credit-limit-check and the earlier Rule_blocked_customer both match one " +
+      'input (Input_segment "blocked", Input_overdue 3), so it breaks UNIQUE (rules-overlap)',
+    "rule Rule_key_account of decision credit-limit-check and the earlier Rule_too_many_overdue both match one input " +
+      '(Input_segment "key-account", Input_order_value 50000, Input_overdue 3), so it breaks UNIQUE (rules-overlap)',
+    "rule Rule_small_order of decision credit-limit-check and the earlier Rule_blocked_customer both match one input " +
+      '(Input_segment "blocked", Input_order_value 1000, Input_overdue 0), so it breaks UNIQUE (rules-overlap)',
+    "rule Rule_manual_review of decision credit-limit-check and the earlier Rule_blocked_customer both match one " +
+      'input (Input_segment "blocked"), so it breaks UNIQUE (rules-overlap)',
+  ]);
+
+  // an overlap the text had is no warning the change added, though the input that shows it changes with a cell
+  const raised = await applied(
+    out.text,
+    [{ op: "set", id: "Rule_small_order", set: { when: { Input_order_value: "<= 2000" } } }],
+    "warn",
+  );
+  assert.deepEqual(raised.report.warnings, []);
+});
+
 test("a refusal names the op that caused it, not the last op that touched its table", async () => {
   const e = await refusal(CREDIT_CANON, [
     { op: "set", id: "Rule_small_order", set: { annotation: "Small orders" } },
@@ -1509,10 +1533,34 @@ test("a finding names a second element only by an id of the decision view, whate
       `rule 'Rule_1' tests exactly the same inputs as '${stray}'`,
       "rule Rule_1 of decision d tests exactly the same inputs as an earlier rule (duplicate-rule)",
     ],
+    [
+      "rules-overlap",
+      `rules '${stray}' and 'Rule_1' both match one input (c0 "a"): it violates FIRST`,
+      'rule Rule_1 of decision d and an earlier rule both match one input (Input_0 "a"), so it breaks FIRST ' +
+        "(rules-overlap)",
+    ],
   ] as const) {
-    const words = findingWords({ severity: "WARN", code, message, decision: "d", rule: "Rule_1" }, view);
+    const example = code === "rules-overlap" ? { example: { c0: "a", [stray]: 1 } } : {};
+    const words = findingWords({ severity: "WARN", code, message, decision: "d", rule: "Rule_1", ...example }, view);
     assert.equal(words.line, line, message);
   }
+  // an example names a column only by its id, its value as a FEEL literal cut at 40 characters
+  const long = findingWords(
+    {
+      severity: "WARN",
+      code: "rules-overlap",
+      message: "rules 'Rule_0' and 'Rule_1' both match one input",
+      decision: "d",
+      rule: "Rule_1",
+      example: { c0: `${"x".repeat(60)}\n${stray}` },
+    },
+    view,
+  );
+  assert.equal(
+    long.line,
+    `rule Rule_1 of decision d and the earlier Rule_0 both match one input (Input_0 "${"x".repeat(38)}…), so it ` +
+      "breaks FIRST (rules-overlap)",
+  );
 });
 
 /** a decision view of one table: `inputs` input columns, one output, the rules given */

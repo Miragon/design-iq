@@ -824,9 +824,11 @@ accept   failing*[case names]
   analysis ERROR is `dmn-edit/rule` with `details.rule` the analysis's code (`output-unnamed`), as
   3.4 does for a rule set the engine does not own. The engine words every added finding again
   from its code, decision, rule and column ids, the cell cut at 120 and, for `duplicate-rule`,
-  `rule-shadowed` and `requirement-unused`, the other element's id checked against the decision
-  view; two findings are the same one when these words are, so a column's new label makes no
-  finding new. The analysis names an input cell's column by its label, an input column's by its
+  `rule-shadowed`, `rules-overlap` and `requirement-unused`, the other element's id checked against
+  the decision view; two findings are the same one when these words are, so a column's new label
+  makes no finding new. A `rules-overlap` also shows its example input by the ids of the columns
+  that read each variable, each value cut at 40, and two of them are the same one when their rules
+  are: the input may change with a cell. The analysis names an input cell's column by its label, an input column's by its
   label or place (`#2`) and an output's by its name or place, so a name can be another column's
   too: the engine places a finding in the columns whose name matches and whose text has the
   problem its code says (parsed as the analysis parses it), in the order the analysis checks

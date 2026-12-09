@@ -135,6 +135,7 @@ const FIXED: Table = {
   "decision/no-tests": "the decision has no test cases",
   "decision/tests-invalid": "the decision's test file does not read as a test suite",
   "decision/uncovered-rule": "a rule that no test case makes decide",
+  "decision/rules-overlap": "two rules match one input together, which the table's hit policy does not allow",
   "decision/unreadable": "the decision does not read as DMN",
   "content/duplicate-id": "two model files of one notation have the same file name",
   "content/models-folder-link": "the models folder leaves the repository through a symlink",

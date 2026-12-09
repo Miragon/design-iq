@@ -10,7 +10,9 @@
  * each finding again from its code, its decision, rule and column, the cell cut
  * at 120 characters (the outline's slot) and, where the finding names a second
  * element, an id of the file the outline shows, checked against the decision
- * view, never taken from the message unchecked. Pure.
+ * view, never taken from the message unchecked. An overlap's example input
+ * (`rules-overlap`) it shows by the ids of the columns that read each of its
+ * variables, each value cut at 40 characters. Pure.
  */
 import { analyzeDecision, type DecisionFinding } from "@designiq/decisions/analyze";
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
@@ -41,20 +43,22 @@ export interface AddedFinding {
  * The findings of `after` that `before` did not have, one for one, in the
  * engine's words. A finding is the same one when its words are: they name
  * columns by id and cells by their text, so a column's new label or name, which
- * the analysis's own messages quote, makes no finding new.
+ * the analysis's own messages quote, makes no finding new. An overlap is the
+ * same one when its two rules are: the input that shows it may change with a
+ * cell (`same`).
  */
 export function addedFindings(before: Analysis, after: Analysis): AddedFinding[] {
   const left = new Map<string, number>();
   const beforeColumns = columnsOf(before);
   before.findings.forEach((f, i) => {
-    const key = `${f.severity} ${findingWords(f, before.view, beforeColumns[i]).line}`;
+    const key = `${f.severity} ${findingWords(f, before.view, beforeColumns[i]).same}`;
     left.set(key, (left.get(key) ?? 0) + 1);
   });
   const added: AddedFinding[] = [];
   const afterColumns = columnsOf(after);
   after.findings.forEach((f, i) => {
-    const { line, place } = findingWords(f, after.view, afterColumns[i]);
-    const key = `${f.severity} ${line}`;
+    const { line, place, same } = findingWords(f, after.view, afterColumns[i]);
+    const key = `${f.severity} ${same}`;
     const n = left.get(key) ?? 0;
     if (n > 0) left.set(key, n - 1);
     else added.push({ finding: f, line, place });
@@ -203,14 +207,35 @@ function indexOf(view: DerivedDecision): ViewIndex {
 }
 
 /**
+ * An overlap's example input in the engine's words: each value by the ids of
+ * the columns of `decision` whose expression is its variable (the example
+ * holds only variables such a column reads), in their order, as a FEEL literal
+ * cut at 40 characters; at most six columns, then how many more.
+ */
+function exampleWords(example: DecisionFinding["example"], decision: DecisionView | undefined): string {
+  if (example === undefined || decision === undefined) return "";
+  const shown: string[] = [];
+  for (const input of decision.inputs) {
+    const name = input.expression.trim();
+    if (!Object.hasOwn(example, name)) continue;
+    const value = example[name]!;
+    shown.push(`${cut(input.id)} ${cut(typeof value === "string" ? JSON.stringify(value) : String(value), 40)}`);
+  }
+  if (shown.length === 0) return "";
+  const more = shown.length > 6 ? ` and ${shown.length - 6} more` : "";
+  return ` (${shown.slice(0, 6).join(", ")}${more})`;
+}
+
+/**
  * A finding in the engine's words, and where it sits; `column` is the column
- * it is about (columnsOf), when it names one.
+ * it is about (columnsOf), when it names one. `same` is what two findings are
+ * the same one by: the line, an overlap's without its example input.
  */
 export function findingWords(
   f: DecisionFinding,
   view: DerivedDecision,
   column?: ColumnAt,
-): { line: string; place: FindingPlace } {
+): { line: string; place: FindingPlace; same: string } {
   const index = indexOf(view);
   const decision = f.decision !== undefined ? index.decisions.get(f.decision) : undefined;
   const rules = f.decision !== undefined ? index.rules.get(f.decision) : undefined;
@@ -233,6 +258,7 @@ export function findingWords(
   const isRule = (id: string): boolean => rules?.has(id) ?? false;
   const isDrg = (id: string): boolean => index.decisions.has(id) || index.inputData.has(id);
   let line: string;
+  let same: string | undefined;
   switch (f.code) {
     case "no-decisions":
       line = "the file has no decision";
@@ -285,6 +311,17 @@ export function findingWords(
           : `rule ${r} of decision ${d} can never fire: ${earlier} matches whenever it does`;
       break;
     }
+    case "rules-overlap": {
+      const [other] = quotedIds(f.message, isRule, f.rule);
+      const earlier = other ? `the earlier ${cut(other)}` : "an earlier rule";
+      const policy = decision?.hitPolicy ?? "UNIQUE";
+      const why = policy === "ANY" ? "and give different results, so they break ANY" : `so it breaks ${policy}`;
+      const both = (input: string): string =>
+        `rule ${r} of decision ${d} and ${earlier} both match one input${input}, ${why}`;
+      line = both(exampleWords(f.example, decision));
+      same = both("");
+      break;
+    }
     case "requirement-dangling":
       line = `decision ${d} requires an element this file does not have`;
       break;
@@ -307,6 +344,7 @@ export function findingWords(
   }
   return {
     line: `${line} (${cut(f.code, 40)})`,
+    same: `${same ?? line} (${cut(f.code, 40)})`,
     place: {
       ...(f.decision !== undefined ? { decision: f.decision } : {}),
       ...(f.rule !== undefined ? { rule: f.rule } : {}),
