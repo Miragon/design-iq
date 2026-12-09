@@ -814,6 +814,68 @@ test("create_model and import_model through a link that leads nowhere: a refusal
   );
 });
 
+test(
+  "create_model and import_model in an ordinary folder designIQ may not open or write to: a refusal with the repo path, no errno",
+  {
+    skip:
+      process.platform === "win32" || process.getuid?.() === 0
+        ? "file modes do not keep this user out (Windows, root)"
+        : false,
+  },
+  async (t) => {
+    const root = makeRepo();
+    // a folder this user may not search, and one it may search but not write to
+    for (const [folder, mode] of [
+      ["processes/shut", 0o000],
+      ["processes/fixed", 0o555],
+    ] as const) {
+      mkdirSync(join(root, folder));
+      chmodSync(join(root, folder), mode);
+      t.after(() => chmodSync(join(root, folder), 0o755));
+    }
+    const real = realpathSync.native(root);
+    const s = await open("plugin folders closed to designIQ", { kind: "plugin", env: { DESIGNIQ_ROOT: root } });
+    const dl = tempDir("designiq-downloads-");
+    writeFileSync(join(dl, "order.bpmn"), bpmnProcess());
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ["create_model", { path: "processes/shut/new.bpmn" }, "processes/shut"],
+      ["create_model", { path: "processes/shut/sub/new.bpmn" }, "processes/shut"],
+      ["create_model", { path: "processes/fixed/new.bpmn" }, "processes/fixed"],
+      ["create_model", { path: "processes/fixed/sub/new.bpmn" }, "processes/fixed"],
+      ["import_model", { source: join(dl, "order.bpmn"), path: "processes/shut/order.bpmn" }, "processes/shut"],
+      ["import_model", { source: join(dl, "order.bpmn"), path: "processes/fixed/order.bpmn" }, "processes/fixed"],
+    ];
+    for (const [tool, args, folder] of cases) {
+      const path = String(args.path);
+      const r = await s.call(tool, args);
+      assert.ok(r.isError, `${tool} ${path}: refused`);
+      assert.equal(r.structured?.code, "path/no-access", `${tool} ${path}: code`);
+      assert.equal(r.structured?.folder, folder, `${tool} ${path}: the folder`);
+      assert.ok(
+        r.text.startsWith(`Refused: ${folder} on the way to ${path} is a folder designIQ may not open or write to`),
+        `${tool} ${path}: the server's words, the folder and the path`,
+      );
+      // the folder line names the repository and the source is the caller's own; nothing else absolute, no errno
+      const said = [r.text, String(r.structured?.message)].map((v) =>
+        v.replace(`\nFolder: ${real}`, "").replaceAll(String(args.source ?? "\0"), ""),
+      );
+      const leaked = [root, real, "EACCES", "EPERM"].filter((x) => said.some((v) => v.includes(x)));
+      assert.deepEqual(leaked, [], `${tool} ${path}: no absolute path, no errno`);
+    }
+    for (const folder of ["processes/shut", "processes/fixed"]) chmodSync(join(root, folder), 0o755);
+    assert.deepEqual(
+      [...readdirSync(join(root, "processes/shut")), ...readdirSync(join(root, "processes/fixed"))],
+      [],
+      "nothing written in the closed folders",
+    );
+    assert.deepEqual(
+      s.stderr.filter((line) => / failed: /.test(line)),
+      [],
+      "a refusal, no unexpected error in the log",
+    );
+  },
+);
+
 // ── the model tools ─────────────────────────────────────────────────────────
 
 test("list_models, validate and create_model answer counts, names and sanitized findings, never file text", async () => {

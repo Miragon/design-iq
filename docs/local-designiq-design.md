@@ -728,11 +728,14 @@ the create is refused as `path/symlink`, naming the link by its repo-relative pa
 (facts `path` and `link`), never with the system's error, which would carry an absolute path and
 an errno; a link to a file there is `path/not-a-folder`, as a file is, and a link that leads
 nowhere at the name itself is `path/exists`. A read or a write through such a link finds no file
-(`path/not-found`). A create also refuses a path with the
-notation and the file stem of another model file anywhere in the models folder
+(`path/not-found`). When that entry is an ordinary folder this user may not search or write to
+(its mode or owner: `EACCES` or `EPERM`), the create is refused as `path/no-access`, naming the
+folder by its repo-relative path (facts `path` and `folder`); Windows checks a folder's ACL only
+on the write itself, so a write it refuses that way gets the same refusal. A create also refuses
+a path with the notation and the file stem of another model file anywhere in the models folder
 (`path/same-name`, its facts the `path` and the `other`): stems are unique per notation, and
 the second file would either drop the model the user has out of every listing or never show in
-one itself. Messages echo only the caller's path, and the other model's or the link's, both repo-relative. The models folder must stay inside the repository
+one itself. Messages echo only the caller's path, and the other model's, the link's or the folder's, all repo-relative. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
 
@@ -745,7 +748,8 @@ in spike 3 but not tested; case, normalization and hard links are new. A link th
 on a create's way is tested through the gate and through `create_model` and `import_model` on the
 stdio server, with junctions for the folder links so the cases run on Windows too
 (`apps/local/test/path-gate.test.ts`, `apps/local/test/server.test.ts`); a link whose target this
-user may not search (`EACCES`), on POSIX only, where file modes keep a user out.
+user may not search (`EACCES`) and an ordinary folder it may not search or write to, on POSIX
+only, where file modes keep a user out (not root).
 
 ### Bytes are kept
 
