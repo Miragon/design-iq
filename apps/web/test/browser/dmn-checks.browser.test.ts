@@ -175,7 +175,9 @@ afterEach(() => {
 
 async function mountCard(opts: { readonly?: boolean; missing?: string[]; tests?: string } = {}) {
   const readonly = opts.readonly ?? false;
-  const page = new DOMParser().parseFromString(skeleton.replace(/<script[\s\S]*?<\/script>/g, ""), "text/html");
+  // DOMParser runs no script; the skeleton's own (the widget's boot) are dropped before mounting
+  const page = new DOMParser().parseFromString(skeleton, "text/html");
+  for (const script of page.querySelectorAll("script")) script.remove();
   const root = document.createElement("div");
   // the widget's frame: #app takes its whole height (chrome.css)
   root.style.cssText = "position: fixed; inset: 0";
