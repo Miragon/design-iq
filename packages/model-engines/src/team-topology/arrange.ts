@@ -152,9 +152,10 @@ export function arrangementOf(teams: readonly TeamNode[]): Arrangement {
  * column or lane measures it (gapOf); where no two of them do, the narrowest gap
  * of two members next to each other; the default where there is none. So a team
  * moved where an add put it stays there, and so does a column moved next to the
- * one it stands next to, from the middle of a row too. Where the teams of
- * `moving` change what the arrangement is (a row of two that is none without
- * one of them), the others' arrangement as it is.
+ * one it stands next to in a row that keeps one gap, from the middle of it too;
+ * in a row laid out by hand with gaps that differ, it takes the gap measured so
+ * and moves. Where the teams of `moving` change what the arrangement is (a row
+ * of two that is none without one of them), the others' arrangement as it is.
  */
 export function arrangementAlong(teams: readonly TeamNode[], moving: ReadonlySet<string>): Arrangement {
   const others = arrangementOf(teams.filter((t) => !moving.has(t.id)));
