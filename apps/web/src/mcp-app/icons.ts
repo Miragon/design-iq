@@ -12,6 +12,8 @@
  * The SPA's Markdown view, plain DOM like the widgets, borrows circle-exclamation-point
  * for the error notice under a mermaid fence, chevron-right for a <details>
  * summary and corner-up-left for a footnote's link back to its reference.
+ * designIQ local's Open… tree draws each notation with the SPA's icon for it
+ * (notationIcon) and a folder with folder / folder-open.
  * Phase 2 adds git-pull-request (Release → PR) and undo-2 / redo-2 (touch).
  */
 export const LUCIDE_ICONS = {
@@ -19,8 +21,23 @@ export const LUCIDE_ICONS = {
   "book-open":
     '<path d="M12 5v16"/>' +
     '<path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/>',
+  // the Open… tree: a Context Map's row (notationIcon)
+  boxes:
+    '<path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/>' +
+    '<path d="m7 16.5-4.74-2.85"/><path d="m7 16.5 5-3"/><path d="M7 16.5v5.17"/>' +
+    '<path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/>' +
+    '<path d="m17 16.5-5-3"/><path d="m17 16.5 4.74-2.85"/><path d="M17 16.5v5.17"/>' +
+    '<path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/>' +
+    '<path d="M12 8 7.26 5.15"/><path d="m12 8 4.74-2.85"/><path d="M12 13.5V8"/>',
+  // the Open… tree: a Wardley Map's row (notationIcon)
+  "chart-network":
+    '<path d="m13.11 7.664 1.78 2.672"/><path d="m14.162 12.788-3.324 1.424"/><path d="m20 4-6.06 1.515"/>' +
+    '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/>' +
+    '<circle cx="9" cy="15" r="2"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+  // the Open… tree: a Value Chain's row (notationIcon)
+  "chevrons-right": '<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
   "circle-exclamation-point":
     '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
   // test case states (dmn-checks.ts): shape, not just colour, tells them apart
@@ -49,9 +66,16 @@ export const LUCIDE_ICONS = {
   "file-plus":
     '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>' +
     '<path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/>',
+  // the Open… tree: a Markdown document's row (notationIcon)
+  "file-text":
+    '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>' +
+    '<path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   eye:
     '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>' +
     '<circle cx="12" cy="12" r="3"/>',
+  // the Open… tree: a closed folder (an open one is folder-open)
+  folder:
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   // designIQ local's Open… (the menu, the picker, the file-gone card)
   "folder-open":
     '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
@@ -60,6 +84,10 @@ export const LUCIDE_ICONS = {
   keyboard:
     '<path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/>' +
     '<path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>',
+  // the Open… tree: a board's row (notationIcon)
+  "layout-dashboard":
+    '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/>' +
+    '<rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
   // Add todo — the SPA's name and icon
   "list-plus": '<path d="M16 5H3"/><path d="M11 12H3"/><path d="M16 19H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>',
   // the SPA's todo icon
@@ -117,10 +145,36 @@ export const LUCIDE_ICONS = {
   "triangle-exclamation-point":
     '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>' +
     '<path d="M12 9v4"/><path d="M12 17h.01"/>',
+  // the Open… tree: a Team Topology's row (notationIcon)
+  users:
+    '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/>' +
+    '<path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
+  // the Open… tree: a process's row (notationIcon)
+  workflow:
+    '<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/>' +
+    '<rect width="8" height="8" x="13" y="13" rx="2"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 } as const;
 
 export type IconName = keyof typeof LUCIDE_ICONS;
+
+/** each notation's icon, the one the SPA shows it with (src/components/notation-icon.tsx; the
+ *  icon test holds the two together): the rows of designIQ local's Open… tree */
+const NOTATION_ICONS: Readonly<Record<string, IconName>> = {
+  bpmn: "workflow",
+  dmn: "table-2",
+  wardley: "chart-network",
+  "team-topology": "users",
+  "event-storming": "sticky-note",
+  "context-map": "boxes",
+  "value-chain": "chevrons-right",
+  markdown: "file-text",
+  board: "layout-dashboard",
+};
+
+/** the icon of a notation registry id; the neutral shapes for one without an entry, as in the SPA */
+export const notationIcon = (notation: string): IconName =>
+  Object.hasOwn(NOTATION_ICONS, notation) ? NOTATION_ICONS[notation]! : "shapes";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
