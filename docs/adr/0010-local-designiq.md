@@ -148,7 +148,7 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
   heading-tree and fence check (Markdown) that refuses silent losses; new `*/parse` warnings, since
   the validator only checks that extraction does not throw ([text lane][d-text]).
 - **The op lane** `edit_model(path, ops[])`: one engine per notation, ops on ids, never coordinates.
-  BPMN through bpmn-cli (ADR 0009) in phase 1, the other structured notations later.
+  BPMN through bpmn-cli (ADR 0009) in phase 1, the other structured notations in phase 2.
 - **DMN in phase 1** (2026-12-03): Claude reads, simulates, analyzes and tests; a person edits, in
   the widget. No `xml` argument, which would invite the model to send XML.
 - **The `open_*` hint** says plainly when no modeler shows and that Claude must never read the file
@@ -184,10 +184,92 @@ real Windows machine passes the checks W1 to W6 (2026-12-05, [Windows][d-win]).
 
 Phase 1 (about 2 to 3 weeks, inferred), after the moves of decision 8 ([phases][d-phases]):
 decisions 1 to 9, `edit_model` for BPMN and the [CI tests][d-ci]; it ends when the [pending
-checks](#pending-checks) have passed against its server. Phase 2 (about 3 to 4 weeks, inferred): the other op engines. Later: engines upstream;
-the generic tools on the Live Host in their own PR (2026-12-03), deciding whether the Live Host's
-content tools become app-only; Board and Markdown widgets; Wardley and Event Storming op engines
-where the text lane falls short.
+checks](#pending-checks) have passed against its server.
+
+Phase 2 is done (planned at about 3 to 4 weeks, inferred; its plan, PR by PR:
+[local-designiq-phase-2.md][d-plan]): the op engines of Context Map, Board, Value Chain, Team
+Topology and DMN (its tables, with the behaviour diff and `accept`, and its requirements diagram)
+behind `edit_model`, `describe_operations` and `layout_model` (`tidy`, `redraw` and the new
+`repair`), Team Topology's interaction warnings, and the engines and their gate in a worker thread.
+The modelers ask Claude for its side panel (K3, unchecked), and a person sets a test case an
+accepted edit turned red to today's result with one button in the decision modeler's Checks card.
+What the design called a conformance kit is the engine kit (K1 to K17), which every engine passes
+over its notation's template, the fixtures the plan names, a CRLF copy and a text near the size
+cap; two DMN fixtures the engine refuses by design, the DMN 1.2 file and the decisions package's
+`VERSAND`, are its refusals `dmn-edit/unsupported` and `dmn-edit/lossy`. Its last gate, the
+checks N0 to N8 only the user can run against a build, is still the user's to do. The design's
+[phases][d-phases] carry its pull requests with what each implements, the decisions in full and a
+[session check][d-session] of 41 tasks through the server. It shipped in these pull requests:
+
+- [#504 docs(local): the plan of phase 2, Claude edits every notation](https://github.com/Miragon/design-iq/pull/504)
+- [#505 feat(notations, validator, local): Team Topology interaction ends and warnings](https://github.com/Miragon/design-iq/pull/505)
+- [#507 refactor(notations, live-client, decisions, local): the DMN read side an engine needs](https://github.com/Miragon/design-iq/pull/507)
+- [#506 refactor(model-engines): one change loop for every notation](https://github.com/Miragon/design-iq/pull/506)
+- [#510 feat(local): edit_model, describe_operations and layout_model through the engine registry](https://github.com/Miragon/design-iq/pull/510)
+- [#511 feat(model-engines, local): the Context Map engine](https://github.com/Miragon/design-iq/pull/511)
+- [#509 feat(model-engines): DMN cell checks](https://github.com/Miragon/design-iq/pull/509)
+- [#512 test(model-engines): K13 gives windows-latest 2.5 times the bound](https://github.com/Miragon/design-iq/pull/512)
+- [#513 feat(model-engines): the Value Chain layouter](https://github.com/Miragon/design-iq/pull/513)
+- [#515 feat(model-engines, local): the Board engine](https://github.com/Miragon/design-iq/pull/515)
+- [#514 feat(model-engines): Team Topology arrangement and placement](https://github.com/Miragon/design-iq/pull/514)
+- [#516 fix(model-engines): the Context Map tidy moves an element a bounded number of times](https://github.com/Miragon/design-iq/pull/516)
+- [#519 feat(model-engines, local): the Team Topology engine](https://github.com/Miragon/design-iq/pull/519)
+- [#517 feat(model-engines, local): the Value Chain engine](https://github.com/Miragon/design-iq/pull/517)
+- [#518 feat(model-engines): DMN decision tables](https://github.com/Miragon/design-iq/pull/518)
+- [#524 feat(model-engines, local): the model engines run in a worker thread](https://github.com/Miragon/design-iq/pull/524)
+- [#525 fix(model-engines): RectIndex bounds the work for large boxes](https://github.com/Miragon/design-iq/pull/525)
+- [#523 fix(model-engines): a Team Topology redraw seats a widened platform under every column it serves](https://github.com/Miragon/design-iq/pull/523)
+- [#526 feat(model-engines, local): DMN behaviour diff and accept](https://github.com/Miragon/design-iq/pull/526)
+- [#527 test: every test file's results reach the CI log](https://github.com/Miragon/design-iq/pull/527)
+- [#528 perf(local): the outline ids of a change are read off the server thread](https://github.com/Miragon/design-iq/pull/528)
+- [#529 fix(local): a modeler loads a model near the size cap](https://github.com/Miragon/design-iq/pull/529)
+- [#530 feat(model-engines): DMN requirements diagram](https://github.com/Miragon/design-iq/pull/530)
+- [#533 fix(local): a create through a dangling folder link is refused in words](https://github.com/Miragon/design-iq/pull/533)
+- [#534 fix(local): every free-text field of a graph outline is cut](https://github.com/Miragon/design-iq/pull/534)
+- [#536 fix(model-engines, local): the save gate line agrees with the warnings a change added](https://github.com/Miragon/design-iq/pull/536)
+- [#537 fix(model-engines): a move goes next to its neighbour or is refused in words](https://github.com/Miragon/design-iq/pull/537)
+- [#538 feat(local): the modelers open in Claude's side panel](https://github.com/Miragon/design-iq/pull/538)
+- [#539 feat(web): a person sets a failing test case to today's result in the decision modeler](https://github.com/Miragon/design-iq/pull/539)
+- and PR 12 of the plan, which closes the phase: the kit over every fixture, these phases and the
+  session check
+
+Its decisions, E1 to E23 of the plan: the user chose E1 (a), a board as the second engine; E2 (b),
+DMN's tables and requirements diagram, the diagram last; E6 (a), a file not in canonical form
+normalized on its first edit, with a note; E10 (a), an `accept` op for a stored case an edit turns
+red, sent only after a dry run and the user's yes, the case red until a person updates it; E20 (a),
+the whole track; E23 (a), no tools that rename, move or delete a model file. Every other one holds
+as recommended: E3 (a), the order Context Map, Board, Value Chain, Team Topology, DMN; E4 (a),
+`edit_text` stays for Wardley and Event Storming; E5 (a), the Live Host later, in a PR of its own
+with a worker; E7 (a), Team Topology interaction WARNs in the validator; E8 (a), the validator's
+fixture repaired, copied first as the corridor fixture; E9 (a), what a schema model files as an
+error refused whatever `lint` says; E11 (a), `record_decision_tests` as an optional PR 13 after the
+open question below; E12 (a), a reference by an exact, unique name, with a note; E13 (a), the
+codes `<notation>-edit/<code>`; E14 (a), the mode `repair`; E15 (a), a layering of their own for
+`redraw` of Context Map and DMN; E16 (a), no board node on a Markdown document; E17 (a), a new Team
+Topology in columns; E18 (a), the merge order; E19 (a), a platform widened only to reach the
+stream-aligned team the same batch connects to it as x-as-a-service; E21 (c), the VcLayouter and
+the board helpers ported now, with no issue upstream: the user expects the model engines to move
+into Miragon/modeler-suite soon, and the port with them (2026-12-09); E22 (a), no `redraw` for a
+board.
+
+What phase 2 leaves for later:
+
+- `validate`'s checks and a decision's case runs still run on the server's thread, 4 to 5 s for
+  `validate` near the size cap.
+- The behaviour diff of a decision with stored test cases reads its views on the server's thread,
+  so a ping waited up to 1.26 s during such an edit near the cap.
+- An operation on a requirements diagram near the cap takes 15 to 24 s, most of it the gate's
+  validator and the decision analysis.
+- The Live Host answers a model in one piece, so the MCP SDK's 10 MiB limit on one stdio message
+  still applies there.
+- K13's timing bounds of other engines fail now and then on a loaded development VM and pass when
+  their test file runs alone.
+- The user's checks N0 to N8, and the open question on `record_decision_tests` below, on which its
+  PR 13 waits.
+
+Later: engines upstream; the generic tools on the Live Host in their own PR (2026-12-03), deciding
+whether the Live Host's content tools become app-only; Board and Markdown widgets; Wardley and Event
+Storming op engines where the text lane falls short.
 
 ## Pending checks
 
@@ -275,6 +357,8 @@ comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and
 [d-code]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#code-layout
 [d-win]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#windows
 [d-phases]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#phases
+[d-session]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#session-check
+[d-plan]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-phase-2.md
 [d-ci]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#ci-tests
 [d-pending]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#pending-checks
 [cam274]: https://github.com/anthropics/claude-ai-mcp/issues/274

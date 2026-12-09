@@ -5,9 +5,9 @@
  * bpmn-cli and for every notation @designiq/model-engines/engines registers an
  * engine for (EDIT_NOTATIONS), DMN among them (a decision is also simulated and
  * tested with the decision tools); the text lane (edit_text) for Wardley Maps,
- * Event Storming boards and Markdown documents; the other notations edited by a
- * person until their engines land. A tool asked for a notation it does not serve
- * answers with what to use instead.
+ * Event Storming boards and Markdown documents; a notation in neither (none in
+ * today's registry, only a test's shorter list) is edited by a person. A tool
+ * asked for a notation it does not serve answers with what to use instead.
  *
  * Every text that names these lists (the server instructions, the tool
  * descriptions, the Claude Desktop extension's description, a refusal) takes
@@ -89,7 +89,7 @@ export function insteadOf(notation: string, edit: readonly string[] = EDIT_NOTAT
       return `edit_text changes it (one exact replacement in the ${label}), and ${personEdits(notation)}.`;
     default:
       return (
-        `Its editing engine comes in phase 2; until then ${personEdits(notation)}` +
+        `No tool of designIQ local changes it: ${personEdits(notation)}` +
         `${modelerTool(notation) ? "" : ", and validate checks it"}.`
       );
   }

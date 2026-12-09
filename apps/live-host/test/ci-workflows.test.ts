@@ -13,7 +13,8 @@
  *   image, which SECURITY.md verifies against the workflow and the tag that released it.
  * - validate.yml runs the tests on the Node major of the image, the published packages on the Node
  *   their engines promise, boots the image for a change that reaches it, builds designIQ local's
- *   .mcpb and runs its suite on macOS and its portable suite with the .mcpb on Windows for a
+ *   .mcpb and runs its suite on macOS and its portable suite with the .mcpb on Windows, with the
+ *   tests of the packages it runs (notations, content-core, model-engines, decisions), for a
  *   change that reaches designIQ local, and reports the check the ruleset of main requires
  *   (validate) on every pull request, after every gate.
  */
@@ -45,6 +46,8 @@ interface Step {
   if?: string;
   uses?: string;
   run?: string;
+  shell?: string;
+  "continue-on-error"?: boolean | string;
   env?: Record<string, string>;
   with?: Record<string, unknown>;
 }
@@ -568,6 +571,28 @@ test("validate.yml runs designIQ local's portable suite on windows-latest with t
       all.some((step) => step.run?.includes(`pnpm --filter ${pkg} test`)),
       pkg,
     );
+});
+
+test("validate.yml's local-windows runs the notations', content-core's, model-engines' and decisions' tests, each by its command", () => {
+  const all = steps(validate.jobs["local-windows"]);
+  const packages = all.filter((step) => step.run?.includes("pnpm --filter @designiq/"));
+  assert.equal(packages.length, 1, "one step runs the packages' tests");
+  const [step] = packages;
+  const commands = step!
+    .run!.split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  // the engines designIQ local runs, and the decision tests, since a DMN edit runs a decision's stored cases
+  assert.deepEqual(commands, [
+    "pnpm --filter @designiq/notations test",
+    "pnpm --filter @designiq/content-core test",
+    "pnpm --filter @designiq/model-engines test",
+    "pnpm --filter @designiq/decisions test",
+  ]);
+  assert.equal(step!.if, "steps.reach.outputs.run == 'true'", "behind the reach gate");
+  // every command's failure fails the step: the job's bash (-eo pipefail), and nothing that lets a failure pass
+  assert.equal(step!.shell, undefined, "the job's shell, so a failing command stops the step");
+  assert.equal(step!["continue-on-error"], undefined, "a failing command fails the job");
 });
 
 test("validate.yml builds the .mcpb and runs designIQ local's suite on macOS for a change that reaches either", () => {

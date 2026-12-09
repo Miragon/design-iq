@@ -1028,8 +1028,8 @@ safety net (the model graph changes by exactly the declared ids) and, for a JSON
 when the write drops fields. `editModel` and `layoutModel` take the registry as an argument. The
 registry is the package's `./engines` entry, which only designIQ local imports: the Live Host does
 not load it (`pnpm arch`). BPMN is bpmn-cli as in ADR 0009 (exactly pinned 0.10.0, core only, in a
-worker thread) and comes in phase 1. Team Topology, Context Map, Value Chain, Board and DMN engines
-come in phase 2.
+worker thread) and came with phase 1. The Team Topology, Context Map, Value Chain, Board and DMN
+engines came with phase 2 ([Phases](#phases)).
 
 For a registered engine, `describe_operations` answers its catalog as text (`catalogText`,
 `src/core/catalog.ts`: the ops table, kinds, placement words, id patterns, two examples, the
@@ -1791,11 +1791,27 @@ notations; the folder tools; DMN simulate, analyze and test; the seven widgets i
 Storming and Markdown with the graph diff, the new parse warnings and `markdownSections`; the CI
 tests below. It ends when the [pending checks](#pending-checks) have passed against its server.
 
-**Phase 2** (about 3 to 4 weeks, inferred): op engines for Team Topology, Context Map (its engine
-is small and may come earlier), Value Chain, Board and DMN; `layout_model` modes; Team Topology
-interaction warnings; a conformance kit over all fixtures (reads back unchanged, stable ids, no
-overlaps, no leaked text). Its plan, PR by PR, with the decisions of 2026-12-07:
-[local-designiq-phase-2.md](./local-designiq-phase-2.md).
+**Phase 2** is done. It was planned here at about 3 to 4 weeks (inferred), and at about 43
+developer days in [its plan](./local-designiq-phase-2.md), PR by PR, with the decisions of
+2026-12-07. Claude now changes a model of every notation through designIQ local: `edit_model`,
+`describe_operations` and `layout_model` for BPMN and for the op engines of Context Map, Board,
+Value Chain, Team Topology and DMN (its tables, with the behaviour diff and `accept` against the
+stored test cases, and its requirements diagram), `edit_text` for Wardley, Event Storming and
+Markdown. The layout modes are `tidy`, `redraw` and the new `repair`, as each notation's catalog
+names them; Team Topology gained its interaction warnings; the engines and their gate run in a
+worker thread, the store's save gate and the outline ids of a large text in a second one. The
+modelers ask Claude for its side panel (K3, unchecked), and a person sets a test case an accepted
+edit turned red to today's result with one button in the decision modeler's Checks card. What
+this section called a conformance kit is the engine kit (`packages/model-engines/test/engine-kit.ts`,
+the checks K1 to K17 of the plan's section 7, renamed because `@miragon/modeler-api` has a
+conformance kit of its own): one `engine-kit-<notation>.test.ts` per engine runs it over the
+notation's template, every fixture the plan names for it, a CRLF copy and a synthetic text near
+the size cap, whose timing (K13) holds through `kitBoundOn`. Two DMN fixtures the engine refuses
+by design are its refusals instead: the DMN 1.2 file is K15's provocation of
+`dmn-edit/unsupported`, and the decisions package's inline fixture `VERSAND` (a rule id twice,
+which `dmn-moddle` drops) its provocation of `dmn-edit/lossy`. Its last gate, the checks N0 to N8
+of the plan's section 9, which only the user can run against a build, is still the user's to do;
+the [session check](#session-check) runs the tasks of N1 to N6 through the server without a host.
 
 **Later:** the engines upstream; the Live Host gets the generic tools in a PR of its own once they
 have proven themselves locally (decided 2026-12-03), which also decides whether its
@@ -1803,6 +1819,167 @@ have proven themselves locally (decided 2026-12-03), which also decides whether 
 own decision; op engines for Wardley (`@miragon/wardley-transforms`) and Event Storming behind
 `edit_model`, once the text lane has shown where find and replace falls short (the user called
 dedicated op endpoints "spannend", exciting, for later; 2026-12-03).
+
+### Phase 2: the pull requests
+
+In the order they merged; "Plan" names the PR of the plan's section 5, or the section a PR outside
+the split answers. PR 12 of the plan closes the phase: the kit over every fixture, this section,
+ADR 0010's phases and the session check.
+
+| Pull request                                                                                                                                           | Plan                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| [#504 docs(local): the plan of phase 2, Claude edits every notation](https://github.com/Miragon/design-iq/pull/504)                                    | the plan                     |
+| [#505 feat(notations, validator, local): Team Topology interaction ends and warnings](https://github.com/Miragon/design-iq/pull/505)                   | PR 4                         |
+| [#507 refactor(notations, live-client, decisions, local): the DMN read side an engine needs](https://github.com/Miragon/design-iq/pull/507)            | PR 5                         |
+| [#506 refactor(model-engines): one change loop for every notation](https://github.com/Miragon/design-iq/pull/506)                                      | PR 1                         |
+| [#510 feat(local): edit_model, describe_operations and layout_model through the engine registry](https://github.com/Miragon/design-iq/pull/510)        | PR 2                         |
+| [#511 feat(model-engines, local): the Context Map engine](https://github.com/Miragon/design-iq/pull/511)                                               | PR 3                         |
+| [#509 feat(model-engines): DMN cell checks](https://github.com/Miragon/design-iq/pull/509)                                                             | PR 9a                        |
+| [#512 test(model-engines): K13 gives windows-latest 2.5 times the bound](https://github.com/Miragon/design-iq/pull/512)                                | section 7, K13               |
+| [#513 feat(model-engines): the Value Chain layouter](https://github.com/Miragon/design-iq/pull/513)                                                    | PR 7a                        |
+| [#515 feat(model-engines, local): the Board engine](https://github.com/Miragon/design-iq/pull/515)                                                     | PR 6                         |
+| [#514 feat(model-engines): Team Topology arrangement and placement](https://github.com/Miragon/design-iq/pull/514)                                     | PR 8a                        |
+| [#516 fix(model-engines): the Context Map tidy moves an element a bounded number of times](https://github.com/Miragon/design-iq/pull/516)              | section 5, tidy near the cap |
+| [#519 feat(model-engines, local): the Team Topology engine](https://github.com/Miragon/design-iq/pull/519)                                             | PR 8b                        |
+| [#517 feat(model-engines, local): the Value Chain engine](https://github.com/Miragon/design-iq/pull/517)                                               | PR 7b                        |
+| [#518 feat(model-engines): DMN decision tables](https://github.com/Miragon/design-iq/pull/518)                                                         | PR 9b                        |
+| [#524 feat(model-engines, local): the model engines run in a worker thread](https://github.com/Miragon/design-iq/pull/524)                             | section 5, worker fallback   |
+| [#525 fix(model-engines): RectIndex bounds the work for large boxes](https://github.com/Miragon/design-iq/pull/525)                                    | section 5, tidy near the cap |
+| [#523 fix(model-engines): a Team Topology redraw seats a widened platform under every column it serves](https://github.com/Miragon/design-iq/pull/523) | PR 8a, E19                   |
+| [#526 feat(model-engines, local): DMN behaviour diff and accept](https://github.com/Miragon/design-iq/pull/526)                                        | PR 10                        |
+| [#527 test: every test file's results reach the CI log](https://github.com/Miragon/design-iq/pull/527)                                                 | the gates of every PR        |
+| [#528 perf(local): the outline ids of a change are read off the server thread](https://github.com/Miragon/design-iq/pull/528)                          | section 5, G9                |
+| [#529 fix(local): a modeler loads a model near the size cap](https://github.com/Miragon/design-iq/pull/529)                                            | section 5, G9                |
+| [#530 feat(model-engines): DMN requirements diagram](https://github.com/Miragon/design-iq/pull/530)                                                    | PR 11                        |
+| [#533 fix(local): a create through a dangling folder link is refused in words](https://github.com/Miragon/design-iq/pull/533)                          | a review finding             |
+| [#534 fix(local): every free-text field of a graph outline is cut](https://github.com/Miragon/design-iq/pull/534)                                      | a review finding             |
+| [#536 fix(model-engines, local): the save gate line agrees with the warnings a change added](https://github.com/Miragon/design-iq/pull/536)            | the user guide's probe       |
+| [#537 fix(model-engines): a move goes next to its neighbour or is refused in words](https://github.com/Miragon/design-iq/pull/537)                     | the user guide's probe       |
+| [#538 feat(local): the modelers open in Claude's side panel](https://github.com/Miragon/design-iq/pull/538)                                            | the user, 2026-12-09         |
+| [#539 feat(web): a person sets a failing test case to today's result in the decision modeler](https://github.com/Miragon/design-iq/pull/539)           | E10, check N5.6              |
+
+### Phase 2: the decisions E1 to E23
+
+The plan's section 10 put 23 questions to the user. On 2026-12-07 the user chose E1, E2, E6, E10,
+E20 and E23 ("the user's" below); every other one holds as the plan recommended.
+
+| #   | Question                                                     | Chosen                                                                                                                                                                                                |
+| --- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | A board in this track?                                       | (a), the user's: yes, as the second engine                                                                                                                                                            |
+| E2  | DMN's requirements diagram?                                  | (b), the user's: tables and the diagram with DMNDI, as the last DMN PR (PR 11)                                                                                                                        |
+| E3  | The order of the notations                                   | (a), as recommended: Context Map, Board, Value Chain, Team Topology, DMN                                                                                                                              |
+| E4  | Op engines for Wardley and Event Storming now?               | (a), as recommended: no, `edit_text` stays                                                                                                                                                            |
+| E5  | The Live Host now or later?                                  | (a), as recommended: later, in a PR of its own with a worker                                                                                                                                          |
+| E6  | The first edit of a file not in canonical form               | (a), the user's: normalized, with a note                                                                                                                                                              |
+| E7  | Team Topology interaction warnings                           | (a), as recommended: validator WARNs for every repository                                                                                                                                             |
+| E8  | The validator fixture with three loose interactions          | (a), as recommended: repaired, copied first as the corridor fixture                                                                                                                                   |
+| E9  | Rules the schema model files as errors, under `lint: "warn"` | (a), as recommended: always refused                                                                                                                                                                   |
+| E10 | DMN: a stored case would turn red                            | (a), the user's: an `accept` op naming the cases, sent only after a dry run and the user's yes; the case stays red, and `validate --decisions` with it, until a person updates it in the Checks panel |
+| E11 | `record_decision_tests` for Claude                           | (a), as recommended: an optional PR 13, after ADR 0010 decides its open question                                                                                                                      |
+| E12 | A reference by name                                          | (a), as recommended: an exact, unique name, with a note                                                                                                                                               |
+| E13 | Error codes                                                  | (a), as recommended: `<notation>-edit/<code>`, as `bpmn-edit/`                                                                                                                                        |
+| E14 | A new layout mode `repair`                                   | (a), as recommended: yes; it moves nothing that has a place, re-seats interactions, re-routes edges and draws what is missing                                                                         |
+| E15 | `redraw` for Context Map and DMN                             | (a), as recommended: a layering of their own, no dagre                                                                                                                                                |
+| E16 | A board node on a Markdown document                          | (a), as recommended: refused                                                                                                                                                                          |
+| E17 | The arrangement of a new Team Topology                       | (a), as recommended: columns as in `sample.tt`                                                                                                                                                        |
+| E18 | How the PRs merge                                            | (a), as recommended: PRs 4, 5 and 9a straight to `main`, 1 to 3 stacked, then the engines side by side                                                                                                |
+| E19 | May an engine widen a platform?                              | (a), as recommended: only a platform, only in width, only to reach the stream-aligned team the same batch connects to it as x-as-a-service, reported in `format`                                      |
+| E20 | Scope and time                                               | (a), the user's: the whole track, about 43 developer days                                                                                                                                             |
+| E21 | The VcLayouter and the board helpers: port or upstream?      | (c), settled 2026-12-09: ported into `@designiq/model-engines`, no upstream issue; the user expects the engines to move into Miragon/modeler-suite soon, and the port with them                       |
+| E22 | `redraw` for a board                                         | (a), as recommended: refused, a board's arrangement is its author's; `tidy` only removes overlaps                                                                                                     |
+| E23 | Renaming, moving and deleting model files                    | (a), the user's: not in this track; a person renames, `validate` reports the broken references, Claude repairs them with `edit_model`                                                                 |
+
+### Phase 2: what it leaves for later
+
+- `validate`'s checks (`checkModel` and the decision tests' gate) and a decision's case runs
+  (`simulate_decision`, `run_decision_tests`, `save_decision_tests`) still run on the server's
+  thread: 4 to 5 s for `validate` near the size cap, about 0.6 s per case.
+- PR 10's behaviour diff reads a decision's views on the server's thread when the decision has
+  stored test cases, so a ping waited up to 1.26 s during an edit of such a decision near the cap.
+- An operation on a requirements diagram near the cap takes 15 to 24 s, most of it the gate's
+  validator and the decision analysis on the text before and after.
+- The Live Host answers a model in one piece, so the MCP SDK's limit of 10 MiB on one stdio
+  message still applies there; its generic edit tools are a PR of its own (E5).
+- K13's timing bounds of other engines fail now and then while the shared development VM is
+  loaded (a load of 8 to 15 on 12 cores) and pass when their test file runs alone.
+- The checks N0 to N8 of the plan's section 9 are still to be run by the user, with the plugin or
+  the `.mcpb` built from `main`.
+- PR 13 (`record_decision_tests`) waits for ADR 0010's open question, and PR 14 (`move_model` and
+  `delete_model`) is not built, as E23 chose (a).
+
+## Session check
+
+`apps/local/scripts/session-check.ts` plays the sessions of phase 2 through the real stdio server
+(the Claude Code kind, driven as `apps/local/test/mcp-session.ts` drives it): 41 tasks over the
+nine notations, which together make the calls a user's session makes of each (the outline,
+`describe_operations`, `edit_model` batches and a dry run, every layout mode, `validate`, a
+refusal the notation must give, a read-back; for Wardley, Event Storming and Markdown `edit_text`,
+with `edit_model` and `layout_model` refused), most of them the user's checks N1 to N6 of the
+plan. It runs on a copy of `process-documentation` in the system's temp folder, with `sample.tt`,
+`conference.cm.json`, `porter.vc.json`, `overview.board` and `tea.owm` of
+`packages/notations/test/fixtures/` beside the example's models, and creates a board and a
+Markdown document with `create_model`. Every model file it copies carries a canary where no
+outline shows it (a comment, a foreign field, a board's meta), and every answer and every line on
+the server's stderr is checked for a canary and for file syntax. It prints the table below with
+the machine and its load, and exits 1 on a failure. No test script and no CI job runs it: its
+times depend on the machine.
+
+```sh
+pnpm --filter @miragon/design-iq-local session-check            # --verbose prints every answer
+```
+
+Its result with PR 12 on 2026-12-08, on the shared development VM (Linux 7.0 x64, 12 cores of a KVM
+processor, 23 GB, Node 24.23.0, a load average of 1.3 before and 1.4 after): 41 of 41 tasks
+passed, 92 calls in 2.40 to 2.47 s over three runs, no canary and no file syntax in any answer or
+stderr line. The first call starts the BPMN engine's worker thread (0.69 to 0.71 s) and the first
+edit of a registered engine the change worker (0.48 to 0.52 s); every other call took at most
+0.17 s. The folder's last `validate` reports the case the DMN task accepted
+(`decision/test-failed`), N1's ACL warning and, on each process, the comment that carries its
+canary (`bpmn/comment`). The times of the first run:
+
+| #   | Notation       | Task                                                                       | Calls | Result | Time   | Slowest call       |
+| --- | -------------- | -------------------------------------------------------------------------- | ----- | ------ | ------ | ------------------ |
+| 1   | BPMN           | outline and operations                                                     | 2     | pass   | 703 ms | get_outline 698 ms |
+| 2   | BPMN           | a task added after a dry run                                               | 2     | pass   | 256 ms | edit_model 170 ms  |
+| 3   | BPMN           | layout: tidy, redraw                                                       | 2     | pass   | 130 ms | layout_model 88 ms |
+| 4   | BPMN           | refused: an unknown id, the mode repair                                    | 2     | pass   | 38 ms  | edit_model 35 ms   |
+| 5   | BPMN           | validate and read back                                                     | 2     | pass   | 67 ms  | get_outline 37 ms  |
+| 6   | DMN            | operations                                                                 | 2     | pass   | 10 ms  | get_outline 9 ms   |
+| 7   | DMN DRD        | an input data added and connected (N6)                                     | 2     | pass   | 527 ms | edit_model 523 ms  |
+| 8   | DMN DRD        | layout: tidy, redraw, repair                                               | 3     | pass   | 57 ms  | layout_model 39 ms |
+| 9   | DMN DRD        | refused: removing an input data a column reads                             | 1     | pass   | 9 ms   | edit_model 9 ms    |
+| 10  | DMN DRD        | disconnected and removed, validate                                         | 3     | pass   | 130 ms | edit_model 50 ms   |
+| 11  | DMN table      | a rule's annotation, the cases stay green, read back                       | 2     | pass   | 40 ms  | edit_model 37 ms   |
+| 12  | DMN table      | refused: a cell that does not parse                                        | 1     | pass   | 12 ms  | edit_model 12 ms   |
+| 13  | DMN table      | a red case: dry run, accept, run the tests (N5)                            | 4     | pass   | 106 ms | edit_model 41 ms   |
+| 14  | Context Map    | outline and operations                                                     | 2     | pass   | 3 ms   | get_outline 2 ms   |
+| 15  | Context Map    | a context, customer-supplier with an ACL (N1)                              | 1     | pass   | 20 ms  | edit_model 20 ms   |
+| 16  | Context Map    | refused: a second relationship on a pair                                   | 1     | pass   | 5 ms   | edit_model 5 ms    |
+| 17  | Context Map    | layout: tidy, redraw; repair refused                                       | 3     | pass   | 10 ms  | layout_model 6 ms  |
+| 18  | Context Map    | validate and read back                                                     | 2     | pass   | 7 ms   | validate 5 ms      |
+| 19  | Board          | created, a group with two models, an arrow, a note (N2)                    | 3     | pass   | 18 ms  | edit_model 12 ms   |
+| 20  | Board          | refused: the board on itself                                               | 1     | pass   | 2 ms   | edit_model 2 ms    |
+| 21  | Board          | layout: tidy, repair; redraw refused                                       | 3     | pass   | 5 ms   | layout_model 3 ms  |
+| 22  | Board          | overview.board: a note's colour, read back                                 | 4     | pass   | 12 ms  | edit_model 7 ms    |
+| 23  | Team Topology  | outline and operations                                                     | 2     | pass   | 4 ms   | get_outline 4 ms   |
+| 24  | Team Topology  | a team that uses the platform (N4)                                         | 1     | pass   | 22 ms  | edit_model 22 ms   |
+| 25  | Team Topology  | refused: teams that do not face each other                                 | 1     | pass   | 7 ms   | edit_model 7 ms    |
+| 26  | Team Topology  | layout: repair, tidy, redraw                                               | 3     | pass   | 15 ms  | layout_model 8 ms  |
+| 27  | Team Topology  | validate and read back                                                     | 2     | pass   | 6 ms   | validate 5 ms      |
+| 28  | Value Chain    | outline and operations                                                     | 2     | pass   | 2 ms   | get_outline 1 ms   |
+| 29  | Value Chain    | a step after Service with its org unit (N3)                                | 2     | pass   | 23 ms  | edit_model 20 ms   |
+| 30  | Value Chain    | refused: a hierarchy in a circle                                           | 1     | pass   | 3 ms   | edit_model 3 ms    |
+| 31  | Value Chain    | layout: tidy, redraw                                                       | 2     | pass   | 12 ms  | layout_model 10 ms |
+| 32  | Value Chain    | validate and read back                                                     | 2     | pass   | 6 ms   | validate 5 ms      |
+| 33  | Wardley        | no engine: describe_operations; edit_model, layout_model refused           | 3     | pass   | 2 ms   | edit_model 1 ms    |
+| 34  | Wardley        | an element's line from the outline, replaced                               | 3     | pass   | 39 ms  | edit_text 22 ms    |
+| 35  | Wardley        | refused: a find that is not there; validate                                | 2     | pass   | 3 ms   | validate 2 ms      |
+| 36  | Event Storming | no engine: describe_operations; edit_model, layout_model refused           | 3     | pass   | 2 ms   | edit_model 1 ms    |
+| 37  | Event Storming | an element's line from the outline, replaced, read back                    | 3     | pass   | 23 ms  | edit_text 18 ms    |
+| 38  | Event Storming | refused: a find that occurs more than once; validate                       | 2     | pass   | 5 ms   | edit_text 3 ms     |
+| 39  | Markdown       | created, a paragraph added, its section read back                          | 4     | pass   | 9 ms   | edit_text 3 ms     |
+| 40  | Markdown       | no engine: describe_operations; edit_model, layout_model refused; validate | 4     | pass   | 3 ms   | validate 1 ms      |
+| 41  | Folder         | validate: the accepted case red, the known warnings                        | 2     | pass   | 65 ms  | validate 33 ms     |
 
 ## CI tests
 
