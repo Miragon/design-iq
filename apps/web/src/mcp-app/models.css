@@ -1,14 +1,14 @@
-/* designIQ local's Open… picker and New <noun>… form (models-panel.ts) —
+/* designIQ local's Open… tree and New <noun>… form (models-panel.ts):
  * the internals only; the card shell (position, head, scroller, callout,
  * sheet) is chrome.css .panel. Every widget entry sheet imports it: the
  * panel mounts in local mode only, in any notation. Colours from the ui-kit
- * aliases; the active option wears the menu's selection look (.mi). */
+ * aliases; the active row wears the menu's selection look (.mi). */
 
 :is(.models-open, .models-form, .models-note)[hidden] {
   display: none;
 }
 
-/* the picker: the filter row stays, the list scrolls under it */
+/* the tree: the filter row stays, the rows scroll under it */
 .models-open {
   display: flex;
   flex: 1 1 auto;
@@ -29,80 +29,120 @@
   font: inherit;
 }
 
-#models-list {
+#models-tree {
   margin: 0;
   padding: 4px;
   list-style: none;
+  outline: none;
 }
 
-#models-list:empty {
+#models-tree:empty {
   display: none;
 }
 
-.models-option {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 8px;
+/* the focus is on the tree, its active row shows it */
+#models-tree:focus-visible [aria-selected="true"] {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* one row per folder, model or note; the level indents it (--level, set per row) */
+.tree-row {
+  display: flex;
   align-items: center;
-  padding: 6px 8px;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 8px 0 calc(8px + (var(--level, 1) - 1) * 16px);
   border-radius: var(--cd-radius-sm);
   color: var(--foreground);
+  font-size: 13px;
   cursor: pointer;
 }
 
-.models-option:hover:not([aria-disabled="true"]),
-.models-option[aria-selected="true"] {
+.tree-row:hover:not([aria-disabled="true"]),
+.tree-row[aria-selected="true"]:not([aria-disabled="true"]) {
   background: var(--accent);
   color: var(--link);
 }
 
-/* the open model: marked, never chosen */
-.models-option[aria-disabled="true"] {
+/* the open model, a model no modeler opens here, a note: marked, never chosen */
+.tree-row[aria-disabled="true"] {
   color: var(--muted-foreground);
   cursor: default;
 }
 
-.models-name {
-  grid-column: 1;
+.tree-row[aria-disabled="true"][aria-selected="true"] {
+  background: var(--muted);
+}
+
+.tree-chevron {
+  flex: none;
+  color: var(--muted-foreground);
+  transition: transform var(--cd-motion-fast) var(--cd-ease);
+}
+
+.tree-row[aria-expanded="true"] .tree-chevron {
+  transform: rotate(90deg);
+}
+
+/* a model and a note keep the chevron's column, so the icons line up */
+.tree-model,
+.tree-note {
+  padding-left: calc(28px + (var(--level, 1) - 1) * 16px);
+}
+
+.tree-icon {
+  display: flex;
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.tree-row:is(:hover, [aria-selected="true"]):not([aria-disabled="true"]) :is(.tree-icon, .tree-chevron) {
+  color: var(--link);
+}
+
+.tree-label {
+  min-width: 0;
   overflow: hidden;
-  font-size: 13px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-/* the folders give way first: the file name, which tells two models apart, stays whole */
-.models-path {
-  display: flex;
-  grid-column: 1;
+.tree-note .tree-label {
+  font-size: 12px;
+  white-space: normal;
+}
+
+/* the file name two models of a folder with one name need to tell them apart */
+.tree-file {
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
   color: var(--muted-foreground);
   font-family: var(--designiq-font-mono);
   font-size: 11px;
   white-space: nowrap;
-}
-
-.models-dir {
-  min-width: 0;
-  overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.models-file {
+.tree-count {
   flex: none;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .models-tag {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  padding: 2px 6px;
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: var(--cd-radius-sm);
   color: var(--muted-foreground);
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .models-note {
@@ -133,4 +173,10 @@
   color: var(--muted-foreground);
   font-family: var(--designiq-font-mono);
   font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-chevron {
+    transition: none;
+  }
 }

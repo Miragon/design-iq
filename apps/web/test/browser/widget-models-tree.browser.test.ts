@@ -1,0 +1,401 @@
+/**
+ * designIQ local's "Open…" as a folder tree, in Chromium with the chrome's and the
+ * panel's stylesheets (docs/local-designiq-design.md "Widget changes" 9): the real
+ * chrome (shell.ts mountChrome, its keys and its panel shell) of one widget in a frame
+ * of the side panel's size, the models panel mounted on it as core/widget.ts mounts
+ * it, and a scenario per test behind the panel's calls (widget_list_folder,
+ * widget_list_models). The keys are Playwright's, so focus, the WAI-ARIA tree keys and
+ * the scrolling are the browser's own.
+ */
+import "../../src/mcp-app/chrome.css";
+import "../../src/mcp-app/models.css";
+
+import type { WidgetFolderWire, WidgetListModelsWire, WidgetModelWire } from "@designiq/contracts/live-host";
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import skeleton from "../../mcp-app-miragon.html?raw";
+import type { ChromeActions, WidgetChrome } from "../../src/mcp-app/chrome/contracts.ts";
+import { LUCIDE_ICONS, notationIcon } from "../../src/mcp-app/icons.ts";
+import { type ModelsPanel, type ModelsPanelDeps, mountModelsPanel } from "../../src/mcp-app/models-panel.ts";
+import { mountChrome } from "../../src/mcp-app/shell.ts";
+
+const REPO = "models@1a2b3c4d";
+const ROOT_DIR = "/Users/someone/designIQ";
+const CURRENT = "processes/maps/tea.owm";
+const LONG = `processes/maps/old/${"a-very-long-file-name-of-a-map-".repeat(4)}2019.owm`;
+
+const m = (path: string, notation: string, name: string | null = null): WidgetModelWire => ({ path, notation, name });
+const folderAnswer = (
+  folder: string,
+  folders: Array<[string, number]>,
+  models: WidgetModelWire[],
+  more = { moreFolders: 0, more: 0 },
+): WidgetFolderWire => ({
+  repo: REPO,
+  root: ROOT_DIR,
+  folder,
+  folders: folders.map(([path, n]) => ({ path, models: n })),
+  models,
+  ...more,
+});
+
+/** the models folder: two folders, a Markdown document, a process and a board */
+const FOLDERS: Record<string, WidgetFolderWire> = {
+  processes: folderAnswer(
+    "processes",
+    [
+      ["processes/maps", 4],
+      ["processes/sales", 2],
+    ],
+    [
+      m("processes/notes.md", "markdown", "Release notes"),
+      m("processes/order.bpmn", "bpmn", "Order"),
+      m("processes/wall.board", "board"),
+    ],
+  ),
+  "processes/maps": folderAnswer(
+    "processes/maps",
+    [["processes/maps/old", 2]],
+    [m("processes/maps/coffee.owm", "wardley", "Coffee"), m(CURRENT, "wardley", "Tea shop")],
+  ),
+  "processes/maps/old": folderAnswer(
+    "processes/maps/old",
+    [],
+    [m(LONG, "wardley"), m("processes/maps/old/tea-2019.owm", "wardley", "Tea shop 2019")],
+  ),
+  "processes/sales": folderAnswer(
+    "processes/sales",
+    [],
+    [m("processes/sales/discount.dmn", "dmn", "Discount"), m("processes/sales/flow.storm", "event-storming")],
+  ),
+};
+const EVERY = Object.values(FOLDERS).flatMap((f) => f.models);
+
+/** what widget_list_models answers across notations: the matches by path, the first `cap`, and how many more */
+function serverList(query: string, cap = 500): WidgetListModelsWire {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = [...EVERY]
+    .sort((a, b) => (a.path < b.path ? -1 : 1))
+    .filter((x) => words.every((w) => `${x.path}\n${x.name ?? ""}`.toLowerCase().includes(w)));
+  return { repo: REPO, root: ROOT_DIR, models: matches.slice(0, cap), more: Math.max(0, matches.length - cap) };
+}
+
+/** what one test's server and switch do */
+interface Scenario {
+  calls: string[];
+  folder(path?: string): Promise<WidgetFolderWire>;
+  list(query: string): Promise<WidgetListModelsWire>;
+  open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
+  create(path: string): Promise<string | undefined>;
+  current: string | undefined;
+}
+
+function scenario(o: Partial<Omit<Scenario, "calls">> = {}): Scenario {
+  const calls: string[] = [];
+  const s: Scenario = {
+    calls,
+    current: CURRENT,
+    folder: async (path) => FOLDERS[path ?? "processes"] ?? folderAnswer(path ?? "processes", [], []),
+    list: async (query) => serverList(query),
+    open: async () => undefined,
+    create: async () => undefined,
+    ...o,
+  };
+  return s;
+}
+
+let now: Scenario = scenario();
+let chrome: WidgetChrome;
+let panel: ModelsPanel;
+let host: HTMLElement;
+
+const idle: ChromeActions = {
+  save() {},
+  reload() {},
+  flushNow: async () => {},
+  openInDesignIQ() {},
+  deepLink: () => false,
+  retry() {},
+  askAssistant() {},
+  state: () => ({ dirty: false, live: false, saving: false, paused: false, inactive: false, editable: true }),
+  displayName: () => undefined,
+  modelerMenu: () => undefined,
+  models: { open: () => panel.showOpen(), create: () => panel.showNew() },
+};
+
+beforeAll(() => {
+  // the side panel's size (widget-side-panel.browser.test.ts)
+  host = document.createElement("div");
+  host.style.cssText = "position: relative; width: 400px; height: 760px";
+  const app = new DOMParser().parseFromString(skeleton, "text/html").getElementById("app")!;
+  host.append(document.adoptNode(app));
+  document.body.append(host);
+  const fakeApp = {
+    addEventListener() {},
+    getHostContext: () => ({ displayMode: "inline", availableDisplayModes: ["inline"] }),
+    getHostCapabilities: () => ({}),
+    requestDisplayMode: async () => ({ mode: "inline" }),
+    sendSizeChanged: async () => ({}),
+    openLink: async () => ({ isError: false }),
+  };
+  chrome = mountChrome({
+    app: fakeApp as never,
+    notation: "wardley",
+    noun: "Wardley Map",
+    readonly: false,
+    local: true,
+    actions: idle,
+  });
+  chrome.setDocument({ repo: REPO, path: CURRENT });
+  chrome.setSync({ kind: "saved", mode: "autosave-local" });
+  const deps: ModelsPanelDeps = {
+    chrome,
+    notation: "wardley",
+    noun: "Wardley Map",
+    current: () => now.current,
+    folder: (path) => {
+      now.calls.push(path === undefined ? "folder" : `folder ${path}`);
+      return now.folder(path);
+    },
+    list: (query) => {
+      now.calls.push(`list ${query}`);
+      return now.list(query);
+    },
+    debounceMs: 20,
+    open: (to) => {
+      now.calls.push(`open ${to.repo} ${to.path} ${to.root}`);
+      return now.open(to);
+    },
+    create: (path) => {
+      now.calls.push(`create ${path}`);
+      return now.create(path);
+    },
+  };
+  panel = mountModelsPanel(deps);
+});
+
+afterAll(() => host.remove());
+
+beforeEach(() => {
+  panel.close();
+  now = scenario();
+});
+
+const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
+const tree = (): HTMLElement => $("#models-tree");
+const filter = (): HTMLInputElement => $("#models-filter");
+const items = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#models-tree [role="treeitem"]')];
+/** a row as the eye reads it: the indent, the folder's state, the text */
+const view = (): string[] =>
+  items().map((li) => {
+    const indent = "  ".repeat(Number(li.getAttribute("aria-level")) - 1);
+    const state = li.getAttribute("aria-expanded");
+    const mark = state === "true" ? "v " : state === "false" ? "> " : "";
+    return `${indent}${mark}${(li.textContent ?? "").replace(/\s+/g, " ").trim()}`;
+  });
+const active = (): string => {
+  const id = tree().getAttribute("aria-activedescendant");
+  return id ? (document.getElementById(id)?.querySelector(".tree-label")?.textContent ?? "") : "";
+};
+const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+async function showOpen(): Promise<void> {
+  panel.showOpen();
+  await expect.poll(() => items().length).toBeGreaterThan(0);
+  await tick(10);
+}
+
+test("Open… shows the models folder as a tree: folders first with counts, every notation's models with its icon, the open one's folders open", async () => {
+  await showOpen();
+  expect($("#models-h").textContent).toBe("Open a model");
+  expect(tree().getAttribute("role")).toBe("tree");
+  expect(tree().getAttribute("aria-label")).toBe("Models in this folder");
+  expect(document.activeElement, "the filter takes the focus").toBe(filter());
+  expect(view()).toEqual([
+    "v maps4",
+    "  > old2",
+    "  Coffee, Wardley Map",
+    "  Tea shop, Wardley MapOpen now",
+    "> sales2",
+    "Release notes, documentNo modeler here",
+    "Order, process",
+    "wall, boardNo modeler here",
+  ]);
+  expect(now.calls, "the models folder, then the folders down to the open model").toEqual([
+    "folder",
+    "folder processes/maps",
+  ]);
+  expect(active(), "the open model is the active row").toBe("Tea shop");
+  // the ARIA a screen reader reads: level, set size and place, open or closed, no action
+  const tea = items()[3]!;
+  expect([tea.getAttribute("aria-level"), tea.getAttribute("aria-setsize"), tea.getAttribute("aria-posinset")]).toEqual(
+    ["2", "3", "3"],
+  );
+  expect(tea.getAttribute("aria-selected")).toBe("true");
+  expect(tea.getAttribute("aria-disabled"), "the open model: nothing to do").toBe("true");
+  expect(tea.title, "the path on hover").toBe(CURRENT);
+  // each row's icon is its notation's, the SPA's; an open folder shows folder-open, a closed one folder
+  const icon = (li: HTMLElement): string => li.querySelector(".tree-icon svg")?.innerHTML ?? "";
+  const svg = (name: keyof typeof LUCIDE_ICONS): string => {
+    const probe = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    probe.innerHTML = LUCIDE_ICONS[name];
+    return probe.innerHTML;
+  };
+  expect(icon(items()[0]!)).toBe(svg("folder-open"));
+  expect(icon(items()[1]!)).toBe(svg("folder"));
+  expect(icon(items()[3]!)).toBe(svg(notationIcon("wardley")));
+  expect(icon(items()[5]!)).toBe(svg(notationIcon("markdown")));
+  expect(icon(items()[6]!)).toBe(svg(notationIcon("bpmn")));
+  expect(icon(items()[7]!)).toBe(svg(notationIcon("board")));
+  expect(tree().scrollWidth, "nothing in the tree scrolls sideways").toBeLessThanOrEqual(tree().clientWidth);
+});
+
+test("the WAI-ARIA tree keys: into the tree from the filter, ↓/↑, → and ← open, enter and close a folder (asked once), Home/End, type-ahead, Escape", async () => {
+  await showOpen();
+  await userEvent.keyboard("{ArrowDown}");
+  expect(document.activeElement, "↓ in the filter: into the tree").toBe(tree());
+  expect(active(), "at the active row").toBe("Tea shop");
+  await userEvent.keyboard("{ArrowDown}");
+  expect(active()).toBe("sales");
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.poll(() => view()).toContain("  Discount, decision");
+  expect(active(), "→ opens the folder and stays on it").toBe("sales");
+  await userEvent.keyboard("{ArrowRight}");
+  expect(active(), "→ on an open folder: its first row").toBe("Discount");
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(active(), "← on a model: its folder").toBe("sales");
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(view()).toContain("> sales2");
+  await userEvent.keyboard("{ArrowRight}");
+  expect(view(), "opened again from what it holds").toContain("  Discount, decision");
+  expect(
+    now.calls.filter((c) => c === "folder processes/sales"),
+    "a folder is asked for once",
+  ).toHaveLength(1);
+  await userEvent.keyboard("{Home}");
+  expect(active()).toBe("maps");
+  await userEvent.keyboard("{End}");
+  expect(active(), "the last row: a board, no modeler").toBe("wall");
+  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard(" ");
+  await userEvent.keyboard("{ArrowUp}");
+  expect(active(), "a row without an action keeps nothing: ↑ goes on").toBe("Order");
+  expect(
+    now.calls.some((c) => c.startsWith("open")),
+    "Enter and Space on a board open nothing",
+  ).toBe(false);
+  await userEvent.keyboard("c");
+  expect(active(), "type-ahead: the next row that starts with c").toBe("Coffee");
+  await userEvent.keyboard("{Home}{Enter}");
+  expect(view()[0], "Enter on a folder closes it").toBe("> maps4");
+  await userEvent.keyboard("{Enter}");
+  expect(view()[0], "and opens it").toBe("v maps4");
+  await userEvent.keyboard("{Escape}");
+  expect($("#models").hidden, "Escape closes the panel").toBe(true);
+  expect(document.activeElement, "the focus back on the menu button").toBe($("#menu-trigger"));
+});
+
+test("a model of the widget's notation opens in place: Enter or a click switches, a switch that may not go ahead keeps the panel and says why", async () => {
+  await showOpen();
+  await userEvent.click(items().find((li) => li.textContent?.startsWith("Coffee"))!);
+  await expect.poll(() => $("#models").hidden).toBe(true);
+  expect(now.calls.at(-1)).toBe(`open ${REPO} processes/maps/coffee.owm ${ROOT_DIR}`);
+
+  const reason = "Your last change could not be saved, so this model stays open.";
+  now = scenario({ open: async () => reason });
+  await showOpen();
+  // from the filter: ↓ into the tree at the open model, ↑ to Coffee
+  await userEvent.keyboard("{ArrowDown}{ArrowUp}{Enter}");
+  await expect.poll(() => $(".models-error").textContent).toBe(reason);
+  expect($("#models").hidden).toBe(false);
+  expect($(".models-error").getAttribute("role")).toBe("alert");
+});
+
+test("Markdown documents and boards stand in the tree with no modeler here and no action, by click or key", async () => {
+  await showOpen();
+  for (const label of ["Release notes", "wall"]) {
+    const row = items().find((li) => li.querySelector(".tree-label")?.textContent === label)!;
+    expect(row.getAttribute("aria-disabled"), label).toBe("true");
+    expect(row.querySelector(".models-tag")?.textContent, label).toBe("No modeler here");
+    // Playwright clicks no element that says it is disabled unless forced: the user's mouse does
+    await userEvent.click(row, { force: true });
+  }
+  expect($("#models").hidden).toBe(false);
+  expect(now.calls).toEqual(["folder", "folder processes/maps"]);
+});
+
+test("the filter: the rows at hand at once, then the server's matches of every notation under their folders; a match no row has says so", async () => {
+  await showOpen();
+  await userEvent.click(filter());
+  await userEvent.keyboard("tea");
+  // at once: what the open folders hold
+  expect(view()).toEqual(["v maps1", "  Tea shop, Wardley MapOpen now"]);
+  await expect.poll(() => now.calls).toContain("list tea");
+  await expect
+    .poll(() => view())
+    .toEqual(["v maps2", "  v old1", "    Tea shop 2019, Wardley Map", "  Tea shop, Wardley MapOpen now"]);
+  expect(active(), "the first match that opens is chosen").toBe("Tea shop 2019");
+  expect(document.activeElement, "the focus stays in the filter").toBe(filter());
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => now.calls.at(-1)).toBe(`open ${REPO} processes/maps/old/tea-2019.owm ${ROOT_DIR}`);
+
+  now = scenario();
+  await showOpen();
+  await userEvent.click(filter());
+  await userEvent.keyboard("discount");
+  expect(view(), "nothing at hand matches").toEqual([]);
+  expect($(".models-note").textContent).toBe("Searching the models in this folder…");
+  await expect.poll(() => view()).toEqual(["v sales1", "  Discount, decision"]);
+  expect($(".models-note").hidden, "every match shown: nothing to say").toBe(true);
+  await userEvent.keyboard("zzz");
+  await expect.poll(() => $(".models-note").textContent).toBe("No models match “discountzzz”.");
+  const asked = now.calls.length;
+  await userEvent.clear(filter());
+  await expect.poll(() => view()[0]).toBe("v maps4");
+  await tick(60);
+  expect(now.calls.length, "a cleared filter shows the folders again, without a call").toBe(asked);
+  expect(active(), "and the row that was active there").toBe("Tea shop");
+});
+
+test("the filter over more matches than an answer holds says so; a failed answer says so and keeps the rows; an older answer never replaces a newer one", async () => {
+  now = scenario({ list: async (query) => serverList(query, 1) });
+  await showOpen();
+  await userEvent.click(filter());
+  await userEvent.keyboard("tea");
+  await expect.poll(() => $(".models-note").textContent).toBe("Showing 1 of 2. Type to filter.");
+  expect(view()).toEqual(["v maps1", "  v old1", "    Tea shop 2019, Wardley Map"]);
+
+  now = scenario({
+    list: async () => {
+      throw new Error("The host bridge is gone.");
+    },
+  });
+  await showOpen();
+  await userEvent.click(filter());
+  await userEvent.keyboard("coffee");
+  await expect.poll(() => $(".models-error").textContent).toBe("Could not list the models: The host bridge is gone.");
+  expect($(".models-error").hidden).toBe(false);
+  expect(view(), "the rows at hand stay").toEqual(["v maps1", "  Coffee, Wardley Map"]);
+
+  const waits = new Map<string, () => void>();
+  now = scenario({
+    list: async (query) => {
+      if (query === "te") await new Promise<void>((done) => waits.set(query, done));
+      return serverList(query);
+    },
+  });
+  await showOpen();
+  await userEvent.click(filter());
+  await userEvent.keyboard("te");
+  await expect.poll(() => waits.has("te")).toBe(true);
+  await userEvent.keyboard("a 2019");
+  await expect.poll(() => view()).toEqual(["v maps1", "  v old1", "    Tea shop 2019, Wardley Map"]);
+  waits.get("te")!();
+  await tick(30);
+  expect(view(), "the older answer came last and changed nothing").toEqual([
+    "v maps1",
+    "  v old1",
+    "    Tea shop 2019, Wardley Map",
+  ]);
+});

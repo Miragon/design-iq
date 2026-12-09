@@ -6,8 +6,8 @@
  * left unsaved, then loads the other model, which releases the claim on the
  * one it leaves; a create is gated the same way and creates nothing when it
  * may not switch. The composition core/widget.ts binds to the panel
- * (core/models-actions.ts) decides what the model hears of it. Plus what the
- * picker lists and how its keys move, and where a new model goes.
+ * (core/models-actions.ts) decides what the model hears of it. Plus where a
+ * new model goes (the tree's rows and keys: widget-tree.test.ts).
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -24,19 +24,7 @@ import {
 } from "../src/mcp-app/core/lifecycle.ts";
 import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
-import {
-  createThenOpen,
-  firstChoice,
-  modelStem,
-  newModelPath,
-  newModelPlace,
-  pickerMove,
-  pickerNote,
-  pickerRows,
-  switchModel,
-  unsavedReason,
-  withArticle,
-} from "../src/mcp-app/core/switch.ts";
+import { createThenOpen, newModelPath, newModelPlace, switchModel, unsavedReason } from "../src/mcp-app/core/switch.ts";
 import { fakeApp, fakeChrome, fakeClaim, type FakeEngine, fakeEngine, fakeMounts, tick, TIMING } from "./fakes.ts";
 
 const ROOT = "models@1a2b3c4d";
@@ -297,79 +285,6 @@ test("a create the server refuses: its words come back, nothing loads, the model
   assert.deepEqual(lc.document(), { repo: ROOT, path: ONE });
 });
 
-// ── what the picker lists ───────────────────────────────────────────────────
-
-const MODELS = [
-  { path: "maps/zeta.owm", notation: "wardley", name: "Zeta" },
-  { path: "maps/alpha.owm", notation: "wardley", name: "Tea shop" },
-  { path: "maps/one.owm", notation: "wardley", name: null },
-  { path: "archive/old.wmap", notation: "wardley", name: "Platform strategy" },
-];
-
-test("the picker: sorted by path, the open model marked, a filter on path or name, every word, any case", () => {
-  const rows = pickerRows(MODELS, ONE, "");
-  assert.deepEqual(
-    rows.map((r) => [r.path, r.current]),
-    [
-      ["archive/old.wmap", false],
-      ["maps/alpha.owm", false],
-      ["maps/one.owm", true],
-      ["maps/zeta.owm", false],
-    ],
-  );
-  assert.deepEqual(
-    pickerRows(MODELS, ONE, "TEA").map((r) => r.path),
-    ["maps/alpha.owm"],
-    "by name",
-  );
-  assert.deepEqual(
-    pickerRows(MODELS, ONE, "maps  Z").map((r) => r.path),
-    ["maps/zeta.owm"],
-    "every word must match",
-  );
-  assert.deepEqual(
-    pickerRows(MODELS, ONE, "platform").map((r) => r.path),
-    ["archive/old.wmap"],
-    "a name the path does not carry",
-  );
-  assert.deepEqual(
-    pickerRows(MODELS, ONE, "wmap").map((r) => r.path),
-    ["archive/old.wmap"],
-    "by path",
-  );
-});
-
-test("the picker's keys: ↓/↑ step over the open model and stop at the ends, Home/End jump", () => {
-  const rows = pickerRows(MODELS, ONE, "");
-  assert.equal(firstChoice(rows), 0);
-  assert.equal(pickerMove(rows, 0, "ArrowDown"), 1);
-  assert.equal(pickerMove(rows, 1, "ArrowDown"), 3, "the open model is skipped");
-  assert.equal(pickerMove(rows, 3, "ArrowDown"), 3, "the end");
-  assert.equal(pickerMove(rows, 3, "ArrowUp"), 1);
-  assert.equal(pickerMove(rows, 0, "ArrowUp"), 0, "the start");
-  assert.equal(pickerMove(rows, 1, "End"), 3);
-  assert.equal(pickerMove(rows, 3, "Home"), 0);
-  assert.equal(pickerMove(rows, -1, "ArrowDown"), 0, "from the filter field: the first");
-  assert.equal(pickerMove(rows, 1, "a"), 1, "another key moves nothing");
-  const onlyOpen = pickerRows([{ path: ONE, notation: "wardley", name: null }], ONE, "");
-  assert.equal(firstChoice(onlyOpen), -1);
-  assert.equal(pickerMove(onlyOpen, -1, "ArrowDown"), -1, "nothing to choose");
-});
-
-test("the picker's note: an empty folder, a filter that matches nothing, nothing but the open model", () => {
-  const plural = "Wardley Maps";
-  assert.equal(
-    pickerNote({ total: 0, shown: 0, choices: 0, filter: "", plural }),
-    "No Wardley Maps in this folder yet.",
-  );
-  assert.equal(pickerNote({ total: 4, shown: 0, choices: 0, filter: "tea", plural }), "No Wardley Maps match “tea”.");
-  assert.equal(
-    pickerNote({ total: 1, shown: 1, choices: 0, filter: "", plural }),
-    "No other Wardley Maps in this folder yet.",
-  );
-  assert.equal(pickerNote({ total: 4, shown: 3, choices: 2, filter: "", plural }), undefined);
-});
-
 // ── where a new model goes ──────────────────────────────────────────────────
 
 test("a new model: the open model's folder and extension, else the notation's first extension", () => {
@@ -399,16 +314,6 @@ test("a new model's path: the name in the folder, the extension added unless the
   }
 });
 
-test("a model without a name is its file stem; the heading's article follows the noun", () => {
-  assert.equal(modelStem("maps/one.owm", "wardley"), "one");
-  assert.equal(modelStem("teams/platform.ttm.json", "team-topology"), "platform");
-  assert.equal(modelStem("Order.BPMN", "bpmn"), "Order");
-  assert.equal(modelStem("notes.txt", "bpmn"), "notes.txt");
-  assert.equal(withArticle("Wardley Map"), "a Wardley Map");
-  assert.equal(withArticle("Event Storming board"), "an Event Storming board");
-  assert.equal(withArticle("process"), "a process");
-});
-
 test("the hard rule: what the model hears of a switch and a create is a path and a folder, never the file or its name", async () => {
   const canary = `DIQ-${randomBytes(12).toString("hex")}`;
   const { lc, f, engine } = setup();
@@ -418,10 +323,13 @@ test("the hard rule: what the model hears of a switch and a create is a path and
     content: `title ${canary}\ncomponent ${canary} [0.5, 0.5]\n`,
     baseVersion: "b1",
   }));
-  f.reply("widget_list_models", () => ({
+  f.reply("widget_list_folder", () => ({
     repo: ROOT,
     root: "/work/maps",
+    folder: "maps",
+    folders: [],
     models: [{ path: TWO, notation: "wardley", name: canary }],
+    moreFolders: 0,
     more: 0,
   }));
   f.reply("widget_create_model", (args) => ({
@@ -434,7 +342,7 @@ test("the hard rule: what the model hears of a switch and a create is a path and
   // the open call named another root and a title: neither reaches the line, the server's answers do
   await lc.load({ path: ONE, root: `/elsewhere/${canary}`, title: canary });
   const actions = composed(lc, f);
-  const listed = await actions.list();
+  const listed = await actions.folder();
   assert.equal(await actions.open({ ...listed, path: listed.models[0]!.path }), undefined, "opened");
   assert.equal(await actions.create("maps/three.owm"), undefined, "created");
   engine.fire.dirty();
@@ -448,36 +356,54 @@ test("the hard rule: what the model hears of a switch and a create is a path and
   assert.ok(!f.contexts.some((line) => line.includes(canary)));
   // the calls name the root id the widget read from, never the open call's root
   const asked = f.calls.filter((c) => c.name.startsWith("widget_")).map((c) => c.args);
-  assert.deepEqual(asked, [
-    { repo: ROOT, notation: "wardley" },
-    { repo: ROOT, path: "maps/three.owm", notation: "wardley" },
-  ]);
+  assert.deepEqual(asked, [{ repo: ROOT }, { repo: ROOT, path: "maps/three.owm", notation: "wardley" }]);
 });
 
-test("the composition: the picker's filter text goes to the server as the query, a blank one not at all, and never to the model", async () => {
+test("the composition: the tree asks one folder at a time, its filter across notations with the text as the query, and the model hears neither", async () => {
   const { lc, f } = setup();
   const canary = `DIQ-${randomBytes(12).toString("hex")}`;
   f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [], more: 0 }));
+  f.reply("widget_list_folder", (args) => ({
+    repo: ROOT,
+    root: "/w",
+    folder: args.folder ?? "maps",
+    folders: [],
+    models: [],
+    moreFolders: 0,
+    more: 0,
+  }));
   await lc.load({ path: ONE });
   const actions = composed(lc, f);
+  await actions.folder();
+  await actions.folder("maps/old");
   await actions.list(`tea ${canary}`);
   await actions.list("   ");
-  await actions.list();
-  const asked = f.calls.filter((c) => c.name === "widget_list_models").map((c) => c.args);
+  const asked = f.calls.filter((c) => c.name.startsWith("widget_list")).map((c) => [c.name, c.args]);
   assert.deepEqual(asked, [
-    { repo: ROOT, notation: "wardley", query: `tea ${canary}` },
-    { repo: ROOT, notation: "wardley" },
-    { repo: ROOT, notation: "wardley" },
+    ["widget_list_folder", { repo: ROOT }],
+    ["widget_list_folder", { repo: ROOT, folder: "maps/old" }],
+    // every notation: no notation named
+    ["widget_list_models", { repo: ROOT, query: `tea ${canary}` }],
+    ["widget_list_models", { repo: ROOT }],
   ]);
   assert.ok(!f.contexts.some((line) => line.includes(canary)), "the model hears nothing of a filter");
+  assert.deepEqual(f.contexts, [], "nor of a folder");
 });
 
-test("the composition: before a read named the root id the list asks by the open call's root, and nothing is created", async () => {
+test("the composition: before a read named the root id the tree asks by the open call's root, and nothing is created", async () => {
   const { lc, f } = setup();
-  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [], more: 0 }));
+  f.reply("widget_list_folder", () => ({
+    repo: ROOT,
+    root: "/w",
+    folder: "maps",
+    folders: [],
+    models: [],
+    moreFolders: 0,
+    more: 0,
+  }));
   const actions = composed(lc, f, { lastInput: () => ({ path: ONE, root: "/w" }) });
-  await actions.list();
-  assert.deepEqual(f.calls.at(-1)?.args, { root: "/w", notation: "wardley" });
+  await actions.folder();
+  assert.deepEqual(f.calls.at(-1)?.args, { root: "/w" });
   assert.equal(await actions.create("maps/three.owm"), "This modeler has not opened a model yet.");
   assert.ok(!f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
   assert.deepEqual(f.contexts, []);

@@ -35,6 +35,7 @@ import {
   saveModelContent,
   switchReport,
   widgetCreateModel,
+  widgetListFolder,
   widgetListModels,
 } from "../src/mcp-app/bridge.ts";
 import { fakeApp } from "./fakes.ts";
@@ -76,7 +77,7 @@ test("boot: every field only with its own type", () => {
   assert.deepEqual(parsed, { readonly: false });
 });
 
-test("the app-only tools are exactly the five that carry file text and the modeler's list and create", () => {
+test("the app-only tools are exactly the five that carry file text and the modeler's lists and create", () => {
   assert.deepEqual([...APP_ONLY_TOOLS].sort(), [
     "get_decision_tests",
     "get_model_content",
@@ -84,6 +85,7 @@ test("the app-only tools are exactly the five that carry file text and the model
     "save_decision_tests",
     "save_model_content",
     "widget_create_model",
+    "widget_list_folder",
     "widget_list_models",
   ]);
 });
@@ -108,7 +110,8 @@ test("a bound key rides on every app-only call, and on no other tool", async () 
   await closeTodo(f.app, ROOT, "1");
   await widgetListModels(f.app, { repo: ROOT, notation: "bpmn" });
   await widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/new.bpmn" });
-  assert.equal(f.calls.length, 15);
+  await widgetListFolder(f.app, { repo: ROOT, folder: "processes/sales" });
+  assert.equal(f.calls.length, 16);
   for (const { name, args } of f.calls) {
     if (APP_ONLY_TOOLS.has(name)) assert.ok(args.widgetKey === widgetKey, `${name} carries the widget key`);
     else assert.ok(!("widgetKey" in args), `${name} carries no widget key`);
@@ -120,7 +123,7 @@ test("a bound key rides on every app-only call, and on no other tool", async () 
   assert.deepEqual(Object.keys(first.args).sort(), ["path", "root", "widgetKey"]);
 });
 
-test("the modeler's list and create send the wire's arguments and hand back the wire's answers", async () => {
+test("the modeler's lists and create send the wire's arguments and hand back the wire's answers", async () => {
   const f = fakeApp();
   const widgetKey = newKey();
   bindWidgetKey(f.app, widgetKey);
@@ -128,8 +131,22 @@ test("the modeler's list and create send the wire's arguments and hand back the 
   f.reply("widget_list_models", () => ({ repo: ROOT, root: "/work/models", models, more: 0 }));
   const created = { repo: ROOT, path: "processes/new.bpmn", version: "v1", notation: "bpmn", root: "/work/models" };
   f.reply("widget_create_model", () => created);
+  const folder = {
+    repo: ROOT,
+    root: "/work/models",
+    folder: "processes",
+    folders: [{ path: "processes/sales", models: 2 }],
+    models,
+    moreFolders: 0,
+    more: 0,
+  };
+  f.reply("widget_list_folder", () => folder);
   const listed = await widgetListModels(f.app, { repo: ROOT, notation: "bpmn" });
   assert.deepEqual(listed, { repo: ROOT, root: "/work/models", models, more: 0 });
+  // the tree: the models folder, a folder an answer named, every notation's filter
+  assert.deepEqual(await widgetListFolder(f.app, { repo: ROOT }), folder);
+  await widgetListFolder(f.app, { root: "/work/models", folder: "processes/sales" });
+  await widgetListModels(f.app, { repo: ROOT, query: "order" });
   // a widget whose first read has not named the root id passes the open call's root, as its reads do
   await widgetListModels(f.app, { root: "/work/models", notation: "bpmn" });
   // the picker's filter text, when an answer left models out
@@ -139,13 +156,16 @@ test("the modeler's list and create send the wire's arguments and hand back the 
   const keys = f.calls.map((c) => Object.keys(c.args).sort());
   assert.deepEqual(keys, [
     ["notation", "repo", "widgetKey"],
+    ["repo", "widgetKey"],
+    ["folder", "root", "widgetKey"],
+    ["query", "repo", "widgetKey"],
     ["notation", "root", "widgetKey"],
     ["notation", "query", "repo", "widgetKey"],
     ["notation", "path", "repo", "widgetKey"],
     ["notation", "path", "repo", "title", "widgetKey"],
   ]);
   for (const { args } of f.calls) assert.ok(args.widgetKey === widgetKey, "each carries the widget key");
-  assert.equal(f.calls[2]!.args.query, "order intake", "the query as typed");
+  assert.equal(f.calls[5]!.args.query, "order intake", "the query as typed");
   f.reply("widget_create_model", () => new Error("Refused: processes/new.bpmn exists already."));
   await assert.rejects(
     widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/new.bpmn" }),

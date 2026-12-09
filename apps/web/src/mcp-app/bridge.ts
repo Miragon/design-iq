@@ -22,10 +22,12 @@
  * app-only call (APP_ONLY_TOOLS) carries; it registers no todo tools and no
  * mint_ws_ticket, and the widget never calls them there (core/local.ts
  * widgetPlan). The model hears of a save in one bounded line (savedReport).
- * Its modeler lists the models of its own notation and creates one there
- * (widget_list_models, widget_create_model: "Open…" and "New …"), two more
- * app-only calls the Live Host does not register yet; after either the model
- * hears which file the widget shows now in one bounded line (switchReport).
+ * Its modeler lists the folder's models of every notation as a tree, one
+ * folder at a time, filters them across notations and creates one there
+ * (widget_list_folder, widget_list_models, widget_create_model: "Open…" and
+ * "New …"), three more app-only calls the Live Host does not register yet;
+ * after a switch or a create in place the model hears which file the widget
+ * shows now in one bounded line (switchReport).
  * Near the size cap it answers a model's text in parts (LocalContentWire.next),
  * which getModelContent joins, a save's conflict without the text, which
  * the ports read in parts (core/ports.ts), and a save with more findings than
@@ -46,6 +48,8 @@ import type {
   WidgetBootWire,
   WidgetCreateModelArgs,
   WidgetCreateModelWire,
+  WidgetFolderWire,
+  WidgetListFolderArgs,
   WidgetListModelsArgs,
   WidgetListModelsWire,
 } from "@designiq/contracts/live-host";
@@ -141,7 +145,7 @@ export function makeApp(boot?: Pick<BootConfig, "widgetKey">): App {
 /** the tools a designIQ local server registers with `visibility: ["app"]`:
  *  the host hides them from the model, and the server refuses a call without
  *  the widget key, because only they carry file text (ADR 0010), or are the
- *  modeler's own "Open…" and "New …" (the last two), which the model has its
+ *  modeler's own "Open…" and "New …" (the last three), which the model has its
  *  own tools for */
 export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "get_model_content",
@@ -150,6 +154,7 @@ export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "get_decision_tests",
   "save_decision_tests",
   "widget_list_models",
+  "widget_list_folder",
   "widget_create_model",
 ]);
 
@@ -219,15 +224,22 @@ export const saveModelContent = (
 ): Promise<SaveResult> =>
   call(app, "save_model_content", { repo: ref.repo, path: ref.path, content, baseVersion, lint: "warn" });
 
-/** designIQ local: the models of the widget's own notation in its folder,
- *  sorted by path (paths, notations and names; never text), for "Open…": at
- *  most 500, with `more` counting the rest, narrowed by the picker's filter
- *  text as `query`. The root id once a read named it, else the open call's
- *  root, as on a read */
+/** designIQ local: the models of one notation, or of every one, in the
+ *  widget's folder, sorted by path (paths, notations and names; never text),
+ *  for "Open…": at most 500, with `more` counting the rest, narrowed by the
+ *  filter's text as `query`. The root id once a read named it, else the open
+ *  call's root, as on a read */
 export const widgetListModels = (
   app: App,
   ref: Omit<WidgetListModelsArgs, "widgetKey">,
 ): Promise<WidgetListModelsWire> => call(app, "widget_list_models", { ...ref });
+
+/** designIQ local: one folder of the widget's models folder for the "Open…"
+ *  tree, the models folder itself without `folder`: its folders with how many
+ *  models each holds, then its models of every notation (paths, notations and
+ *  names; never text), within the list's caps. Addressed as widgetListModels */
+export const widgetListFolder = (app: App, ref: Omit<WidgetListFolderArgs, "widgetKey">): Promise<WidgetFolderWire> =>
+  call(app, "widget_list_folder", { ...ref });
 
 /** designIQ local: a new model of the widget's own notation, from the blank
  *  template create_model writes, never over a file, for "New …"; a refusal

@@ -354,7 +354,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       retry: () => actions.retry(),
       open: () => actions.openInDesignIQ(),
       ask: () => actions.askAssistant(card.error ?? ""),
-      // designIQ local: a gone file's ways on (the picker, the name form)
+      // designIQ local: a gone file's ways on (the tree, the name form)
       "open-model": () => actions.models?.open(),
       "new-model": () => actions.models?.create(),
     };

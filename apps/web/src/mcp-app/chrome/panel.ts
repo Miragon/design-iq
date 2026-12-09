@@ -22,7 +22,7 @@
  *    deferred; the shell decides when (core/layout.ts sheetFolds)
  *  - every change is an onChange: the shell re-measures the layout (an open
  *    card's right inset re-fits an untouched diagram) and refreshes the menu
- *  - a panel without a toggle (designIQ local's Open… picker, opened from the
+ *  - a panel without a toggle (designIQ local's Open… tree, opened from the
  *    menu) names the field its opening focuses and where the focus goes back
  *    (the menu button); it has no badge and nothing to show or hide
  */

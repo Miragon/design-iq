@@ -1,7 +1,7 @@
 /**
  * designIQ local's "Open…" and "New <noun>…" (docs/local-designiq-design.md
- * "Widget changes" 9) as DOM-free rules: the switch itself, what the picker
- * lists and how its keys move, and where a new model goes. models-panel.ts
+ * "Widget changes" 9) as DOM-free rules: the switch itself and where a new
+ * model goes (the tree's rows and keys are core/tree.ts's). models-panel.ts
  * renders them; core/widget.ts binds them to the lifecycle and the app.
  *
  * A switch never drops unsaved work: it saves the canvas first
@@ -21,7 +21,6 @@
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
-import type { WidgetModelWire } from "@designiq/contracts/live-host";
 import { byId } from "@designiq/notations";
 
 import type { DocRef, LifecycleState, ModelInput } from "./lifecycle.ts";
@@ -124,79 +123,6 @@ export async function createThenOpen(
   return { ok: true, doc: opened.doc, ...(made.root !== undefined ? { root: made.root } : {}) };
 }
 
-// ── the picker ──────────────────────────────────────────────────────────────
-
-export interface PickerRow {
-  path: string;
-  /** the model's own name, when it has one */
-  name: string | null;
-  /** the model open in this widget: marked, never chosen */
-  current: boolean;
-}
-
-/** code point order: the same on every platform and locale */
-const byPath = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-
-/**
- * The list answer as the picker shows it: sorted by path, the open model
- * marked, narrowed by the filter: every word of it in the path or the name,
- * in any case.
- */
-export function pickerRows(models: readonly WidgetModelWire[], open: string | undefined, filter: string): PickerRow[] {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  return [...models]
-    .sort(byPath)
-    .filter((m) => {
-      const hay = `${m.path}\n${m.name ?? ""}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    })
-    .map((m) => ({ path: m.path, name: m.name, current: m.path === open }));
-}
-
-/** the first row that can be chosen, -1 when none can */
-export const firstChoice = (rows: readonly PickerRow[]): number => rows.findIndex((r) => !r.current);
-
-/**
- * The row the keys move to (WAI-ARIA listbox, the focus in the filter field):
- * ↓/↑ step over the open model and stop at the ends, Home/End jump. `active`
- * -1: nothing chosen yet. Any other key: `active`.
- */
-export function pickerMove(rows: readonly PickerRow[], active: number, key: string): number {
-  const choices = rows.flatMap((r, i) => (r.current ? [] : [i]));
-  if (choices.length === 0) return -1;
-  const at = choices.indexOf(active);
-  switch (key) {
-    case "ArrowDown":
-      return at < 0 ? choices[0]! : choices[Math.min(at + 1, choices.length - 1)]!;
-    case "ArrowUp":
-      return at < 0 ? choices[0]! : choices[Math.max(at - 1, 0)]!;
-    case "Home":
-      return choices[0]!;
-    case "End":
-      return choices[choices.length - 1]!;
-    default:
-      return active;
-  }
-}
-
-/** what the picker says when there is nothing to choose; undefined when there is */
-export function pickerNote(o: {
-  /** models of the notation in the folder */
-  total: number;
-  /** rows after the filter */
-  shown: number;
-  /** rows that can be chosen */
-  choices: number;
-  filter: string;
-  /** "Wardley Maps" */
-  plural: string;
-}): string | undefined {
-  if (o.total === 0) return `No ${o.plural} in this folder yet.`;
-  if (o.shown === 0) return `No ${o.plural} match “${o.filter.trim()}”.`;
-  if (o.choices === 0) return `No other ${o.plural} in this folder yet.`;
-  return undefined;
-}
-
 // ── a new model ─────────────────────────────────────────────────────────────
 
 export interface NewPlace {
@@ -213,16 +139,6 @@ function extensionOf(path: string, notation: string): string | undefined {
     .filter((e) => lower.endsWith(e.toLowerCase()))
     .sort((a, b) => b.length - a.length)[0];
 }
-
-/** what the picker calls a model without a name of its own: its file stem */
-export function modelStem(path: string, notation: string): string {
-  const file = path.slice(path.lastIndexOf("/") + 1);
-  const ext = extensionOf(file, notation);
-  return ext ? file.slice(0, file.length - ext.length) : file;
-}
-
-/** "a Wardley Map", "an Event Storming board" */
-export const withArticle = (noun: string): string => `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
 
 /** where "New <noun>…" proposes the new model: the open model's folder and
  *  extension, else the notation's first extension */
