@@ -273,7 +273,9 @@ older one. If **Settings > Extensions** still lists the older version afterwards
 designIQ local there (your models and the list of recent folders stay, see
 [Uninstall](#uninstall)) and open the new file again. Claude Desktop is reported not to install
 the same version again, so a file you already installed changes nothing. To see which version
-runs, ask Claude to call `whereami` of designIQ local; its first line names the version.
+runs, ask Claude to call `whereami` of designIQ local; its first line names the version, and the
+line after it the commit the file was built from (`build: commit 1a2b3c4`), which tells two
+files of one version apart, such as test builds.
 
 ## Uninstall
 
@@ -386,8 +388,11 @@ online is downloaded when designIQ reads it.
 ## Troubleshooting
 
 Ask Claude: "Call whereami of designIQ local." It answers with what the server sees, paths and
-names only: its version, the Node it runs on, the client, the folder of this call and how it was
-chosen, the designIQ workspace and the recent folders.
+names only: its version, the build (the commit the file was built from; "with uncommitted changes
+to tracked files" when the build had some, "commit unknown" when it was built with no git checkout
+of designIQ, "from source" when the server runs from the repository's sources), the Node it runs
+on, the client, the folder of this call and how it was chosen, the designIQ workspace and the
+recent folders.
 
 | What you see                                               | What helps                                                                                                                                                                          |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

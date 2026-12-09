@@ -83,11 +83,12 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 | `src/domain/import-rules.ts`  | What a source file of `import_model` may be (a notation's extension or `.xml`, an absolute path in no private place, UTF-8), the names a default target tries                                                                                                                                                                                                                                                                                                             |
 | `src/domain/model-list.ts`    | The caps of the model lists: `list_models` (200 models, 40,000 characters of rows and the answer's own strings, 2,000 of the folders the rest lies in) and `widget_list_models` (500 models, 100,000 bytes), the `folder` and `after` gates, what narrows a list and the picker's query rule                                                                                                                                                                              |
 | `src/domain/content-parts.ts` | What crosses the stdio connection near the size cap: `get_model_content` in parts of at most 4 MiB on the wire (`partEnd`, the text escaped twice), every app-only answer within 8 MiB, the request a save of a text within the cap may take (`requestMaxBytes`, the server's stdio reader)                                                                                                                                                                               |
+| `src/domain/build.ts`         | Which build `whereami` names: the commit a bundle was built from (the stamp the `.mcpb` build writes: seven hex digits, `-dirty`, `unknown`), or that the server runs from source                                                                                                                                                                                                                                                                                         |
 | `src/application/`            | The use-cases behind the tools: open, read, save, outline, edit, validate, create, import, decisions                                                                                                                                                                                                                                                                                                                                                                      |
 | `src/adapters/fs/`            | The write path on disk (path gate, bytes kept, lock, compare-and-set, replace), the widget key file, the recent folders (`recents.ts`) and the source of an import (`import-source.ts`: a stat, and a read that never blocks and reads only the file the stat saw)                                                                                                                                                                                                        |
 | `src/adapters/stdio/`         | stdin as whole lines for the SDK's stdio transport (`line-reader.ts`), so the read of a large request costs as much as its bytes, not their square                                                                                                                                                                                                                                                                                                                        |
 | `plugin/`                     | The Claude Code plugin `design-iq-local`: `.mcp.json`, the guard hook (`hooks/guard.mjs`), the skill                                                                                                                                                                                                                                                                                                                                                                      |
-| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the seven widgets from `apps/web/dist`, the icon, the manifest (its long description and keywords from `scripts/manifest-text.ts`), the reproducible pack                                                                                                                                                                                  |
+| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the seven widgets from `apps/web/dist`, the icon, the manifest (its long description and keywords from `scripts/manifest-text.ts`), the commit it is built from (for `whereami`), the reproducible pack                                                                                                                                    |
 | `scripts/icon.ts`, `assets/`  | The `.mcpb`'s icon: `apps/web/public/favicon.svg` rasterized at 512, 64, 128 and 256 pixels (`pnpm build:icon` writes `assets/*.png`), until the brand owners provide a designIQ icon                                                                                                                                                                                                                                                                                     |
 | `scripts/session-check.ts`    | The scripted session check (`pnpm session-check`): 41 tasks of a user's session over the nine notations through the stdio server, on a copy of the example content, with times; no test script or CI job runs it                                                                                                                                                                                                                                                          |
 | `scripts/build-plugin-zip.ts` | The plugin zip (`pnpm build:plugin-zip`): `plugin/` with the `.mcpb`'s server bundled and started with `node`, for tests before npm; `scripts/build-files.ts` holds what both builds share                                                                                                                                                                                                                                                                                |
@@ -130,10 +131,22 @@ app-only tools. The build stops with a message when `apps/web/dist` lacks a widg
 the widget sources changed after it was built.
 `pnpm build` does not run it.
 
+The server carries the commit it was built from, and `whereami` names it in the line after the
+version (`build: commit 1a2b3c4`, `server.build` in its structured content), so two builds of
+one version can be told apart. The build asks git for it (`buildStamp` in
+`scripts/build-files.ts`): the first seven hex digits of `HEAD`, with "with uncommitted changes
+to tracked files" when `git status` finds a tracked file changed or staged, and "commit unknown
+(no git checkout of designIQ at build time)" when git cannot name it (no git, no checkout of
+this repository such as a tarball, or git refusing the folder), which does not stop the build;
+its report names the commit. Run from source the server has no build commit, says
+`build: from source (no build commit)` and runs no git: it runs on the user's content folder,
+where git is no requirement.
+
 The pack is reproducible: sorted entries, mode 0644 and one time on every entry, the moment
 `SOURCE_DATE_EPOCH` names (the release sets the tag commit's) or else 1980-01-01 00:00, so the
-same sources give the same `.mcpb`, byte for byte. mcpb's `validateManifest` checks the manifest
-before the pack and its `unpackExtension` reads the file back after it.
+same sources at the same commit give the same `.mcpb`, byte for byte (a build with no git
+checkout names no commit, so its bytes differ from a checkout's). mcpb's `validateManifest`
+checks the manifest before the pack and its `unpackExtension` reads the file back after it.
 
 The icon is the Miragon app icon the web app shows (`apps/web/public/favicon.svg`), rasterized by
 `scripts/icon.ts` and committed in `assets/`; the brand owners are to replace it with a designIQ
@@ -182,10 +195,13 @@ worker thread; what still runs on the server's thread are the case runs of `simu
 
 `test/mcpb-smoke.test.ts` runs the built bundle the way Claude Desktop does (unpacked, started
 with the manifest's command line, driven over stdio) and skips when there is no bundle;
-`DESIGNIQ_SMOKE_REQUIRED=1` (CI, the release) makes a missing bundle a failure. It holds the
-manifest to the icon, the docs page and support, and the bundle to its size budget: packed below
-6,000,000 bytes, each `ui://` resource below 2,500,000. `DESIGNIQ_SMOKE_NODE=<path to node>` runs
-it with another Node, such as Node 20. `test/mcpb-pack.test.ts` holds the pack to its bytes.
+`DESIGNIQ_SMOKE_REQUIRED=1` (CI, the release) makes a missing bundle a failure, and one built
+with a tracked file changed. It holds the manifest to the icon, the docs page and support, and the
+bundle to its size budget: packed below 6,000,000 bytes, each `ui://` resource below 2,500,000,
+and its `whereami` to the commit of the checkout it runs in (a bundle built at another commit,
+one left in `dist/`, skips that check and says why, and fails it under the flag: build it anew).
+`DESIGNIQ_SMOKE_NODE=<path to node>` runs it with another Node, such as Node 20.
+`test/mcpb-pack.test.ts` holds the pack to its bytes, `test/build-commit.test.ts` the build commit.
 
 ## The plugin zip for tests
 
@@ -203,9 +219,9 @@ pnpm --filter @miragon/design-iq-local build:plugin-zip
 This writes `apps/local/dist/design-iq-local-plugin.zip` and `design-iq-local-plugin.zip.sha256`
 next to it (about 2.1 MB packed and 9.5 MB unpacked). It holds one folder, `design-iq-local/`:
 `plugin/` (`.claude-plugin/plugin.json`, `.mcp.json`, `hooks/`, `skills/`) and `server/` with the
-`.mcpb`'s `index.js`, `engine-worker.js`, `change-worker.js` and `package.json`, byte for byte,
-without the widgets (the plugin kind serves none). Only the lines that name the npx start differ
-from `plugin/`: the zip's `.mcp.json` starts
+`.mcpb`'s `index.js`, `engine-worker.js`, `change-worker.js` and `package.json`, byte for byte
+(so `whereami` names the `.mcpb`'s commit), without the widgets (the plugin kind serves none).
+Only the lines that name the npx start differ from `plugin/`: the zip's `.mcp.json` starts
 `node ${CLAUDE_PLUGIN_ROOT}/server/index.js --kind plugin` under the same server name, so the tools
 keep their names, and `plugin.json` and the skill ask for Node 20 without npx. The build rewrites
 those lines in its copies and stops when the source no longer holds one of them, when `dist/mcpb` is
@@ -220,9 +236,10 @@ test build: the plugin reaches its users through npm and the Miragon/skills mark
 package is published.
 
 `test/plugin-zip-smoke.test.ts` unpacks the zip, starts its server the way the zip's `.mcp.json`
-says on a copy of `process-documentation`, checks `tools/list`, `whereami`, `list_models` and an
-`edit_model` on a Value Chain (the bundled change worker), and runs the zip's guard hook on a Read
-of a `.bpmn`; it skips when there is no zip.
+says on a copy of `process-documentation`, checks `tools/list`, `whereami` (the `.mcpb`'s commit,
+with a note when it is not the checkout's), `list_models` and an `edit_model` on a Value Chain
+(the bundled change worker), and runs the zip's guard hook on a Read of a `.bpmn`; it skips when
+there is no zip.
 `DESIGNIQ_SMOKE_NODE=<path to node>` puts another Node first on the `PATH`, such as Node 20.
 
 ## What the guard does not cover

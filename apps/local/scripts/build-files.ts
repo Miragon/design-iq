@@ -1,9 +1,11 @@
 /**
  * What the two build scripts share: the paths below apps/local/dist, the files of the
- * bundled server, the reproducible zip and small file helpers. build-mcpb.ts writes the
- * server into the .mcpb's staging folder; build-plugin-zip.ts takes it from there, so the
- * .mcpb and the plugin zip carry the same server, byte for byte.
+ * bundled server, the commit it is built from (buildStamp), the reproducible zip and small
+ * file helpers. build-mcpb.ts writes the server into the .mcpb's staging folder;
+ * build-plugin-zip.ts takes it from there, so the .mcpb and the plugin zip carry the same
+ * server, byte for byte, and whereami names the same commit in both.
  */
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
@@ -23,6 +25,43 @@ export const MCPB_BUNDLE = join(DIST, "design-iq-local.mcpb");
 export const SERVER_FILES = ["change-worker.js", "engine-worker.js", "index.js", "package.json"] as const;
 
 export const pkg = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { name: string; version: string };
+
+/** the build's stamp when git cannot name the commit: no commit */
+export const UNKNOWN_COMMIT = "unknown";
+
+/**
+ * The commit the server is bundled from, which build-mcpb.ts writes into the bundle as
+ * DESIGNIQ_BUILD_COMMIT and whereami names (src/domain/build.ts reads it): the first seven
+ * hex digits of `git rev-parse HEAD` (always seven, so a shallow clone and a full one stamp
+ * the same), "-dirty" after them when `git status` finds a tracked file changed or staged
+ * (untracked files do not count), and UNKNOWN_COMMIT when git cannot say: no git to run, no
+ * checkout (a tarball), or `app` not apps/local of the checkout it lies in (a tarball
+ * unpacked inside another repository, whose commit is not the build's). It asks about the
+ * checkout `app` lies in, whatever repository the caller's environment names: a git hook
+ * exports GIT_DIR, GIT_INDEX_FILE and the like, and git runs without the variables its
+ * `rev-parse --local-env-vars` lists, as githooks(5) advises. It never throws, so a build
+ * without git succeeds. `git` names another binary (tests).
+ */
+export function buildStamp(opts: { readonly app?: string; readonly git?: string } = {}): string {
+  const run = (env: NodeJS.ProcessEnv, args: readonly string[]): string | undefined => {
+    const r = spawnSync(opts.git ?? "git", ["--no-optional-locks", ...args], {
+      cwd: opts.app ?? APP,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    return r.status === 0 ? r.stdout : undefined;
+  };
+  const repoVars = new Set((run(process.env, ["rev-parse", "--local-env-vars"]) ?? "").split("\n"));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !repoVars.has(k)));
+  const git = (...args: string[]): string | undefined => run(env, args);
+  const [prefix, head = ""] = (git("rev-parse", "--show-prefix", "HEAD") ?? "").split("\n");
+  if (prefix !== "apps/local/" || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head)) return UNKNOWN_COMMIT;
+  const status = git("status", "--porcelain", "--untracked-files=no");
+  if (status === undefined) return UNKNOWN_COMMIT;
+  return `${head.slice(0, 7)}${status.trim() === "" ? "" : "-dirty"}`;
+}
 
 /** every file below `dir`, relative to it, with forward slashes, sorted */
 export function filesBelow(dir: string): string[] {

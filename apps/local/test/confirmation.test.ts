@@ -84,7 +84,15 @@ async function fake(opts: {
     importSource: fsImportSource(),
     engines: { bpmn: engine, runner: new InlineRunner({}) },
     log: () => undefined,
-    runtime: { pid: 0, node: process.version, platform: "test", startedAt: "", kindSource: "test", envNames: [] },
+    runtime: {
+      pid: 0,
+      node: process.version,
+      platform: "test",
+      startedAt: "",
+      kindSource: "test",
+      envNames: [],
+      build: { from: "source", commit: null },
+    },
     form: { timeoutMs: TIMEOUT, unseenUnderMs: UNSEEN_UNDER },
   });
   const capabilities: Record<string, unknown> = {};

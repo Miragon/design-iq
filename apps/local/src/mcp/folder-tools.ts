@@ -1,7 +1,8 @@
 /**
  * The folder tools (docs/local-designiq-design.md#folder-detection, #content-contract):
- *   whereami           diagnostics: what the server sees and which folder it uses;
- *                      paths and names only, never file text or the widget key
+ *   whereami           diagnostics: what the server sees and which folder it uses, and
+ *                      which build it is (the commit of a bundle); paths and names only,
+ *                      never file text or the widget key
  *   use_folder         pins a content repository for this process
  *   init_content_repo  writes a designiq.yml, only after the user agreed; makes the
  *                      designIQ workspace's folder when it is missing
@@ -11,6 +12,7 @@ import { isAbsolute, resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
+import { buildWords } from "../domain/build.ts";
 import { noWords, unseenWords } from "../domain/confirmation.ts";
 import { modelsFolderOf } from "../domain/content-config.ts";
 import {
@@ -51,10 +53,10 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
     {
       title: "Where designIQ looks",
       description:
-        "designIQ diagnostics: what this designIQ local server sees (its kind, runtime, the MCP client and its " +
-        "declared capabilities, the client's roots and their history, the environment variable names it reads) and " +
-        "which folder it uses as the content repository, with the rule that chose it. Paths and names only, never " +
-        "file contents.",
+        "designIQ diagnostics: what this designIQ local server sees (its version and the commit it was built from, " +
+        "its kind, runtime, the MCP client and its declared capabilities, the client's roots and their history, the " +
+        "environment variable names it reads) and which folder it uses as the content repository, with the rule " +
+        "that chose it. Paths and names only, never file contents.",
       inputSchema: z.object({ root: rootArg }),
       annotations: READ,
     },
@@ -319,6 +321,8 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       : "none in the plugin kind; the designIQ local desktop extension has them";
   const lines: string[] = [
     `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
+    // test builds of one version differ only in their commit
+    `build: ${buildWords(r.build)}`,
     `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${protocol ?? "unknown"}`,
     `client capabilities (declared): ${JSON.stringify(capabilities)}`,
     `MCP Apps: ${mcpApps}`,
@@ -361,6 +365,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       node: r.node,
       platform: r.platform,
       startedAt: r.startedAt,
+      build: r.build,
     },
     client: client ? { name: client.name, version: client.version } : null,
     protocol,

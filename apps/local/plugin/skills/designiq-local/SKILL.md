@@ -57,8 +57,8 @@ A model file is a file with a registered extension in the models folder that the
 - A write to a repository outside the session's folders (the client's roots) needs the user's yes:
   designIQ asks in its confirmation form where Claude Code shows one, else pass `root` once they
   said yes in the chat. After a no in the form, `root` does not override it.
-- `whereami` shows what the server sees (client, roots, the rule that chose the folder, runtime):
-  paths and names only.
+- `whereami` shows what the server sees (client, roots, the rule that chose the folder, runtime,
+  the version and the commit it was built from, or "from source"): paths and names only.
 - `init_content_repo(path, models?, confirmed?)` writes a `designiq.yml` only after the user has
   confirmed it. Ask in the chat first and pass confirmed: true once they said yes. Where Claude Code
   shows designIQ's confirmation form (the terminal), the answer there decides, and a no there holds

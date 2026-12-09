@@ -10,6 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 
 import type { RepoContext } from "../application/context.ts";
 import type { IdsReader } from "../application/outline-ids.ts";
+import type { BuildFacts } from "../domain/build.ts";
 import {
   type Confirmation,
   FORM_TIMEOUT_MS,
@@ -58,6 +59,8 @@ export interface RuntimeFacts {
   readonly kindSource: string;
   /** the names (never the values) of the DESIGNIQ_*, CLAUDE_* and MCP_* variables set */
   readonly envNames: readonly string[];
+  /** the commit the bundle was built from, or that it runs from source (domain/build.ts) */
+  readonly build: BuildFacts;
 }
 
 export interface ServerDeps {

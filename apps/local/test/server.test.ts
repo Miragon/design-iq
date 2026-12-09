@@ -1091,6 +1091,7 @@ interface WhereamiStructured {
     node: string;
     platform: string;
     startedAt: string;
+    build: { from: "source" | "bundle"; commit: string | null; dirty?: boolean };
   };
   client: { name: string; version: string } | null;
   protocol: string | null;
@@ -1151,6 +1152,16 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
       server.startedAt,
     ],
     `${label}: structuredContent states the first line (version, kind and its source, pid, node, platform, start)`,
+  );
+  const b = server.build;
+  same(
+    next("build: "),
+    b.from === "source"
+      ? "from source (no build commit)"
+      : b.commit === null
+        ? "commit unknown (no git checkout of designIQ at build time)"
+        : `commit ${b.commit}${b.dirty ? ", with uncommitted changes to tracked files" : ""}`,
+    "build",
   );
   const client = /^(.+), protocol (\S+)$/.exec(next("client: "));
   assert.ok(client, `${label}: the client line`);

@@ -585,10 +585,13 @@ the only recent folder.
   account-installed plugin appears in every Claude Code session ([platform support][doc-platform]),
   so its server starts in every project.
 - **`whereami`** is a diagnostics tool: client name and declared capabilities, roots history,
-  chosen rule, runtime. It shows paths and environment variable names, never file text or the
-  key. In the `mcpb` kind it names the root of the current call and only the count of other roots
-  this process used, since those may belong to another conversation. The recent folders it lists
-  by path, as the start answer does ([below](#the-designiq-workspace-and-recent-folders)).
+  chosen rule, runtime, and which build runs: the commit a bundle was built from
+  (`build: commit 1a2b3c4`, `server.build`), which the build stamps into it
+  ([Distribution](#distribution)), or `build: from source (no build commit)`; the server never
+  runs git. It shows paths and environment variable names, never file text or the key. In the
+  `mcpb` kind it names the root of the current call and only the count of other roots this
+  process used, since those may belong to another conversation. The recent folders it lists by
+  path, as the start answer does ([below](#the-designiq-workspace-and-recent-folders)).
 
 ### The designIQ workspace and recent folders
 
@@ -1666,15 +1669,26 @@ The bpmn-cli worker is bundled as its own entry.
   as the plugin zip does (fflate: sorted entries, mode 0644, level 9, one time, `SOURCE_DATE_EPOCH`'s
   in UTC or 1980-01-01 00:00), after mcpb's `validateManifest`, and reads the file back with
   mcpb's `unpackExtension` (`test/mcpb-pack.test.ts`).
+- **The build's commit.** Test builds of one version could not be told apart, so the build
+  stamps the commit into the bundle, a constant esbuild defines like the workers' file names
+  (`DESIGNIQ_BUILD_COMMIT`, `buildStamp` in `scripts/build-files.ts`): seven hex digits of
+  `HEAD` (always seven, so a shallow clone stamps what a full one does), `-dirty` when a tracked
+  file had changes, `unknown` when git cannot name it (no git, no checkout of this repository
+  such as a tarball, or git refusing the folder), which does not stop the build. The plugin zip
+  ships the same server, so the same commit. `whereami` names it; run from source there is none,
+  and the server runs no git, since it runs on the user's content folder. The release's checkout
+  of the tag gives the commit (`test/build-commit.test.ts`; in CI and the release the smoke test
+  holds the bundle to the checkout's `HEAD` and to a build with no tracked file changed, and a
+  bundle left in `dist/` from an earlier commit only skips that check on a developer's machine).
 - **Unsigned.** `mcpb sign` 2.1.2 writes bundles Desktop rejects ("Invalid comment length",
   [mcpb#278][mcpb278]), Desktop's verifier reports every bundle as unsigned ([mcpb#276][mcpb276]),
   and the `isDesktopExtensionSignatureRequired` policy therefore refuses every extension
   ([mcpb#305][mcpb305]). The `.sha256` and the provenance attestation say where the file comes
   from until an mcpb release fixes both; signing is a step of its own then.
 - **No update check.** The server makes no network call, so it never learns of a newer release:
-  `whereami` shows the version, and the docs page says how to update (open the newer file). An
-  extension installed from a file never updates itself; one an organization uploads offers its
-  updates to the members.
+  `whereami` shows the version and the build's commit, and the docs page says how to update
+  (open the newer file). An extension installed from a file never updates itself; one an
+  organization uploads offers its updates to the members.
 - **The manifest** sets no `compatibility.claude_desktop` (Desktop's versions were renumbered and
   a wrong floor blocks installs) and lists `darwin`, `win32` and `linux`; what Windows gets is
   [below](#windows).

@@ -1311,7 +1311,15 @@ async function inProcess(registry: EngineRegistry): Promise<{
     importSource: fsImportSource(),
     engines: { bpmn, runner: new InlineRunner(registry), registry },
     log: () => undefined,
-    runtime: { pid: 0, node: process.version, platform: "test", startedAt: "", kindSource: "test", envNames: [] },
+    runtime: {
+      pid: 0,
+      node: process.version,
+      platform: "test",
+      startedAt: "",
+      kindSource: "test",
+      envNames: [],
+      build: { from: "source", commit: null },
+    },
   });
   const client = new Client({ name: "designiq-engine-test", version: "0.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
