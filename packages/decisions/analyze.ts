@@ -688,7 +688,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
       message:
         `decision '${view.id}': the shadow check stopped at rule '${rule.id}' (${counted(earlierRules.stoppedAt + 1)} ` +
         `of ${counted(view.rules.length)}), at its bound of ${counted(SHADOW_BUDGET)} steps in one table, so that ` +
-        "rule and the ones after it are named only where an earlier rule is identical to one",
+        "rule and the ones after it are named only as a duplicate of an earlier rule",
       ...at(rule.id),
     });
   }

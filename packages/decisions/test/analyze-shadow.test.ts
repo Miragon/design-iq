@@ -6,7 +6,8 @@
  * rules' results agree under ANY; random tables of every hit policy run
  * through both. Under ANY the analysis names a shadowed rule only where the
  * results certainly differ, so where an entry computes a result it names a
- * part of what the reference names, and never anything else.
+ * part of what the reference names, and never anything else. Past its bound
+ * of steps the search stops and the check names duplicates alone.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -372,8 +373,8 @@ test("the shadow check is bounded by its steps, each node its search takes from 
     inputData: [],
     stats: { decisions: 1, inputData: 0, rules: rules.length },
   });
-  // the steps the first rules' searches take are some 20 each, so the bound stops the search for an unsubsumed rule
-  // at most 16 before the one that would pass it alone
+  // the first rules' searches take some 20 steps each (under ANY one, as their results are the first one's), so the
+  // bound stops the search for an unsubsumed rule at most 16 before the one whose search would pass it alone
   const last = mixes + Math.floor(SHADOW_BUDGET / nodes);
   for (const policy of ["FIRST", "UNIQUE", "ANY"] as const) {
     const { findings, ok } = analyzeDecision(view(policy));
@@ -386,7 +387,7 @@ test("the shadow check is bounded by its steps, each node its search takes from 
       infos[0]!.message,
       `decision 'd': the shadow check stopped at rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
         `${(n + 3).toLocaleString("en-US")}), at its bound of ${SHADOW_BUDGET.toLocaleString("en-US")} steps in ` +
-        "one table, so that rule and the ones after it are named only where an earlier rule is identical to one",
+        "one table, so that rule and the ones after it are named only as a duplicate of an earlier rule",
     );
     // past the bound, the rules identical to an earlier one are named as before, and the one the first subsumes not
     const shadows = findings.filter((f) => f.code === "duplicate-rule" || f.code === "rule-shadowed");
