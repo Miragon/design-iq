@@ -9,7 +9,8 @@
  *   saveModel     save_model_content → {ok: true, …PutContentResultWire} or the conflict
  *   modelVersion  model_version      → ModelVersionWire
  *   listWidgetModels widget_list_models → WidgetListModelsWire (paths, notations, names,
- *                 at most WIDGET_LIST_CAP, a query; no text, the modeler's "Open…");
+ *                 one notation or every one, at most WIDGET_LIST_CAP, a query; no
+ *                 text, the modeler's "Open…");
  *                 widget_create_model is createModel
  * Model-visible (outlines, counts, ids, names and sanitized diagnostics only):
  *   saveModelText the text lane's save (edit_text): the write path with lint
@@ -353,8 +354,9 @@ async function summarize(
 }
 
 /**
- * widget_list_models: the models of one notation in the models folder, for the
- * modeler's "Open…" picker. The scan list_models reads (sorted by path, one per
+ * widget_list_models: the models of one notation in the models folder, or of
+ * every notation when `notation` is undefined (the filter of the modeler's
+ * "Open…" tree). The scan list_models reads (sorted by path, one per
  * notation and stem: a duplicate is left out as there), each with its own name;
  * never its text and never its findings, which the picker needs neither of. With
  * a query, only the models whose path or name holds every word of it. At most
@@ -364,7 +366,7 @@ async function summarize(
  */
 export async function listWidgetModels(
   ctx: RepoContext,
-  notation: string,
+  notation: string | undefined,
   opts: { query?: string } = {},
 ): Promise<WidgetListModelsWire> {
   const listing = await ctx.store.list(ctx.repo);
@@ -385,7 +387,7 @@ export async function listWidgetModels(
     JSON.stringify({ repo: ctx.id, root: ctx.repo.root, models: [], more: Number.MAX_SAFE_INTEGER }),
   );
   for (const m of listing.models) {
-    if (m.notation !== notation) continue;
+    if (notation !== undefined && m.notation !== notation) continue;
     if (models.length >= WIDGET_LIST_CAP) full = true;
     if (full) {
       if (words.length === 0 || matchesQuery(words, m.path, null) || matchesQuery(words, m.path, await nameOf(m)))

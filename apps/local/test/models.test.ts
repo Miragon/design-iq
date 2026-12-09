@@ -290,6 +290,43 @@ test("widget_list_models' use-case: one notation of the models folder, one per s
   assert.deepEqual((await listWidgetModels(ctx, "dmn")).models, [], "a notation without models: none");
 });
 
+test("widget_list_models' use-case without a notation: every notation of the models folder, one per notation and stem, by path", async () => {
+  const ctx = contextFor(
+    makeRepo({
+      "processes/order.bpmn": bpmnProcess("order", "Order"),
+      "processes/b/order.bpmn": bpmnProcess("order_b", "Shadowed order"),
+      "processes/order.storm": "event Order Placed [620, 300]\n",
+      "processes/notes.md": "# Release notes\n",
+      "processes/tea.owm": "title Tea shop\ncomponent Cup [0.5, 0.5]\n",
+      "processes/.hidden/secret.owm": "title Hidden map\n",
+      "elsewhere.bpmn": bpmnProcess("elsewhere", "Elsewhere"),
+    }),
+  );
+  const listed = await listWidgetModels(ctx, undefined);
+  assert.deepEqual(listed, {
+    repo: ctx.id,
+    root: ctx.repo.root,
+    models: [
+      // the duplicates rule is per notation: the Event Storming board shares the process's stem and stays
+      { path: "processes/b/order.bpmn", notation: "bpmn", name: "Shadowed order" },
+      { path: "processes/notes.md", notation: "markdown", name: "Release notes" },
+      { path: "processes/order.storm", notation: "event-storming", name: null },
+      { path: "processes/tea.owm", notation: "wardley", name: "Tea shop" },
+    ],
+    more: 0,
+  });
+  // the filter across notations: every word in the path or the name, whatever the notation
+  assert.deepEqual(
+    (await listWidgetModels(ctx, undefined, { query: "order" })).models.map((m) => m.path),
+    ["processes/b/order.bpmn", "processes/order.storm"],
+  );
+  assert.deepEqual(
+    (await listWidgetModels(ctx, undefined, { query: "RELEASE" })).models.map((m) => m.path),
+    ["processes/notes.md"],
+    "by a Markdown document's title",
+  );
+});
+
 test("a model file that cannot be read (denied, busy) is listed without a name; it never fails the listing", async () => {
   const base = contextFor(
     makeRepo({
