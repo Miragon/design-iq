@@ -21,6 +21,7 @@ import { parseTestSuite, type TestCase } from "@designiq/decisions/tests";
 import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { afterEach, expect, test } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import credit from "../../../../process-documentation/processes/credit-limit-check.dmn?raw";
 import creditTests from "../../../../process-documentation/processes/credit-limit-check.tests.yaml?raw";
@@ -377,6 +378,34 @@ test(
     expect(w.chip()).toBe("7/7 pass");
     expect(w.verdict(), "the verdict lives on the toggle: it says what the section says").toBe("7/7");
     expect(w.focused()?.closest(".case")?.textContent).toContain(RAISED_CASE);
+  },
+);
+
+test(
+  "a held Enter on the offer opens the confirm and never confirms it: the second step is a press of its own",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard();
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    w.offers()[0]!.focus();
+    // one key held: the first keydown opens the confirm and moves the focus onto it, the repeats land there
+    await userEvent.keyboard("{Enter>3}");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(w.server.saves()).toHaveLength(0);
+    expect(w.toasts).toHaveLength(0);
+    expect(
+      w.server.calls.filter((c) => c.name === "run_decision_tests"),
+      "no second click began",
+    ).toHaveLength(1);
+    expect(w.confirm()).not.toBeNull();
+    expect(w.focused()).toBe(w.button(CONFIRM));
+
+    // a press of its own confirms
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .poll(() => w.toasts.map((t) => t.title), { timeout: CASE_MS })
+      .toContain(`Updated “${RAISED_CASE}” in credit-limit-check.tests.yaml`);
+    expect(w.server.saves()).toHaveLength(1);
   },
 );
 

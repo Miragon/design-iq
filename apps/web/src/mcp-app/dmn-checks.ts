@@ -794,6 +794,10 @@ export function mountChecks(deps: {
       cancel.setAttribute("aria-disabled", "true");
     }
     confirm.onclick = () => void updateCase();
+    // a held key is one press: Enter on the offer moved the focus here, its repeats must not confirm
+    confirm.onkeydown = (event) => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+    };
     return h(
       "div",
       { class: "case-update confirm", role: "group", "aria-label": `${UPDATE_TO_TODAY}: ${row.testCase.name}` },
