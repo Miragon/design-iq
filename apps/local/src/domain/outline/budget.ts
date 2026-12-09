@@ -9,11 +9,47 @@ import { ITEM_TEXT_CAP, OUTLINE_BUDGET } from "./types.ts";
 /** what a cut text ends in */
 export const CUT_MARK = "…";
 
-/** the line an outline ends in when it cut an item's text */
-export const CUT_NOTE = `${CUT_MARK} marks text cut at ${ITEM_TEXT_CAP} characters; view element shows more.`;
-
 /** in view "element" an element's free text and its own DSL line are cut at this many characters */
 export const ELEMENT_TEXT_CAP = 1000;
+
+/**
+ * The line an outline ends in when it cut a text: which texts view element
+ * shows further, so it holds whichever part was cut (an id, a type, a title
+ * or a graph outline's name stays cut in view element too). It names no cap
+ * for the cut itself: a part a file writes where a kind word belongs (a role,
+ * a DMN type) is cut sooner than ITEM_TEXT_CAP.
+ */
+const cutNote = (further: string): string => `${CUT_MARK} marks a cut text; ${further}.`;
+
+/** the cut note of a graph outline whose links have ids (Team Topology, Context Map, Value Chain, board) */
+export const CUT_NOTE = cutNote(`view element shows free text and a link's label up to ${ELEMENT_TEXT_CAP} characters`);
+
+/**
+ * the cut note of a graph outline with a link that has no id (Wardley, Event Storming): no view opens
+ * such a link, and an element's view lists its links as the overview does
+ */
+export const FREE_TEXT_CUT_NOTE = cutNote(
+  `view element shows free text up to ${ELEMENT_TEXT_CAP} characters, no view more of a link's label`,
+);
+
+/** the cut note of a DMN outline but a rule's element view, which shows a cell and its text whole up to the cap */
+export const DMN_CUT_NOTE = cutNote(
+  `view element on a rule shows its cells and text up to ${ELEMENT_TEXT_CAP} characters`,
+);
+
+/**
+ * the cut note of a BPMN outline that cut a name, a text or a property, which view element shows on
+ * lines of up to ELEMENT_TEXT_CAP characters
+ */
+export const BPMN_CUT_NOTE = cutNote(
+  `view element shows an element's name, text or property on lines up to ${ELEMENT_TEXT_CAP} characters`,
+);
+
+/**
+ * the cut note of an outline that cut only what every view cuts (a BPMN vendor attribute's name, a line
+ * of view element over ELEMENT_TEXT_CAP characters)
+ */
+export const NO_MORE_CUT_NOTE = cutNote("no view shows more");
 
 export interface FittedText {
   readonly text: string;

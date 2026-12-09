@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { NOTATIONS } from "@designiq/notations";
 
 import { withArticle } from "../src/domain/article.ts";
-import { cut, ELEMENT_TEXT_CAP, utf8Bytes } from "../src/domain/outline/budget.ts";
+import { cut, CUT_NOTE, ELEMENT_TEXT_CAP, utf8Bytes } from "../src/domain/outline/budget.ts";
 import { type Item, itemLine, type Link, linkLine } from "../src/domain/outline/graph.ts";
 import { fitBudget, outline } from "../src/domain/outline/index.ts";
 import { jsonErrorOffset } from "../src/domain/outline/json-error.ts";
@@ -258,6 +258,54 @@ test("wardley element: another component's evolve line is not one of its own, th
   };
   assert.deepEqual(lines("cmp_tea"), ["  L1: component Tea [0.5, 0.5]", "  L4: evolve Tea->Leaf Tea 0.7"]);
   assert.deepEqual(lines("cmp_tea_cup"), ["  L2: component Tea Cup [0.6, 0.4]", "  L3: evolve Tea Cup 0.8"]);
+});
+
+test("wardley: an evolve that renames (`A->B`) is no link: the element evolves under the name the map gives it", () => {
+  // the canvas draws the evolved component (still cmp_tea) at its target, labelled with the new name
+  for (const evolve of ["evolve Tea->Leaf Tea 0.7", "evolve Tea -> Leaf Tea 0.7 (build)"]) {
+    const map: Model = {
+      notation: "wardley",
+      path: "maps/cups.owm",
+      text: `component Tea [0.5, 0.5]\ncomponent Cup [0.6, 0.4]\nTea -> Cup\n${evolve}\n`,
+    };
+    const expected = 'component cmp_tea "Tea" evo 0.50 vis 0.50 (product) · evolves to 0.70 as "Leaf Tea"';
+    has(ok_(map).lines, `  ${expected}`, `wardley overview: ${evolve}`);
+    const element = run(map, { kind: "element", id: "cmp_tea" });
+    assert.ok(element.ok, `wardley element: ${evolve}`);
+    assert.equal(element.text.split("\n")[1], expected, `wardley element: ${evolve}`);
+    assert.ok(element.text.includes(`  L4: ${evolve}`), `wardley element: its evolve line, ${evolve}`);
+  }
+  // as the parser reads it: a link when both sides of the arrow are declared names
+  const link: Model = {
+    notation: "wardley",
+    path: "maps/odd.owm",
+    text: "component evolve Tea [0.5, 0.5]\ncomponent Leaf Tea 0.7 [0.6, 0.4]\ncomponent Tea [0.2, 0.2]\nevolve Tea->Leaf Tea 0.7\n",
+  };
+  const { text, lines } = ok_(link);
+  has(lines, "  cmp_evolve_tea -> cmp_leaf_tea_0_7", "wardley overview: a link that begins with evolve");
+  assert.ok(!text.includes("evolves to"), "wardley overview: that link evolves nothing");
+});
+
+test("wardley: a repeated evolve replaces the one before, as the parser reads it", () => {
+  const map = (evolves: string): Model => ({
+    notation: "wardley",
+    path: "maps/cups.owm",
+    text: `component Tea [0.5, 0.5]\n${evolves}`,
+  });
+  const line = (model: Model): string | undefined =>
+    ok_(model)
+      .lines.find((l) => l.includes("cmp_tea"))
+      ?.trim();
+  assert.equal(
+    line(map("evolve Tea 0.6\nevolve Tea->Leaf Tea 0.7\n")),
+    'component cmp_tea "Tea" evo 0.50 vis 0.50 (product) · evolves to 0.70 as "Leaf Tea"',
+    "the later evolve, with its new name",
+  );
+  assert.equal(
+    line(map("evolve Tea->Leaf Tea 0.7\nevolve Tea 0.6\n")),
+    'component cmp_tea "Tea" evo 0.50 vis 0.50 (product) · evolves to 0.60',
+    "the later evolve, without the name the earlier gave",
+  );
 });
 
 test("wardley around, scope and find", () => {
@@ -551,6 +599,65 @@ test("board: groups, models by file, notes by text, images and arrows; scope lis
   assert.equal(ok("board", { kind: "find", text: "feeds" }).result.counts["matches"], 1);
 });
 
+test("the cut note promises what view element shows further, so it holds after a cut id, name or type too", () => {
+  const note = "… marks a cut text; view element shows free text and a link's label up to 1000 characters.";
+  assert.equal(CUT_NOTE, note, "the graph outlines' cut note");
+  const long = (c: string): string => c.repeat(300);
+  const model: Model = {
+    notation: "board",
+    path: "boards/long.board",
+    text: [
+      { format: "structured-model", meta: { title: "Long", version: 1 }, version: 1 },
+      { id: "n_note", kind: "node", type: "text", text: long("t"), x: 0, y: 0, width: 9, height: 9, z: "a" },
+      { id: "n_odd", kind: "node", type: long("y"), x: 20, y: 0, width: 9, height: 9, z: "b" },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  };
+  const overview = ok_(model);
+  assert.equal(overview.lines.at(-1), note, "board overview: ends in the cut note");
+  // the free text: cut in the overview, whole in view element
+  assert.ok(overview.text.includes(`${"t".repeat(119)}…`) && !overview.text.includes("t".repeat(120)));
+  const text = run(model, { kind: "element", id: "n_note" });
+  assert.ok(text.ok && text.text.includes(`text: ${long("t")}`), "board element: the free text whole");
+  // the type: cut in every view, view element included, which the note does not promise to show
+  const type = run(model, { kind: "element", id: "n_odd" });
+  assert.ok(type.ok && type.text.includes(`${"y".repeat(119)}…`) && !type.text.includes("y".repeat(120)));
+  assert.ok(type.ok && type.text.split("\n").at(-1) === note, "board element: the same note, true there too");
+});
+
+test("a link without an id, which no view opens, gets a cut note that does not promise its label", () => {
+  const note =
+    "… marks a cut text; view element shows free text up to 1000 characters, no view more of a link's label.";
+  const label = "l".repeat(300);
+  for (const model of [
+    {
+      notation: "wardley",
+      path: "maps/long.owm",
+      text: `title Long\ncomponent Tea [0.5, 0.5]\ncomponent Cup [0.4, 0.4]\nTea->Cup; ${label}\n`,
+    },
+    {
+      notation: "event-storming",
+      path: "boards/long.storm",
+      text: `event Order placed [0, 0]\nevent Order paid [100, 0]\nOrder placed -> Order paid; ${label}\n`,
+    },
+  ] satisfies Model[]) {
+    const overview = ok_(model);
+    assert.ok(overview.text.includes(`${"l".repeat(119)}…`), `${model.notation} overview: the label, cut`);
+    assert.equal(overview.lines.at(-1), note, `${model.notation} overview: no promise for the label`);
+  }
+  const element = run(
+    {
+      notation: "wardley",
+      path: "maps/long.owm",
+      text: `component Tea [0.5, 0.5]\ncomponent Cup [0.4, 0.4]\nTea->Cup; ${label}\n`,
+    },
+    { kind: "element", id: "cmp_tea" },
+  );
+  assert.ok(element.ok && !element.text.includes("l".repeat(120)), "wardley element: the label stays cut");
+  assert.ok(element.ok && element.text.split("\n").at(-1) === note, "wardley element: the same note");
+});
+
 test("board: a file its strict reader refuses still outlines, with the line it fails on", () => {
   const model: Model = { ...MODELS["board"]!, text: `${BOARD}\nnot a line of JSON` };
   const result = run(model, { kind: "overview" });
@@ -740,12 +847,23 @@ test("dmn element: a rule's cut note names the element view's 1000 characters an
     "dmn element: the rule's cut note",
   );
   assert.ok(!element.some((line) => line.includes("view element")), "dmn element: no pointer to the view it is");
-  // the overview cuts the same cell at 120 and points to view element, which shows more
-  assert.equal(
-    longCell(1001, { kind: "overview" }).at(-1),
-    "… marks text cut at 120 characters; view element shows more.",
-    "dmn overview: the cut note",
-  );
+  // the overview cuts the same cell at 120 and points to view element on the rule, which shows more
+  const note = "… marks a cut text; view element on a rule shows its cells and text up to 1000 characters.";
+  assert.equal(longCell(1001, { kind: "overview" }).at(-1), note, "dmn overview: the cut note");
+  // a decision's element view cuts a long name as every view does: its note promises nothing more of it
+  const longName: Model = {
+    notation: "dmn",
+    path: "processes/long-name.dmn",
+    text: DMN.replace(
+      'id="credit-limit-check" name="Credit limit check"',
+      `id="credit-limit-check" name="${"n".repeat(300)}"`,
+    ),
+  };
+  const named = run(longName, { kind: "overview" });
+  assert.ok(named.ok && named.text.includes(`${"n".repeat(119)}…`), "dmn overview: the name, cut");
+  const decision = run(longName, { kind: "element", id: "credit-limit-check" });
+  assert.ok(decision.ok && !decision.text.includes("n".repeat(120)), "dmn element: the name, cut there too");
+  assert.equal(decision.ok && decision.text.split("\n").at(-1), note, "dmn element: the note, true there too");
   assert.ok(!longCell(1000).some((line) => line.startsWith("… marks")), "dmn element: nothing cut, no note");
 });
 

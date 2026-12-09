@@ -4,8 +4,12 @@
  * resolves with a note (`"Payments" resolved to ctx_payments`). Several elements
  * of that name are `ambiguous`, with their ids; none is `not-found`, with up to
  * five ids closest to the reference, a search bounded by the work it does. A
- * refusal names the caller's reference and the notation's ids, each cut as the
- * outline cuts it, nothing else of the file. Pure.
+ * reference of the shape the engine gives a new element (its catalog's id
+ * patterns) that is no typo of an id there (none is one character off but its
+ * numbered sibling, `Rule_x_1` for `Rule_x_2`) and names nothing the file
+ * holds or held (AddressSpace.held) may be one a dry run answered, which saves
+ * nothing: the refusal says so in a clause (DRY_RUN_IDS). A refusal names the caller's reference and the notation's ids,
+ * each cut as the outline cuts it, nothing else of the file. Pure.
  */
 import { EngineRefusal } from "../core/contract.ts";
 import { cut, idList, NAME_CAP, opAt, quoted } from "./report.ts";
@@ -23,6 +27,22 @@ export interface AddressSpace<T extends Named> {
   readonly aliases: ReadonlyMap<string, string>;
   /** what an id names, for a refusal: "context or relationship" */
   readonly what: string;
+  /** the shapes of the ids the engine gives new elements, its catalog's (`ctx_<slug>`) */
+  readonly newIds?: readonly string[];
+  /**
+   * whether the file holds `id` beyond what this space resolves (another kind of element) or held it
+   * until an earlier op of the batch removed it: such an id is no dry run's answer
+   */
+  held?(id: string): boolean;
+}
+
+/** what a not-found refusal of a reference of a new id's shape adds: a dry run's answer names ids it never saved */
+export const DRY_RUN_IDS = "ids a dry run answered were never saved";
+
+/** an id pattern of a catalog (`rel_<up>_<down>`) as a regular expression: each placeholder one or more id characters */
+function idShape(pattern: string): RegExp {
+  const parts = pattern.split(/<[^>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${parts.join("[A-Za-z0-9_.-]+")}$`);
 }
 
 /** the op a reference stands in */
@@ -65,13 +85,13 @@ function distance(a: string, b: string, limit: number, work: { cells: number }):
 const shown = (text: string): string => text.slice(0, NAME_CAP).toLowerCase();
 
 /**
- * Up to CANDIDATES ids closest to `ref`, closest first, then by id. The search
- * compares what the outline shows of each (its first NAME_CAP characters) and
- * fills at most about SEARCH_CELLS cells of the distance table; past them it
- * ends with what it found, so one mistyped reference among long ids answers at
- * once.
+ * Up to CANDIDATES ids closest to `ref` with their distances, closest first, then
+ * by id. The search compares what the outline shows of each (its first NAME_CAP
+ * characters) and fills at most about SEARCH_CELLS cells of the distance table;
+ * past them it ends with what it found, so one mistyped reference among long ids
+ * answers at once.
  */
-export function closestIds(ref: string, ids: Iterable<string>): string[] {
+export function closestScored(ref: string, ids: Iterable<string>): [distance: number, id: string][] {
   const wanted = shown(ref);
   const limit = Math.max(3, Math.ceil(wanted.length / 2));
   const scored: [number, string][] = [];
@@ -81,10 +101,36 @@ export function closestIds(ref: string, ids: Iterable<string>): string[] {
     const d = distance(wanted, shown(id), limit, work);
     if (d <= limit) scored.push([d, id]);
   }
-  return scored
-    .sort(([a, x], [b, y]) => a - b || x.localeCompare(y))
-    .slice(0, CANDIDATES)
-    .map(([, id]) => id);
+  return scored.sort(([a, x], [b, y]) => a - b || x.localeCompare(y)).slice(0, CANDIDATES);
+}
+
+/** Up to CANDIDATES ids closest to `ref`, closest first, then by id (closestScored) */
+export const closestIds = (ref: string, ids: Iterable<string>): string[] => closestScored(ref, ids).map(([, id]) => id);
+
+/**
+ * `text` without its trailing digits, by a loop: a regular expression anchored at the end
+ * (`/\d+$/`) tries again from every digit of a run that does not end the text, which an id
+ * from the file can hold many thousands of
+ */
+function withoutNumber(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) >= 48 && text.charCodeAt(end - 1) <= 57) end--;
+  return text.slice(0, end);
+}
+
+/** a numbered sibling: two ids that differ in their trailing number alone (`Rule_x_1`, `Rule_x_2`), as an engine numbers a new one */
+function numbered(ref: string, id: string): boolean {
+  if (ref === id) return false;
+  const stem = withoutNumber(ref);
+  return stem.length < ref.length && stem === withoutNumber(id);
+}
+
+/**
+ * whether `ref` is a typo of an id of `ids`: one character off it (an edit distance of at most 1 to what
+ * the outline shows) and not its numbered sibling, which an engine gives a new element of the same name
+ */
+export function oneOff(ref: string, ids: readonly string[]): boolean {
+  return ids.some((id) => !numbered(ref, id) && distance(shown(ref), shown(id), 1, { cells: 0 }) <= 1);
 }
 
 /** what a reference resolved to, and the note a name's resolution adds */
@@ -131,15 +177,21 @@ export function resolve<T extends Named>(ref: string, at: At, space: AddressSpac
       { op: at.op, ids: ids.slice(0, 10).map((id) => cut(id)) },
     );
   }
-  const candidates = closestIds(
+  const scored = closestScored(
     ref,
     (function* () {
       for (const element of space.all()) yield element.id;
     })(),
   );
+  const candidates = scored.map(([, id]) => id);
+  // the shape of a new id, no typo of one there and nothing the file holds or held: perhaps one a dry run answered
+  const typo = scored.some(([d, id]) => d <= 1 && !numbered(ref, id));
+  const unsaved =
+    !typo && (space.newIds ?? []).some((pattern) => idShape(pattern).test(ref)) && space.held?.(ref) !== true;
   throw new EngineRefusal(
     "not-found",
-    `${where}: no ${space.what} ${cut(ref)}${candidates.length > 0 ? `; candidates: ${idList(candidates)}` : ""}`,
+    `${where}: no ${space.what} ${cut(ref)}${unsaved ? `; ${DRY_RUN_IDS}` : ""}` +
+      (candidates.length > 0 ? `; candidates: ${idList(candidates)}` : ""),
     "usage",
     { op: at.op, ...(candidates.length > 0 ? { ids: candidates.map((id) => cut(id)) } : {}) },
   );

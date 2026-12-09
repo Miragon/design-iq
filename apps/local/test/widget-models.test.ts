@@ -10,7 +10,17 @@
  * A failing assertion names the case, never a canary or the key.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -314,6 +324,29 @@ test("widget_create_model refuses another notation's file, a path out of the mod
   assert.equal(readFileSync(join(repo, "processes/tea.owm"), "utf8"), `${TEA}// ${hidden.map}\n`, "the map is kept");
   assert.deepEqual(filesOf(repo), before, "no refused create wrote a file");
 });
+
+test(
+  "widget_create_model in a folder designIQ may not write to: the form's words, nothing written",
+  {
+    skip:
+      process.platform === "win32" || process.getuid?.() === 0
+        ? "file modes do not keep this user out (Windows, root)"
+        : false,
+  },
+  async (t) => {
+    mkdirSync(join(repo, "processes/fixed"));
+    chmodSync(join(repo, "processes/fixed"), 0o555);
+    t.after(() => chmodSync(join(repo, "processes/fixed"), 0o755));
+    const answer = await desk.call(CREATE, { repo: repoId, notation: "wardley", path: "processes/fixed/new.owm" });
+    assert.ok(answer.isError, "refused");
+    // the form's words, not "Pass another path."
+    assert.match(
+      answer.text,
+      /^processes\/fixed on the way to processes\/fixed\/new\.owm is a folder designIQ may not write to\. Choose another folder\.$/,
+    );
+    assert.deepEqual(readdirSync(join(repo, "processes/fixed")), [], "nothing written");
+  },
+);
 
 test("widget_create_model, eight at once on one path: one creates it, the others hear it exists in the form's words", async () => {
   const path = "processes/race/one.owm";

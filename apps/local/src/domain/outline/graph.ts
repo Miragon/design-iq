@@ -15,12 +15,22 @@
  * Value Chain connection's type, a Context Map pattern, its list of roles, a
  * team or a model it names) where its producer builds it, so a detail of short
  * parts stays whole and keeps its last facts. A cut ends in "…", the outline
- * then in CUT_NOTE.
+ * then in CUT_NOTE, which names what view element shows further (the free text
+ * and a link's label), so it holds after a cut id, name or type too; a model
+ * with a link no view opens (no id) ends in FREE_TEXT_CUT_NOTE instead.
  */
 import { closestElements } from "@designiq/notations/elements";
 
 import { withArticle } from "../article.ts";
-import { type Block, cut, CUT_NOTE, ELEMENT_TEXT_CAP, fitBlocks, type FittedText } from "./budget.ts";
+import {
+  type Block,
+  cut,
+  CUT_NOTE,
+  ELEMENT_TEXT_CAP,
+  fitBlocks,
+  type FittedText,
+  FREE_TEXT_CUT_NOTE,
+} from "./budget.ts";
 import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView } from "./types.ts";
 
 export interface Item {
@@ -127,10 +137,15 @@ export function linkLine(link: Link, cap: number = ITEM_TEXT_CAP): string {
 
 const indent = (lines: readonly string[], by = "  "): string[] => lines.map((line) => `${by}${line}`);
 
-/** the fitted outline plus the cut note when a listed text was cut */
-function finish(ctx: ViewContext, blocks: Block[], counts = ctx.counts): OutlineResult {
+/**
+ * The fitted outline plus the cut note when a listed text was cut. A link
+ * without an id (Wardley, Event Storming) is opened by no view, so the note
+ * of a model with one promises no more of a link's label.
+ */
+function finish(model: GraphModel, ctx: ViewContext, blocks: Block[], counts = ctx.counts): OutlineResult {
   const cutSomewhere = blocks.some((block) => [...block.head, ...block.body].some((line) => line.includes("…")));
-  const all: Block[] = cutSomewhere ? [...blocks, { head: [CUT_NOTE], body: [] }] : blocks;
+  const note = model.links.every((link) => link.id !== undefined) ? CUT_NOTE : FREE_TEXT_CUT_NOTE;
+  const all: Block[] = cutSomewhere ? [...blocks, { head: [note], body: [] }] : blocks;
   const fitted: FittedText = fitBlocks(ctx.header, all, ctx.budget);
   return { ok: true, text: fitted.text, truncated: fitted.truncated, counts };
 }
@@ -245,7 +260,7 @@ function overview(model: GraphModel, ctx: ViewContext): OutlineResult {
     });
   }
   if (model.notes?.length) blocks.push({ head: [...model.notes], body: [] });
-  return finish(ctx, blocks);
+  return finish(model, ctx, blocks);
 }
 
 function elementView(model: GraphModel, wanted: string, ctx: ViewContext): OutlineResult {
@@ -258,7 +273,7 @@ function elementView(model: GraphModel, wanted: string, ctx: ViewContext): Outli
   };
   if (resolved.found.kind === "link") {
     const link = resolved.found.link;
-    return finish(ctx, [
+    return finish(model, ctx, [
       { head: [linkLine(link, ELEMENT_TEXT_CAP)], body: [] },
       { head: [`from ${brief(link.from)}`, `to ${brief(link.to)}`], body: [] },
     ]);
@@ -309,7 +324,7 @@ function elementView(model: GraphModel, wanted: string, ctx: ViewContext): Outli
       body: [],
     });
   }
-  return finish(ctx, blocks);
+  return finish(model, ctx, blocks);
 }
 
 /** depth for view around: 1 by default, at most 3 */
@@ -380,14 +395,14 @@ function around(model: GraphModel, wanted: string, depthAsked: number | undefine
     });
   }
   if (hop.size === 1 && links.length === 0) blocks.push({ head: ["no neighbours"], body: [] });
-  return finish(ctx, blocks);
+  return finish(model, ctx, blocks);
 }
 
 function scope(model: GraphModel, wanted: string, ctx: ViewContext): OutlineResult {
   const resolved = resolve(model, wanted, ctx);
   if (!resolved.ok) return resolved.result;
   if (resolved.found.kind === "link") {
-    return finish(ctx, [{ head: [linkLine(resolved.found.link), "a link holds nothing"], body: [] }]);
+    return finish(model, ctx, [{ head: [linkLine(resolved.found.link), "a link holds nothing"], body: [] }]);
   }
   const item = resolved.found.item;
   const holds = containment(model);
@@ -407,7 +422,7 @@ function scope(model: GraphModel, wanted: string, ctx: ViewContext): OutlineResu
     for (const child of [...(holds.get(id) ?? [])].reverse()) stack.push({ id: child, level: level + 1 });
   }
   const head = [itemLine(item), body.length > 0 ? `holds (${body.length}):` : "holds nothing"];
-  return finish(ctx, [{ head, body, more: (n) => `${n} more held (use view scope on a held element)` }]);
+  return finish(model, ctx, [{ head, body, more: (n) => `${n} more held (use view scope on a held element)` }]);
 }
 
 function find(model: GraphModel, text: string, ctx: ViewContext): OutlineResult {
@@ -419,6 +434,7 @@ function find(model: GraphModel, text: string, ctx: ViewContext): OutlineResult 
   const total = items.length + links.length;
   const body = [...items.map((item) => itemLine(item)), ...links.map((link) => linkLine(link))];
   return finish(
+    model,
     ctx,
     [
       {

@@ -276,7 +276,7 @@ export async function decisionBehaviour(
   after: string,
 ): Promise<BehaviourDiff | undefined> {
   if (byExtension(dmnPath)?.id !== "dmn") return undefined;
-  const { tests } = await loadDecisions();
+  const { core, tests } = await loadDecisions();
   const stored = await ctx.store.readTests(ctx.repo, tests.testsPathFor(dmnPath));
   if (stored === undefined) return undefined;
   let suite: TestsModule.TestSuite;
@@ -301,12 +301,21 @@ export async function decisionBehaviour(
   if (!same) weight += suite.cases.length * caseWeight(beforeView);
   if (weight > BEHAVIOUR_BUDGET) return over(weight);
 
-  const runs = (view: DerivedDecision | undefined): { runs: CaseRun[]; shapes: Map<string, string> } => {
+  const runs = (
+    view: DerivedDecision | undefined,
+  ): { runs: CaseRun[]; shapes: Map<string, string>; reads: Set<string> } => {
     if (view === undefined) {
       const run: CaseRun = { status: "fail", failures: [], unknownInputs: [], missingInputs: [], result: "" };
-      return { runs: suite.cases.map(() => run), shapes: new Map() };
+      return { runs: suite.cases.map(() => run), shapes: new Map(), reads: new Set() };
     }
     const outcome = tests.runDecisionTests(view, suite);
+    // what the engine hands a decision: the input data its requirements name, and a variable its cells read that
+    // no input data binds (toDrdModel); an input data nothing connects is in the runs, read by none
+    const required = new Set(view.decisions.flatMap((d) => d.requires.inputData));
+    const reads = core
+      .decisionVariables(view)
+      .filter((v) => v.source === "free" || required.has(v.id))
+      .map((v) => v.name);
     return {
       runs: outcome.cases.map((c) => ({
         status: c.status,
@@ -316,6 +325,7 @@ export async function decisionBehaviour(
         result: JSON.stringify([c.actual.value, c.actual.rules]),
       })),
       shapes: new Map(view.decisions.map((d) => [d.id, shapeOf(d)])),
+      reads: new Set(reads),
     };
   };
   const was = runs(beforeView);
@@ -334,6 +344,7 @@ export async function decisionBehaviour(
     before: was.runs,
     after: is.runs,
     shapes: { before: was.shapes, after: is.shapes },
+    reads: { before: was.reads, after: is.reads },
   });
   return { lines, cases: names, newlyFailing };
 }

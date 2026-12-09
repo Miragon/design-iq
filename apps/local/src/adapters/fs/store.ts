@@ -67,7 +67,7 @@ import { bytesKeptRefusal } from "./bytes.ts";
 import { openContentRepo } from "./content-repo.ts";
 import { createExclusive } from "./create-file.ts";
 import { type LockOptions, withFileLock } from "./lock.ts";
-import { type GatedFile, gatePath } from "./path-gate.ts";
+import { createRefusal, type GatedFile, gatePath } from "./path-gate.ts";
 
 /** the Live Host's default document cap (LIVE_MAX_DOC_BYTES) */
 export const MAX_DOC_BYTES = 8_000_000;
@@ -254,7 +254,7 @@ export class FileContentStore implements ContentStore {
   async create(repo: ContentRepo, path: string, content: string, options: CreateOptions = {}): Promise<CreateOutcome> {
     const tooLarge = sizeRefusal(content, this.#maxBytes);
     if (tooLarge) return { ok: false, refused: tooLarge };
-    const file = gatePath(repo, path, { intent: "create" });
+    const file = gatePath(repo, path, { intent: "create", platform: this.#platform });
     // stems are unique per notation: a second file with this one would shadow a model or be shadowed itself
     const other = await this.#sameName(repo, path);
     if (other !== undefined) {
@@ -271,7 +271,7 @@ export class FileContentStore implements ContentStore {
       const { findings, ...refused } = gate;
       return { ok: false, refused, ...(findings ? { findings } : {}) };
     }
-    this.#createFile(file, gate.canonical, path);
+    this.#createFile(repo, file, gate.canonical, path);
     return {
       ok: true,
       file: { path, content: gate.canonical, baseVersion: baseVersionOf(gate.canonical) },
@@ -295,8 +295,8 @@ export class FileContentStore implements ContentStore {
   async createTests(repo: ContentRepo, path: string, text: string): Promise<StoredText> {
     const tooLarge = sizeRefusal(text, this.#maxBytes);
     if (tooLarge) throw new Refusal(tooLarge.code, `${path}: ${tooLarge.message}`);
-    const file = gatePath(repo, path, { intent: "create", kind: "tests" });
-    this.#createFile(file, text, path);
+    const file = gatePath(repo, path, { intent: "create", kind: "tests", platform: this.#platform });
+    this.#createFile(repo, file, text, path);
     return { path, content: text, baseVersion: baseVersionOf(text) };
   }
 
@@ -437,11 +437,20 @@ export class FileContentStore implements ContentStore {
     return [...listing.models, ...listing.duplicates].find((m) => m.notation === notation && m.id === id)?.path;
   }
 
-  /** a new file: its folders, then the file itself, whole or not at all and never over an existing one */
-  #createFile(file: GatedFile, text: string, path: string): void {
-    mkdirSync(dirname(file.abs), { recursive: true });
-    if (!createExclusive(file.abs, text, 0o644, { platform: this.#platform })) {
-      throw new Refusal("path/exists", `Refused: ${path} exists already; it is never replaced by a create.`);
+  /**
+   * a new file: its folders, then the file itself, whole or not at all and never over an existing one; a folder
+   * the system keeps this user out of (EACCES, EPERM: on Windows its ACL, which the gate cannot look at) is
+   * refused by its repo path, as the gate refuses one
+   */
+  #createFile(repo: ContentRepo, file: GatedFile, text: string, path: string): void {
+    let created: boolean;
+    try {
+      mkdirSync(dirname(file.abs), { recursive: true });
+      created = createExclusive(file.abs, text, 0o644, { platform: this.#platform });
+    } catch (e) {
+      throw createRefusal(repo, file.abs, path, e, this.#platform) ?? e;
     }
+    if (!created)
+      throw new Refusal("path/exists", `Refused: ${path} exists already; it is never replaced by a create.`);
   }
 }

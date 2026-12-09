@@ -189,6 +189,15 @@ function inFormWords(e: unknown, path: string): unknown {
       e.facts,
     );
   }
+  // a folder on the way that the system keeps designIQ out of (the gate's noAccess names it)
+  if (e.code === "path/no-access" && typeof e.facts?.folder === "string") {
+    return new Refusal(
+      e.code,
+      e.message,
+      `${e.facts.folder} on the way to ${path} is a folder designIQ may not write to. Choose another folder.`,
+      e.facts,
+    );
+  }
   return e;
 }
 

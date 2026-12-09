@@ -45,6 +45,38 @@ function isLink(code: string): boolean {
   return !COORDS.test(core) && (/->/.test(core) || /\+('[^']*')?(<>|>|<)/.test(core));
 }
 
+/** the statements the parser reads as such though they hold an arrow (`evolve Tea->Leaf Tea 0.7` renames) */
+const LINK_LIKE_STATEMENTS = new Set([
+  "title",
+  "style",
+  "size",
+  "evolution",
+  "y-axis",
+  "annotations",
+  "annotation",
+  "evolve",
+  "line",
+]);
+
+/**
+ * A link line as the parser reads it: one that begins with a statement keyword
+ * is a link only when the names on both sides of its `->` are declared
+ * (`evolve Tea -> Leaf Tea 0.7` evolves Tea, unless "evolve Tea" and
+ * "Leaf Tea 0.7" are both elements)
+ */
+function readsAsLink(code: string, keyword: string, names: ReadonlySet<string>): boolean {
+  if (!isLink(code)) return false;
+  if (!LINK_LIKE_STATEMENTS.has(keyword)) return true;
+  const semi = code.indexOf(";");
+  const core = semi >= 0 ? code.slice(0, semi) : code;
+  const arrow = /->/.exec(core) ?? /\+('[^']*')?(<>|>|<)/.exec(core);
+  return (
+    arrow !== null &&
+    names.has(core.slice(0, arrow.index).trim()) &&
+    names.has(core.slice(arrow.index + arrow[0].length).trim())
+  );
+}
+
 /** the name a declaration line gives: the text after the keyword up to the coordinates (or a block's brace) */
 function declaredName(code: string, keyword: string): string {
   const rest = code.slice(keyword.length);
@@ -73,7 +105,7 @@ interface Annotation {
 interface Reading {
   readonly annotations: Annotation[];
   readonly notes: Array<{ text: string; line: number }>;
-  /** source name → evolve target and new name */
+  /** source name → evolve target and new name, the last evolve of that name (the parser keeps it) */
   readonly evolve: Map<string, { target: number; to?: string }>;
   /** source name → decorators the lines give it */
   readonly decorators: Map<string, Set<string>>;
@@ -85,7 +117,7 @@ interface Reading {
   drawings: number;
 }
 
-function read(lines: readonly SourceLine[]): Reading {
+function read(lines: readonly SourceLine[], names: ReadonlySet<string>): Reading {
   const reading: Reading = {
     annotations: [],
     notes: [],
@@ -126,7 +158,7 @@ function read(lines: readonly SourceLine[]): Reading {
     }
     lastPipeline = undefined;
     if (closes) block = undefined;
-    if (isLink(code)) continue;
+    if (readsAsLink(code, keyword, names)) continue;
     if (keyword === "annotation") {
       const number = /^(\d+)/.exec(rest);
       const after = rest.replace(/^\d+\s*/, "");
@@ -146,8 +178,9 @@ function read(lines: readonly SourceLine[]): Reading {
       const at = COORDS.exec(rest);
       if (at) reading.notes.push({ text: readBreaks(rest.slice(0, at.index).trim()), line });
     } else if (keyword === "evolve") {
+      // a repeated evolve replaces the one before, as the parser reads it ("Repeated evolve for ...")
       const evolve = evolveOf(rest);
-      if (evolve && !reading.evolve.has(evolve.from)) {
+      if (evolve) {
         reading.evolve.set(evolve.from, { target: evolve.target, ...(evolve.to ? { to: readBreaks(evolve.to) } : {}) });
       }
     } else if (COMPONENT_KEYWORDS.includes(keyword)) {
@@ -199,7 +232,8 @@ export interface WardleyOutline {
 
 export function wardleyModel(graph: ModelGraph, text: string): WardleyOutline {
   const lines = wardleyLines(text);
-  const reading = read(lines);
+  const names: ReadonlySet<string> = new Set(graph.nodes.map((n) => written(n.name ?? "")));
+  const reading = read(lines, names);
   const pipelineIds = new Map(
     graph.nodes.filter((n) => n.type === "pipeline").map((n) => [written(n.name ?? ""), n.id] as const),
   );
@@ -236,7 +270,7 @@ export function wardleyModel(graph: ModelGraph, text: string): WardleyOutline {
       detail: facts.join(" · "),
       ...(container ? { in: container } : {}),
     });
-    lineOfItem.set(node.id, () => declarationLines(lines, node.type, name));
+    lineOfItem.set(node.id, () => declarationLines(lines, node.type, name, names));
   }
 
   const alloc = allocator();
@@ -321,7 +355,12 @@ const ownLines = (lines: readonly SourceLine[], numbers: readonly number[]): Dsl
  * An element's own lines: its declaration (a duplicate the DSL renamed "X 2"
  * is the second "X"), and for a component its evolve and method lines.
  */
-function declarationLines(lines: readonly SourceLine[], type: string, label: string): DslLine[] {
+function declarationLines(
+  lines: readonly SourceLine[],
+  type: string,
+  label: string,
+  names: ReadonlySet<string>,
+): DslLine[] {
   const family = FAMILY[type] ?? [type];
   const name = written(label);
   const declaring = (wanted: string): SourceLine[] =>
@@ -346,7 +385,8 @@ function declarationLines(lines: readonly SourceLine[], type: string, label: str
       const keyword = keywordOf(source.code);
       const rest = source.code.slice(keyword.length).trim();
       // the name the line evolves, read as read() reads it: "evolve Tea Cup 0.8" is no line of Tea's
-      if (keyword === "evolve" && evolveOf(rest)?.from === name) own.push(source);
+      if (keyword === "evolve" && evolveOf(rest)?.from === name && !readsAsLink(source.code, keyword, names))
+        own.push(source);
       else if (METHODS.has(keyword) && !source.code.includes("[") && rest === name) own.push(source);
     }
   }

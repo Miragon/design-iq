@@ -25,7 +25,7 @@ import { replaceTempName } from "@designiq/content-core/replace";
 
 import { openContentRepo } from "../src/adapters/fs/content-repo.ts";
 import { lockPathFor } from "../src/adapters/fs/lock.ts";
-import { type GateIntent, gatePath } from "../src/adapters/fs/path-gate.ts";
+import { createRefusal, type GateIntent, gatePath } from "../src/adapters/fs/path-gate.ts";
 import { fsRepoInit } from "../src/adapters/fs/repo-init.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
@@ -369,6 +369,99 @@ test(
     }
   },
 );
+
+/**
+ * the refusal of a create in `folder` on the way to `path`, an ordinary folder this user may not open or write
+ * to; a decision's test file has its path from the .dmn, so it offers no other path
+ */
+const noAccess = (folder: string, path: string): string =>
+  `Refused: ${folder} on the way to ${path} is a folder designIQ may not open or write to; nothing is created ` +
+  (path.endsWith(".tests.yaml")
+    ? "in it. A decision's test file lies beside its .dmn: change the folder's permissions."
+    : "in it. Pass another path, or change the folder's permissions.");
+
+test(
+  "POSIX: a create in an ordinary folder this user may not open or write to is refused as path/no-access, by its repo path",
+  {
+    skip:
+      process.platform === "win32" || process.getuid?.() === 0
+        ? "file modes do not keep this user out (Windows, root)"
+        : false,
+  },
+  (t) => {
+    // a folder this user may not search, one it may list but not search, one it may search but not write to
+    const root = makeRepo();
+    for (const [folder, mode] of [
+      ["processes/shut", 0o000],
+      ["processes/dark", 0o644],
+      ["processes/fixed", 0o555],
+    ] as const) {
+      mkdirSync(join(root, folder));
+      chmodSync(join(root, folder), mode);
+      t.after(() => chmodSync(join(root, folder), 0o755));
+    }
+    const cases: Array<[string, string]> = [
+      ["processes/shut/new.bpmn", "processes/shut"],
+      ["processes/shut/x/new.bpmn", "processes/shut"],
+      ["processes/dark/new.bpmn", "processes/dark"],
+      ["processes/fixed/new.bpmn", "processes/fixed"],
+      ["processes/fixed/x/new.bpmn", "processes/fixed"],
+    ];
+    const absolute = [root, realpathSync.native(root)];
+    for (const [model, folder] of cases) {
+      for (const kind of ["model", "tests"] as const) {
+        const path = kind === "model" ? model : model.replace(/\.bpmn$/, ".tests.yaml");
+        const refused = refusalOf(root, path, "create", kind);
+        assert.equal(refused.code, "path/no-access", `create ${kind} ${path}: code`);
+        assert.deepEqual(refused.facts, { path, folder }, `create ${kind} ${path}: facts`);
+        assert.equal(refused.message, noAccess(folder, path), `create ${kind} ${path}: message`);
+        assert.deepEqual(unsafeIn(refused, absolute), [], `create ${kind} ${path}: no absolute path, no errno`);
+      }
+    }
+    // a folder it may write to beside them creates as before
+    assert.equal(gate(root, "processes/open/new.bpmn", "create"), "ok");
+  },
+);
+
+test("a create the system refuses after the gate (Windows checks a folder's ACL only then) is refused by its repo path too", () => {
+  const root = makeRepo();
+  mkdirSync(join(root, "processes/acl"));
+  const repo = openContentRepo(root);
+  // the store creates at the gate's path, which lies under the repository's real root (macOS: /private/var for
+  // /var, Windows: a long name for RUNNER~1), so the refusal is looked at there
+  const at = (path: string): string => join(repo.root, path);
+  const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: ${root}`), { code });
+  for (const code of ["EACCES", "EPERM"]) {
+    for (const [path, folder] of [
+      ["processes/acl/new.bpmn", "processes/acl"],
+      ["processes/acl/a/b/new.bpmn", "processes/acl"],
+      ["processes/acl/new.tests.yaml", "processes/acl"],
+    ] as const) {
+      // the POSIX words on every system: Windows has its own, below
+      const refused = createRefusal(repo, at(path), path, errno(code), "linux");
+      assert.equal(refused?.code, "path/no-access", `${code} ${path}: code`);
+      assert.deepEqual(refused?.facts, { path, folder }, `${code} ${path}: facts`);
+      assert.equal(refused?.message, noAccess(folder, path), `${code} ${path}: message`);
+    }
+  }
+  // any other error stays the error it is
+  assert.equal(createRefusal(repo, at("processes/acl/new.bpmn"), "processes/acl/new.bpmn", errno("ENOSPC")), undefined);
+  // on Windows Controlled folder access refuses a new file with the same errnos (lock.ts lockedOut): named too
+  const windows = (path: string): string | undefined =>
+    createRefusal(repo, at(path), path, errno("EPERM"), "win32")?.message;
+  assert.equal(
+    windows("processes/acl/new.bpmn"),
+    "Refused: processes/acl on the way to processes/acl/new.bpmn is a folder designIQ may not open or write to; " +
+      "nothing is created in it. Controlled folder access (Windows Security) or the folder's permissions can do " +
+      "that; allow the app there or pass another path.",
+  );
+  assert.equal(
+    windows("processes/acl/new.tests.yaml"),
+    "Refused: processes/acl on the way to processes/acl/new.tests.yaml is a folder designIQ may not open or write " +
+      "to; nothing is created in it. Controlled folder access (Windows Security) or the folder's permissions can " +
+      "do that; allow the app there (a decision's test file lies beside its .dmn).",
+  );
+});
 
 test("a link to a file on the way and a link that leads nowhere at the name keep their refusals; a read finds nothing", (t) => {
   const away = tempDir("designiq-gone-");

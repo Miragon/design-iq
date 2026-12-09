@@ -25,10 +25,11 @@ import { cutLongNames, cutLongProps } from "../domain/bpmn-names.ts";
 import { type EngineSeen, withoutVendorValues } from "../domain/bpmn-vendor.ts";
 import { engineOutlineLines } from "../domain/engine-words.ts";
 import {
+  BPMN_CUT_NOTE,
   cut,
-  CUT_NOTE,
   ELEMENT_TEXT_CAP,
   fitBudget,
+  NO_MORE_CUT_NOTE,
   outline,
   OUTLINE_BUDGET,
   type OutlineView,
@@ -183,16 +184,18 @@ async function bpmnOutline(
   const label = byId("bpmn")?.label ?? "BPMN";
   const header = `${cut(wire.path, 300)} · ${label} · ${countsLine(counts)}`;
   // a vendor attribute's or an extension element's name longer than ITEM_TEXT_CAP is cut in every view, a name
-  // and a property's value (a job type, a script) in every view but element, which shows them whole
+  // and a property's value (a job type, a script) in every view but element, which shows them on lines of up
+  // to ELEMENT_TEXT_CAP characters: the cut note sends to view element only from another view, and a line view
+  // element cuts at that cap is shown by no view
   const vendor = withoutVendorValues(wire.outline, seen);
   const named = cutLongNames(vendor.text, seen);
   const props = cutLongProps(named.text, seen);
-  const lines = [
-    versionLine(wire.baseVersion),
-    gateLine,
-    ...engineOutlineLines(props.text, known).map((l) => capLine(l, ELEMENT_TEXT_CAP)),
-    ...(vendor.cut || named.cut || props.cut ? [CUT_NOTE] : []),
-  ];
+  const engineLines = engineOutlineLines(props.text, known);
+  const capped = engineLines.map((l) => capLine(l, ELEMENT_TEXT_CAP));
+  const lineCut = capped.some((l, i) => l !== engineLines[i]);
+  const further = named.cut || props.cut || (lineCut && view.kind !== "element");
+  const note = further ? BPMN_CUT_NOTE : vendor.cut || lineCut ? NO_MORE_CUT_NOTE : undefined;
+  const lines = [versionLine(wire.baseVersion), gateLine, ...capped, ...(note !== undefined ? [note] : [])];
   const fitted = fitBudget(header, lines, OUTLINE_BUDGET - reserved);
   return {
     path: wire.path,

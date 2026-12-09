@@ -16,7 +16,8 @@
  * A name is a file's text too: a vendor attribute's qualified name, an
  * extension element's type and the names of its attributes and children are
  * cut at ITEM_TEXT_CAP characters in every view (`vendorName`), and the result
- * says when it cut one, so the outline ends in CUT_NOTE.
+ * says when it cut one, so the outline ends in a cut note that sends to no view
+ * (NO_MORE_CUT_NOTE).
  *
  * The engine's own properties of an element (the lane, its trigger, Camunda's
  * job type, called element or form: `props`; BPMN's own attributes in the

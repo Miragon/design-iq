@@ -193,6 +193,46 @@ test("a new input column reports the variable no stored case gives", async () =>
   );
 });
 
+test("an input data no requirement connects to a decision is read by none: no line says the decision reads it, until it is connected", async () => {
+  const { ctx } = repo();
+  const added = { op: "add", kind: "inputData", name: "Region", variable: "region", as: "$region" };
+  const reads = "no stored case gives region, which the decision reads after the change";
+  for (const dryRun of [true, false]) {
+    const { ctx: fresh } = repo();
+    const out = await edit(fresh, [added], { dryRun });
+    assert.ok(out.ok, `added, dry run ${dryRun}`);
+    assert.ok(!out.tests?.some((l) => l.includes("region")), `dry run ${dryRun}: no line names region`);
+    assert.ok(out.tests?.[0]?.endsWith("every verdict stays"), `dry run ${dryRun}: the summary`);
+  }
+  // connected to the decision in the same call: it reads it now
+  const both = await edit(ctx, [added, { op: "connect", source: "$region", target: "credit-limit-check" }]);
+  assert.ok(both.ok && both.tests?.includes(reads), "connected in the same call: the line");
+  // added first, connected in a later call: the decision reads it from that call on
+  const { ctx: later } = repo();
+  assert.ok((await edit(later, [added])).ok, "added alone");
+  const connected = await edit(later, [{ op: "connect", source: "InputData_region", target: "credit-limit-check" }]);
+  assert.ok(connected.ok && connected.tests?.includes(reads), "connected later: the line");
+});
+
+test("after an add-only dry run, an op that names the id it answered is refused saying a dry run saved none", async () => {
+  const { ctx, disk } = repo();
+  const before = disk();
+  const dry = await edit(ctx, [{ op: "add", kind: "inputData", name: "Region", variable: "region" }], { dryRun: true });
+  assert.ok(dry.ok && dry.created.some((l) => l.includes("InputData_region")), "the dry run answers the id");
+  const e = await refused(edit(ctx, [{ op: "connect", source: "InputData_region", target: "credit-limit-check" }]));
+  assert.equal(e.code, "dmn-edit/not-found");
+  assert.match(
+    e.message,
+    /^op 0 \(connect\): no decision, input data, knowledge source, column or rule InputData_region; ids a dry run answered were never saved; candidates: /,
+  );
+  // a typo of an id the file has: its candidates, no word of a dry run
+  const typo = await refused(
+    edit(ctx, [{ op: "connect", source: "InputData_order_valu", target: "credit-limit-check" }]),
+  );
+  assert.ok(!typo.message.includes("dry run"), "a typo");
+  assert.equal(disk(), before, "nothing written");
+});
+
 test("going from one output to two reports the changed result shape, and turns every case with an expected value red", async () => {
   const { ctx } = repo();
   const ops = [
@@ -296,7 +336,14 @@ test("the host's lines for many cases: what does not fit is counted, without poi
   const before = [...Array<CaseRun>(25).fill(pass), ...Array<CaseRun>(25).fill(fail), pending("a"), pending("a")];
   const after = [...Array<CaseRun>(25).fill(fail), ...Array<CaseRun>(25).fill(pass), pending("b"), pending("b")];
   const shapes = new Map([["d", "one value"]]);
-  const { lines, newlyFailing } = behaviourLines({ cases, before, after, shapes: { before: shapes, after: shapes } });
+  const reads = new Set<string>();
+  const { lines, newlyFailing } = behaviourLines({
+    cases,
+    before,
+    after,
+    shapes: { before: shapes, after: shapes },
+    reads: { before: reads, after: reads },
+  });
   assert.deepEqual(
     newlyFailing,
     Array.from({ length: 25 }, (_, i) => i + 1),

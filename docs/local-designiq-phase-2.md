@@ -410,7 +410,13 @@ Notation verbs: Context Map `reverse`; Board `group`, `ungroup`; DMN `accept`.
 - **References:** an id, a `$alias` from an earlier `as`, or an exact unique name (a board model
   node also by its repo-relative `file`). A name resolves with a note (`"Payments" resolved to
 ctx_payments`); more than one match is `ambiguous` with the ids; none is `not-found` with up to
-  5 closest ids.
+  5 closest ids. A reference of the shape of a new id (the catalog's id patterns; BPMN: bpmn-cli's
+  default `userTask_checkInvoice`) that no candidate is one character off (but its numbered
+  sibling: `Rule_x_1` for `Rule_x_2`) and that names nothing the file holds as another kind or an
+  earlier op of the batch removed adds that ids a dry run answered were never saved: a dry run
+  saves nothing, so an id it answered names nothing. BPMN adds it only to its plain "No element
+  with id", not where bpmn-cli says why the id is gone (an op before this one removed or renamed
+  it) or that it names vendor data.
 - **Ids:** the notation's house prefix plus a slug from `processIdFromName`
   (`packages/notations/index.ts:251-259`) with `-` swapped for the notation's separator; a
   collision gets `_2`, `_3`; checked against the schema model's own id rules
@@ -877,8 +883,9 @@ accept   failing*[case names]
   now gives a variable the decision no longer reads counts too, as the decisions gate would fail
   it. designIQ local's lines
   (`apps/local/src/domain/decision-behaviour.ts`): a summary; what moves the cases (the variables no
-  stored case gives or the decision no longer reads, a result shape that moves under a stored
-  expected value); a line per case that turns red (its first two failures, cut at 120) or green, 20
+  stored case gives that a decision reads after the change, through a requirement or a cell no
+  input data binds, so an input data nothing connects yet is no such line; the variables the
+  decision no longer reads; a result shape that moves under a stored expected value); a line per case that turns red (its first two failures, cut at 120) or green, 20
   of each, then a count; and a count of the cases without an expected value whose result moves. A
   test file that does not read is one fixed line. A refusal's message stays within 3,200 bytes
   (`REFUSAL_BYTES`, so its answer fits local's 4,096): the host's lines, each cut at 400

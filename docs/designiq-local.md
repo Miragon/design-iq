@@ -406,6 +406,7 @@ recent folders.
 | A save says the file is open elsewhere                     | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                                       |
 | A save says Windows refused to create a file in its folder | Windows: Controlled folder access or the folder's permissions block new files there; move the models or allow Claude ([Windows](#microsoft-defender-and-controlled-folder-access)). |
 | A new model is refused for a link that leads nowhere       | A folder link on the way (a symbolic link, or a junction on Windows) leads to a folder that is gone or closed to you: point it at a folder, remove it, or use another folder.       |
+| A new model is refused for a folder closed to designIQ     | The folder's permissions (mode or owner; on Windows also Controlled folder access) keep designIQ from opening or writing to it: change them or allow Claude, or use another folder. |
 
 To report a problem, open an issue at
 [github.com/Miragon/design-iq/issues](https://github.com/Miragon/design-iq/issues) with the

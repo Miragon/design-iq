@@ -728,11 +728,17 @@ the create is refused as `path/symlink`, naming the link by its repo-relative pa
 (facts `path` and `link`), never with the system's error, which would carry an absolute path and
 an errno; a link to a file there is `path/not-a-folder`, as a file is, and a link that leads
 nowhere at the name itself is `path/exists`. A read or a write through such a link finds no file
-(`path/not-found`). A create also refuses a path with the
-notation and the file stem of another model file anywhere in the models folder
+(`path/not-found`). When that entry is an ordinary folder this user may not search or write to
+(its mode or owner: `EACCES` or `EPERM`), the create is refused as `path/no-access`, naming the
+folder by its repo-relative path (facts `path` and `folder`), with another path or the folder's
+permissions as the way on (a decision's test file, whose path its `.dmn` gives, offers only the
+permissions); Windows checks a folder's ACL only on the write itself, so a write it refuses that
+way gets the same refusal, which there names Controlled folder access (Windows Security) beside
+the permissions, as a lock's `content/locked-out` does. A create also refuses
+a path with the notation and the file stem of another model file anywhere in the models folder
 (`path/same-name`, its facts the `path` and the `other`): stems are unique per notation, and
 the second file would either drop the model the user has out of every listing or never show in
-one itself. Messages echo only the caller's path, and the other model's or the link's, both repo-relative. The models folder must stay inside the repository
+one itself. Messages echo only the caller's path, and the other model's, the link's or the folder's, all repo-relative. The models folder must stay inside the repository
 (`modelsFolderRefusal`). A `designiq.yml` with a UTF-8 or UTF-16LE byte order mark (as Windows
 tools write it) is read.
 
@@ -745,7 +751,8 @@ in spike 3 but not tested; case, normalization and hard links are new. A link th
 on a create's way is tested through the gate and through `create_model` and `import_model` on the
 stdio server, with junctions for the folder links so the cases run on Windows too
 (`apps/local/test/path-gate.test.ts`, `apps/local/test/server.test.ts`); a link whose target this
-user may not search (`EACCES`), on POSIX only, where file modes keep a user out.
+user may not search (`EACCES`) and an ordinary folder it may not search or write to, on POSIX
+only, where file modes keep a user out (not root).
 
 ### Bytes are kept
 
@@ -953,20 +960,30 @@ model lies in lists none.
 A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test), its version
 line and the line naming its folder included: a summary first, then "+N more" with the view that
 shows the rest (`element`, `find`, `rules` with a
-range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
-notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
-but `element`; a BPMN `find` hit included, whose label the engine prints whole, and a property
-the BPMN engine shows on a node's line (a Zeebe job type, a script, a form, an assignee). A DMN rule's FEEL
-cells are such text: its row cuts each at 120 characters, and `view: "element"` on the rule shows
-each up to 1000, its cut note naming that bound and no other view (phase 2: an editing engine
-rewrites a cell whole, so Claude sees it whole first). Every other part of a graph outline's line
-(Wardley, Team Topology, Event Storming, Context Map, Value Chain, board) that a file writes is
-cut at 120 characters in every view, `element` included: the id, what an element sits on or in,
-a link's ends, the type and each free-text part of a detail, because a file the schema model
-refuses can write any text where a kind word belongs (a Team Topology team's type, a Value Chain
-element's or connection's type, a Context Map relationship's pattern, each of its roles at 20
-characters and its list of roles after eight, a board node's type). A detail built from such
-parts is shown whole, so a long one of short parts keeps its last facts.
+range). Free text (BPMN names, BPMN documentation and text annotations, notes, rule annotations,
+board notes, the label of a link with an id) is cut per item to about 120 characters, with a
+pointer to `view: "element"`, in every view but `element`; a BPMN `find` hit included, whose label
+the engine prints whole, and a property the BPMN engine shows on a node's line (a Zeebe job type,
+a script, a form, an assignee). A Wardley or Event Storming link has no id, so no view opens it:
+its label is cut at 120 characters in every view, an element's `view: "element"` included. A DMN
+rule's FEEL cells are such text: its row cuts each at 120 characters, and `view: "element"` on the
+rule shows each up to 1000, its cut note naming that bound and no other view (phase 2: an editing
+engine rewrites a cell whole, so Claude sees it whole first). Every other part of a graph
+outline's line (Wardley, Team Topology, Event Storming, Context Map, Value Chain, board) that a
+file writes is cut at 120 characters in every view, `element` included: the id, the name (a
+Wardley or Event Storming element's own DSL line in `view: "element"` shows it), what an element
+sits on or in, a link's ends, the type and each free-text part of a detail, because a file the
+schema model refuses can write any text where a kind word belongs (a Team Topology team's type, a
+Value Chain element's or connection's type, a Context Map relationship's pattern, each of its
+roles at 20 characters and its list of roles after eight, a board node's type). A detail built
+from such parts is shown whole, so a long one of short parts keeps its last facts. An outline that
+cut a text ends in a cut note that names what `view: "element"` shows further, never "more" of
+every part, so it holds whichever part was cut: a graph outline's free text and a link's label up
+to 1000 characters (a Wardley Map's or Event Storming board's note promises free text only and
+says that no view shows more of a link's label), a DMN rule's cells and text, a BPMN element's
+name, text or property on lines up to 1000 characters. A BPMN outline that cut only a vendor
+attribute's name, which every view cuts, and a BPMN `view: "element"` that cut a line at 1000
+characters say that no view shows more.
 A DMN outline also reads the knowledge sources and business knowledge models with their knowledge
 and authority requirements, names a requirement by its ends only, flags what the diagram does not
 draw ("not drawn") and says once when a file has no diagram at all.
@@ -1494,7 +1511,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    first, or another model of the notation has the stem) is refused in the form's own words,
    such as "`<path>` exists already. Choose another name.", and so is a folder link on the way
    that leads nowhere ("`<link>` on the way to `<path>` is a link that leads to no folder. Choose
-   another folder or name."): they name no tool, since the user sees none. A switch or a create first runs `flushNow`: when the canvas does not end
+   another folder or name.") and a folder on the way designIQ may not open or write to
+   ("`<folder>` on the way to `<path>` is a folder designIQ may not write to. Choose another
+   folder."): they name no tool, since the user sees none. A switch or a create first runs `flushNow`: when the canvas does not end
    saved (a conflict, no connection, a refused save) the model stays open with the reason, so no
    unsaved work is dropped. A test case the DMN Checks card holds unsaved (its name field open,
    or its save out) keeps the decision open too, before any flush, which could not save it
