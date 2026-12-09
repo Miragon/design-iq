@@ -25,6 +25,7 @@ import {
   ruleLine,
   type WorkspaceFacts,
 } from "../domain/folder.ts";
+import { SERVER_NAME, SERVER_TITLE } from "../domain/names.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { refusalFacts, type ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -320,7 +321,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
         `widget key ${widgets?.keyKept ? `kept in a file next to the server${widgets.keyGuard ? `; ${widgets.keyGuard}` : ""}` : "for this process only"}`
       : "none in the plugin kind; the designIQ local desktop extension has them";
   const lines: string[] = [
-    `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
+    `${SERVER_TITLE} ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
     // test builds of one version differ only in their commit
     `build: ${buildWords(r.build)}`,
     `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${protocol ?? "unknown"}`,
@@ -357,7 +358,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
   const text = lines.join("\n");
   return modelResult(text, {
     server: {
-      name: "designiq-local",
+      name: SERVER_NAME,
       version: deps.version,
       kind: deps.kind,
       kindSource: r.kindSource,

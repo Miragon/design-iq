@@ -63,6 +63,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { build } from "esbuild";
 
 import { NO_COMMIT_WHY } from "../src/domain/build.ts";
+import { SERVER_TITLE } from "../src/domain/names.ts";
 import {
   APP,
   buildStamp,
@@ -255,7 +256,8 @@ const manifest = {
   manifest_version: "0.3",
   // the id a reinstall replaces by: never changes
   name: "design-iq-local",
-  display_name: "designIQ local",
+  // the one name the user sees: serverInfo.title, in both kinds
+  display_name: SERVER_TITLE,
   version: pkg.version,
   description:
     "designIQ on a content repository on your computer: the modelers for BPMN, DMN, Wardley Maps, Team " +
