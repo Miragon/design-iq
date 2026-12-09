@@ -2,7 +2,8 @@
  * The one name the user sees (src/domain/names.ts): Miragon Design, in both kinds,
  * wherever a text names the server or the desktop extension to the user or to Claude:
  * the .mcpb manifest's text, the server instructions, the refusals that name the
- * server, the Claude Code plugin's manifest, hook and skill. The ids stay as they were,
+ * server, the Claude Code plugin's manifest, hook and skill, and the users' page where
+ * it tells them what to look for (docs/designiq-local.md). The ids stay as they were,
  * so a reinstall replaces the extension and the tools keep their names. The texts the
  * running server answers (serverInfo.title, whereami, the open hint) are pinned in
  * test/server.test.ts, the guard's reasons in test/guard.test.ts, the built manifest in
@@ -22,6 +23,8 @@ import { INSTRUCTIONS } from "../src/mcp/instructions.ts";
 const NAME = "Miragon Design";
 const OLD = /designIQ local/;
 const plugin = (path: string): string => readFileSync(new URL(`../plugin/${path}`, import.meta.url), "utf8");
+/** the users' page, its whitespace collapsed, so a sentence is found across its line breaks */
+const PAGE = readFileSync(new URL("../../../docs/designiq-local.md", import.meta.url), "utf8").replace(/\s+/g, " ");
 
 test("the name the user sees is Miragon Design; the server's id stays designiq-local", () => {
   assert.equal(SERVER_TITLE, NAME);
@@ -76,4 +79,17 @@ test("the Claude Code plugin shows Miragon Design: its displayName, its hook's d
   assert.ok(skill.includes(`This plugin starts ${NAME}, an MCP server (\`designiq-local\`)`), "its first line");
   assert.ok(skill.includes(`Claude Desktop with the ${NAME} desktop\nextension`), "where the modelers show");
   assert.doesNotMatch(skill, OLD, "no other name for the server");
+});
+
+test("the users' page names the extension as Claude Desktop shows it, where a user looks for it", () => {
+  for (const sentence of [
+    `In Claude Desktop the extension is called **${NAME}**`,
+    `The extension shows up as **${NAME}** in Settings > Extensions.`,
+    `In **Settings > Extensions**, open ${NAME} and uninstall it.`,
+    `Ask Claude: "Call whereami of ${NAME}."`,
+    `Check that ${NAME} is on in Settings > Extensions.`,
+    `its first line starts with \`${NAME}\` and the version`,
+  ]) {
+    assert.ok(PAGE.includes(sentence), `docs/designiq-local.md says: ${sentence}`);
+  }
 });

@@ -7,6 +7,11 @@ login, git or live sync. The model files never reach the model whole. The decisi
 [ADR 0010](../../docs/adr/0010-local-designiq.md); the details (tools, write path, widget key,
 guard hook, folder detection, CI tests) are [the design notes](../../docs/local-designiq-design.md).
 
+The name its users see is **Miragon Design** (`SERVER_TITLE` in `src/domain/names.ts`): the
+server's `serverInfo.title` in both kinds, the `.mcpb` manifest's `display_name` in Claude Desktop
+and the plugin's `displayName`. The ids stay `designiq-local` (the server, so the tool names) and
+`design-iq-local` (the extension, the plugin and the package).
+
 ## Status
 
 Phases 1 and 2 are built: the server in both kinds (`--kind plugin` for Claude Code, `--kind mcpb`
@@ -155,13 +160,14 @@ icon. `pnpm --filter @miragon/design-iq-local build:icon` writes the PNGs anew, 
 
 To install it, double-click the `.mcpb` file, which opens Claude Desktop's install dialog, or open
 Settings > Extensions in Claude Desktop and install the file from there ([designIQ local in Claude
-Desktop](../../docs/designiq-local.md) is the page for its users). No folder is asked at install
-time: the server takes the folder of the session (MCP roots), or Claude asks you which folder to
-use: a recent designIQ folder, the designIQ workspace `~/designIQ` (created with `models: .` once
-you said yes), or another folder it passes with `use_folder`. When exactly one recent folder exists
-and the chat names none, it is used without asking; every result names the folder it acted on, and
-says when it is that one. The recent folders are kept as paths only, in a state file outside the
-repositories (`~/Library/Application Support/designIQ/state.json` on macOS,
+Desktop](../../docs/designiq-local.md) is the page for its users). Both show it as Miragon Design;
+its id `design-iq-local` stays, so a new version replaces the installed one. No folder is asked at
+install time: the server takes the folder of the session (MCP roots), or Claude asks you which
+folder to use: a recent designIQ folder, the designIQ workspace `~/designIQ` (created with
+`models: .` once you said yes), or another folder it passes with `use_folder`. When exactly one
+recent folder exists and the chat names none, it is used without asking; every result names the
+folder it acted on, and says when it is that one. The recent folders are kept as paths only, in a
+state file outside the repositories (`~/Library/Application Support/designIQ/state.json` on macOS,
 `%LOCALAPPDATA%\designIQ\state.json` on Windows). `whereami` shows what
 the server sees. The widget key file appears next to `server/index.js` in the installed extension on
 the first start; `node server/index.js rotate-key` there replaces it. The running extension refuses
@@ -228,12 +234,12 @@ those lines in its copies and stops when the source no longer holds one of them,
 missing, or when `apps/local/src` changed after it was built. The same sources give the same zip,
 byte for byte.
 
-To install it in Claude Desktop, open Customize > Plugins > Add > Upload plugin and choose the zip.
-For Claude Code, unpack it and start `claude --plugin-dir <unpacked>/design-iq-local`. Either way
-the server and the guard hook start with `node`, so Node 20 or later has to be on the `PATH`
-(`node --version` shows it); without it the server fails and the guard hook cannot run. It is a
-test build: the plugin reaches its users through npm and the Miragon/skills marketplace once the
-package is published.
+To install it in Claude Desktop, open Customize > Plugins > Add > Upload plugin and choose the zip;
+it shows up as Miragon Design. For Claude Code, unpack it and start
+`claude --plugin-dir <unpacked>/design-iq-local`. Either way the server and the guard hook start
+with `node`, so Node 20 or later has to be on the `PATH` (`node --version` shows it); without it
+the server fails and the guard hook cannot run. It is a test build: the plugin reaches its users
+through npm and the Miragon/skills marketplace once the package is published.
 
 `test/plugin-zip-smoke.test.ts` unpacks the zip, starts its server the way the zip's `.mcp.json`
 says on a copy of `process-documentation`, checks `tools/list`, `whereami` (the `.mcpb`'s commit,
