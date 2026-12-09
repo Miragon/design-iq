@@ -75,11 +75,17 @@ type Model = { path: string; notation: string; name: string | null };
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const byPath = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
+/** a folder widget_list_folder's gate refuses (listFolder): a control character or a backslash in it */
+// eslint-disable-next-line no-control-regex -- control characters are what the gate refuses
+const refusedFolder = (path: string): boolean => /[\u0000-\u001f\u007f\u2028\u2029\\]/.test(path);
+
 /** what widget_list_folder answers over `models` in the models folder `maps`: its direct folders with counts, then
- *  its direct models, at most `cap` rows, and how many of each it left out */
+ *  its direct models, at most `cap` rows, and how many of each it left out; a folder its gate refuses is no entry
+ *  and counts in moreFolders */
 function serverFolder(models: readonly Model[], cap: number, folder = "maps") {
   const inside = models.filter((m) => m.path.startsWith(`${folder}/`)).sort(byPath);
   const counts = new Map<string, number>();
+  const refused = new Set<string>();
   const direct: Model[] = [];
   for (const m of inside) {
     const rest = m.path.slice(folder.length + 1);
@@ -87,7 +93,8 @@ function serverFolder(models: readonly Model[], cap: number, folder = "maps") {
     if (cut < 0) direct.push(m);
     else {
       const sub = `${folder}/${rest.slice(0, cut)}`;
-      counts.set(sub, (counts.get(sub) ?? 0) + 1);
+      if (refusedFolder(sub)) refused.add(sub);
+      else counts.set(sub, (counts.get(sub) ?? 0) + 1);
     }
   }
   const all = [...counts].map(([path, n]) => ({ path, models: n })).sort(byPath);
@@ -99,7 +106,7 @@ function serverFolder(models: readonly Model[], cap: number, folder = "maps") {
     folder,
     folders,
     models: shown,
-    moreFolders: all.length - folders.length,
+    moreFolders: all.length - folders.length + refused.size,
     more: direct.length - shown.length,
   };
 }
@@ -489,6 +496,34 @@ test("the filter over a tree that is all at hand asks no server; a text typed wh
     "the first match is chosen, as when typed later",
   );
   q.close();
+});
+
+test("the filter asks the server for a model in a folder the tree cannot open: a tab or a backslash in its name", async () => {
+  const models: Model[] = [
+    ...MIXED,
+    // the model path gate takes a tab, so a switch to it works; the folder gate refuses both
+    { path: "maps/Q4\tdraft/pricing.owm", notation: "wardley", name: null },
+    { path: "maps/a\\b/hidden-x.owm", notation: "wardley", name: null },
+  ];
+  const p = await panelOf({ models, debounceMs: 10 });
+  p.panel.showOpen();
+  await tick();
+  // every folder the tree lists opened: what it holds is all in
+  for (const li of p.document.querySelectorAll<HTMLElement>('#models-tree [aria-expanded="false"]')) li.click();
+  await tick();
+  p.type(p.filter(), "pricing");
+  await tick(40);
+  assert.equal(p.$(".models-note")!.hidden, true, p.$(".models-note")!.textContent ?? "");
+  assert.deepEqual(p.calls, ["folder", "folder maps/flows", "folder maps/teams", "list pricing"]);
+  assert.deepEqual(p.labels(), ["Q4\tdraft", "pricing"]);
+  p.type(p.filter(), "hidden-x");
+  await tick(40);
+  assert.equal(p.calls.at(-1), "list hidden-x");
+  assert.deepEqual(p.labels(), ["a\\b", "hidden-x"]);
+  // the folders the tree cannot open are counted, so its note says how to reach their models
+  p.type(p.filter(), "");
+  assert.equal(p.items().at(-1)!.text, "Showing 4 of 6. Type to filter.");
+  p.close();
 });
 
 test("the filter: a query the server cannot answer says so and keeps the rows; it is asked again when typed again, never on its own", async () => {

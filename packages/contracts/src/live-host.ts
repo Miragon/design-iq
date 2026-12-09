@@ -1130,7 +1130,9 @@ export interface WidgetFolderWire {
   folder: string;
   folders: WidgetFolderEntryWire[];
   models: WidgetModelWire[];
-  /** the folders that are not in `folders`; 0 when it holds every one */
+  /** the folders that are not in `folders`: past the caps, or one the tree could not
+   *  open (the folder gate refuses its name: a backslash or a control character in it),
+   *  whose models only widget_list_models finds; 0 when it holds every one */
   moreFolders: number;
   /** the models directly in the folder that are not in `models`; 0 when it holds every one */
   more: number;

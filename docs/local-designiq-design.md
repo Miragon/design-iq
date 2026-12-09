@@ -1379,10 +1379,12 @@ implement them later.
   each with its name as above. A `folder` is gated as `list_models`' `folder` argument
   (`listFolder`: repo-relative, inside the models folder, no `..`, no hidden or `node_modules`
   segment, no backslash, no control character); one without models, or one that is gone, answers
-  empty. A folder that gate would refuse is no entry, and its models count in no folder, so the
-  counts are what the tree reaches (a backslash or a control character in a folder's name on a
-  POSIX disk, a name like `C:stuff` in a models folder `.`); the filter still finds such a
-  model. The caps are `widget_list_models`' (500 rows, folders and models together, the folders
+  empty. A folder that gate would refuse is no entry but counts in `moreFolders` of the folder
+  that holds it, once however many models lie in it (a backslash or a control character, a tab
+  too, in a folder's name on a POSIX disk, a name like `C:stuff` in a models folder `.`): the
+  tree then says "Type to filter", and the filter, which asks `widget_list_models` whenever an
+  answer left something out, finds its models. A folder entry counts every model below it, one
+  in such a folder too. The caps are `widget_list_models`' (500 rows, folders and models together, the folders
   first, and 100,000 bytes); `moreFolders` and `more` count what is left out, and a model past the
   row cap is counted unread. The widget asks it once per folder it opens, never for a folder no
   answer named.
@@ -1530,7 +1532,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    over them like any row, so none traps the focus. ↓/↑ in the filter field go into the tree; in it
    ↓/↑, → (open a folder, then its first row), ← (close it, else go to its folder), Home, End, Enter
    and Space (choose) and type-ahead work, and Escape closes the panel. A folder whose answer left
-   rows out (the server's 500) ends in "Showing `<shown>` of `<total>`. Type to filter." The filter
+   rows out (the server's 500, or a folder the tree cannot open, which `widget_list_folder` counts
+   in `moreFolders`) ends in "Showing `<shown>` of `<total>`. Type to filter." The filter
    narrows the rows at hand at once with the server's word rule (every word in the path or the name)
    and, once the typing pauses (250 ms), asks `widget_list_models` without a notation and with its
    text as the `query`: the matches show under their folders, every folder open, with "Showing …

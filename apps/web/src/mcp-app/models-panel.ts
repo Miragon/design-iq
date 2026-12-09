@@ -264,7 +264,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     return out;
   }
 
-  /** every folder below the models folder is in and none holds more than its answer: the filter needs no server */
+  /** every folder below the models folder is in and none holds more than its answer (a folder the tree cannot open
+   *  counts in its folder's moreFolders): the filter needs no server */
   function complete(): boolean {
     if (!root) return false;
     const todo = [root];

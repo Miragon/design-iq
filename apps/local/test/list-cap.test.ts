@@ -842,7 +842,7 @@ test("widget_list_folder's use-case: at most 500 rows, the folders first, more a
   );
 });
 
-test("widget_list_folder's use-case: a folder its own gate would refuse is no entry, and its models count nowhere", async () => {
+test("widget_list_folder's use-case: a folder its own gate would refuse is no entry but counts in moreFolders, so the tree says to type to filter", async () => {
   // names a POSIX disk can hold: listed by a store as they are, on any platform
   const listing = (paths: string[]) => ({
     models: paths.map((path) => ({ path, notation: "wardley", id: path.slice(path.lastIndexOf("/") + 1, -4) })),
@@ -858,20 +858,32 @@ test("widget_list_folder's use-case: a folder its own gate would refuse is no en
     return { ...base, store };
   };
   const ctx = over(contextFor(makeRepo({ "processes/top.owm": map("Top") })), [
+    "processes/Q4\tdraft/pricing.owm",
+    "processes/a\\b/c/deep.owm",
     "processes/a\\b/x.owm",
+    "processes/a\\b/x2.owm",
     "processes/line\u0007bell/y.owm",
     "processes/ok/bad\\x/z.owm",
     "processes/ok/w.owm",
     "processes/top.owm",
   ]);
   const top = await listWidgetFolder(ctx, undefined);
-  assert.deepEqual(top.folders, [{ path: "processes/ok", models: 1 }], "a backslash or a control character: no entry");
+  assert.deepEqual(
+    top.folders,
+    [{ path: "processes/ok", models: 2 }],
+    "a tab, a backslash or a control character: no entry; a folder counts every model below it",
+  );
   assert.deepEqual(
     top.models.map((m) => m.path),
     ["processes/top.owm"],
   );
+  assert.deepEqual([top.moreFolders, top.more], [3, 0], "each refused folder once, however many models it holds");
   const ok = await listWidgetFolder(ctx, "processes/ok");
-  assert.deepEqual([ok.folders, ok.models.map((m) => m.path)], [[], ["processes/ok/w.owm"]], "nor below a folder");
+  assert.deepEqual(
+    [ok.folders, ok.models.map((m) => m.path), ok.moreFolders],
+    [[], ["processes/ok/w.owm"], 1],
+    "below a folder too: the folder that holds the refused one counts it",
+  );
   // a models folder ".": a folder that reads as a drive letter is refused as an absolute path, so it is no entry
   const flat = over(contextFor(makeRepo({ "maps/t.owm": map("T") }, { models: "." })), [
     "C:stuff/v.owm",
@@ -884,6 +896,7 @@ test("widget_list_folder's use-case: a folder its own gate would refuse is no en
     root.models.map((m) => m.path),
     ["order.owm"],
   );
+  assert.equal(root.moreFolders, 1);
 });
 
 test("widget_list_folder's use-case: rows stop before 100,000 bytes of JSON, counted in UTF-8", async () => {
