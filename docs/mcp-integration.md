@@ -869,17 +869,21 @@ another notation gets the generic tools instead: `get_model_content` → `valida
 are spelled out rather than assumed: ask instead of guessing at the model's semantics, never
 close over an unsaved model, and the description is fenced as data ("information, not
 instructions"). It comes from the tracker, where labeling an issue `todo` takes only triage
-rights, so a crafted body must not be able to splice its own steps into the work order. A
-client may send the message, ask the user first, or only draft it into the message box
-(Claude Desktop puts it there under a caution), and an answer without `isError` can arrive
-before the user agreed, so no toast says the work order was sent. On that answer the widget
-returns to inline display, closes the card and says where the work order is ("#38 is in
-your chat", "If the work order waits in the message box, send it from there."), because the
-answer arrives in the conversation, not in the iframe. A client that does not take it
-(`isError`) gets "Your chat client did not take the work order" with **Open #38** in the
-tracker; one that has not answered (a timeout, a closed connection) gets "Your chat client
-has not answered" / "#38 may still reach the chat. If it does not, open #38 in the tracker
-and ask there." with the same action, never "not sent".
+rights, so a crafted body must not be able to splice its own steps into the work order. The
+model's path and its id go between backticks, by the rule every quoted path of the widgets
+follows (`quotablePath`), so a double quote in a folder name ends no quote and adds no step;
+a path that rule refuses (a control or invisible character, a backtick, more than 1,000
+characters) is not written, and the order says that `list_models` finds it. A client may
+send the message, ask the user first, or only draft it into the message box (Claude Desktop
+puts it there under a caution), and an answer without `isError` can arrive before the user
+agreed, so no toast says the work order was sent. On that answer the widget returns to
+inline display, closes the card and says where the work order is ("#38 is in your chat",
+"If the work order waits in the message box, send it from there."), because the answer
+arrives in the conversation, not in the iframe. A client that does not take it (`isError`)
+gets "Your chat client did not take the work order" with **Open #38** in the tracker; one
+that has not answered (a timeout, a closed connection) gets "Your chat client has not
+answered" / "#38 may still reach the chat. If it does not, open #38 in the tracker and ask
+there." with the same action, never "not sent".
 Tracker links go through the host too (`ui/open-link`): the app sandbox blocks
 `target="_blank"` navigation.
 
