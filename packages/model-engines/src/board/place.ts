@@ -93,9 +93,6 @@ export const outOfBounds = (at: At | undefined, what: string, id: string): Engin
     { ...(at?.op !== undefined ? { op: at.op } : {}), ids: [cut(id)] },
   );
 
-/** the order `near` tries the sides in */
-export const NEAR: readonly SideHint[] = ["rightOf", "below", "leftOf", "above"];
-
 /** a side in a report line */
 export const SIDE_WORDS: Readonly<Record<SideHint, string>> = {
   rightOf: "right of",

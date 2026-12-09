@@ -992,6 +992,48 @@ test("edit_model on a Team Topology: a move says only what it did (N4.3 after N4
   assert.equal(disk(path), saved, "no move wrote anything");
 });
 
+test("edit_model on a Team Topology: a move refused next to a neighbour offers the free side to send instead, which saves", async () => {
+  const path = "processes/sends.tt";
+  writeFileSync(join(content, path), fixture("packages/notations/test/fixtures/sample.tt"));
+  const n4 = await plugin.call("edit_model", {
+    path,
+    ops: [
+      { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+      { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+    ],
+  });
+  assert.equal(n4.structured?.written, true, "N4.1: saved");
+  const saved = disk(path);
+
+  // N4.1 put Payments right of Fraud Detection: Checkout cannot go there, left of Fraud Detection it can
+  const refused = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "move", ids: ["team_checkout"], rightOf: "team_fraud" }],
+  });
+  assert.equal(refused.isError, true, "refused");
+  assert.equal(refused.structured?.code, "team-topology-edit/no-room", "the code");
+  const send = { op: "move", ids: ["team_checkout"], leftOf: "team_fraud" };
+  assert.equal(
+    refused.text.split("\n")[0],
+    `op 0 (move): team_payments lies right of team_fraud, where team_checkout would go; send instead ${JSON.stringify(send)}`,
+    "the op to send instead, in the message's words",
+  );
+  assert.equal(disk(path), saved, "the refusal wrote nothing");
+
+  // the op as the refusal words it is sent as is, and saves
+  const sent = await plugin.call("edit_model", {
+    path,
+    ops: [JSON.parse(/send instead (\{.*\})$/m.exec(refused.text)![1]!)],
+  });
+  assert.equal(sent.isError, false, "the op sent instead is answered");
+  assert.equal(sent.structured?.written, true, "and saved");
+  assert.deepEqual((sent.structured as { drawing: string[] }).drawing, [
+    "moved team_checkout left of team_fraud",
+    "re-seated int_checkout_fraud on team_checkout and team_fraud",
+    "re-seated int_platform_checkout on team_checkout and team_platform",
+  ]);
+});
+
 test("edit_model on a DMN decision: a move that leaves the rows in their order says only that nothing moved", async () => {
   const path = "processes/idle-move.dmn";
   writeFileSync(join(content, path), disk(DMN));

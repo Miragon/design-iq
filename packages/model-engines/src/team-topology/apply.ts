@@ -352,7 +352,9 @@ export class TopologyBatch implements AddressSpace<Named> {
     this.#register(created);
     this.#fresh.add(created.id);
     this.#alias(op, created.id);
-    this.#requests.push({ kind: "add", id: created.id, op: op.index, ...(hint ? { hint } : {}) });
+    // the op without its hint: a no-room refusal offers it with another side to send instead
+    const skeleton = Object.fromEntries(Object.entries(v).filter(([k]) => !(HINTS as readonly string[]).includes(k)));
+    this.#requests.push({ kind: "add", id: created.id, op: op.index, ...(hint ? { hint } : {}), skeleton });
     this.out.created.push(line);
     this.out.ids.created.push(created.id);
   }
