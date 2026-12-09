@@ -135,16 +135,17 @@ The server carries the commit it was built from, and `whereami` names it in the 
 version (`build: commit 1a2b3c4`, `server.build` in its structured content), so two builds of
 one version can be told apart. The build asks git for it (`buildStamp` in
 `scripts/build-files.ts`): the first seven hex digits of `HEAD`, with "with uncommitted changes
-to tracked files" when `git status` finds a tracked file changed or staged, and "commit unknown"
-when there is no git or no checkout of this repository (a tarball), which does not stop the
-build; its report names the commit. Run from source the server has no build commit, says
+to tracked files" when `git status` finds a tracked file changed or staged, and "commit unknown
+(no git checkout of designIQ at build time)" when git cannot name it (no git, no checkout of
+this repository such as a tarball, or git refusing the folder), which does not stop the build;
+its report names the commit. Run from source the server has no build commit, says
 `build: from source (no build commit)` and runs no git: it runs on the user's content folder,
 where git is no requirement.
 
 The pack is reproducible: sorted entries, mode 0644 and one time on every entry, the moment
 `SOURCE_DATE_EPOCH` names (the release sets the tag commit's) or else 1980-01-01 00:00, so the
-same sources at the same commit give the same `.mcpb`, byte for byte (a build without git names
-no commit, so its bytes differ from a checkout's). mcpb's `validateManifest` checks the manifest
+same sources at the same commit give the same `.mcpb`, byte for byte (a build with no git
+checkout names no commit, so its bytes differ from a checkout's). mcpb's `validateManifest` checks the manifest
 before the pack and its `unpackExtension` reads the file back after it.
 
 The icon is the Miragon app icon the web app shows (`apps/web/public/favicon.svg`), rasterized by

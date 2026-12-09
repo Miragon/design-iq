@@ -389,9 +389,10 @@ online is downloaded when designIQ reads it.
 
 Ask Claude: "Call whereami of designIQ local." It answers with what the server sees, paths and
 names only: its version, the build (the commit the file was built from; "with uncommitted changes
-to tracked files" when the build had some, "commit unknown" for a build without git, "from
-source" when the server runs from the repository's sources), the Node it runs on, the client, the
-folder of this call and how it was chosen, the designIQ workspace and the recent folders.
+to tracked files" when the build had some, "commit unknown" when it was built with no git checkout
+of designIQ, "from source" when the server runs from the repository's sources), the Node it runs
+on, the client, the folder of this call and how it was chosen, the designIQ workspace and the
+recent folders.
 
 | What you see                                               | What helps                                                                                                                                                                          |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

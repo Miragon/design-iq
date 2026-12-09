@@ -94,8 +94,8 @@ const BUNDLED_CHANGE_WORKER =
   typeof DESIGNIQ_BUNDLED_CHANGE_WORKER === "string" ? join(HERE, DESIGNIQ_BUNDLED_CHANGE_WORKER) : undefined;
 
 /** set by the .mcpb build (scripts/build-files.ts buildStamp): the commit the bundle was built from, as seven hex
- *  digits with "-dirty" when a tracked file had changes, or "unknown" without git; undefined when run from source,
- *  which runs no git (domain/build.ts) */
+ *  digits with "-dirty" when a tracked file had changes, or "unknown" when the build found no git checkout of
+ *  designIQ; undefined when run from source, which runs no git (domain/build.ts) */
 declare const DESIGNIQ_BUILD_COMMIT: string | undefined;
 const BUILD = buildFacts(typeof DESIGNIQ_BUILD_COMMIT === "string" ? DESIGNIQ_BUILD_COMMIT : undefined);
 

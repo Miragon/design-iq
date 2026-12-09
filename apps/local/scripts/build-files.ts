@@ -26,7 +26,7 @@ export const SERVER_FILES = ["change-worker.js", "engine-worker.js", "index.js",
 
 export const pkg = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { name: string; version: string };
 
-/** the build's stamp when it has no git to ask: no commit */
+/** the build's stamp when git cannot name the commit: no commit */
 export const UNKNOWN_COMMIT = "unknown";
 
 /**

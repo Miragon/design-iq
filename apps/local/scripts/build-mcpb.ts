@@ -33,8 +33,9 @@
  * src/server.ts), which hands it to its runner's workerUrl option (BpmnEngine,
  * WorkerRunner). The commit the bundle is built from reaches it the same way
  * (DESIGNIQ_BUILD_COMMIT, buildStamp in build-files.ts: seven hex digits, "-dirty" when a
- * tracked file had changes, "unknown" without git), and whereami names it, so two builds
- * of one version can be told apart; run from source the server has none and says so.
+ * tracked file had changes, "unknown" with no git checkout of designIQ), and whereami names
+ * it, so two builds of one version can be told apart; run from source the server has none
+ * and says so.
  * The manifest's tool list is what the built bundle answers on tools/list, without the
  * app-only tools.
  *
@@ -61,6 +62,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { build } from "esbuild";
 
+import { NO_COMMIT_WHY } from "../src/domain/build.ts";
 import {
   APP,
   buildStamp,
@@ -355,7 +357,7 @@ const lines = [
   ...sizes.map(([f, n]) => `  ${kb(n).padStart(10)}  ${f}`),
   `  unpacked ${unpacked} bytes (${kb(unpacked)})`,
   `  packed   ${packed.length} bytes (${kb(packed.length)})`,
-  `  commit   ${commit}${commit === UNKNOWN_COMMIT ? " (no git, or no checkout of this repository)" : ""}`,
+  `  commit   ${commit}${commit === UNKNOWN_COMMIT ? ` (${NO_COMMIT_WHY})` : ""}`,
   `  time     ${dosTime(time)} on every entry (${process.env.SOURCE_DATE_EPOCH?.trim() ? `SOURCE_DATE_EPOCH ${process.env.SOURCE_DATE_EPOCH.trim()}` : "SOURCE_DATE_EPOCH unset"})`,
   `  sha256   ${sha}`,
   `  ${relative(process.cwd(), OUT) || OUT}`,

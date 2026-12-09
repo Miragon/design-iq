@@ -1672,8 +1672,8 @@ The bpmn-cli worker is bundled as its own entry.
   stamps the commit into the bundle, a constant esbuild defines like the workers' file names
   (`DESIGNIQ_BUILD_COMMIT`, `buildStamp` in `scripts/build-files.ts`): seven hex digits of
   `HEAD` (always seven, so a shallow clone stamps what a full one does), `-dirty` when a tracked
-  file had changes, `unknown` without git or outside a checkout of this repository (a tarball),
-  which does not stop the build. The plugin zip ships the same server, so the same commit.
+  file had changes, `unknown` when git cannot name it (no git, no checkout of this repository
+  such as a tarball, or git refusing the folder), which does not stop the build. The plugin zip ships the same server, so the same commit.
   `whereami` names it; run from source there is none, and the server runs no git, since it runs
   on the user's content folder. The release's checkout of the tag gives the commit
   (`test/build-commit.test.ts`, and the smoke tests hold the bundle to the checkout's `HEAD`).

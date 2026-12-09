@@ -1159,7 +1159,7 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
     b.from === "source"
       ? "from source (no build commit)"
       : b.commit === null
-        ? "commit unknown (built without git)"
+        ? "commit unknown (no git checkout of designIQ at build time)"
         : `commit ${b.commit}${b.dirty ? ", with uncommitted changes to tracked files" : ""}`,
     "build",
   );

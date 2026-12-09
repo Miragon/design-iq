@@ -100,10 +100,11 @@ test("a bundle built with uncommitted changes to tracked files: whereami says so
   assert.deepEqual(server(w).build, { from: "bundle", commit: "1a2b3c4", dirty: true });
 });
 
-test("a bundle built without git (a tarball): whereami says the commit is unknown", async () => {
+test("a bundle built with no git checkout of designIQ (a tarball): whereami says the commit is unknown", async () => {
   const w = await whereami({ from: "bundle", commit: null });
   assert.equal(lines(w)[0], FIRST);
-  assert.equal(lines(w)[1], "build: commit unknown (built without git)");
+  // not "without git": git may have been there, for another repository or refusing the folder
+  assert.equal(lines(w)[1], "build: commit unknown (no git checkout of designIQ at build time)");
   assert.deepEqual(server(w).build, { from: "bundle", commit: null });
 });
 
@@ -140,7 +141,7 @@ test("the server reads the stamp: a commit, a commit with -dirty, unknown, none 
   assert.deepEqual(buildFacts(undefined), { from: "source", commit: null }, "no stamp: run from source");
   assert.deepEqual(buildFacts("1a2b3c4"), { from: "bundle", commit: "1a2b3c4", dirty: false });
   assert.deepEqual(buildFacts("1a2b3c4-dirty"), { from: "bundle", commit: "1a2b3c4", dirty: true });
-  assert.deepEqual(buildFacts("unknown"), { from: "bundle", commit: null }, "a build without git");
+  assert.deepEqual(buildFacts("unknown"), { from: "bundle", commit: null }, "no git checkout at build time");
   for (const odd of ["", "HEAD", "1a2b3c", "1A2B3C4", "1a2b3c4-clean", "1a2b3c4 -dirty"]) {
     assert.deepEqual(buildFacts(odd), { from: "bundle", commit: null }, `${JSON.stringify(odd)}: no commit`);
   }
@@ -216,7 +217,7 @@ test("a git hook's environment (GIT_DIR, GIT_INDEX_FILE) names no other reposito
   );
 });
 
-test("without git the build still stamps, unknown: no checkout (a tarball), another repository's folder, no git", () => {
+test("with no git checkout of designIQ the build still stamps, unknown: a tarball, another repository's, no git", () => {
   const tarball = join(tempDir("designiq-build-tarball-"), "apps/local");
   mkdirSync(tarball, { recursive: true });
   writeFileSync(join(tarball, "package.json"), "{}\n");
