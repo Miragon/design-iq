@@ -445,32 +445,37 @@ A `format` line says only what changed (engine kit K17): a move into the place a
 already changes nothing and has no line, so its answer says "nothing changed" alone. A `move` with
 a neighbour hint (Context Map, Board, Team Topology) takes the slot next to the neighbour it names
 and never sweeps: whatever lies there would still lie between the two, so the move could not do
-what it asks (in a Team Topology a team moves to face another; on a map or a board a line that
-said "below ctx_a" would name the wrong neighbour), and it is refused `no-room`, naming what lies
-there ("op 0 (move): team_discovery lies right of team_test_automation, where team_checkout would
-go; name another neighbour, or a person makes room in the Team Topology modeler"). The rule holds
-for a Team Topology note or flow as for a team, on purpose: a note moved below a team is about that
-team, and past a platform under it would sit next to the platform. A Context Map
-or Board refusal offers, as `send instead`, another side free as it is, where the op moves one
-element. `near` takes a side free as it is. The elements of one Context Map or Board move line up,
-the first next to the neighbour, each next one next to the one before ("moved ctx_b below ctx_a",
-"moved ctx_c below ctx_b"); a Team Topology move shifts its elements as one. A move keeps the gap
-an add next to the same neighbour keeps, so a move to where an add put an element changes nothing
-(engine kit K18): in a Team Topology a stream-aligned team along its columns or lanes keeps their
-gap (the one a new column or lane keeps, measured on the teams it does not move) next to another
-stream-aligned team and next to a neighbour at or past their end, where N4 puts Payments 80 right
-of Fraud Detection, and stays in line with them where it then still faces the neighbour, as a new
-lane goes below `ride-hailing.tt`'s platform at the lanes' x; the only stream-aligned team goes
-above a platform left-aligned with it, as the first one goes there; a note keeps 40 beside a
-neighbour, as a new note keeps it right of its target; everything else keeps 60 beside a neighbour
-and 54 below or above it, centred on it. An `add` with a hint still sweeps and its line says so
-("further along where it was free"), and so does a Board `out`, whose place right of the group is
-the engine's, not a neighbour's. A Value Chain `move` re-splices its step and sweeps its box down
-where a slot is taken ("further down where it was free"); a step it splices in where it stands is
-"put" there, not "moved". A DMN `move` of rules or columns says the same of its `changed` lines:
-one that leaves them in their order changes nothing and a note says so ("op 0 (move): rule
-Rule_small_order of decision credit-limit-check is row 5 of 5 already; nothing moved"), and a moved
-rule or column that keeps its place has no line.
+what it asks (in a Team Topology a team moves to face another; on a map or a board a line that said
+"below ctx_a" would name the wrong neighbour), and it is refused `no-room`, naming what lies there
+("op 0 (move): team_discovery lies right of team_test_automation, where team_checkout would go;
+name another neighbour, or a person makes room in the Team Topology modeler"). The rule holds for a
+Team Topology note or flow as for a team, on purpose: a note moved below a team is about that team,
+and past a platform under it would sit next to the platform. A Context Map or Board refusal offers,
+as `send instead`, another side free as it is, where the op moves one element. A Team Topology
+refusal of a `move`, or of an `add` whose hint finds no room, offers the first other side (right
+of, below, left of, above) where the op would itself pass and place or move its elements, as one,
+tried alone in a copy of the pass ("op 0 (move): team_b lies right of team_a, where team_c would
+go; send instead {"op":"move","ids":["team_c"],"below":"team_a"}"); none where no side does, as for
+N4.3 above, where the ids are longer than the outline shows them, or where the side would leave
+them where they stand. `near` takes a side free as it is. The elements of one Context Map or Board
+move line up, the first next to the neighbour, each next one next to the one before ("moved ctx_b
+below ctx_a", "moved ctx_c below ctx_b"); a Team Topology move shifts its elements as one. A move
+keeps the gap an add next to the same neighbour keeps, so a move to where an add put an element
+changes nothing (engine kit K18): in a Team Topology a stream-aligned team along its columns or
+lanes keeps their gap (the one a new column or lane keeps, measured on the teams it does not move)
+next to another stream-aligned team and next to a neighbour at or past their end, where N4 puts
+Payments 80 right of Fraud Detection, and stays in line with them where it then still faces the
+neighbour, as a new lane goes below `ride-hailing.tt`'s platform at the lanes' x; the only
+stream-aligned team goes above a platform left-aligned with it, as the first one goes there; a note
+keeps 40 beside a neighbour, as a new note keeps it right of its target; everything else keeps 60
+beside a neighbour and 54 below or above it, centred on it. An `add` with a hint still sweeps and
+its line says so ("further along where it was free"), and so does a Board `out`, whose place right
+of the group is the engine's, not a neighbour's. A Value Chain `move` re-splices its step and
+sweeps its box down where a slot is taken ("further down where it was free"); a step it splices in
+where it stands is "put" there, not "moved". A DMN `move` of rules or columns says the same of its
+`changed` lines: one that leaves them in their order changes nothing and a note says so ("op 0
+(move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already; nothing
+moved"), and a moved rule or column that keeps its place has no line.
 
 | Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

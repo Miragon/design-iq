@@ -20,12 +20,14 @@
  * - **A move** shifts its elements as one into the slot next to the neighbour
  *   it names, never past it: what lies there would still lie between the two
  *   (no line could say the move did what it asked), so it is `no-room`, naming
- *   what lies there. So for a note or a flow as for a team: a note moved below a
- *   team is about that team, and past a platform under it would sit next to the
- *   platform. A move into the place the elements have already changes
- *   nothing and says nothing. An interaction seated on two of them follows, one
- *   seated on one of them is re-seated on its pair where the two still face
- *   each other, else the move is `pair-broken`.
+ *   what lies there and, to send instead, the first other side where the move
+ *   would itself pass and move its elements (sendSide), as an add whose hint
+ *   finds no room does. So for a note or a flow as for a team: a note moved
+ *   below a team is about that team, and past a platform under it would sit
+ *   next to the platform. A move into the place the elements have already
+ *   changes nothing and says nothing. An interaction seated on two of them
+ *   follows, one seated on one of them is re-seated on its pair where the two
+ *   still face each other, else the move is `pair-broken`.
  * - **The slot next to a neighbour** is one for an add's hint and a move's
  *   (slotBeside): stream-aligned teams along their arrangement keep the
  *   arrangement's gap (arrange.ts arrangementAlong, the one a new column or lane
@@ -121,12 +123,19 @@ export interface Anchor {
 /**
  * A request of the placement pass. `add`: an element the batch added (a team,
  * a flow or an annotation, already in the document at its default size), to
- * place; `move`: elements to move next to a neighbour; `connect`: an interaction
- * the batch added, to seat on its two teams (an x-as-a-service's provider
- * first, then the team it serves).
+ * place, and the op without its hint (`skeleton`), which a no-room refusal
+ * offers with another side to send instead; `move`: elements to move next to a
+ * neighbour; `connect`: an interaction the batch added, to seat on its two
+ * teams (an x-as-a-service's provider first, then the team it serves).
  */
 export type PlaceRequest =
-  | { readonly kind: "add"; readonly id: string; readonly op: number; readonly hint?: Anchor }
+  | {
+      readonly kind: "add";
+      readonly id: string;
+      readonly op: number;
+      readonly hint?: Anchor;
+      readonly skeleton?: Readonly<Record<string, unknown>>;
+    }
   | { readonly kind: "move"; readonly ids: readonly string[]; readonly op: number; readonly hint: Anchor }
   | { readonly kind: "connect"; readonly id: string; readonly op: number; readonly ends: readonly [string, string] };
 
@@ -137,6 +146,13 @@ export interface PlaceOptions {
   readonly before?: ReadonlyMap<string, InteractionEnds>;
   /** whether a refusal may offer an op to send instead (checked by running the pass again with it): default true */
   readonly hints?: boolean;
+  /**
+   * whether the requests run alone: an element the batch added without a request
+   * among them keeps no place, where the pass otherwise places it by its kind
+   * (default false). A refusal's op to send instead is tried so, in place of
+   * the request it refuses.
+   */
+  readonly alone?: boolean;
 }
 
 /** how many elements one push may move before it is no candidate, and how many steps it may take */
@@ -410,6 +426,9 @@ const opOf = (r: { readonly op: number }): { op?: number } => (r.op >= 0 ? { op:
 /** how many ids a line names before it counts the rest ("a, b and c", "a, b, c and 2 more") */
 const FEW = 3;
 
+/** the order a refusal tries the other sides in for an op to send instead: a Context Map's `near` order */
+const NEAR: readonly Side[] = ["rightOf", "below", "leftOf", "above"];
+
 /**
  * The placement pass: every request in op order. Answers the format lines;
  * changes `doc` (positions, a platform's width) once every request is placed.
@@ -473,13 +492,57 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       scene.hits(rect, (id) => !skip.has(id)).map((id) => ({ id, box: scene.box(id) })),
     );
 
-  const noRoom = (r: PlaceRequest, id: string, where: string): EngineRefusal =>
+  const noRoom = (r: PlaceRequest, id: string, where: string, send?: Record<string, unknown>): EngineRefusal =>
     new EngineRefusal(
       "no-room",
-      `${at(r)}no room for ${cut(id)} ${where} within ${SWEEP_TRIES} slots; name another neighbour`,
+      `${at(r)}no room for ${cut(id)} ${where} within ${SWEEP_TRIES} slots; ` +
+        (send ? `send instead ${JSON.stringify(send)}` : "name another neighbour"),
       "model",
-      { ...opOf(r), ids: [cut(id)] },
+      { ...opOf(r), ids: [cut(id)], ...(send ? { send } : {}) },
     );
+
+  /**
+   * The op to send instead of `r`, refused on `side` of `anchor`: `skeleton` (the
+   * op without its hint) with the first other side, in a Context Map's `near`
+   * order, where the request would itself pass and place or move what it names,
+   * tried alone in a copy of the pass. None where no side does, where the op
+   * names an id a line cuts, or in a copy of the pass itself.
+   */
+  function sendSide(
+    r: PlaceRequest & { kind: "add" | "move" },
+    side: Side,
+    anchor: string,
+    skeleton: Readonly<Record<string, unknown>> | undefined,
+  ): Record<string, unknown> | undefined {
+    if (!hints || skeleton === undefined || !whole(anchor)) return undefined;
+    const named = Array.isArray(skeleton.ids) ? (skeleton.ids as unknown[]) : [];
+    if (!named.every((id) => typeof id === "string" && whole(id))) return undefined;
+    const ends = new Map([...before, ...endsOfSeated()]);
+    const moving = r.kind === "move" ? r.ids : [r.id];
+    for (const other of NEAR) {
+      if (other === side) continue;
+      const fork = scene.fork();
+      try {
+        pass(doc, fork, [{ ...r, hint: { side: other, anchor } }], {
+          fresh: new Set(fork.unplaced),
+          before: ends,
+          hints: false,
+          alone: true,
+        });
+      } catch (e) {
+        if (e instanceof EngineRefusal) continue;
+        throw e;
+      }
+      // a side where what it moves stands already changes nothing
+      const stays = (id: string): boolean => {
+        const [was, is] = [scene.box(id), fork.box(id)];
+        return scene.placed(id) && was.x === is.x && was.y === is.y;
+      };
+      if (moving.every(stays)) continue;
+      return { ...skeleton, [other]: anchor };
+    }
+    return undefined;
+  }
 
   /** the box around the stream-aligned teams placed, or the first one's place when there is none */
   function band(): Rect {
@@ -664,7 +727,10 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
   function placeBeside(r: PlaceRequest, id: string, hint: Anchor): void {
     const { rect: start, gap } = slotBeside([id], sizeOf(scene.box(id)), hint.side, hint.anchor);
     const found = sweepPast(start, sideOf(hint.side), gap);
-    if (found === undefined) throw noRoom(r, id, `${SIDE_WORDS[hint.side]} ${cut(hint.anchor)}`);
+    if (found === undefined) {
+      const send = r.kind === "add" ? sendSide(r, hint.side, hint.anchor, r.skeleton) : undefined;
+      throw noRoom(r, id, `${SIDE_WORDS[hint.side]} ${cut(hint.anchor)}`, send);
+    }
     scene.set(id, found.rect);
     format.push(
       `placed ${cut(id)} ${SIDE_WORDS[hint.side]} ${cut(hint.anchor)}${found.swept ? ", further along where it was free" : ""}`,
@@ -810,7 +876,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const fresh = ids.filter((id) => scene.unplaced.has(id));
     if (fresh.length === 1 && ids.length === 1) {
       // a move of what the batch added is where it goes
-      placeAdd({ kind: "add", id: fresh[0]!, op: r.op, hint: r.hint });
+      placeAdd({ kind: "add", id: fresh[0]!, op: r.op, hint: r.hint, skeleton: { op: "move", ids } });
       return;
     }
     for (const id of fresh) ensurePlaced(id);
@@ -855,16 +921,18 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     // next to the neighbour or nowhere: past what lies there, it would still lie between the two
     const slot = slotBeside(ids, sizeOf(group), side, anchor).rect;
     if (!within(slot, BOUND)) {
+      const send = sendSide({ ...r, ids }, side, anchor, { op: "move", ids });
       throw new EngineRefusal(
         "no-room",
         `${at(r)}no room for ${idList(ids, FEW, "and")} ${SIDE_WORDS[side]} ${cut(anchor)} inside the area the engine works ` +
-          "in; name another neighbour",
+          `in; ${send ? `send instead ${JSON.stringify(send)}` : "name another neighbour"}`,
         "model",
-        { ...opOf(r), ids: [...ids, anchor].map((id) => cut(id)) },
+        { ...opOf(r), ids: [...ids, anchor].map((id) => cut(id)), ...(send ? { send } : {}) },
       );
     }
     const taken = scene.hits(slot, (id) => !skip.has(id));
-    if (taken.length > 0) throw liesThere(r, ids, side, anchor, taken);
+    if (taken.length > 0)
+      throw liesThere(r, ids, side, anchor, taken, sendSide({ ...r, ids }, side, anchor, { op: "move", ids }));
     const dx = slot.x - group.x;
     const dy = slot.y - group.y;
     // where it stands already: nothing changes, and nothing is said
@@ -896,7 +964,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
   /**
    * `no-room`: `taken` lies on `side` of `anchor`, where the move would put
    * `ids`; named by its teams, flows and notes, or by its interactions when
-   * nothing else lies there
+   * nothing else lies there; with the op to send instead where another side
+   * passes (`send`)
    */
   function liesThere(
     r: PlaceRequest,
@@ -904,15 +973,19 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     side: Side,
     anchor: string,
     taken: readonly string[],
+    send: Record<string, unknown> | undefined,
   ): EngineRefusal {
     const shapes = taken.filter((id) => scene.kind(id) !== "interaction");
     const named = shapes.length > 0 ? shapes : taken;
     return new EngineRefusal(
       "no-room",
       `${at(r)}${idList(named, FEW, "and")} ${named.length === 1 ? "lies" : "lie"} ${SIDE_WORDS[side]} ${cut(anchor)}, where ` +
-        `${idList(ids, FEW, "and")} would go; name another neighbour, or a person makes room in ${MODELER}`,
+        `${idList(ids, FEW, "and")} would go; ` +
+        (send
+          ? `send instead ${JSON.stringify(send)}`
+          : `name another neighbour, or a person makes room in ${MODELER}`),
       "model",
-      { ...opOf(r), ids: [...ids, anchor, ...named.slice(0, FEW)].map((id) => cut(id)) },
+      { ...opOf(r), ids: [...ids, anchor, ...named.slice(0, FEW)].map((id) => cut(id)), ...(send ? { send } : {}) },
     );
   }
 
@@ -1210,7 +1283,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     else connect(r);
   }
   // an element the batch added without a request of its own goes by its default
-  for (const id of [...scene.unplaced].sort(byIdOrder)) placeAdd({ kind: "add", id, op: -1 });
+  if (!options.alone) for (const id of [...scene.unplaced].sort(byIdOrder)) placeAdd({ kind: "add", id, op: -1 });
 
   // nothing outside the bounds: every slot and push above stops short of them, so this is a net
   const changed = scene.changed();

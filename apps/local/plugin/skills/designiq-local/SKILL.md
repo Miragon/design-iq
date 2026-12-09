@@ -109,8 +109,9 @@ A model file is a file with a registered extension in the models folder that the
 - A Team Topology's interaction sits on the two teams it connects, so a change that would part a
   pair, an x-as-a-service whose provider is not below, or a second interaction on a pair is
   refused, naming the operation to send instead where one fits. A team keeps its size (a platform
-  only widens to reach a stream-aligned team it serves); where no place fits, a person moves or
-  resizes it in `open_team_topology_modeler`.
+  only widens to reach a stream-aligned team it serves); where no place fits next to the neighbour
+  an op names, the refusal names a free side to send instead where one fits, else a person moves
+  or resizes it in `open_team_topology_modeler`.
 - `layout_model(path, mode)` lays out a model that `edit_model` changes, in the modes
   `describe_operations` names for its notation; only the geometry changes. `tidy` keeps the
   drawing and removes overlaps (in a BPMN process also small gaps); `redraw` draws it anew, so use
