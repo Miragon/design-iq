@@ -26,6 +26,14 @@
  *   nothing and says nothing. An interaction seated on two of them follows, one
  *   seated on one of them is re-seated on its pair where the two still face
  *   each other, else the move is `pair-broken`.
+ * - **The gap to a neighbour** is one for an add's hint and a move's
+ *   (gapBeside): stream-aligned teams along their arrangement keep the
+ *   arrangement's gap (arrange.ts arrangementAlong, the one a new column or lane
+ *   keeps) next to another stream-aligned team and next to a neighbour at or
+ *   past the arrangement's end, where a new column or lane goes on past what is
+ *   in the way; everything else keeps STACK_GAP below or above a neighbour and
+ *   SIDE_GAP beside it. So a move to where an add put an element changes
+ *   nothing: N4's Payments, 80 right of Fraud Detection, stays there.
  * - **A new interaction** is seated on its two teams by the measured rule
  *   (arrange.ts seatOf). It must sit on exactly those two (`not-facing`), on a
  *   pair no interaction connects yet (`pair-exists`); an x-as-a-service's
@@ -74,6 +82,7 @@ import {
 import { cut, idList, opAt, whole } from "../kit/report.ts";
 import {
   annotationSize,
+  arrangementAlong,
   arrangementOf,
   bottom,
   BOUND,
@@ -83,6 +92,7 @@ import {
   flowSize,
   interactionSize,
   NOTE_GAP,
+  type Orientation,
   ORIGIN,
   pairKey,
   rectOf,
@@ -378,6 +388,10 @@ const sideOf = (side: Side): Direction =>
 /** the gap a hint keeps to its neighbour: a stack's, or a side's */
 const hintGap = (side: Side): number => (side === "below" || side === "above" ? STACK_GAP : SIDE_GAP);
 
+/** whether `side` runs along an arrangement of `orientation`: right or left in columns, below or above in lanes */
+const along = (orientation: Orientation, side: Side): boolean =>
+  orientation === "columns" ? side === "rightOf" || side === "leftOf" : side === "below" || side === "above";
+
 const shifted = (r: Rect, dx: number, dy: number): Rect => ({ ...r, x: r.x + dx, y: r.y + dy });
 
 /** a box's size alone: the kit's `beside` spreads what it is given over the slot it computes */
@@ -591,11 +605,35 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     }
   }
 
+  /**
+   * The gap `ids` keep on `side` of `anchor`, the neighbour a hint names, an
+   * add's and a move's alike. Stream-aligned teams along their arrangement keep
+   * the arrangement's gap (arrangementAlong), the one a new column or lane
+   * keeps: next to another stream-aligned team, and next to a neighbour at or
+   * past the end of the arrangement, where a new column or lane goes on past
+   * what is in the way. Everything else keeps the hint's gap (a stack's, a
+   * side's), a column next to an enabling team inside the row too.
+   */
+  function gapBeside(ids: readonly string[], side: Side, anchor: string): number {
+    const shapes = ids.filter((id) => scene.kind(id) !== "interaction");
+    if (shapes.length === 0 || !shapes.every((id) => scene.team(id)?.type === "stream-aligned")) return hintGap(side);
+    const arrangement = arrangementAlong(scene.teams(), new Set(ids));
+    const { members } = arrangement;
+    if (!along(arrangement.orientation, side) || members.length === 0) return hintGap(side);
+    if (scene.team(anchor)?.type === "stream-aligned") return arrangement.gap;
+    // the arrangement's extent along `side`, and the anchor's far edge that way, as numbers that grow that way
+    const far = (r: Rect): number =>
+      side === "rightOf" ? right(r) : side === "leftOf" ? -r.x : side === "below" ? bottom(r) : -r.y;
+    const end = members.reduce((max, t) => Math.max(max, far(rectOf(t))), Number.NEGATIVE_INFINITY);
+    return far(scene.box(anchor)) >= end ? arrangement.gap : hintGap(side);
+  }
+
   /** an element next to its hint's neighbour, swept on past what is in the way */
   function placeBeside(r: PlaceRequest, id: string, hint: Anchor): void {
     const size = scene.box(id);
-    const start = beside(scene.box(hint.anchor), sizeOf(size), hint.side, hintGap(hint.side));
-    const found = sweepPast(start, sideOf(hint.side), hintGap(hint.side));
+    const gap = gapBeside([id], hint.side, hint.anchor);
+    const start = beside(scene.box(hint.anchor), sizeOf(size), hint.side, gap);
+    const found = sweepPast(start, sideOf(hint.side), gap);
     if (found === undefined) throw noRoom(r, id, `${SIDE_WORDS[hint.side]} ${cut(hint.anchor)}`);
     scene.set(id, found.rect);
     format.push(
@@ -785,7 +823,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const group = boundsOf(ids.map((id) => scene.box(id)))!;
     const skip = new Set([...ids, ...follow, ...reseat]);
     // next to the neighbour or nowhere: past what lies there, it would still lie between the two
-    const slot = beside(scene.box(anchor), sizeOf(group), side, hintGap(side));
+    const slot = beside(scene.box(anchor), sizeOf(group), side, gapBeside(ids, side, anchor));
     if (!within(slot, BOUND)) {
       throw new EngineRefusal(
         "no-room",

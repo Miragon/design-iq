@@ -454,14 +454,19 @@ team, and past a platform under it would sit next to the platform. A Context Map
 or Board refusal offers, as `send instead`, another side free as it is, where the op moves one
 element. `near` takes a side free as it is. The elements of one Context Map or Board move line up,
 the first next to the neighbour, each next one next to the one before ("moved ctx_b below ctx_a",
-"moved ctx_c below ctx_b"); a Team Topology move shifts its elements as one. An `add` with a hint
-still sweeps and its line says so ("further along where it was free"), and so does a Board `out`,
-whose place right of the group is the engine's, not a neighbour's. A Value Chain `move` re-splices
-its step and sweeps its box down where a slot is taken ("further down where it was free"); a step
-it splices in where it stands is "put" there, not "moved". A DMN `move` of rules or columns says
-the same of its `changed` lines: one that leaves them in their order changes nothing and a note
-says so ("op 0 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already;
-nothing moved"), and a moved rule or column that keeps its place has no line.
+"moved ctx_c below ctx_b"); a Team Topology move shifts its elements as one. A move keeps the gap
+an add next to the same neighbour keeps, so a move to where an add put an element changes nothing:
+in a Team Topology a stream-aligned team along its columns or lanes keeps their gap (the one a new
+column or lane keeps, measured on the teams it does not move) next to another stream-aligned team
+and next to a neighbour at or past their end, where N4 puts Payments 80 right of Fraud Detection;
+everything else keeps 60 beside a neighbour and 54 below or above it. An `add` with a hint still
+sweeps and its line says so ("further along where it was free"), and so does a Board `out`, whose
+place right of the group is the engine's, not a neighbour's. A Value Chain `move` re-splices its
+step and sweeps its box down where a slot is taken ("further down where it was free"); a step it
+splices in where it stands is "put" there, not "moved". A DMN `move` of rules or columns says the
+same of its `changed` lines: one that leaves them in their order changes nothing and a note says so
+("op 0 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already; nothing
+moved"), and a moved rule or column that keeps its place has no line.
 
 | Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

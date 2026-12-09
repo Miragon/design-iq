@@ -1416,10 +1416,10 @@ x-as-a-service whose provider is not below is refused (`team-topology-edit/pair-
 is resized, except a platform that widens to reach a stream-aligned team an x-as-a-service of the
 same batch connects it to; a change that needs a resize is a person's, in the widget. A `move` puts
 its elements next to the neighbour it names or is refused (`team-topology-edit/no-room`), naming what
-lies there, as that would still lie between the two; a move into the place a team has already
-changes nothing and its answer says only that. A note or a flow moves by the same rule on purpose: a
-note moved below a team is about that team, and past a platform under it would sit next to the
-platform.
+lies there, as that would still lie between the two; a move into the place a team has already (the
+place an add next to the same neighbour gives it: both keep one gap) changes nothing and its answer
+says only that. A note or a flow moves by the same rule on purpose: a note moved below a team is
+about that team, and past a platform under it would sit next to the platform.
 
 ## Widget changes
 
