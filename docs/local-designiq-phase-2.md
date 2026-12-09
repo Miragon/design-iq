@@ -1441,7 +1441,8 @@ gives the same bytes); the browser layouter check: for the engine's outputs
 connection gives the waypoints the engine wrote. This is the drift guard for the port on every
 renderer bump.
 
-**Risks:** who owns the port is open (E21).
+**Risks:** none left: the port moves with the engines into Miragon/modeler-suite (E21, settled
+2026-12-09).
 
 ### PR 7b: the Value Chain engine
 
@@ -1947,7 +1948,9 @@ Nur in Claude Code mit dem Plugin `design-iq-local` vom Branch.
 Kurz, auf Deutsch. Die Empfehlung steht in der letzten Spalte.
 
 **Entschieden am 2026-12-07:** E1 (a), E2 (b), E6 (a), E10 (a), E20 (a) und E23 (a) hat der Nutzer
-so gewählt. Alle übrigen gelten wie empfohlen. Bei E21 (c) ist offen, wer den Port pflegt.
+so gewählt. Alle übrigen gelten wie empfohlen. E21 (c) ist seit dem 2026-12-09 geklärt: kein Issue
+in Miragon/modeler-suite, weil die Engines nach Einschätzung des Nutzers bald dorthin wandern, und
+der Port mit ihnen.
 
 | #   | Frage                                                              | Optionen                                                                                                                                                                                                                                                                                                                                                                                             | Empfehlung                                                                                                                                                                 |
 | --- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

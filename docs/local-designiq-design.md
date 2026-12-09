@@ -1881,7 +1881,7 @@ E20 and E23 ("the user's" below); every other one holds as the plan recommended.
 | E18 | How the PRs merge                                            | (a), as recommended: PRs 4, 5 and 9a straight to `main`, 1 to 3 stacked, then the engines side by side                                                                                                |
 | E19 | May an engine widen a platform?                              | (a), as recommended: only a platform, only in width, only to reach the stream-aligned team the same batch connects to it as x-as-a-service, reported in `format`                                      |
 | E20 | Scope and time                                               | (a), the user's: the whole track, about 43 developer days                                                                                                                                             |
-| E21 | The VcLayouter and the board helpers: port or upstream?      | (c), as recommended: ported into `@designiq/model-engines` now, to be replaced by DOM-free exports upstream; who owns the port is open, and the issue in Miragon/modeler-suite is not opened yet      |
+| E21 | The VcLayouter and the board helpers: port or upstream?      | (c), settled 2026-12-09: ported into `@designiq/model-engines`, no upstream issue; the user expects the engines to move into Miragon/modeler-suite soon, and the port with them                       |
 | E22 | `redraw` for a board                                         | (a), as recommended: refused, a board's arrangement is its author's; `tidy` only removes overlaps                                                                                                     |
 | E23 | Renaming, moving and deleting model files                    | (a), the user's: not in this track; a person renames, `validate` reports the broken references, Claude repairs them with `edit_model`                                                                 |
 
@@ -1898,8 +1898,6 @@ E20 and E23 ("the user's" below); every other one holds as the plan recommended.
   message still applies there; its generic edit tools are a PR of its own (E5).
 - K13's timing bounds of other engines fail now and then while the shared development VM is
   loaded (a load of 8 to 15 on 12 cores) and pass when their test file runs alone.
-- Who owns the port of E21 is open, and the upstream issue in Miragon/modeler-suite is not opened
-  yet; both are the user's call.
 - The checks N0 to N8 of the plan's section 9 are still to be run by the user, with the plugin or
   the `.mcpb` built from `main`.
 - PR 13 (`record_decision_tests`) waits for ADR 0010's open question, and PR 14 (`move_model` and

@@ -244,8 +244,9 @@ codes `<notation>-edit/<code>`; E14 (a), the mode `repair`; E15 (a), a layering 
 `redraw` of Context Map and DMN; E16 (a), no board node on a Markdown document; E17 (a), a new Team
 Topology in columns; E18 (a), the merge order; E19 (a), a platform widened only to reach the
 stream-aligned team the same batch connects to it as x-as-a-service; E21 (c), the VcLayouter and
-the board helpers ported now, to be replaced by DOM-free exports upstream, where who owns the port
-is open and the issue in Miragon/modeler-suite is not opened yet; E22 (a), no `redraw` for a board.
+the board helpers ported now, with no issue upstream: the user expects the model engines to move
+into Miragon/modeler-suite soon, and the port with them (2026-12-09); E22 (a), no `redraw` for a
+board.
 
 What phase 2 leaves for later:
 
@@ -259,7 +260,6 @@ What phase 2 leaves for later:
   still applies there.
 - K13's timing bounds of other engines fail now and then on a loaded development VM and pass when
   their test file runs alone.
-- The port of E21 has no owner yet, and its upstream issue is not opened.
 - The user's checks N0 to N8, and the open question on `record_decision_tests` below, on which its
   PR 13 waits.
 
