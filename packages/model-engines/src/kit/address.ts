@@ -5,10 +5,10 @@
  * of that name are `ambiguous`, with their ids; none is `not-found`, with up to
  * five ids closest to the reference, a search bounded by the work it does. A
  * reference of the shape the engine gives a new element (its catalog's id
- * patterns) that is no typo of an id there (none is one character off) and
- * names nothing the file holds or held (AddressSpace.held) may be one a dry
- * run answered, which saves nothing: the refusal says so in a clause
- * (DRY_RUN_IDS). A refusal names the caller's reference and the notation's ids,
+ * patterns) that is no typo of an id there (none is one character off but its
+ * numbered sibling, `Rule_x_1` for `Rule_x_2`) and names nothing the file
+ * holds or held (AddressSpace.held) may be one a dry run answered, which saves
+ * nothing: the refusal says so in a clause (DRY_RUN_IDS). A refusal names the caller's reference and the notation's ids,
  * each cut as the outline cuts it, nothing else of the file. Pure.
  */
 import { EngineRefusal } from "../core/contract.ts";
@@ -107,9 +107,16 @@ export function closestScored(ref: string, ids: Iterable<string>): [distance: nu
 /** Up to CANDIDATES ids closest to `ref`, closest first, then by id (closestScored) */
 export const closestIds = (ref: string, ids: Iterable<string>): string[] => closestScored(ref, ids).map(([, id]) => id);
 
-/** whether `ref` is one character off an id of `ids` (an edit distance of at most 1 to what the outline shows) */
+/** a numbered sibling: two ids that differ in their trailing number alone (`Rule_x_1`, `Rule_x_2`), as an engine numbers a new one */
+const numbered = (ref: string, id: string): boolean =>
+  ref !== id && /\d$/.test(ref) && ref.replace(/\d+$/, "") === id.replace(/\d+$/, "");
+
+/**
+ * whether `ref` is a typo of an id of `ids`: one character off it (an edit distance of at most 1 to what
+ * the outline shows) and not its numbered sibling, which an engine gives a new element of the same name
+ */
 export function oneOff(ref: string, ids: readonly string[]): boolean {
-  return ids.some((id) => distance(shown(ref), shown(id), 1, { cells: 0 }) <= 1);
+  return ids.some((id) => !numbered(ref, id) && distance(shown(ref), shown(id), 1, { cells: 0 }) <= 1);
 }
 
 /** what a reference resolved to, and the note a name's resolution adds */
@@ -164,7 +171,7 @@ export function resolve<T extends Named>(ref: string, at: At, space: AddressSpac
   );
   const candidates = scored.map(([, id]) => id);
   // the shape of a new id, no typo of one there and nothing the file holds or held: perhaps one a dry run answered
-  const typo = scored[0] !== undefined && scored[0][0] <= 1;
+  const typo = scored.some(([d, id]) => d <= 1 && !numbered(ref, id));
   const unsaved =
     !typo && (space.newIds ?? []).some((pattern) => idShape(pattern).test(ref)) && space.held?.(ref) !== true;
   throw new EngineRefusal(

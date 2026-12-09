@@ -146,3 +146,28 @@ test("an id the file holds as another kind, or one an earlier op of the batch re
   assert.equal(removed.code, "not-found");
   assert.ok(!removed.message.includes(CLAUSE), removed.message);
 });
+
+test("a numbered new id one number off a saved sibling is no typo: it gets the word of a dry run", async () => {
+  const dmn = readFileSync(join(REPO, "process-documentation/processes/credit-limit-check.dmn"), "utf8");
+  const options = { path: "processes/credit-limit-check.dmn", refs: REFS, words: WORDS };
+  const add = [{ op: "add", kind: "rule", decision: "credit-limit-check", when: { Input_overdue: "> 9" } }];
+  // a rule without an annotation is numbered: the saved one, then the one a dry run answers
+  const saved = await ENGINES["dmn"]!.apply(dmn, add, options);
+  const dry = await ENGINES["dmn"]!.apply(saved.text, add, options);
+  const [first] = saved.ids.created;
+  const [second] = dry.ids.created;
+  assert.ok(first?.endsWith("_1") && second?.endsWith("_2"), `numbered: ${first}, ${second}`);
+  const gone = await refusal("dmn", saved.text, [{ op: "remove", ids: [second] }]);
+  assert.equal(gone.code, "not-found");
+  assert.ok(gone.message.includes(CLAUSE), gone.message);
+  assert.ok(gone.message.includes(`candidates: ${first}`), "its sibling stays a candidate");
+  // BPMN numbers a name it gave before: userTask_checkInvoice2
+  const bpmn = engineError(
+    new BpmnError("E_NOT_FOUND", 'No element with id "userTask_checkInvoice2"', "model", {
+      element: "userTask_checkInvoice2",
+      candidates: ["userTask_checkInvoice"],
+      op: 0,
+    }),
+  ).message;
+  assert.ok(bpmn.includes(CLAUSE), bpmn);
+});
