@@ -1497,7 +1497,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    card decides.
 5. **"Ask the assistant"** sends the path and a sanitized one-line error and names `validate` and
    `get_outline`. Today it quotes the parser's message and asks Claude to "fix the file", which in
-   local mode pushes Claude towards a file it must not read.
+   local mode pushes Claude towards a file it must not read. It quotes the path only as it is, by
+   the hand-off's rule (item 9, `quotablePath` in `core/local.ts`); a path that rule refuses is not
+   written at all: the prompt says that the exact path cannot be quoted here and that
+   `list_models` finds it, since a cleaned path would name no file.
 6. **Save reports.** A widget tells the model only "User saved `<path>` in the modeler widget."
    plus at most an outline diff, 1 KB in all (a bridge test enforces it), and, after the user
    opened or created another model in it, which path and folder it shows now (item 9).
@@ -1550,14 +1553,22 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    and choosing it first runs the switch's save (below), then sends one `ui/message` as the user,
    ``Open `<path>` in its designIQ modeler.`` with the repo-relative path in backticks
    (`handOffText` in `core/switch.ts`), never the model's name or its text, and no context line.
-   A path that cannot go as it is sends nothing and saves nothing, and the panel says why: one
-   with a control, format (a bidi override or isolate, a zero-width character), surrogate,
-   private-use or unassigned character, a line separator or a backtick, since a hidden character
-   could make the approval prompt show another text than the model reads and a cleaned path names
-   another file, or one longer than 1,000 characters, so the message stays far below the 8,000
-   characters Claude Desktop takes. New… of another notation creates nothing for such a path. A
-   toast shows a path with a space for each such character (`promptPath` in `core/local.ts`, which
-   "Ask the assistant" uses too).
+   A path that cannot go as it is sends nothing and saves nothing, and the panel says why. The
+   rule is one for every quoted path (`quotablePath` in `core/local.ts`, which "Ask the assistant"
+   follows too), so the user approves exactly the text the model reads and a quoted path names the
+   file: refused are a control, format (a bidi override or isolate, a zero-width character),
+   surrogate, private-use or unassigned character, a line or paragraph separator, a character a
+   reader does not see (`Default_Ignorable_Code_Point`: a variation selector, of which 256 could
+   carry hidden bytes, a Hangul filler, the combining grapheme joiner, a Mongolian or Khmer one)
+   and a backtick, and a path longer than 1,000 characters, so the message stays far below the
+   8,000 characters Claude Desktop takes. Ordinary names go as they are: a ZWNJ or a ZWJ alone
+   between two letters or marks (Persian, Sinhala, Malayalam), a ZWJ between two pictographs (an
+   emoji sequence; a VS16 or a skin tone may stand before it), and a VS15 or VS16 right after a
+   pictograph or in a keycap (`1` U+FE0F U+20E3). A loop over the code points decides, no backtracking
+   expression. New… of another notation creates nothing for such a path. A toast shows a path
+   with a space for each refused character but the backtick (`promptPath` in `core/local.ts`),
+   the joiners and selectors the rule takes as they are, and cuts it at 300 characters, never
+   inside one.
    The widget sends it whether or not the host declares the message capability, as Implement on a
    todo does; a toast says "Asked the assistant to open `<file>`" (the chat client may ask the
    user to approve the message), and a refusal (`isError`) or an error (also the SDK's request
