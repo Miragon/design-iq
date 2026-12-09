@@ -3,7 +3,9 @@
  * "Widget changes"): the same seven widgets, served by a stdio server on the
  * folder the user has open instead of the Live Host. The boot payload says
  * which (WidgetBootWire.local); everything the flag changes is decided here or
- * in the modules it names, so the Live Host's path stays as it was.
+ * in the modules it names, so the Live Host's path stays as it was, but for
+ * the one rule of a quoted path (quotablePath), which every text both servers'
+ * widgets hand to the model follows.
  *
  *  - widgetPlan: no live upgrade and no Todos card (the local server has no
  *    mint_ws_ticket and no tracker), the change probe instead
@@ -16,7 +18,9 @@
  *  - localAskText: "Ask the assistant" names the path (in backticks, only
  *    when it can be quoted as it is, quotablePath), a one-line error without
  *    the parser's message and the tools that answer without file text,
- *    because the model must never read the file itself.
+ *    because the model must never read the file itself. The Live Host's
+ *    twin, liveHostAskText, quotes the path and the error by the same rules
+ *    and asks the model to fix the file.
  *  - the state cards' copy (core/feedback.ts stateCopy, noInputStatus): no
  *    designIQ app and no connector to point to; the assistant opens the
  *    model again.
