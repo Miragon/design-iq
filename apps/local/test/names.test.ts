@@ -66,9 +66,17 @@ test("the server instructions and the refusals that name the server say Miragon 
   assert.equal(importOpenLine("mcpb", "bpmn"), "open_modeler shows it to the user in the modeler.");
 });
 
-test("the Claude Code plugin shows Miragon Design: its displayName, its hook's description, its skill", () => {
-  const manifest = JSON.parse(plugin(".claude-plugin/plugin.json")) as { name: string; displayName: string };
+test("the Claude Code plugin shows Miragon Design: its displayName and description, its hook, its skill", () => {
+  const manifest = JSON.parse(plugin(".claude-plugin/plugin.json")) as {
+    name: string;
+    displayName: string;
+    description: string;
+  };
   assert.equal(manifest.displayName, SERVER_TITLE, "the plugin's displayName is the server's title");
+  assert.ok(
+    manifest.description.startsWith(`${NAME} on the content repository you have open: `),
+    "the plugin's description names the product as the .mcpb's does",
+  );
   assert.equal(manifest.name, "design-iq-local", "the plugin's id stays");
   const hooks = JSON.parse(plugin("hooks/hooks.json")) as { description: string };
   assert.match(hooks.description, new RegExp(`^${NAME}'s guard: `), "hooks.json's description");
