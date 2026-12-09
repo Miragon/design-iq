@@ -29,10 +29,18 @@ export const DMN_CUT_NOTE = cutNote(
   `view element on a rule shows its cells and text up to ${ELEMENT_TEXT_CAP} characters`,
 );
 
-/** the cut note of a BPMN outline that cut a name, a text or a property, which view element shows whole */
-export const BPMN_CUT_NOTE = cutNote("view element shows an element's name, text or property whole");
+/**
+ * the cut note of a BPMN outline that cut a name, a text or a property, which view element shows on
+ * lines of up to ELEMENT_TEXT_CAP characters
+ */
+export const BPMN_CUT_NOTE = cutNote(
+  `view element shows an element's name, text or property on lines up to ${ELEMENT_TEXT_CAP} characters`,
+);
 
-/** the cut note of an outline that cut only what every view cuts (a BPMN vendor attribute's name) */
+/**
+ * the cut note of an outline that cut only what every view cuts (a BPMN vendor attribute's name, a line
+ * of view element over ELEMENT_TEXT_CAP characters)
+ */
 export const NO_MORE_CUT_NOTE = cutNote("no view shows more");
 
 export interface FittedText {

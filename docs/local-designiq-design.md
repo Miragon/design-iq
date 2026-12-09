@@ -975,8 +975,9 @@ after eight, a board node's type). A detail built from such parts is shown whole
 of short parts keeps its last facts. An outline that cut a text ends in a cut note that names
 what `view: "element"` shows further, never "more" of every part, so it holds whichever part was
 cut: a graph outline's free text and a link's label up to 1000 characters, a DMN rule's cells and
-text, a BPMN element's name, text or property whole; a BPMN outline that cut only a vendor
-attribute's name, which every view cuts, says that no view shows more.
+text, a BPMN element's name, text or property on lines up to 1000 characters. A BPMN outline that
+cut only a vendor attribute's name, which every view cuts, and a BPMN `view: "element"` that cut
+a line at 1000 characters say that no view shows more.
 A DMN outline also reads the knowledge sources and business knowledge models with their knowledge
 and authority requirements, names a requirement by its ends only, flags what the diagram does not
 draw ("not drawn") and says once when a file has no diagram at all.
