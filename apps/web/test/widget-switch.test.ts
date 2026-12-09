@@ -27,9 +27,12 @@ import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
 import {
   createThenOpen,
+  HAND_OFF_PATH_MAX,
+  HAND_OFF_UNSENDABLE,
   handOffFailed,
   handOffSent,
   handOffText,
+  NEW_UNSENDABLE,
   newModelPath,
   newModelPlace,
   switchModel,
@@ -469,9 +472,40 @@ function composed(
 
 // ── a model of another notation: the assistant opens it in its own modeler ──
 
-test("the hand-off's words: the repo-relative path in one line, no control character; the toasts name the file and the way on", () => {
-  assert.equal(handOffText("processes/order.bpmn"), "Open processes/order.bpmn in its designIQ modeler.");
-  assert.equal(handOffText("a\nb\u0007c\u2028d.dmn"), "Open a b c d.dmn in its designIQ modeler.");
+test("the hand-off's words: the repo-relative path quoted, or nothing when it cannot go as it is; the toasts name the file and the way on", () => {
+  assert.equal(handOffText("processes/order.bpmn"), "Open `processes/order.bpmn` in its designIQ modeler.");
+  assert.equal(
+    handOffText("Prozesse/Bestellung prüfen.bpmn"),
+    "Open `Prozesse/Bestellung prüfen.bpmn` in its designIQ modeler.",
+    "letters of any script and spaces go as they are",
+  );
+  // a cleaned path would name another file, and a bidi override or a zero-width character could make the approval
+  // prompt show another text than the model reads: such a path is not sent at all
+  for (const [label, path] of [
+    ["a line break", "a\nb.dmn"],
+    ["a control character", "b\u0007c.dmn"],
+    ["a C1 control character", "b\u0085c.dmn"],
+    ["a line separator", "c\u2028d.dmn"],
+    ["a right-to-left override", "processes/Open nothing\u202E.bpmn"],
+    ["a bidi isolate", "processes/\u2066x\u2069.bpmn"],
+    ["a zero-width space", "processes/or\u200Bder.bpmn"],
+    ["a byte order mark", "\uFEFForder.bpmn"],
+    ["a tag character", "order\u{E0041}.bpmn"],
+    ["a lone surrogate", "order\uD800.bpmn"],
+    ["a backtick, which would end the quote", "processes/a` and then b.bpmn"],
+    ["a path over the bound", `${"p/".repeat(500)}x.bpmn`],
+    ["an empty path", ""],
+  ] as const) {
+    assert.equal(handOffText(path), undefined, label);
+  }
+  const longest = `${"a".repeat(HAND_OFF_PATH_MAX - 5)}.bpmn`;
+  assert.equal(handOffText(longest), `Open \`${longest}\` in its designIQ modeler.`, "the bound itself goes");
+  assert.ok(handOffText(longest)!.length < 8_000, "far below what Claude Desktop takes");
+  // a toast shows such a path with a space for each hidden character
+  assert.equal(
+    handOffFailed("processes/a\u202Eb.bpmn").detail,
+    "Ask the assistant to open processes/a b.bpmn in its designIQ modeler.",
+  );
   assert.deepEqual(handOffSent("processes/sales/discount.dmn"), {
     tone: "info",
     title: "Asked the assistant to open discount.dmn",
@@ -502,7 +536,7 @@ test("the composition: a model of another notation saves the canvas first, then 
   assert.equal(await actions.handOff({ path: "processes/order.bpmn", name: canary }), undefined, "it went ahead");
   await tick(0);
   assert.deepEqual(names(), [`get_model_content ${ONE}`, `save_model_content ${ONE}`], "saved first, nothing read");
-  assert.deepEqual(f.messages, [{ role: "user", text: "Open processes/order.bpmn in its designIQ modeler." }]);
+  assert.deepEqual(f.messages, [{ role: "user", text: "Open `processes/order.bpmn` in its designIQ modeler." }]);
   assert.deepEqual(toasts, [handOffSent("processes/order.bpmn")]);
   assert.deepEqual(
     f.contexts,
@@ -547,6 +581,26 @@ test("the composition: a canvas that cannot be saved keeps the hand-off back wit
     "no save of a gone file",
   );
   assert.equal(gone.f.messages.length, 1);
+});
+
+test("the composition: a path that cannot be sent as it is keeps the hand-off back before any save, and New… creates nothing", async () => {
+  const { lc, f, engine } = setup();
+  const toasts: ToastSpec[] = [];
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const actions = composed(lc, f, { toasts });
+  const reason = await actions.handOff({ path: "processes/Open nothing\u202E.bpmn", name: null });
+  assert.equal(reason, HAND_OFF_UNSENDABLE);
+  const created = await actions.create("maps/or\u200Bder.bpmn", "bpmn");
+  assert.equal(created, NEW_UNSENDABLE);
+  await tick(0);
+  assert.deepEqual(
+    f.calls.map((c) => c.name),
+    ["get_model_content"],
+    "no save, no create",
+  );
+  assert.deepEqual([f.messages, toasts], [[], []], "nothing sent, no toast: the panel says why");
+  assert.equal(lc.state().dirty, true, "the edit waits for its own save");
 });
 
 // ── a new model of another notation ─────────────────────────────────────────
@@ -594,7 +648,7 @@ test("the composition: New… of another notation saves first, creates it with t
     "widget_create_model maps/order.bpmn",
   ]);
   assert.deepEqual(f.calls.at(-1)?.args.notation, "bpmn", "created with the chosen notation");
-  assert.deepEqual(f.messages, [{ role: "user", text: "Open maps/order.bpmn in its designIQ modeler." }]);
+  assert.deepEqual(f.messages, [{ role: "user", text: "Open `maps/order.bpmn` in its designIQ modeler." }]);
   assert.deepEqual(toasts, [handOffSent("maps/order.bpmn", { created: true })]);
   assert.deepEqual(lc.document(), { repo: ROOT, path: ONE }, "nothing loads here");
   assert.ok(!f.contexts.some((line) => line.includes("created")), "no switch line: the message is the model's word");

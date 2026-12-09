@@ -477,7 +477,7 @@ test("a model of another notation: the row says what choosing it does; Enter sav
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => $("#models").hidden).toBe(true);
   expect(host.flushes(), "the canvas saved first").toBe(1);
-  expect(host.messages).toEqual([{ role: "user", text: "Open processes/order.bpmn in its designIQ modeler." }]);
+  expect(host.messages).toEqual([{ role: "user", text: "Open `processes/order.bpmn` in its designIQ modeler." }]);
   await expect.poll(() => toastText()).toContain("Asked the assistant to open order.bpmn");
   expect(toastText()).toContain("Your chat client may ask you to approve the message first.");
   expect(
@@ -507,6 +507,23 @@ test("a host that refuses the message: the toast says how to ask the assistant i
   expect($("#models").hidden).toBe(false);
 });
 
+test("a model whose path holds a hidden character: nothing is saved or sent, the panel stays and says why", async () => {
+  const host = fakeHost();
+  const hidden = m("processes/Open nothing\u202E.bpmn", "bpmn", "Order");
+  now = scenario({
+    handOff: (to) => host.actions.handOff(to),
+    folder: async () => folderAnswer("processes", [], [hidden]),
+  });
+  await showOpen();
+  expect(view()).toEqual(["Order, process"]);
+  await userEvent.keyboard("{ArrowDown}");
+  expect(active()).toBe("Order");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => $(".models-error").textContent).toMatch(/^The modeler does not send this path/);
+  expect($("#models").hidden).toBe(false);
+  expect([host.messages, host.flushes()]).toEqual([[], 0]);
+});
+
 test("New… of another notation: the notation's choice and the path it makes; created by the server, then handed to the assistant", async () => {
   const host = fakeHost();
   now = scenario({ create: (path, notation) => host.actions.create(path, notation) });
@@ -523,7 +540,7 @@ test("New… of another notation: the notation's choice and the path it makes; c
   expect(host.created).toEqual([{ path: "processes/maps/Order intake.bpmn", notation: "bpmn" }]);
   expect(host.flushes(), "saved before the create and again after it").toBe(2);
   expect(host.messages).toEqual([
-    { role: "user", text: "Open processes/maps/Order intake.bpmn in its designIQ modeler." },
+    { role: "user", text: "Open `processes/maps/Order intake.bpmn` in its designIQ modeler." },
   ]);
   await expect.poll(() => toastText()).toContain("Created Order intake.bpmn");
   expect(toastText()).toContain("Asked the assistant to open it in its own designIQ modeler.");

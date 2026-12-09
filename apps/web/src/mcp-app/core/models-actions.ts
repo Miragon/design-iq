@@ -13,8 +13,10 @@
  * (it goes to the server only, as the list's query) and nothing of the folders
  * the tree opened; nothing when the switch did not happen. A model of another
  * notation is handed to the assistant instead: one ui/message with its
- * repo-relative path (handOffText), no context line, and a toast says whether
- * the host took it; so is a new model of another notation, once created.
+ * repo-relative path in backticks (handOffText), no context line, and a toast
+ * says whether the host took it; so is a new model of another notation, once
+ * created. A path that cannot be sent as it is (a hidden character, very
+ * long) sends nothing, saves nothing and creates nothing: the panel says why.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -27,10 +29,12 @@ import {
   createThenHandOff,
   createThenOpen,
   type CreateVerdict,
+  HAND_OFF_UNSENDABLE,
   handOff,
   handOffFailed,
   handOffSent,
   handOffText,
+  NEW_UNSENDABLE,
   type SwitchHost,
   switchModel,
   type SwitchVerdict,
@@ -85,7 +89,10 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
 
   /** ask the assistant to open `path` (ui/message); a toast says whether the host took it */
   const send = (path: string, created: boolean): void => {
-    askAssistant(d.app, handOffText(path)).then(
+    const text = handOffText(path);
+    // the server named another path than the one checked before the create: said, not sent
+    if (text === undefined) return d.toast(handOffFailed(path, HAND_OFF_UNSENDABLE, { created }));
+    askAssistant(d.app, text).then(
       (result) =>
         d.toast(result.isError ? handOffFailed(path, undefined, { created }) : handOffSent(path, { created })),
       (err: unknown) => d.toast(handOffFailed(path, err instanceof Error ? err.message : String(err), { created })),
@@ -116,6 +123,8 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
     list: (query) => widgetListModels(d.app, { ...where(), ...(query.trim() !== "" ? { query } : {}) }),
     open: (to) => after("opened", switchModel(d.host, { repo: to.repo, path: to.path }, discard()), () => to.root),
     handOff: async ({ path }) => {
+      // before the save: nothing to send, so nothing changes
+      if (handOffText(path) === undefined) return HAND_OFF_UNSENDABLE;
       const v = await handOff(d.host, () => send(path, false), discard());
       return v.ok ? undefined : v.reason;
     },
@@ -124,6 +133,8 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
       if (repo === undefined) return "This modeler has not opened a model yet.";
       const write = () => widgetCreateModel(d.app, { repo, path, notation });
       if (notation !== d.notation) {
+        // a model the assistant could not be asked to open is not created
+        if (handOffText(path) === undefined) return NEW_UNSENDABLE;
         const v = await createThenHandOff(d.host, write, (made) => send(made, true), discard());
         return v.ok ? undefined : v.reason;
       }

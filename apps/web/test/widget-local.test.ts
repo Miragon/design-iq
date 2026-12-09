@@ -124,10 +124,15 @@ test("ask the assistant, local: the path and a one-line error, no word of the pa
   assert.equal(errorSummary(parsers[1]!), "the modeler could not read it");
 });
 
-test("ask the assistant, local: a path is one bounded line", () => {
+test("ask the assistant, local: a path is one bounded line without a hidden character", () => {
   const text = localAskText("model", `a\nb${"x".repeat(1000)}.bpmn`, "boom");
   assert.ok(!text.includes("\n"));
   assert.ok(text.length < 900);
+  // a bidi override, a bidi isolate, a zero-width space, a byte order mark: each a space, so what the user approves
+  // reads as what the model reads
+  const hidden = localAskText("model", "a\u202Eb\u2066c\u200Bd\uFEFF.bpmn", "boom");
+  assert.ok(hidden.includes("a b c d .bpmn"), "each hidden character a space");
+  assert.doesNotMatch(hidden, /[\p{Cc}\p{Cf}]/u);
 });
 
 // ── the ports (core/ports.ts) with a recording App ──────────────────────────

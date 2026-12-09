@@ -100,9 +100,14 @@ export function acceptToolInput(args: Record<string, unknown>, local: boolean): 
 /** the longest path an assistant prompt repeats, in characters */
 const PATH_MAX = 300;
 
-/** a path as one bounded line of a prompt */
-function promptPath(path: string): string {
-  const line = path.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
+/**
+ * A path as one bounded line of a prompt or a toast: every control, format
+ * (bidi overrides and isolates, zero-width characters), surrogate, private-use
+ * or unassigned character and every line or paragraph separator a space, so
+ * what the user reads or approves is what the model reads.
+ */
+export function promptPath(path: string): string {
+  const line = path.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ");
   return line.length > PATH_MAX ? `${line.slice(0, PATH_MAX - 1)}…` : line;
 }
 

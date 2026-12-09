@@ -1541,8 +1541,16 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    is handed to the assistant: the line under the tree says "Choosing it asks the assistant to
    open it in its own designIQ modeler." while its row is active (and is the row's description),
    and choosing it first runs the switch's save (below), then sends one `ui/message` as the user,
-   "Open `<path>` in its designIQ modeler." with the repo-relative path and no control character
+   ``Open `<path>` in its designIQ modeler.`` with the repo-relative path in backticks
    (`handOffText` in `core/switch.ts`), never the model's name or its text, and no context line.
+   A path that cannot go as it is sends nothing and saves nothing, and the panel says why: one
+   with a control, format (a bidi override or isolate, a zero-width character), surrogate,
+   private-use or unassigned character, a line separator or a backtick, since a hidden character
+   could make the approval prompt show another text than the model reads and a cleaned path names
+   another file, or one longer than 1,000 characters, so the message stays far below the 8,000
+   characters Claude Desktop takes. New… of another notation creates nothing for such a path. A
+   toast shows a path with a space for each such character (`promptPath` in `core/local.ts`, which
+   "Ask the assistant" uses too).
    The widget sends it whether or not the host declares the message capability, as Implement on a
    todo does; a toast says "Asked the assistant to open `<file>`" (the chat client may ask the
    user to approve the message), and a refusal (`isError`) or an error (also the SDK's request
