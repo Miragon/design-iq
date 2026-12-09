@@ -145,8 +145,8 @@ where git is no requirement.
 The pack is reproducible: sorted entries, mode 0644 and one time on every entry, the moment
 `SOURCE_DATE_EPOCH` names (the release sets the tag commit's) or else 1980-01-01 00:00, so the
 same sources at the same commit give the same `.mcpb`, byte for byte (a build with no git
-checkout names no commit, so its bytes differ from a checkout's). mcpb's `validateManifest` checks the manifest
-before the pack and its `unpackExtension` reads the file back after it.
+checkout names no commit, so its bytes differ from a checkout's). mcpb's `validateManifest`
+checks the manifest before the pack and its `unpackExtension` reads the file back after it.
 
 The icon is the Miragon app icon the web app shows (`apps/web/public/favicon.svg`), rasterized by
 `scripts/icon.ts` and committed in `assets/`; the brand owners are to replace it with a designIQ
