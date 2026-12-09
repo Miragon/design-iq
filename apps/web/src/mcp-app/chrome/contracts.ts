@@ -440,7 +440,9 @@ export interface ChromeActions {
   deepLink(): boolean;
   /** state cards: Try again — lc.load(lc.lastInput()), or the renderer re-load */
   retry(): void;
-  /** import-failed: ui/message with the path and the parser error — only with the message capability */
+  /** import-failed: ui/message with the path (quoted by quotablePath, or none) and the line and column of the
+   *  parser error, never its message (core/local.ts localAskText, liveHostAskText); only with the message
+   *  capability */
   askAssistant(error: string): void;
   /** the lifecycle state the menu, the popover and ⌘S read */
   state(): {
