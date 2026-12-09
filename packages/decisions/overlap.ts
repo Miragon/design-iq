@@ -3,7 +3,10 @@
  * which rules of a UNIQUE table, or of an ANY table whose results differ, one
  * input can match together. UNIQUE allows one rule per input and ANY several
  * that agree, so such a pair violates the hit policy, which the simulator only
- * reports for an input that hits it.
+ * reports for an input that hits it. Results differ where two literals of
+ * other values stand under one key the engine reports a result by
+ * (outputKeyOf): of output columns that share a key only the last counts, as
+ * the engine keeps its value.
  *
  * A pair is named only when that is certain from the model alone: the check
  * finds one input both rules match, and the engine's own unary tests (feelin's,
@@ -45,7 +48,7 @@
 import type { DecisionView } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
 
-import { type DecisionVariable, freeVariablesOf, isUntyped, variableOf } from "./model.ts";
+import { type DecisionVariable, freeVariablesOf, isUntyped, outputKeyOf, variableOf } from "./model.ts";
 
 /** at most this many steps in one table (the module comment says what a step is) */
 export const OVERLAP_BUDGET = 4_000_000;
@@ -596,8 +599,13 @@ export function overlapsOf(
     return { index, cells: out, then: of.then, refused: false };
   };
 
+  // the output columns that tell results apart: the engine keys a rule's results by outputKeyOf, so of columns
+  // that share a key the last one's value is the result, and only it differs or not
+  const lastOfKey = new Map<string, number>();
+  view.outputs.forEach((output, n) => lastOfKey.set(outputKeyOf(output), n));
+  const results = [...lastOfKey.values()];
   const differ = (a: Compared, b: Compared): boolean =>
-    a.then.some((key, n) => key !== undefined && b.then[n] !== undefined && key !== b.then[n]);
+    results.some((n) => a.then[n] !== undefined && b.then[n] !== undefined && a.then[n] !== b.then[n]);
 
   /**
    * One input both rules match by the cells as the check reads them, each

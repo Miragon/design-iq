@@ -411,6 +411,42 @@ test("ANY: an overlap counts only where the results certainly differ", () => {
   assert.deepEqual(overlaps(table("ANY", columns, rules("10", "10.0"))), [], "the same number");
   assert.deepEqual(overlaps(table("ANY", columns, rules("n * 2", '"y"'))), [], "a result the input computes");
   assert.equal(overlaps(table("ANY", columns, rules("10", '"10"'))).length, 1, "a number and a string differ");
+
+  // the engine keys a rule's results by output name (its label, else "result", where it has none): of columns
+  // that share one, the last one's value is the result, so only it tells two rules apart; an entry past the table's
+  // outputs is none. Each output is written "name|label".
+  const keyed = (outputs: readonly string[], first: string[], second: string[]): DerivedDecision => {
+    const amount = [{ expression: "amount", typeRef: "number" }];
+    const derived = table("ANY", amount, [
+      { when: ["> 1"], then: first },
+      { when: ["< 5"], then: second },
+    ]);
+    const columns = outputs.map((written, n) => {
+      const [name = "", label = ""] = written.split("|");
+      return { id: `Output_${n}`, name, label, typeRef: "string", outputValues: [] };
+    });
+    return { ...derived, decisions: [{ ...derived.decisions[0]!, outputs: columns }] };
+  };
+  for (const outputs of [
+    ["result", "result"],
+    ["|grade", "grade|Grade"],
+    ["", ""],
+  ]) {
+    const agreeing = keyed(outputs, ['"x"', '"z"'], ['"y"', '"z"']);
+    const found = overlaps(agreeing);
+    assertCertain(agreeing, found, `${outputs.join(", ")}: keyed alike, the last one agreeing`);
+    assert.deepEqual(found, [], `${outputs.join(", ")}: keyed alike, the last one agreeing`);
+    const differing = keyed(outputs, ['"x"', '"z"'], ['"x"', '"w"']);
+    const named = overlaps(differing);
+    assert.equal(named.length, 1, `${outputs.join(", ")}: keyed alike, the last one differing`);
+    assertCertain(differing, named, `${outputs.join(", ")}: keyed alike, the last one differing`);
+  }
+  const apart = keyed(["a", "b"], ['"x"', '"z"'], ['"y"', '"z"']);
+  assert.equal(overlaps(apart).length, 1, "outputs of their own names: the first one differs");
+  assertCertain(apart, overlaps(apart), "outputs of their own names");
+  const past = keyed(["a"], ['"x"', '"p"'], ['"x"', '"q"']);
+  assertCertain(past, overlaps(past), "an entry past the outputs");
+  assert.deepEqual(overlaps(past), [], "an entry past the outputs");
 });
 
 test("a rule already named a duplicate or shadowed gets no second finding for it", () => {

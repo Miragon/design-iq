@@ -243,6 +243,14 @@ function literalText(entry: string): string {
   return text.slice(1, -1).replace(/\\(.)/g, "$1");
 }
 
+/**
+ * The key the engine reports an output column's value under: its name, else
+ * its label, else "result" (an unnamed single output still needs a result
+ * key). The engine keys a rule's results by it, so of columns that share one
+ * the last one's value is the result.
+ */
+export const outputKeyOf = (output: DecisionView["outputs"][number]): string => output.name || output.label || "result";
+
 /** one decision table → the engine's evaluation model */
 export function toDecisionModel(view: DecisionView): EngineDecisionModel {
   return {
@@ -259,8 +267,7 @@ export function toDecisionModel(view: DecisionView): EngineDecisionModel {
     })),
     outputs: view.outputs.map((output) => ({
       id: output.id,
-      // an unnamed single output still needs a result key
-      name: output.name || output.label || "result",
+      name: outputKeyOf(output),
       label: output.label || output.name,
       typeRef: output.typeRef,
       priorityValues: output.outputValues.map(literalText),
