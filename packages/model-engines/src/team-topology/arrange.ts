@@ -17,7 +17,10 @@
  *   the extent both teams share across it.
  * - **The gaps** the fixtures keep: columns 80 apart, lanes 30, an enabling or
  *   complicated-subsystem team 60 beside the stream-aligned teams, a platform 54
- *   below them (an x-as-a-service glyph, 78 high, then reaches 12 into each).
+ *   below them (an x-as-a-service glyph, 78 high, then reaches 12 into each). A
+ *   new column or lane keeps the gap the last two keep (gapOf), and so does a
+ *   stream-aligned team a hint or a move puts along the arrangement
+ *   (arrangementAlong), measured on the teams it does not move.
  */
 import {
   type Arrangement as PairArrangement,
@@ -139,6 +142,41 @@ export function arrangementOf(teams: readonly TeamNode[]): Arrangement {
   }
   const rightmost = [...streams].sort((a, b) => right(rectOf(b)) - right(rectOf(a)) || byId(a, b))[0];
   return { orientation: "columns", members: rightmost ? [rightmost] : [], gap: COLUMN_GAP };
+}
+
+/**
+ * The arrangement the teams of `moving` are placed along by a neighbour hint (an
+ * add's or a move's), as a new team sees it: the orientation and members of the
+ * other stream-aligned teams among `teams`, with the gap the last two of them
+ * keep that stand next to each other with `moving` where they are, as a new
+ * column or lane measures it (gapOf); where no two of them do, the narrowest gap
+ * of two members next to each other; the default where there is none. So a team
+ * moved where an add put it stays there, and so does a column moved next to the
+ * one it stands next to in a row that keeps one gap, from the middle of it too;
+ * in a row laid out by hand with gaps that differ, it takes the gap measured so
+ * and moves. Where the teams of `moving` change what the arrangement is (a row
+ * of two that is none without one of them), the others' arrangement as it is.
+ */
+export function arrangementAlong(teams: readonly TeamNode[], moving: ReadonlySet<string>): Arrangement {
+  const others = arrangementOf(teams.filter((t) => !moving.has(t.id)));
+  const all = arrangementOf(teams);
+  const kept = all.members.filter((t) => !moving.has(t.id));
+  if (
+    all.orientation !== others.orientation ||
+    kept.length !== others.members.length ||
+    kept.some((t, i) => t.id !== others.members[i]!.id)
+  ) {
+    return others;
+  }
+  const fallback = others.orientation === "columns" ? COLUMN_GAP : LANE_GAP;
+  const pairs = all.members.slice(1).map((b, i) => [all.members[i]!, b] as const);
+  const stay = pairs.filter(([a, b]) => !moving.has(a.id) && !moving.has(b.id)).at(-1);
+  if (stay !== undefined) return { ...others, gap: gapOf(stay, others.orientation, fallback) };
+  const narrowest = pairs.reduce((min, pair) => {
+    const gap = gapOf(pair, others.orientation, 0);
+    return gap > 0 && gap < min ? gap : min;
+  }, Number.POSITIVE_INFINITY);
+  return { ...others, gap: Number.isFinite(narrowest) ? narrowest : fallback };
 }
 
 /** the first element of `doc` (teams, interactions, flows, annotations, each in the file's order) outside BOUND, or undefined */

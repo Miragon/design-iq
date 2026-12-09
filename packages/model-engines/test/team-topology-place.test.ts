@@ -584,6 +584,152 @@ test("a hint places next to its neighbour, sweeping past what is in the way", ()
   assert.deepEqual(boxes(doc).get("team_x"), { x: 835, y: 468, width: 240, height: 96 });
 });
 
+test("along its arrangement a stream-aligned team keeps the arrangement's gap, added by a hint or moved; across it the hint's", () => {
+  // three columns 100 apart, wider than the default 80
+  const row = topology([
+    { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+    { id: "team_b", type: "stream-aligned", x: 580, y: 200 },
+    { id: "team_c", type: "stream-aligned", x: 920, y: 200 },
+  ]);
+  const add = (text: string, type: TeamType, side: "rightOf" | "leftOf" | "below" | "above", anchor: string) =>
+    pass(text, [{ team: "team_x", type }], [{ kind: "add", id: "team_x", op: 0, hint: { side, anchor } }]);
+  const move = (text: string, id: string, side: "rightOf" | "leftOf" | "below" | "above", anchor: string) =>
+    pass(text, [], [{ kind: "move", ids: [id], op: 0, hint: { side, anchor } }]);
+
+  // a column added right of the last one goes where the next column goes, 100 right of it
+  const hinted = add(row, "stream-aligned", "rightOf", "team_c");
+  assert.deepEqual(hinted.format, ["placed team_x right of team_c"]);
+  assert.deepEqual(boxes(hinted.doc).get("team_x"), { x: 1260, y: 200, width: 240, height: 96 });
+  const next = pass(row, [{ team: "team_x", type: "stream-aligned" }], [{ kind: "add", id: "team_x", op: 0 }]);
+  assert.deepEqual(boxes(next.doc).get("team_x"), boxes(hinted.doc).get("team_x"), "where the next column goes");
+  assert.deepEqual(move(writeChanged(hinted.doc), "team_x", "rightOf", "team_c").format, [], "and a move leaves it");
+  // a column moved to where it stands changes nothing, the middle one too; one moved elsewhere keeps the row's gap
+  assert.deepEqual(move(row, "team_b", "rightOf", "team_a").format, [], "the middle column stays");
+  assert.deepEqual(move(row, "team_c", "rightOf", "team_b").format, [], "the last column stays");
+  const moved = move(row, "team_a", "rightOf", "team_c");
+  assert.deepEqual(moved.format, ["moved team_a right of team_c"]);
+  assert.deepEqual(boxes(moved.doc).get("team_a"), { x: 1260, y: 200, width: 240, height: 96 });
+
+  // the corridor fixture's two columns stand 140 apart: a column added right of the last one keeps that gap
+  const corridor = FIXTURES.find((f) => f.name === "team-topology.corridor.tt")!.text;
+  const wide = add(corridor, "stream-aligned", "rightOf", "team-customer-experience");
+  assert.deepEqual(boxes(wide.doc).get("team_x"), { x: 1080, y: 110, width: 240, height: 96 }, "140 right of it");
+
+  // lanes 30 apart (ride-hailing.tt): below the first lane, past the lanes and the platform, 30 below each, in line
+  const lane = add(RIDE_HAILING, "stream-aligned", "below", "team_onboarding");
+  assert.deepEqual(lane.format, ["placed team_x below team_onboarding, further along where it was free"]);
+  assert.deepEqual(boxes(lane.doc).get("team_x"), { x: 220, y: 692, width: 240, height: 96 });
+
+  // across the arrangement, and a team of another type along it: the hint's gap, 54 below, 60 beside
+  assert.deepEqual(boxes(add(row, "stream-aligned", "below", "team_a").doc).get("team_x"), {
+    x: 240,
+    y: 350,
+    width: 240,
+    height: 96,
+  });
+  assert.deepEqual(boxes(add(row, "enabling", "leftOf", "team_a").doc).get("team_x"), {
+    x: 60,
+    y: 148,
+    width: 120,
+    height: 200,
+  });
+});
+
+test("along its arrangement a stream-aligned team stays in line with it where it then faces its neighbour, as the next lane does", () => {
+  const hint = (side: "rightOf" | "below", anchor: string) => ({ side, anchor });
+  // ride-hailing.tt: the next lane goes below the platform, at the lanes' x, and a move below the platform leaves it
+  const next = pass(
+    RIDE_HAILING,
+    [{ team: "team_rides", type: "stream-aligned" }],
+    [{ kind: "add", id: "team_rides", op: 0 }],
+  );
+  const lane = { x: 220, y: 692, width: 240, height: 96 };
+  assert.deepEqual(boxes(next.doc).get("team_rides"), lane);
+  const stays = pass(
+    writeChanged(next.doc),
+    [],
+    [{ kind: "move", ids: ["team_rides"], op: 0, hint: hint("below", "team_platform") }],
+  );
+  assert.deepEqual(stays.format, [], "a move below the platform leaves the lane where it is");
+  // an add below the first lane goes on past the lanes and the platform, in line with the lanes
+  const below = pass(
+    RIDE_HAILING,
+    [{ team: "team_rides", type: "stream-aligned" }],
+    [{ kind: "add", id: "team_rides", op: 0, hint: hint("below", "team_onboarding") }],
+  );
+  assert.deepEqual(below.format, ["placed team_rides below team_onboarding, further along where it was free"]);
+  assert.deepEqual(boxes(below.doc).get("team_rides"), lane, "where the next lane goes");
+
+  // columns: right of a taller team at the row's end, in the row; right of a wide platform below the row, centred
+  const row = topology([
+    { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+    { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+    { id: "team_c", type: "complicated-subsystem", x: 880, y: 150 },
+    { id: "team_p", type: "platform", x: 240, y: 400, width: 700 },
+  ]);
+  const beside = (anchor: string) =>
+    pass(
+      row,
+      [{ team: "team_x", type: "stream-aligned" }],
+      [{ kind: "add", id: "team_x", op: 0, hint: hint("rightOf", anchor) }],
+    );
+  const inRow = beside("team_c");
+  assert.deepEqual(boxes(inRow.doc).get("team_x"), { x: 1130, y: 200, width: 240, height: 96 }, "80 right, in the row");
+  const moved = pass(
+    writeChanged(inRow.doc),
+    [],
+    [{ kind: "move", ids: ["team_x"], op: 0, hint: hint("rightOf", "team_c") }],
+  );
+  assert.deepEqual(moved.format, [], "and a move right of it leaves it there");
+  assert.deepEqual(boxes(beside("team_p").doc).get("team_x"), { x: 1020, y: 417, width: 240, height: 96 }, "centred");
+});
+
+test("the first stream-aligned team goes above the platform left-aligned with it, by default, by a hint and by a move", () => {
+  const alone = topology([{ id: "team_p", type: "platform", x: 240, y: 400 }]);
+  const first = pass(alone, [{ team: "team_a", type: "stream-aligned" }], [{ kind: "add", id: "team_a", op: 0 }]);
+  assert.deepEqual(first.format, ["placed team_a as the first stream-aligned team, above team_p"]);
+  const above = { x: 240, y: 250, width: 240, height: 96 };
+  assert.deepEqual(boxes(first.doc).get("team_a"), above);
+  const stays = pass(
+    writeChanged(first.doc),
+    [],
+    [{ kind: "move", ids: ["team_a"], op: 0, hint: { side: "above", anchor: "team_p" } }],
+  );
+  assert.deepEqual(stays.format, [], "a move above the platform leaves it there");
+  const hinted = pass(
+    alone,
+    [{ team: "team_a", type: "stream-aligned" }],
+    [{ kind: "add", id: "team_a", op: 0, hint: { side: "above", anchor: "team_p" } }],
+  );
+  assert.deepEqual(boxes(hinted.doc).get("team_a"), above, "an add above the platform goes there too");
+});
+
+test("a note keeps 40 beside its neighbour, added on its target or by a hint, and moved; 54 below or above it", () => {
+  const note = (side?: "rightOf" | "leftOf" | "below" | "above", anchor?: string) =>
+    pass(
+      SAMPLE,
+      [{ annotation: "ann_x", on: "team_fraud" }],
+      [{ kind: "add", id: "ann_x", op: 0, ...(side && anchor ? { hint: { side, anchor } } : {}) }],
+    );
+  // a new note goes 40 right of its target, and a move right of its target leaves it there
+  const on = note();
+  assert.deepEqual(on.format, ["placed ann_x right of team_fraud"]);
+  assert.deepEqual(boxes(on.doc).get("ann_x"), { x: 1080, y: 218, width: 200, height: 64 });
+  const stays = pass(
+    writeChanged(on.doc),
+    [],
+    [{ kind: "move", ids: ["ann_x"], op: 0, hint: { side: "rightOf", anchor: "team_fraud" } }],
+  );
+  assert.deepEqual(stays.format, [], "a move right of its target changes nothing");
+  // a hint beside a team keeps the same 40, below or above it the stack's 54
+  const left = note("leftOf", "team_test_automation");
+  assert.deepEqual(left.format, ["placed ann_x left of team_test_automation"]);
+  assert.deepEqual(boxes(left.doc).get("ann_x"), { x: -180, y: 218, width: 200, height: 64 });
+  const below = note("below", "team_test_automation");
+  assert.deepEqual(below.format, ["placed ann_x below team_test_automation"]);
+  assert.deepEqual(boxes(below.doc).get("ann_x"), { x: 20, y: 404, width: 200, height: 64 });
+});
+
 // ── moves and connects ──────────────────────────────────────────────────────
 
 test("move: a seated interaction follows when both its teams move, is re-seated when it can be, else pair-broken", () => {
@@ -623,7 +769,9 @@ test("move: a seated interaction follows when both its teams move, is re-seated 
     [{ kind: "move", ids: ["team_a"], op: 0, hint: { side: "rightOf", anchor: "team_b" } }],
   );
   assert.deepEqual(reseated.format, ["moved team_a right of team_b", "re-seated int_pa on team_a and team_platform"]);
-  assert.deepEqual(boxes(reseated.doc).get("int_pa"), { x: 936, y: 284, width: 88, height: 78 });
+  // team_a goes 80 right of team_b, as the two columns stood apart
+  assert.deepEqual(boxes(reseated.doc).get("team_a"), { x: 880, y: 200, width: 240, height: 96 });
+  assert.deepEqual(boxes(reseated.doc).get("int_pa"), { x: 956, y: 284, width: 88, height: 78 });
   assert.deepEqual(pairs(reseated.doc), new Map([["int_pa", "team_a|team_platform"]]));
 
   const e = refused(() =>

@@ -1043,7 +1043,7 @@ message), and a refusal's structuredContent adds its `op` and, for the code `rul
 text that names the notations `edit_model` changes (the server instructions, the three op tool
 descriptions, the `.mcpb`'s long description, the guard's deny hints) takes them from the registry
 (`EDIT_NOTATIONS`), and `apps/local/test/edit-notations.test.ts` holds the plugin's skill to it.
-Every engine passes the engine kit (`test/engine-kit.ts`, the checks K1 to K17 of the
+Every engine passes the engine kit (`test/engine-kit.ts`, the checks K1 to K18 of the
 [phase 2 plan](local-designiq-phase-2.md#7-engine-kit)) in its own
 `test/engine-kit-<notation>.test.ts`; `test/kit-collected.test.ts` fails when one is missing or
 when a test file sits where the test script does not look.
@@ -1416,10 +1416,10 @@ x-as-a-service whose provider is not below is refused (`team-topology-edit/pair-
 is resized, except a platform that widens to reach a stream-aligned team an x-as-a-service of the
 same batch connects it to; a change that needs a resize is a person's, in the widget. A `move` puts
 its elements next to the neighbour it names or is refused (`team-topology-edit/no-room`), naming what
-lies there, as that would still lie between the two; a move into the place a team has already
-changes nothing and its answer says only that. A note or a flow moves by the same rule on purpose: a
-note moved below a team is about that team, and past a platform under it would sit next to the
-platform.
+lies there, as that would still lie between the two; a move into the place a team has already (the
+place an add next to the same neighbour gives it: both keep one slot) changes nothing and its answer
+says only that. A note or a flow moves by the same rule on purpose: a note moved below a team is
+about that team, and past a platform under it would sit next to the platform.
 
 ## Widget changes
 
@@ -1817,7 +1817,7 @@ worker thread, the store's save gate and the outline ids of a large text in a se
 modelers ask Claude for its side panel (K3, unchecked), and a person sets a test case an accepted
 edit turned red to today's result with one button in the decision modeler's Checks card. What
 this section called a conformance kit is the engine kit (`packages/model-engines/test/engine-kit.ts`,
-the checks K1 to K17 of the plan's section 7, renamed because `@miragon/modeler-api` has a
+the checks K1 to K18 of the plan's section 7, renamed because `@miragon/modeler-api` has a
 conformance kit of its own): one `engine-kit-<notation>.test.ts` per engine runs it over the
 notation's template, every fixture the plan names for it, a CRLF copy and a synthetic text near
 the size cap, whose timing (K13) holds through `kitBoundOn`. Two DMN fixtures the engine refuses

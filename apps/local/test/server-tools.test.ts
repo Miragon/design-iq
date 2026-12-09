@@ -980,6 +980,14 @@ test("edit_model on a Team Topology: a move says only what it did (N4.3 after N4
       `${run}: nothing changed, and no drawing line`,
     );
     assert.deepEqual((stays.structured as { drawing: string[] }).drawing, [], `${run}: no drawing line as data`);
+    // N4.1 placed Payments right of Fraud Detection: a move there keeps the add's gap and changes nothing either
+    const payments = await plugin.call("edit_model", {
+      path,
+      ops: [{ op: "move", ids: ["team_payments"], rightOf: "team_fraud" }],
+      dryRun,
+    });
+    assert.equal(payments.isError, false, `${run}: Payments right of Fraud Detection is answered`);
+    assert.deepEqual(lines(payments), lines(stays), `${run}: Payments stays where N4.1 put it`);
   }
   assert.equal(disk(path), saved, "no move wrote anything");
 });

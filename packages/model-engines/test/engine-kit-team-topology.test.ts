@@ -1525,13 +1525,11 @@ test("a move says only what it did (N4.3 after N4.1): next to its neighbour, ref
     assert.equal(io.writes, 0, "nothing written");
   }
 
-  // next to the neighbour it names: moved, and the line says where; the teams still do not face, and the connect says why
+  // Checkout stands right of Discovery as the columns stand apart: the move changes nothing, and the teams still do
+  // not face, as the connect says
   const moved = await apply(n4.text, [{ op: "move", ids: ["team_checkout"], rightOf: "team_discovery" }]);
-  assert.deepEqual(moved.report.format, [
-    "moved team_checkout right of team_discovery",
-    "re-seated int_checkout_fraud on team_checkout and team_fraud",
-    "re-seated int_platform_checkout on team_checkout and team_platform",
-  ]);
+  assert.equal(moved.unchanged, true, "Checkout stands right of Discovery already");
+  assert.equal(moved.report.format, undefined, "and no drawing line");
   const facing = await refusal(n4.text, [
     { op: "move", ids: ["team_checkout"], rightOf: "team_discovery" },
     { op: "connect", mode: "facilitating", between: ["team_test_automation", "team_checkout"] },
@@ -1541,6 +1539,40 @@ test("a move says only what it did (N4.3 after N4.1): next to its neighbour, ref
     facing.message,
     /^op 1 \(connect\): team_test_automation and team_checkout do not face each other: team_discovery lies between them;/,
   );
+});
+
+test("an add and a move keep one gap: a move to where N4.1 put Payments, right of Fraud Detection, changes nothing", async () => {
+  const n4 = await apply(SAMPLE, [
+    { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+    { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+  ]);
+  const boxOf = (text: string, id: string) => {
+    const b = boxes(text).find((e) => e.id === id);
+    return b && { x: b.x, y: b.y, width: b.width, height: b.height };
+  };
+  const placed = boxOf(n4.text, "team_payments");
+  assert.deepEqual(placed, { x: 1120, y: 202, width: 240, height: 96 }, "N4.1: 80 right of Fraud Detection");
+  // the column N4.1 placed right of Fraud Detection stays there, and the one it stands right of in the row too
+  for (const [id, anchor] of [
+    ["team_payments", "team_fraud"],
+    ["team_checkout", "team_discovery"],
+  ] as const) {
+    const ops = [{ op: "move", ids: [id], rightOf: anchor }];
+    const stays = await apply(n4.text, ops);
+    assert.equal(stays.unchanged, true, `${id} right of ${anchor}: nothing changed`);
+    assert.equal(stays.report.format, undefined, `${id} right of ${anchor}: no drawing line`);
+    for (const dryRun of [false, true]) {
+      const { out, io } = await kitEdit(SUBJECT, n4.text, ops, { dryRun });
+      assert.ok(out.ok && out.unchanged, `${id} right of ${anchor}, ${dryRun ? "a dry run" : "an edit"}: nothing`);
+      assert.equal(io.writes, 0, `${id} right of ${anchor}: nothing written`);
+    }
+  }
+  // an add with the hint goes where N4.1's column went, and a move with the same hint leaves it there
+  const hinted = await apply(SAMPLE, [{ op: "add", kind: "stream-aligned", name: "Payments", rightOf: "team_fraud" }]);
+  assert.deepEqual(hinted.report.format, ["placed team_payments right of team_fraud"]);
+  assert.deepEqual(boxOf(hinted.text, "team_payments"), placed, "the add's gap is the column's");
+  const again = await apply(hinted.text, [{ op: "move", ids: ["team_payments"], rightOf: "team_fraud" }]);
+  assert.equal(again.unchanged, true, "a move with the add's hint changes nothing");
 });
 
 test("one batch: a remove of a neighbour an earlier op names, a fresh team removed with its interaction, ifAbsent on the batch's own pair", async () => {
