@@ -48,3 +48,21 @@ export function scenarioValue(raw: string, typeRef: string): RawValue | undefine
   }
   return raw;
 }
+
+/** what a findings badge counts: the errors, else the warnings, else the notes */
+export type FindingsLevel = "error" | "warning" | "note";
+
+/**
+ * The findings badge of both frontends: the errors, else the warnings, else
+ * the notes (an INFO, such as an overlap check that stopped at its bound,
+ * is no warning); undefined when there are none, and the decision is sound.
+ */
+export function findingsTally(
+  findings: readonly { severity: "ERROR" | "WARN" | "INFO" }[],
+): { level: FindingsLevel; count: number } | undefined {
+  const count = (severity: "ERROR" | "WARN" | "INFO"): number => findings.filter((f) => f.severity === severity).length;
+  const [errors, warnings, notes] = [count("ERROR"), count("WARN"), count("INFO")];
+  if (errors > 0) return { level: "error", count: errors };
+  if (warnings > 0) return { level: "warning", count: warnings };
+  return notes > 0 ? { level: "note", count: notes } : undefined;
+}

@@ -43,7 +43,21 @@ import { useMemo, useState } from "react";
 
 import { SidePanel } from "@/components/side-panel";
 import { ApiError, fetchContent } from "@/lib/api";
-import { CASE_STATUS_LABEL, pendingActualLine, scenarioValue, uncoveredRulesLine } from "@/lib/decision-view";
+import {
+  CASE_STATUS_LABEL,
+  type FindingsLevel,
+  findingsTally,
+  pendingActualLine,
+  scenarioValue,
+  uncoveredRulesLine,
+} from "@/lib/decision-view";
+
+/** the badge of the findings: an error red, a warning grey as ever, a note (an INFO) outlined */
+const BADGE_VARIANT: Record<FindingsLevel, "destructive" | "secondary" | "outline"> = {
+  error: "destructive",
+  warning: "secondary",
+  note: "outline",
+};
 
 /** the derived view + its findings, or the reason there are none */
 function useDecision(xml: string, docPath: string) {
@@ -197,7 +211,7 @@ export function DecisionChecksPanel({
   const [result, setResult] = useState<SimulationResult | null>(null);
 
   const analysis = decision.unparsable ? undefined : decision.analysis;
-  const errors = analysis?.findings.filter((f) => f.severity === "ERROR").length ?? 0;
+  const tally = analysis && findingsTally(analysis.findings);
 
   // The stored suite is an ordinary live document next to the model, so the
   // panel simply READS it — no dedicated endpoint, no server-side runner. A
@@ -242,12 +256,8 @@ export function DecisionChecksPanel({
       title="Decision checks"
       badge={
         analysis && (
-          <Badge variant={errors > 0 ? "destructive" : analysis.findings.length > 0 ? "secondary" : "success"}>
-            {errors > 0
-              ? `${errors} error${errors > 1 ? "s" : ""}`
-              : analysis.findings.length > 0
-                ? `${analysis.findings.length} warning${analysis.findings.length > 1 ? "s" : ""}`
-                : "sound"}
+          <Badge variant={tally ? BADGE_VARIANT[tally.level] : "success"}>
+            {tally ? `${tally.count} ${tally.level}${tally.count > 1 ? "s" : ""}` : "sound"}
           </Badge>
         )
       }

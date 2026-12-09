@@ -855,9 +855,10 @@ The **Checks** toggle (top-right, shield icon) carries the test verdict ("✓ 7/
 the web app's Decision-checks order:
 
 - **Findings**: `analyze_decision` on the stored decision (FEEL that does not parse,
-  rules that can never fire, …), shown as "Sound", "2 warnings" or "1 error", one row per finding
-  anchored to its rule and column. It re-runs after each landed save (at most every 5 s)
-  and is absent on a host without the tool.
+  rules that can never fire, …), shown as "Sound", "1 note", "2 warnings" or "1 error" (a
+  note, an INFO such as an overlap check that stopped at its bound, is no warning), one row
+  per finding anchored to its rule and column. It re-runs after each landed save (at most
+  every 5 s) and is absent on a host without the tool.
 - **Try a scenario**: a form built from the open table's inputs (a select where the
   column lists its values), driving the add-on's own simulation store. **Simulate** lights
   the matching rows in the table (the rule the hit policy actually reports differently

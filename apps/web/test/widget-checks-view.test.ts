@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 import type { CaseOutcome, SuiteOutcome } from "@designiq/decisions/tests";
 
+import { findingsTally } from "../src/lib/decision-view.ts";
 import {
   annotateRuleIds,
   canUpdateToToday,
@@ -93,17 +94,22 @@ test("the coverage line speaks rule numbers, groups per decision", () => {
   assert.equal(coverageLine(["credit/Rule_new"], n, "credit"), "No case decides rule Rule_new.");
 });
 
-test("the findings chip: Sound / N warnings / N errors (SPA parity)", () => {
+test("the findings chip: Sound / N notes / N warnings / N errors, a note no warning (SPA parity)", () => {
   assert.deepEqual(findingsChip({ findings: [] }), { text: "Sound", tone: "ok", icon: "check" });
   const warn = { severity: "WARN" as const, code: "dead-rule", message: "never fires" };
-  const info = { severity: "INFO" as const, code: "x", message: "note" };
+  const info = { severity: "INFO" as const, code: "rules-overlap-unchecked", message: "stopped" };
   const error = { severity: "ERROR" as const, code: "feel-syntax", message: "broken" };
   assert.deepEqual(findingsChip({ findings: [warn, info] }), {
-    text: "2 warnings",
+    text: "1 warning",
     tone: "warn",
     icon: "triangle-exclamation-point",
   });
-  assert.deepEqual(findingsChip({ findings: [warn, error] }), { text: "1 error", tone: "bad", icon: "circle-x" });
+  assert.deepEqual(findingsChip({ findings: [info] }), { text: "1 note", tone: "muted", icon: "info" });
+  assert.deepEqual(findingsChip({ findings: [warn, error, info] }), { text: "1 error", tone: "bad", icon: "circle-x" });
+  // what the SPA's badge counts too
+  assert.deepEqual(findingsTally([info, warn, warn]), { level: "warning", count: 2 });
+  assert.deepEqual(findingsTally([info, info]), { level: "note", count: 2 });
+  assert.equal(findingsTally([]), undefined);
   assert.match(NO_FINDINGS, /^No findings: /);
 });
 
