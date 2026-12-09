@@ -90,16 +90,17 @@ table (`OVERLAP_BUDGET`). A pair of rules it looks at is a step (under ANY one m
 output), each pair of cells it compares one per value or range it walks, working out an
 example as many again (a range costs that step whatever it holds: the rounds of digits that
 make a decimal between its ends short, `0.15` for `(0.1..0.2)`, run only where they find
-one), and asking the engine about one cell 1,000 steps plus 50 per character of its text. Rules no two of which overlap thus fill it at about 2,000 rules
-when one column tells them apart and 1,400 when three must, and an overlap of two rules
-that test two columns each takes about 6,000 steps. The engine is asked only once every
-variable has a value, so a pair one variable rules out costs no engine call, and never
-twice about one cell and value; a cell that refuses a value the check read in it makes no
-claim from then on, nor does its rule. Once a step would pass the bound the check stops,
-and an INFO, `rules-overlap-unchecked`, names the rule it stopped at; the gate leaves INFOs
-out. On a table of 20,000 rules the whole analysis takes about as long as it did before
-the check: every cell is parsed once now, where its syntax and its exponent checks parsed
-it twice, and a list in a cell is read in one pass.
+one), and asking the engine about one cell 1,000 steps plus 50 per character of its text.
+Rules no two of which overlap thus fill it at about 2,000 rules when one column tells them
+apart and 1,400 when three must, and an overlap of two rules that test two columns each
+takes about 6,000 steps. The engine is asked only once every variable has a value, so a
+pair one variable rules out costs no engine call, and never twice about one cell and value;
+a cell that refuses a value the check read in it makes no claim from then on, nor does its
+rule. Once a step would pass the bound the check stops, and an INFO,
+`rules-overlap-unchecked`, names the rule it stopped at; the gate leaves INFOs out. On a
+table of 20,000 rules the whole analysis takes about as long as it did before the check:
+every cell is parsed once now, where its syntax and its exponent checks parsed it twice,
+and a list in a cell is read in one pass.
 
 ### The analysis on its own
 
