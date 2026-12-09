@@ -70,8 +70,14 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
   const entries = ["-", "", " - ", '"a"', ' "a" ', '"b"', ">= 3", "< 3"];
   const outputs = ['"x"', '"y"', ' "x" ', "10", "10.0", "", "null"];
   let seed = 41;
-  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  // a draw from the seed's high bits: its low bits repeat every few draws (the lowest three every eight), which once
+  // made nearly every rule of these tables a duplicate of an earlier one and none a shadowed one
+  const next = (n: number): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return Math.floor((seed / 2 ** 31) * n);
+  };
   let compared = 0;
+  const shadowed = new Map<HitPolicy, number>();
   for (let i = 0; i < 3_000; i++) {
     const columns = 1 + next(3);
     const policy = POLICIES[next(POLICIES.length)]!;
@@ -109,6 +115,8 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
     );
     const expected = reference(decision);
     compared += expected.length;
+    const shadows = expected.filter((e) => e.code === "rule-shadowed").length;
+    shadowed.set(policy, (shadowed.get(policy) ?? 0) + shadows);
     assert.deepEqual(
       found.map((f) => ({ severity: f.severity, code: f.code, decision: f.decision, rule: f.rule })),
       expected.map((e) => ({ severity: "WARN", code: e.code, decision: "d", rule: e.rule })),
@@ -123,6 +131,9 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
     });
   }
   assert.ok(compared > 1_000, `${compared} findings compared`);
+  for (const policy of ["FIRST", "UNIQUE", "ANY"] as const) {
+    assert.ok((shadowed.get(policy) ?? 0) > 100, `${policy}: ${shadowed.get(policy) ?? 0} shadowed rules compared`);
+  }
 });
 
 test("the shadow and duplicate findings are the pairwise comparison's on the tables the search prunes: the first rules general, an ANY table whose overlaps agree", () => {
