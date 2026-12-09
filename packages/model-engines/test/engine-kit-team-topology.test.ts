@@ -1644,6 +1644,70 @@ test("a move or an add refused next to a neighbour offers the first free side to
   assert.equal((sendOf(facing) as { op?: string } | undefined)?.op, "move", "a move, then the connect again");
 });
 
+test("a move or an add whose element would come between a pair offers the first side where the whole batch passes", async () => {
+  const sendOf = (e: AppError): unknown => (e.details as { send?: unknown } | undefined)?.send;
+  // int_pa lies in the corridor between team_a and the platform far below it; above the platform is in that corridor
+  const nodes = [
+    { id: "team_a", type: "stream-aligned" as const, x: 240, y: 200 },
+    { id: "team_p", type: "platform" as const, x: 240, y: 600, width: 560 },
+    { id: "team_c", type: "stream-aligned" as const, x: 1400, y: 1000 },
+  ];
+  const interactions = [{ id: "int_pa", mode: "x-as-a-service" as const, x: 316, y: 350 }];
+  const corridor = topology(nodes, interactions);
+
+  const moved = await refusal(corridor, [{ op: "move", ids: ["team_c"], above: "team_p" }]);
+  const move = { op: "move", ids: ["team_c"], rightOf: "team_p" };
+  assert.equal(moved.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    moved.message,
+    `op 0 (move): team_c would come between team_a and team_p and part int_pa from them; send instead ${JSON.stringify(move)}`,
+  );
+  assert.deepEqual(sendOf(moved), move, "the op as data too");
+  assert.deepEqual((await apply(corridor, [move])).report.format, ["moved team_c right of team_p"]);
+
+  const added = await refusal(corridor, [{ op: "add", kind: "stream-aligned", name: "Bookings", above: "team_p" }]);
+  const add = { op: "add", kind: "stream-aligned", name: "Bookings", rightOf: "team_p" };
+  assert.equal(added.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    added.message,
+    `op 0 (add): team_bookings would come between team_a and team_p and part int_pa from them; send instead ${JSON.stringify(add)}`,
+  );
+  assert.deepEqual(sendOf(added), add);
+  assert.deepEqual((await apply(corridor, [add])).report.format, ["placed team_bookings right of team_p"]);
+
+  // the side is tried with the whole batch: an earlier op puts a team right of the platform, so below it
+  const first = { op: "add", kind: "enabling", name: "Coaching", rightOf: "team_p" };
+  const batch = await refusal(corridor, [first, { op: "move", ids: ["team_c"], above: "team_p" }]);
+  const below = { op: "move", ids: ["team_c"], below: "team_p" };
+  assert.equal(batch.code, "team-topology-edit/pair-broken");
+  assert.equal(
+    batch.message,
+    `op 1 (move): team_c would come between team_a and team_p and part int_pa from them; send instead ${JSON.stringify(below)}`,
+  );
+  assert.deepEqual(sendOf(batch), below);
+  assert.deepEqual((await apply(corridor, [first, below])).report.format, [
+    "placed team_coaching right of team_p",
+    "moved team_c below team_p",
+  ]);
+
+  // every other side of the platform taken: no op to send, the words as they were
+  const walled = topology(
+    [
+      ...nodes,
+      { id: "team_r", type: "enabling", x: 900, y: 580 },
+      { id: "team_d", type: "enabling", x: 450, y: 800 },
+      { id: "team_l", type: "enabling", x: -100, y: 580 },
+    ],
+    interactions,
+  );
+  const none = await refusal(walled, [{ op: "move", ids: ["team_c"], above: "team_p" }]);
+  assert.equal(
+    none.message,
+    "op 0 (move): team_c would come between team_a and team_p and part int_pa from them; name another neighbour for the move",
+  );
+  assert.equal(sendOf(none), undefined);
+});
+
 test("one batch: a remove of a neighbour an earlier op names, a fresh team removed with its interaction, ifAbsent on the batch's own pair", async () => {
   // an earlier add or move places next to what a later remove takes away, itself or along with a team
   const added = await refusal(SAMPLE, [

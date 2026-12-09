@@ -56,6 +56,9 @@
  * - **The pair invariant:** after the pass every interaction the topology had
  *   connects the teams it connected, in the same order, or the batch is
  *   `pair-broken`; the gate's safety net checks the same on the model graph.
+ *   Where an add or a move next to a neighbour put the element that comes
+ *   between the two, the refusal offers the op with the first other side where
+ *   the whole batch, run again from its start, passes (sendBatch).
  *
  * Nothing goes outside the engine's bounds (arrange.ts BOUND): a slot past them
  * is no slot, a push past them no candidate.
@@ -446,6 +449,8 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
 function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], options: PlaceOptions): string[] {
   const before = options.before ?? endsOf(doc, options.fresh);
   const hints = options.hints ?? true;
+  /** the scene as the pass found it, where a refusal may offer an op to send instead: sendBatch tries its sides from here */
+  const atStart = hints ? scene.fork() : undefined;
   const format: string[] = [];
   /** the new interactions seated so far, by id: their pair in reading order */
   const seated = new Map<string, readonly [string, string]>();
@@ -502,11 +507,48 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     );
 
   /**
-   * The op to send instead of `r`, refused on `side` of `anchor`: `skeleton` (the
-   * op without its hint) with the first other side, in a Context Map's `near`
-   * order, where the request would itself pass and place or move what it names,
-   * tried alone in a copy of the pass. None where no side does, where the op
-   * names an id a line cuts, or in a copy of the pass itself.
+   * `skeleton` (an op without its hint) with the first side other than `side`,
+   * in a Context Map's `near` order, where `tried` (a copy of the pass with the
+   * op on that side of `anchor`, on a fork of `from`) passes and places or moves
+   * what the op names (`moving`). None where no side does, where the op names an
+   * id a line cuts, or in a copy of the pass itself.
+   */
+  function firstSide(
+    moving: readonly string[],
+    side: Side,
+    anchor: string,
+    skeleton: Readonly<Record<string, unknown>> | undefined,
+    from: Scene | undefined,
+    tried: (fork: Scene, other: Side) => void,
+  ): Record<string, unknown> | undefined {
+    if (!hints || from === undefined || skeleton === undefined || !whole(anchor)) return undefined;
+    const named = Array.isArray(skeleton.ids) ? (skeleton.ids as unknown[]) : [];
+    if (!named.every((id) => typeof id === "string" && whole(id))) return undefined;
+    for (const other of NEAR) {
+      if (other === side) continue;
+      const fork = from.fork();
+      try {
+        tried(fork, other);
+      } catch (e) {
+        if (e instanceof EngineRefusal) continue;
+        throw e;
+      }
+      // a side where what it moves stands already changes nothing
+      const stays = (id: string): boolean => {
+        const [was, is] = [from.box(id), fork.box(id)];
+        return from.placed(id) && was.x === is.x && was.y === is.y;
+      };
+      if (moving.every(stays)) continue;
+      return { ...skeleton, [other]: anchor };
+    }
+    return undefined;
+  }
+
+  /**
+   * The op to send instead of `r`, refused on `side` of `anchor` where it finds
+   * no room: `skeleton` (the op without its hint) with the first other side
+   * where the request would itself pass, tried alone in a copy of the pass
+   * (firstSide).
    */
   function sendSide(
     r: PlaceRequest & { kind: "add" | "move" },
@@ -514,34 +556,41 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     anchor: string,
     skeleton: Readonly<Record<string, unknown>> | undefined,
   ): Record<string, unknown> | undefined {
-    if (!hints || skeleton === undefined || !whole(anchor)) return undefined;
-    const named = Array.isArray(skeleton.ids) ? (skeleton.ids as unknown[]) : [];
-    if (!named.every((id) => typeof id === "string" && whole(id))) return undefined;
-    const ends = new Map([...before, ...endsOfSeated()]);
-    const moving = r.kind === "move" ? r.ids : [r.id];
-    for (const other of NEAR) {
-      if (other === side) continue;
-      const fork = scene.fork();
-      try {
-        pass(doc, fork, [{ ...r, hint: { side: other, anchor } }], {
-          fresh: new Set(fork.unplaced),
-          before: ends,
-          hints: false,
-          alone: true,
-        });
-      } catch (e) {
-        if (e instanceof EngineRefusal) continue;
-        throw e;
-      }
-      // a side where what it moves stands already changes nothing
-      const stays = (id: string): boolean => {
-        const [was, is] = [scene.box(id), fork.box(id)];
-        return scene.placed(id) && was.x === is.x && was.y === is.y;
-      };
-      if (moving.every(stays)) continue;
-      return { ...skeleton, [other]: anchor };
-    }
-    return undefined;
+    let ends: Map<string, InteractionEnds> | undefined;
+    return firstSide(r.kind === "move" ? r.ids : [r.id], side, anchor, skeleton, scene, (fork, other) => {
+      ends ??= new Map([...before, ...endsOfSeated()]);
+      pass(doc, fork, [{ ...r, hint: { side: other, anchor } }], {
+        fresh: new Set(fork.unplaced),
+        before: ends,
+        hints: false,
+        alone: true,
+      });
+    });
+  }
+
+  /**
+   * The op to send instead of the add or move `r`, whose element would come
+   * between the two teams of an interaction (brokenPair): `skeleton` (the op
+   * without its hint) with the first other side where the whole batch would
+   * pass, run again from where the pass started with that side in place of the
+   * op's hint (firstSide). None for an add without a hint.
+   */
+  function sendBatch(
+    r: PlaceRequest & { kind: "add" | "move" },
+    moving: readonly string[],
+    skeleton: Readonly<Record<string, unknown>> | undefined,
+  ): Record<string, unknown> | undefined {
+    const hint = r.hint;
+    // the request of the op itself: a move of one element the batch added is placed as an add of it
+    const index = requests.findIndex((q) => q.op === r.op && q.kind !== "connect");
+    if (hint === undefined || r.op < 0 || index < 0) return undefined;
+    const { side, anchor } = hint;
+    return firstSide(moving, side, anchor, skeleton, atStart, (fork, other) => {
+      const swapped = requests.map((q, i) =>
+        i === index && q.kind !== "connect" ? { ...q, hint: { side: other, anchor } } : q,
+      );
+      pass(doc, fork, swapped, { ...options, before, hints: false });
+    });
   }
 
   /** the box around the stream-aligned teams placed, or the first one's place when there is none */
@@ -1314,8 +1363,9 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
    * `pair-broken` for `interaction`, which connected `pair` and would connect
    * what `now` says, put on the request that caused it: the one that placed or
    * moved an element that would come between the two (named, with a way out
-   * for that request), else the one that moved the interaction or one of its
-   * teams.
+   * for that request: for an add or move next to a neighbour the op to send
+   * instead where the batch passes with another side, sendBatch), else the one
+   * that moved the interaction or one of its teams.
    */
   function brokenPair(
     interaction: string,
@@ -1328,8 +1378,16 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const intruder = come[0];
     if (intruder !== undefined) {
       const r = touched.get(intruder)!;
-      const way =
+      const moving = r.kind === "move" ? [...new Set(r.ids)].filter((id) => scene.has(id)) : [];
+      const send =
         r.kind === "add"
+          ? sendBatch(r, [r.id], r.skeleton)
+          : r.kind === "move"
+            ? sendBatch(r, moving, { op: "move", ids: moving })
+            : undefined;
+      const way = send
+        ? `send instead ${JSON.stringify(send)}`
+        : r.kind === "add"
           ? `name another neighbour for ${cut(r.id)}`
           : r.kind === "move"
             ? "name another neighbour for the move"
@@ -1340,10 +1398,11 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
           ? `${cut(intruder)} would come between ${cut(pair[0])} and ${cut(pair[1])} and part ${i} from them; ${way}`
           : `with ${cut(intruder)} where the placement puts it, ${i} would connect ` +
             `${now?.between ? `${cut(now.between[0])} and ${cut(now.between[1])}` : "teams"}, which it did not ` +
-            `connect; ${way}, or a person places ${i} in ${MODELER}`;
+            `connect; ${send ? way : `${way}, or a person places ${i} in ${MODELER}`}`;
       return new EngineRefusal("pair-broken", `${at(r)}${message}`, "model", {
         ...opOf(r),
         ids: [interaction, ...(pair ?? now?.between ?? []), intruder].map((id) => cut(id)),
+        ...(send ? { send } : {}),
       });
     }
     const by = [interaction, ...(pair ?? [])].map((id) => touched.get(id)).find((t) => t !== undefined);

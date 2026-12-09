@@ -457,9 +457,13 @@ of, below, left of, above) where the op would itself pass and place or move its 
 tried alone in a copy of the pass ("op 0 (move): team_b lies right of team_a, where team_c would
 go; send instead {"op":"move","ids":["team_c"],"below":"team_a"}"); none where no side does, as for
 N4.3 above, where the ids are longer than the outline shows them, or where the side would leave
-them where they stand. `near` takes a side free as it is. The elements of one Context Map or Board
-move line up, the first next to the neighbour, each next one next to the one before ("moved ctx_b
-below ctx_a", "moved ctx_c below ctx_b"); a Team Topology move shifts its elements as one. A move
+them where they stand. So does a `pair-broken` refusal of an `add` or `move` next to a neighbour
+whose element would come between the two teams of an interaction, the side tried with the whole
+batch run again from its start ("op 0 (move): team_c would come between team_a and team_p and
+part int_pa from them; send instead {"op":"move","ids":["team_c"],"rightOf":"team_p"}"). `near`
+takes a side free as it is. The elements of one Context Map or Board move line up, the first next
+to the neighbour, each next one next to the one before ("moved ctx_b below ctx_a", "moved ctx_c
+below ctx_b"); a Team Topology move shifts its elements as one. A move
 keeps the gap an add next to the same neighbour keeps, so a move to where an add put an element
 changes nothing (engine kit K18): in a Team Topology a stream-aligned team along its columns or
 lanes keeps their gap (the one a new column or lane keeps, measured on the teams it does not move)

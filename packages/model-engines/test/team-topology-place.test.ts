@@ -811,7 +811,8 @@ test("the pair invariant: a placement that parts a pair it never touched is pair
   );
   assert.deepEqual(added.details.ids, ["int_pa", "team_a", "team_p", "team_b"]);
 
-  // a move into the corridor: the same, put on the move
+  // a move into the corridor: the same, put on the move, with the first other side where the batch passes to send
+  // instead (the add above has no op to offer: a request of this test carries no skeleton)
   const moved = refused(() =>
     pass(corridor, [], [{ kind: "move", ids: ["team_c"], op: 1, hint: { side: "above", anchor: "team_p" } }]),
   );
@@ -819,8 +820,10 @@ test("the pair invariant: a placement that parts a pair it never touched is pair
   assert.equal(moved.details.op, 1);
   assert.equal(
     moved.message,
-    "op 1 (move): team_c would come between team_a and team_p and part int_pa from them; name another neighbour for the move",
+    "op 1 (move): team_c would come between team_a and team_p and part int_pa from them; send instead " +
+      '{"op":"move","ids":["team_c"],"rightOf":"team_p"}',
   );
+  assert.deepEqual(moved.details.send, { op: "move", ids: ["team_c"], rightOf: "team_p" });
 });
 
 test("connect: pair-exists, direction, an x-as-a-service side by side, and teams with a third between them", () => {
