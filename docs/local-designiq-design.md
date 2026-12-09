@@ -1378,7 +1378,10 @@ implement them later.
   each with its name as above. A `folder` is gated as `list_models`' `folder` argument
   (`listFolder`: repo-relative, inside the models folder, no `..`, no hidden or `node_modules`
   segment, no backslash, no control character); one without models, or one that is gone, answers
-  empty. The caps are `widget_list_models`' (500 rows, folders and models together, the folders
+  empty. A folder that gate would refuse is no entry, and its models count in no folder, so the
+  counts are what the tree reaches (a backslash or a control character in a folder's name on a
+  POSIX disk, a name like `C:stuff` in a models folder `.`); the filter still finds such a
+  model. The caps are `widget_list_models`' (500 rows, folders and models together, the folders
   first, and 100,000 bytes); `moreFolders` and `more` count what is left out, and a model past the
   row cap is counted unread. The widget asks it once per folder it opens, never for a folder no
   answer named.
