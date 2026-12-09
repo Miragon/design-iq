@@ -224,7 +224,7 @@ function resultsKeyOf(rule: DecisionView["rules"][number], cells: RuleCells, isR
   const written: [number, string | [string]][] = [];
   rule.then.forEach((entry, c) => {
     if (!isResult[c]) return;
-    const value = entry.trim() === "" ? "null" : (cells.then[c] ?? [entry.trim()]);
+    const value: string | [string] = entry.trim() === "" ? "null" : (cells.then[c] ?? [entry.trim()]);
     if (value !== "null") written.push([c, value]);
   });
   return JSON.stringify(written);
