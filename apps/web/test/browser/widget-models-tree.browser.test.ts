@@ -91,7 +91,7 @@ interface Scenario {
   list(query: string): Promise<WidgetListModelsWire>;
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
   handOff(to: { path: string; notation: string }): Promise<string | undefined>;
-  create(path: string): Promise<string | undefined>;
+  create(path: string, notation: string): Promise<string | undefined>;
   current: string | undefined;
 }
 
@@ -176,9 +176,9 @@ beforeAll(() => {
       now.calls.push(`hand-off ${to.path}`);
       return now.handOff(to);
     },
-    create: (path) => {
-      now.calls.push(`create ${path}`);
-      return now.create(path);
+    create: (path, notation) => {
+      now.calls.push(`create ${path} ${notation}`);
+      return now.create(path, notation);
     },
   };
   panel = mountModelsPanel(deps);
@@ -413,8 +413,16 @@ test("the filter over more matches than an answer holds says so; a failed answer
 function fakeHost(o: { refuse?: boolean } = {}) {
   const messages: Array<{ role: string; text: string }> = [];
   const toasts: ToastSpec[] = [];
+  const created: Array<{ path: unknown; notation: unknown }> = [];
   let flushes = 0;
   const app = {
+    // widget_create_model, as designIQ local answers it
+    async callServerTool(p: { name: string; arguments?: Record<string, unknown> }) {
+      const args = p.arguments ?? {};
+      created.push({ path: args.path, notation: args.notation });
+      const made = { repo: REPO, path: args.path, version: "n1", notation: args.notation, root: ROOT_DIR };
+      return { content: [{ type: "text", text: JSON.stringify(made) }] };
+    },
     async sendMessage(p: { role: string; content: Array<{ type: string; text: string }> }) {
       for (const block of p.content) messages.push({ role: p.role, text: block.text });
       return o.refuse ? { isError: true } : {};
@@ -447,7 +455,7 @@ function fakeHost(o: { refuse?: boolean } = {}) {
       chrome.toast(t);
     },
   });
-  return { messages, toasts, actions, flushes: () => flushes };
+  return { messages, toasts, created, actions, flushes: () => flushes };
 }
 
 const toastText = (): string =>
@@ -497,4 +505,26 @@ test("a host that refuses the message: the toast says how to ask the assistant i
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => $(".models-error").textContent).toBe(reason);
   expect($("#models").hidden).toBe(false);
+});
+
+test("New… of another notation: the notation's choice and the path it makes; created by the server, then handed to the assistant", async () => {
+  const host = fakeHost();
+  now = scenario({ create: (path, notation) => host.actions.create(path, notation) });
+  panel.showNew();
+  await expect.poll(() => $("#models-h").textContent).toBe("New Wardley Map");
+  expect(document.activeElement).toBe($("#models-name"));
+  await userEvent.selectOptions($("#models-notation"), "bpmn");
+  expect($("#models-h").textContent).toBe("New process");
+  await userEvent.click($("#models-name"));
+  await userEvent.keyboard("Order intake");
+  expect($("#models-where").textContent).toBe("Creates processes/maps/Order intake.bpmn");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => $("#models").hidden).toBe(true);
+  expect(host.created).toEqual([{ path: "processes/maps/Order intake.bpmn", notation: "bpmn" }]);
+  expect(host.flushes(), "saved before the create and again after it").toBe(2);
+  expect(host.messages).toEqual([
+    { role: "user", text: "Open processes/maps/Order intake.bpmn in its designIQ modeler." },
+  ]);
+  await expect.poll(() => toastText()).toContain("Created Order intake.bpmn");
+  expect(toastText()).toContain("Asked the assistant to open it in its own designIQ modeler.");
 });

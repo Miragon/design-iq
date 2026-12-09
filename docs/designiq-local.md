@@ -233,11 +233,13 @@ A modeler stays open while you move on to another model. Its menu starts with tw
   document or a board says "No modeler here": no modeler of this extension shows it.
   A folder with more than 500 entries shows the first 500 and says how many there are, such as
   "Showing 500 of 812. Type to filter.": what you type then searches all of them.
-- **New process…**, **New Wardley Map…** and so on ask for a name and show the file they create:
-  in the folder of the model you have open, with its extension. designIQ writes the same starter
-  that Claude's `create_model` writes, never over a file that exists and never with the file
-  name of another model of its kind in another folder; when it refuses, the modeler shows why
-  and keeps the name you typed. A modeler that only shows a model offers no New.
+- **New process…**, **New Wardley Map…** and so on ask for a name and the kind of model, the
+  modeler's own chosen at first, and show the file they create: in the folder of the model you
+  have open, with the extension of that kind. designIQ writes the same starter that Claude's
+  `create_model` writes, never over a file that exists and never with the file name of another
+  model of its kind in another folder; when it refuses, the modeler shows why and keeps the name
+  you typed. A model of the modeler's own kind opens in place; one of another kind opens in its
+  own modeler through Claude, as with Open…. A modeler that only shows a model offers no New.
 
 Before it opens the other model, the modeler saves the one you worked on. When that save does not
 go through (no connection, a change of Claude's that waits for your decision on its card, a save

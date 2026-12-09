@@ -14,7 +14,7 @@
  * the tree opened; nothing when the switch did not happen. A model of another
  * notation is handed to the assistant instead: one ui/message with its
  * repo-relative path (handOffText), no context line, and a toast says whether
- * the host took it.
+ * the host took it; so is a new model of another notation, once created.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -24,6 +24,7 @@ import type { App } from "@modelcontextprotocol/ext-apps";
 import { askAssistant, reportSwitch, widgetCreateModel, widgetListFolder, widgetListModels } from "../bridge.ts";
 import type { DocRef, ModelInput, ToastSpec } from "./lifecycle.ts";
 import {
+  createThenHandOff,
   createThenOpen,
   type CreateVerdict,
   handOff,
@@ -37,7 +38,7 @@ import {
 
 export interface ModelsActionsDeps {
   app: App;
-  /** the widget's registry notation: the one it creates */
+  /** the widget's registry notation: the one it opens in place */
   notation: string;
   /** the lifecycle as a switch drives it (the composition's load also closes the panel) */
   host: SwitchHost;
@@ -67,8 +68,9 @@ export interface ModelsActions {
    *  the canvas holds work that does not save, else undefined (a toast says
    *  whether the host took the message) */
   handOff(to: { path: string; name?: string | null }): Promise<string | undefined>;
-  /** create `path` and open it; the reason (the server's refusal among them) when not */
-  create(path: string): Promise<string | undefined>;
+  /** create `path` of `notation` (default the widget's own) and open it: in place for the widget's notation,
+   *  else through the assistant as handOff does; the reason (the server's refusal among them) when not */
+  create(path: string, notation?: string): Promise<string | undefined>;
 }
 
 export function modelsActions(d: ModelsActionsDeps): ModelsActions {
@@ -80,6 +82,15 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
     return root !== undefined ? { root } : {};
   };
   const discard = (): { discard?: true } => (d.gone() ? { discard: true } : {});
+
+  /** ask the assistant to open `path` (ui/message); a toast says whether the host took it */
+  const send = (path: string, created: boolean): void => {
+    askAssistant(d.app, handOffText(path)).then(
+      (result) =>
+        d.toast(result.isError ? handOffFailed(path, undefined, { created }) : handOffSent(path, { created })),
+      (err: unknown) => d.toast(handOffFailed(path, err instanceof Error ? err.message : String(err), { created })),
+    );
+  };
 
   /** undefined once the switch went ahead (or its load shows a card), else the reason */
   async function after(
@@ -105,24 +116,18 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
     list: (query) => widgetListModels(d.app, { ...where(), ...(query.trim() !== "" ? { query } : {}) }),
     open: (to) => after("opened", switchModel(d.host, { repo: to.repo, path: to.path }, discard()), () => to.root),
     handOff: async ({ path }) => {
-      const send = (): void => {
-        askAssistant(d.app, handOffText(path)).then(
-          (result) => d.toast(result.isError ? handOffFailed(path) : handOffSent(path)),
-          (err: unknown) => d.toast(handOffFailed(path, err instanceof Error ? err.message : String(err))),
-        );
-      };
-      const v = await handOff(d.host, send, discard());
+      const v = await handOff(d.host, () => send(path, false), discard());
       return v.ok ? undefined : v.reason;
     },
-    create: (path) => {
+    create: async (path, notation = d.notation) => {
       const { repo } = where();
-      if (repo === undefined) return Promise.resolve("This modeler has not opened a model yet.");
-      const made = createThenOpen(
-        d.host,
-        () => widgetCreateModel(d.app, { repo, path, notation: d.notation }),
-        discard(),
-      );
-      return after("created", made, (v) => ("root" in v ? v.root : undefined));
+      if (repo === undefined) return "This modeler has not opened a model yet.";
+      const write = () => widgetCreateModel(d.app, { repo, path, notation });
+      if (notation !== d.notation) {
+        const v = await createThenHandOff(d.host, write, (made) => send(made, true), discard());
+        return v.ok ? undefined : v.reason;
+      }
+      return after("created", createThenOpen(d.host, write, discard()), (v) => ("root" in v ? v.root : undefined));
     },
   };
 }

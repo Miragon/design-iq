@@ -27,9 +27,13 @@
  *    folders, every folder open. Only the newest request's answer is shown,
  *    a failed one is asked again when typed again, and a text typed while
  *    the models folder loads counts once it arrives.
- *  - New <noun>…: a name, the new model's path beside it (the open model's
- *    folder and extension); the server's refusal shows its words and the
- *    typed name stays.
+ *  - New <noun>…: a name and a notation (the seven a designIQ modeler
+ *    opens, the widget's own chosen), the new model's path beside it (the
+ *    open model's folder, the extension of the open model when it is of the
+ *    chosen notation, else that notation's first); the heading follows the
+ *    choice. The server's refusal shows its words and the typed name stays.
+ *    A model of the widget's notation opens in place, one of another
+ *    notation is handed to the assistant once created.
  *
  * What a choice does is the composition's (core/widget.ts): `open`,
  * `handOff` and `create` resolve with the reason the model stays open, or
@@ -48,6 +52,7 @@ import {
   browseRows,
   filterModels,
   type FolderState,
+  MODELER_NOTATIONS,
   moreNote,
   searchRows,
   treeKey,
@@ -76,8 +81,9 @@ export interface ModelsPanelDeps {
   /** ask the assistant to open the listed model `path` of another notation in its own modeler; the reason when the
    *  canvas holds work that does not save */
   handOff(to: { path: string; notation: string }): Promise<string | undefined>;
-  /** create `path` and open it; the reason (the server's refusal) when not */
-  create(path: string): Promise<string | undefined>;
+  /** create `path` of `notation` and open it (in place for the widget's own, else through the assistant); the
+   *  reason (the server's refusal) when not */
+  create(path: string, notation: string): Promise<string | undefined>;
   /** where the focus goes back on close (null: nowhere, a card takes it);
    *  default the menu button */
   returnFocus?(): HTMLElement | null;
@@ -97,6 +103,10 @@ export interface ModelsPanel {
 type Mode = "open" | "new";
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** a notation as New… offers it, in the SPA's words ("BPMN process", "Wardley Map") */
+const choiceLabel = (id: string): string =>
+  id === "bpmn" ? "BPMN process" : id === "dmn" ? "DMN decision" : (byId(id)?.label ?? id);
 
 /** the filter text as a query: what decides whether two texts ask the same */
 const asQuery = (text: string): string => text.trim().replace(/\s+/g, " ");
@@ -187,8 +197,15 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     autocomplete: "off",
     spellcheck: "false",
   });
+  // the notations a designIQ modeler opens, the widget's own chosen when the form shows
+  const kind = h(
+    "select",
+    { id: "models-notation", class: "input" },
+    ...MODELER_NOTATIONS.map((id) => h("option", { value: id }, choiceLabel(id))),
+  );
   const where = h("p", { class: "models-where", id: "models-where" });
   name.setAttribute("aria-describedby", "models-where");
+  kind.setAttribute("aria-describedby", "models-where");
   const cancel = h("button", { class: "pb", type: "button" }, "Cancel");
   const submit = h("button", { class: "pb primary", type: "submit" }, "Create");
   const form = h(
@@ -196,6 +213,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     { id: "models-new", class: "models-form", novalidate: "" },
     h("label", { for: "models-name" }, "Name"),
     name,
+    h("label", { for: "models-notation" }, "Notation"),
+    kind,
     where,
     h("div", { class: "form-actions" }, cancel, submit),
   );
@@ -553,11 +572,23 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   });
 
   // ── the name form ──
+  /** the notation the form creates: the widget's own until the user chooses another */
+  let chosen = notation;
+  const nounOf = (id: string): string => (id === notation ? noun : (byId(id)?.noun.singular ?? id));
   function renderWhere(): void {
-    const at = newModelPath(place, name.value, notation);
+    const at = newModelPath(place, name.value, chosen);
     where.textContent = `Creates ${"path" in at ? at.path : `${place.folder}…${place.extension}`}`;
   }
+  /** the heading and the path follow the chosen notation; the typed name stays */
+  function pickNotation(id: string): void {
+    chosen = id;
+    kind.value = id;
+    place = newModelPlace(deps.current(), id);
+    title.textContent = `New ${nounOf(id)}`;
+    renderWhere();
+  }
   name.addEventListener("input", renderWhere);
+  kind.addEventListener("change", () => pickNotation(kind.value));
   cancel.onclick = () => handle.close();
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -566,7 +597,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
 
   async function createNow(): Promise<void> {
     if (busy) return;
-    const at = newModelPath(place, name.value, notation);
+    const at = newModelPath(place, name.value, chosen);
     if ("error" in at) {
       say(at.error);
       name.focus();
@@ -578,7 +609,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     submit.textContent = "Creating…";
     let reason: string | undefined;
     try {
-      reason = await deps.create(at.path);
+      reason = await deps.create(at.path, chosen);
     } catch (err) {
       reason = errorText(err);
     } finally {
@@ -609,10 +640,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       filter.value = "";
       searching = false;
       void load();
-    } else {
-      place = newModelPlace(deps.current(), notation);
-      renderWhere();
-    }
+    } else pickNotation(notation);
   }
 
   const field = (): HTMLElement => (mode === "open" ? filter : name);

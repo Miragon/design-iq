@@ -548,3 +548,89 @@ test("the composition: a canvas that cannot be saved keeps the hand-off back wit
   );
   assert.equal(gone.f.messages.length, 1);
 });
+
+// ── a new model of another notation ─────────────────────────────────────────
+
+test("a new model of another notation: the toasts say it was created and how it opens", () => {
+  assert.deepEqual(handOffSent("processes/new.bpmn", { created: true }), {
+    tone: "info",
+    title: "Created new.bpmn",
+    detail:
+      "Asked the assistant to open it in its own designIQ modeler. Your chat client may ask you to approve the message first.",
+    key: "hand-off",
+  });
+  assert.deepEqual(handOffFailed("processes/new.bpmn", undefined, { created: true }), {
+    tone: "danger",
+    title: "Your client refused the message",
+    detail: "Created processes/new.bpmn. Ask the assistant to open it in its designIQ modeler.",
+    key: "hand-off",
+  });
+  assert.deepEqual(handOffFailed("processes/new.bpmn", "Request timed out.", { created: true }), {
+    tone: "danger",
+    title: "Could not ask the assistant",
+    detail: "Request timed out. Created processes/new.bpmn. Ask the assistant to open it in its designIQ modeler.",
+    key: "hand-off",
+  });
+});
+
+test("the composition: New… of another notation saves first, creates it with that notation, saves again, then hands it to the assistant; this modeler keeps its model", async () => {
+  const { lc, f, engine, names } = setup();
+  const toasts: ToastSpec[] = [];
+  f.reply("widget_create_model", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    version: "n1",
+    notation: args.notation,
+    root: "/w",
+  }));
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const actions = composed(lc, f, { toasts });
+  assert.equal(await actions.create("maps/order.bpmn", "bpmn"), undefined, "it went ahead");
+  await tick(0);
+  assert.deepEqual(names(), [
+    `get_model_content ${ONE}`,
+    `save_model_content ${ONE}`,
+    "widget_create_model maps/order.bpmn",
+  ]);
+  assert.deepEqual(f.calls.at(-1)?.args.notation, "bpmn", "created with the chosen notation");
+  assert.deepEqual(f.messages, [{ role: "user", text: "Open maps/order.bpmn in its designIQ modeler." }]);
+  assert.deepEqual(toasts, [handOffSent("maps/order.bpmn", { created: true })]);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: ONE }, "nothing loads here");
+  assert.ok(!f.contexts.some((line) => line.includes("created")), "no switch line: the message is the model's word");
+
+  // the widget's own notation, also named: created and opened in place, as before
+  assert.equal(await actions.create("maps/three.owm", "wardley"), undefined);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: "maps/three.owm" });
+  assert.equal(f.messages.length, 1, "no message for a model opened in place");
+});
+
+test("the composition: New… of another notation creates nothing while the canvas cannot be saved; a refusal comes back in the server's words; an edit that does not save after the create says both", async () => {
+  const held = setup({ save: () => new Error("The host bridge is gone.") });
+  await held.lc.load({ path: ONE });
+  held.engine.fire.dirty();
+  assert.match((await composed(held.lc, held.f).create("maps/a.bpmn", "bpmn")) ?? "", /could not be saved/);
+  assert.ok(!held.f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
+  assert.deepEqual(held.f.messages, []);
+
+  const refused = setup();
+  refused.f.reply("widget_create_model", () => new Error("maps/a.bpmn exists already. Choose another name."));
+  await refused.lc.load({ path: ONE });
+  assert.equal(
+    await composed(refused.lc, refused.f).create("maps/a.bpmn", "bpmn"),
+    "maps/a.bpmn exists already. Choose another name.",
+  );
+  assert.deepEqual(refused.f.messages, []);
+
+  // an edit made while the server writes, whose save fails: the new file exists, nothing is handed off
+  let saves = 0;
+  const late = setup({ save: () => (++saves > 0 ? new Error("The host bridge is gone.") : undefined) });
+  late.f.reply("widget_create_model", (args) => {
+    late.engine.fire.dirty();
+    return { repo: ROOT, path: args.path, version: "n1", notation: args.notation, root: "/w" };
+  });
+  await late.lc.load({ path: ONE });
+  const reason = await composed(late.lc, late.f).create("maps/a.bpmn", "bpmn");
+  assert.match(reason ?? "", /^Created maps\/a\.bpmn\. Your last change could not be saved/);
+  assert.deepEqual(late.f.messages, [], "no hand-off while this model holds unsaved work");
+});

@@ -147,17 +147,30 @@ const fileOf = (path: string): string => {
   return line.slice(line.lastIndexOf("/") + 1);
 };
 
-/** the host took the message: where the model opens */
-export const handOffSent = (path: string): ToastSpec => ({
-  tone: "info",
-  title: `Asked the assistant to open ${fileOf(path)}`,
-  detail: "It opens in its own designIQ modeler. Your chat client may ask you to approve the message first.",
-  key: "hand-off",
-});
+const APPROVE = "Your chat client may ask you to approve the message first.";
+
+/** the host took the message: where the model opens (`created`: New… made it just now) */
+export function handOffSent(path: string, o: { created?: boolean } = {}): ToastSpec {
+  return o.created
+    ? {
+        tone: "info",
+        title: `Created ${fileOf(path)}`,
+        detail: `Asked the assistant to open it in its own designIQ modeler. ${APPROVE}`,
+        key: "hand-off",
+      }
+    : {
+        tone: "info",
+        title: `Asked the assistant to open ${fileOf(path)}`,
+        detail: `It opens in its own designIQ modeler. ${APPROVE}`,
+        key: "hand-off",
+      };
+}
 
 /** the host refused the message, or it failed (`message`): the user asks in the chat instead */
-export function handOffFailed(path: string, message?: string): ToastSpec {
-  const ask = `Ask the assistant to open ${oneLine(path)} in its designIQ modeler.`;
+export function handOffFailed(path: string, message?: string, o: { created?: boolean } = {}): ToastSpec {
+  const ask = o.created
+    ? `Created ${oneLine(path)}. Ask the assistant to open it in its designIQ modeler.`
+    : `Ask the assistant to open ${oneLine(path)} in its designIQ modeler.`;
   return message === undefined
     ? { tone: "danger", title: "Your client refused the message", detail: ask, key: "hand-off" }
     : { tone: "danger", title: "Could not ask the assistant", detail: `${message} ${ask}`, key: "hand-off" };
@@ -178,6 +191,34 @@ export async function handOff(
   if (held !== undefined) return { ok: false, reason: held };
   send();
   return { ok: true };
+}
+
+/**
+ * "New <noun>…" of another notation a designIQ modeler opens: gated as
+ * createThenOpen is (saved before the server writes, and again after, since
+ * the canvas stays live meanwhile), then `send` hands the new model to the
+ * assistant instead of loading it here. A refusal comes back with the
+ * server's words (`refused`).
+ */
+export async function createThenHandOff(
+  host: SwitchHost,
+  create: () => Promise<{ repo: string; path: string }>,
+  send: (path: string) => void,
+  o: { discard?: boolean } = {},
+): Promise<{ ok: true; path: string } | { ok: false; reason: string; refused?: true }> {
+  const held = await settle(host, o.discard === true);
+  if (held !== undefined) return { ok: false, reason: held };
+  let made: { repo: string; path: string };
+  try {
+    made = await create();
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err), refused: true };
+  }
+  const still = await settle(host, o.discard === true);
+  if (still !== undefined)
+    return { ok: false, reason: `Created ${made.path}. ${still} Open it from the menu's Open… afterwards.` };
+  send(made.path);
+  return { ok: true, path: made.path };
 }
 
 // ── a new model ─────────────────────────────────────────────────────────────
