@@ -33,6 +33,7 @@ import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import {
   beside,
   blocker,
+  NEAR,
   overlaps,
   type Rect,
   type Side,
@@ -58,8 +59,6 @@ const MARGIN = 20;
 const GRID = { columns: 3, width: 320, height: 220, x: 60, y: 80 } as const;
 /** the grid cells a default placement tries before it goes below everything */
 const GRID_TRIES = 300;
-/** the order `near` tries the sides in */
-const NEAR: readonly Side[] = ["rightOf", "below", "leftOf", "above"];
 /** the schema model's bound for a coordinate: no context of the engine's reaches past it, its far edges included */
 const BOUND = MAX_COORDINATE;
 

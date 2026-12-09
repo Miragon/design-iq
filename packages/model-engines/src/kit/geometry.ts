@@ -21,6 +21,12 @@ export interface Rect extends Size {
 /** the sides a neighbour hint names */
 export type Side = "rightOf" | "leftOf" | "below" | "above";
 
+/**
+ * The order the sides are tried in, by a Context Map's or Board's `near` and by
+ * a refusal for another side to send instead
+ */
+export const NEAR: readonly Side[] = ["rightOf", "below", "leftOf", "above"];
+
 /** the words of a side in a report line */
 export const SIDE_WORDS: Readonly<Record<Side, string>> = {
   rightOf: "right of",

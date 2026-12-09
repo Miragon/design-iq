@@ -23,7 +23,7 @@ import type { RefContext } from "@designiq/content-core";
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { Rect, Size } from "../kit/geometry.ts";
-import { overlaps } from "../kit/geometry.ts";
+import { NEAR, overlaps } from "../kit/geometry.ts";
 import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
@@ -40,7 +40,6 @@ import {
   inBounds,
   maxOf,
   minOf,
-  NEAR,
   nextTo,
   outOfBounds,
   PAD,

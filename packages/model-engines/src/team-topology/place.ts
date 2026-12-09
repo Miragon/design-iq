@@ -81,6 +81,7 @@ import {
 import { EngineRefusal, type RefusalDetails } from "../core/contract.ts";
 import {
   beside,
+  NEAR,
   overlaps,
   type Rect,
   RectIndex,
@@ -428,9 +429,6 @@ const opOf = (r: { readonly op: number }): { op?: number } => (r.op >= 0 ? { op:
 
 /** how many ids a line names before it counts the rest ("a, b and c", "a, b, c and 2 more") */
 const FEW = 3;
-
-/** the order a refusal tries the other sides in for an op to send instead: a Context Map's `near` order */
-const NEAR: readonly Side[] = ["rightOf", "below", "leftOf", "above"];
 
 /**
  * The placement pass: every request in op order. Answers the format lines;
