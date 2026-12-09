@@ -12,7 +12,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -117,11 +117,12 @@ test("run from source: whereami says so plainly, with no commit", async () => {
 test("node src/server.ts: whereami says it runs from source, and the server ran no git", async () => {
   const repo = realpathSync.native(makeRepo({ "processes/a.bpmn": bpmnProcess("a", "A") }));
   const recorded: Recorded[] = [];
-  // no git on the PATH: the server must not need it, and a git it ran would be refused here
-  const s = await Session.open("from source", recorded, {
-    kind: "plugin",
-    env: { DESIGNIQ_ROOT: repo, PATH: tempDir("designiq-no-git-") },
-  });
+  // the only git on the PATH is one that leaves a mark and fails: a git the server ran,
+  // with a shell or without, leaves the mark, whatever the server made of its failure
+  const bin = tempDir("designiq-fake-git-");
+  const mark = join(bin, "git-ran");
+  writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$@" >> '${mark}'\nexit 128\n`, { mode: 0o755 });
+  const s = await Session.open("from source", recorded, { kind: "plugin", env: { DESIGNIQ_ROOT: repo, PATH: bin } });
   try {
     const where = await s.call("whereami");
     assert.equal(where.isError, false, "whereami answered");
@@ -130,6 +131,7 @@ test("node src/server.ts: whereami says it runs from source, and the server ran 
   } finally {
     await s.close();
   }
+  assert.equal(existsSync(mark), false, `the server ran git: ${existsSync(mark) ? readFileSync(mark, "utf8") : ""}`);
 });
 
 // ── the stamp: what the build writes into the bundle, and how the server reads it ──
