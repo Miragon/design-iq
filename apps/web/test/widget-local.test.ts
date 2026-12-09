@@ -24,6 +24,7 @@ import {
   localAskText,
   OPEN_RESULT_REPO_META,
   openedRepo,
+  promptPath,
   refusedOpen,
   widgetPlan,
 } from "../src/mcp-app/core/local.ts";
@@ -133,6 +134,16 @@ test("ask the assistant, local: a path is one bounded line without a hidden char
   const hidden = localAskText("model", "a\u202Eb\u2066c\u200Bd\uFEFF.bpmn", "boom");
   assert.ok(hidden.includes("a b c d .bpmn"), "each hidden character a space");
   assert.doesNotMatch(hidden, /[\p{Cc}\p{Cf}]/u);
+});
+
+test("a path for the eye is cut on characters, never inside one: no lone surrogate before the ellipsis", () => {
+  const cut = promptPath(`${"a".repeat(298)}\u{1F600}tail.bpmn`);
+  assert.equal(cut, `${"a".repeat(298)}\u{1F600}…`, "the emoji whole, then the ellipsis");
+  assert.equal([...cut].length, 300, "300 characters, the ellipsis among them");
+  // with the u flag a pair is one code point outside the range: only a lone surrogate matches
+  assert.doesNotMatch(cut, /[\uD800-\uDFFF]/u, "no lone surrogate");
+  const exact = `${"\u{1F600}".repeat(300)}`;
+  assert.equal(promptPath(exact), exact, "300 characters of two code units each: not cut");
 });
 
 // ── the ports (core/ports.ts) with a recording App ──────────────────────────

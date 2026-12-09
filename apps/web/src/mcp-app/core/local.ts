@@ -97,18 +97,19 @@ export function acceptToolInput(args: Record<string, unknown>, local: boolean): 
   return { input };
 }
 
-/** the longest path an assistant prompt repeats, in characters */
+/** the longest path an assistant prompt repeats, in characters (code points) */
 const PATH_MAX = 300;
 
 /**
  * A path as one bounded line of a prompt or a toast: every control, format
  * (bidi overrides and isolates, zero-width characters), surrogate, private-use
  * or unassigned character and every line or paragraph separator a space, so
- * what the user reads or approves is what the model reads.
+ * what the user reads or approves is what the model reads. A longer path is
+ * cut between two characters, never inside one, and ends in "…".
  */
 export function promptPath(path: string): string {
-  const line = path.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ");
-  return line.length > PATH_MAX ? `${line.slice(0, PATH_MAX - 1)}…` : line;
+  const chars = [...path.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ")];
+  return chars.length > PATH_MAX ? `${chars.slice(0, PATH_MAX - 1).join("")}…` : chars.join("");
 }
 
 /**
