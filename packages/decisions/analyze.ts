@@ -291,8 +291,18 @@ class EarlierRules {
 /** a number as the analysis's messages write it: with thousands separated */
 const counted = (n: number): string => n.toLocaleString("en-US");
 
-/** a value of an example in a message: a string quoted as FEEL writes it, cut after 40 characters */
+/**
+ * A number as a cell writes it, without an exponent (1000000000000000000000,
+ * 0.0000001); one too small for its digits (5e-324) as JavaScript writes it.
+ */
+export function numberText(value: number): string {
+  const text = value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 100 });
+  return Number(text) === value ? text : String(value);
+}
+
+/** a value of an example in a message: a number as a cell writes it, a string quoted as FEEL writes one, cut after 40 characters */
 function exampleValue(value: ExampleValue): string {
+  if (typeof value === "number") return numberText(value);
   if (typeof value !== "string") return String(value);
   const points = Array.from(value);
   return points.length <= 40

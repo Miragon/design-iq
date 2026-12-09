@@ -386,7 +386,20 @@ function stepsOf(a: Cell, b: Cell): number {
   return Math.max(1, Math.min(a.values.size, b.values.size));
 }
 
-/** a number in the range, a whole one where `integer`: an end it holds, else a whole number near its start */
+/** a short decimal strictly between two finite numbers: their midpoint, rounded to as few digits as stay between */
+function shortBetween(lo: number, hi: number): number {
+  const mid = lo / 2 + hi / 2;
+  for (let digits = 1; digits < 17; digits++) {
+    const x = Number(mid.toPrecision(digits));
+    if (x > lo && x < hi) return x;
+  }
+  return mid;
+}
+
+/**
+ * A number in the range, a whole one where `integer`: an end it holds, else
+ * a whole number near its start, else a short decimal between its ends.
+ */
 function numberIn(r: Range, integer: boolean): number | undefined {
   const inside = (x: number): boolean => (x > r.lo || (r.loIn && x === r.lo)) && (x < r.hi || (r.hiIn && x === r.hi));
   const candidates: number[] = [];
@@ -394,7 +407,7 @@ function numberIn(r: Range, integer: boolean): number | undefined {
   if (r.hiIn) candidates.push(r.hi);
   if (Number.isFinite(r.lo)) candidates.push(Math.floor(r.lo) + 1);
   else candidates.push(Number.isFinite(r.hi) ? Math.ceil(r.hi) - 1 : 0);
-  if (Number.isFinite(r.lo) && Number.isFinite(r.hi)) candidates.push((r.lo + r.hi) / 2);
+  if (Number.isFinite(r.lo) && Number.isFinite(r.hi)) candidates.push(shortBetween(r.lo, r.hi));
   return candidates.find((x) => Number.isFinite(x) && inside(x) && (!integer || Number.isInteger(x)));
 }
 

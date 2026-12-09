@@ -15,7 +15,7 @@ import { test } from "node:test";
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 import { unaryTest } from "feelin";
 
-import { analyzeDecision, type DecisionFinding } from "../analyze.ts";
+import { analyzeDecision, type DecisionFinding, numberText } from "../analyze.ts";
 import { checkDecision } from "../gate.ts";
 import { ENGINE_CALL_STEPS, ENGINE_CHAR_STEPS, OVERLAP_BUDGET } from "../overlap.ts";
 import { simulateDecision } from "../simulate.ts";
@@ -191,9 +191,28 @@ test("numbers, ranges and their lists: an overlap is named with a value both acc
     assert.deepEqual(pair("number", a, b), value === undefined ? undefined : { x: value }, `${a} / ${b}`);
   }
   // an integer column takes no fraction: the two ranges share none
-  assert.deepEqual(pair("number", "(1..2)", "(1.5..3)"), { x: 1.75 });
+  assert.deepEqual(pair("number", "(1..2)", "(1.5..3)"), { x: 1.8 });
+  // a value between two ends is a short decimal, not their midpoint's binary noise
+  assert.deepEqual(pair("number", "(0.1..0.2)", "-"), { x: 0.15 });
   assert.equal(pair("integer", "(1..2)", "(1.5..3)"), undefined);
   assert.deepEqual(pair("long", "(1..3)", "(1.5..3)"), { x: 2 });
+});
+
+test("a number in a message is written as a cell writes it: no exponent", () => {
+  const derived = table(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number" }],
+    [{ when: ["1000000000000000000000"] }, { when: [">= 0.0000001, < -5"] }, { when: ["-"] }],
+  );
+  assert.deepEqual(
+    overlaps(derived).map((f) => [f.message, f.example]),
+    [
+      ["rules 'Rule_0' and 'Rule_1' both match one input (x 1000000000000000000000): it violates UNIQUE", { x: 1e21 }],
+      ["rules 'Rule_0' and 'Rule_2' both match one input (x 1000000000000000000000): it violates UNIQUE", { x: 1e21 }],
+    ],
+  );
+  assert.equal(numberText(-0.0000001), "-0.0000001");
+  assert.equal(numberText(5e-324), "5e-324", "too small for its digits: as JavaScript writes it");
 });
 
 test("strings and booleans: literal lists, not(...) of them, = and !=", () => {

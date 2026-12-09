@@ -1561,6 +1561,23 @@ test("a finding names a second element only by an id of the decision view, whate
     `rule Rule_1 of decision d and the earlier Rule_0 both match one input (Input_0 "${"x".repeat(38)}…), so it ` +
       "breaks FIRST (rules-overlap)",
   );
+  // a number as a cell writes it, without an exponent
+  const large = findingWords(
+    {
+      severity: "WARN",
+      code: "rules-overlap",
+      message: "rules 'Rule_0' and 'Rule_1' both match one input",
+      decision: "d",
+      rule: "Rule_1",
+      example: { c0: 1e21 },
+    },
+    view,
+  );
+  assert.equal(
+    large.line,
+    "rule Rule_1 of decision d and the earlier Rule_0 both match one input (Input_0 1000000000000000000000), so it " +
+      "breaks FIRST (rules-overlap)",
+  );
 });
 
 /** an input column of tableView: its expression, type and allowed values */

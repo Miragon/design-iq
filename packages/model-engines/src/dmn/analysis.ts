@@ -14,7 +14,7 @@
  * (`rules-overlap`) it shows by the ids of the columns that read each of its
  * variables, each value cut at 40 characters. Pure.
  */
-import { analyzeDecision, type DecisionFinding } from "@designiq/decisions/analyze";
+import { analyzeDecision, type DecisionFinding, numberText } from "@designiq/decisions/analyze";
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
@@ -210,7 +210,8 @@ function indexOf(view: DerivedDecision): ViewIndex {
  * An overlap's example input in the engine's words: each value by the ids of
  * the columns of `decision` whose expression is its variable (the example
  * holds only variables such a column reads), in their order, as a FEEL literal
- * cut at 40 characters; at most six columns, then how many more.
+ * (a number without an exponent) cut at 40 characters; at most six columns,
+ * then how many more.
  */
 function exampleWords(example: DecisionFinding["example"], decision: DecisionView | undefined): string {
   if (example === undefined || decision === undefined) return "";
@@ -219,7 +220,9 @@ function exampleWords(example: DecisionFinding["example"], decision: DecisionVie
     const name = input.expression.trim();
     if (!Object.hasOwn(example, name)) continue;
     const value = example[name]!;
-    shown.push(`${cut(input.id)} ${cut(typeof value === "string" ? JSON.stringify(value) : String(value), 40)}`);
+    const literal =
+      typeof value === "string" ? JSON.stringify(value) : typeof value === "number" ? numberText(value) : String(value);
+    shown.push(`${cut(input.id)} ${cut(literal, 40)}`);
   }
   if (shown.length === 0) return "";
   const more = shown.length > 6 ? ` and ${shown.length - 6} more` : "";
