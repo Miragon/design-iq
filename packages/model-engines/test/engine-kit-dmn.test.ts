@@ -1646,6 +1646,8 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
   // 10,000 values in about half a second, and one of 20,000 in seconds)
   const long = (from: number): string => Array.from({ length: 10_000 }, (_, n) => `"w${from + n}"`).join(",");
   const lists = [0, 10_000].map((from) => ({ when: [long(from)], then: ['"x"'] }));
+  // a cell that excludes values stays an exclusion within allowed values: it once became the list of the rest
+  const excluding = Array.from({ length: 20_000 }, (_, n) => ({ when: [`not("v${n}")`, `"t${n}"`], then: ['"x"'] }));
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1664,6 +1666,18 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     [
       "UNIQUE, 1 input with 5,000 allowed values, 1,000 rules each overlapping the one before",
       tableView("UNIQUE", [{ expression: "code", typeRef: "string", inputValues: allowedValues }], listed),
+      4_000,
+    ],
+    [
+      "UNIQUE, 2 inputs, one with 5,000 allowed values, 20,000 rules that each exclude one of them",
+      tableView(
+        "UNIQUE",
+        [
+          { expression: "code", typeRef: "string", inputValues: allowedValues },
+          { expression: "tag", typeRef: "string" },
+        ],
+        excluding,
+      ),
       4_000,
     ],
     [

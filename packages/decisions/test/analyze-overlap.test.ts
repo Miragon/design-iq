@@ -234,6 +234,31 @@ test("allowed values bound the example: a value outside them is no input the mod
   assert.equal(pair("number", "> 5", "-", ["[1..3]"]), undefined);
   // allowed values the check does not read leave a column it has to pick a value for unclaimed
   assert.equal(pair("number", "> 5", "-", ["< limit"]), undefined);
+  // two exclusions within allowed values: one value they list that neither excludes, never a blank one
+  assert.deepEqual(pair("string", 'not("a")', 'not("b")', ['"a"', '"b"', '"c"']), { x: "c" });
+  assert.equal(pair("string", 'not("a")', 'not("b")', ['"a"', '"b"', '""']), undefined);
+});
+
+test("a cell that excludes values stays an exclusion under a long list of allowed values: the check compares as far as without them", () => {
+  // 3,000 rules of not("v<i>") and a value of another column no two of them share: no pair overlaps, every pair is
+  // three steps with or without the 5,000 allowed values, so the check stops at the same rule
+  const rules = Array.from({ length: 3_000 }, (_, i) => ({ when: [`not("v${i}")`, `"t${i}"`] }));
+  const allowedValues = [Array.from({ length: 5_000 }, (_, i) => `"v${i}"`).join(",")];
+  const stops = [[], allowedValues].map((inputValues) => {
+    const columns = [
+      { expression: "s", typeRef: "string", inputValues },
+      { expression: "t", typeRef: "string" },
+    ];
+    const { findings } = analyzeDecision(table("UNIQUE", columns, rules));
+    assert.deepEqual(
+      findings.map((f) => f.code),
+      ["rules-overlap-unchecked"],
+    );
+    return findings[0]!.rule;
+  });
+  let stop = 1;
+  while (3 * stop * (stop + 1) <= 2 * OVERLAP_BUDGET) stop++;
+  assert.deepEqual(stops, [`Rule_${stop}`, `Rule_${stop}`]);
 });
 
 test("no claim where the model alone cannot say: references, functions, dates, computed columns, upstream results, types that disagree", () => {

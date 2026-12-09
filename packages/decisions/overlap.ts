@@ -18,9 +18,11 @@
  * claim only where both rules leave it open, and the columns that read one
  * variable take one value: the example is per variable. Its value is one the
  * variable's type and the columns' types and allowed values admit (those read
- * as a cell is, once per column), never a blank string (the simulator reads
- * one as a missing value). A cell the engine refuses a value in that the
- * check read in it makes no claim from then on, nor does its rule.
+ * as a cell is, once per column, and applied only when the value is picked: a
+ * cell that excludes values takes one its column lists), never a blank string
+ * (the simulator reads one as a missing value). A cell the engine refuses a
+ * value in that the check read in it makes no claim from then on, nor does
+ * its rule.
  *
  * Bounded, since an editing engine analyses a decision before and after each
  * edit, and the Checks panel on each change: at most OVERLAP_BUDGET steps in
@@ -85,6 +87,9 @@ export type Cell =
   | { readonly kind: "boolean"; readonly values: ReadonlySet<boolean> };
 
 const ANY: Cell = { kind: "any" };
+
+/** a cell of strings */
+type StringCell = Extract<Cell, { kind: "string" }>;
 
 /** "-" and "" both mean "any" in a decision table */
 const isAny = (entry: string): boolean => entry.trim() === "" || entry.trim() === "-";
@@ -466,7 +471,7 @@ export interface OverlapResult {
   readonly stoppedAt?: number;
 }
 
-/** a rule the check compares: its index, its cells as compared (allowed values applied) and its results */
+/** a rule the check compares: its index, its cells as the check reads them and its results */
 interface Compared {
   readonly index: number;
   readonly cells: readonly Cell[];
@@ -538,14 +543,11 @@ export function overlapsOf(
         continue;
       }
       const group = groupOf[c];
-      let cell = of.when[c];
-      if (!group || !cell || cell.kind === "any" || group.family === null) return undefined;
+      const cell = of.when[c];
+      if (!group || !cell || cell.kind === "any" || group.family === null || allowed[c] === null) return undefined;
       if (group.family !== "any" && cell.kind !== group.family) return undefined;
-      const values = allowed[c];
-      if (values === null) return undefined;
-      if (values !== undefined) cell = meet(cell, values);
       // a cell no value of the variable's type passes (a blank string alone, no whole number) matches no input
-      if (!cell || valueIn(cell, group.integer) === undefined) return undefined;
+      if (valueIn(cell, group.integer) === undefined) return undefined;
       out.push(cell);
     }
     return { index, cells: out, then: of.then, refused: false };
@@ -572,20 +574,42 @@ export function overlapsOf(
         if (!cell) return undefined;
       }
       if (cell.kind === "any") continue;
+      // the lists of strings allowed where the cell excludes strings: a value is picked from them, not their rest
+      const lists: StringCell[] = [];
       for (const c of group.columns) {
         const values = allowed[c];
         if (values === null) return undefined;
         if (values === undefined) continue;
+        if (cell.kind === "string" && cell.negated && values.kind === "string" && !values.negated) {
+          lists.push(values);
+          continue;
+        }
         if (!spend(stepsOf(cell, values))) return STOP;
         cell = meet(cell, values);
         if (!cell) return undefined;
       }
-      if (!spend(sizeOf(cell))) return STOP;
-      const value = valueIn(cell, group.integer);
-      if (value === undefined) return undefined;
+      const value =
+        lists.length > 0 ? listedIn(cell, lists) : spend(sizeOf(cell)) ? valueIn(cell, group.integer) : STOP;
+      if (value === STOP || value === undefined) return value;
       example.push([group.variable, value]);
     }
     return example;
+  };
+
+  /**
+   * A string every list holds and the cell does not exclude, never a blank
+   * one; looks at the values of the shortest list, one step each per list.
+   */
+  const listedIn = (cell: Cell, lists: StringCell[]): string | undefined | typeof STOP => {
+    if (cell.kind !== "string") return undefined;
+    const [shortest, ...rest] = [...lists].sort((x, y) => x.values.size - y.values.size);
+    for (const v of shortest!.values) {
+      if (!spend(lists.length)) return STOP;
+      if (v.trim() !== "" && cell.values.has(v) !== cell.negated && rest.every((list) => list.values.has(v))) {
+        return v;
+      }
+    }
+    return undefined;
   };
 
   // the engine's verdicts by cell text and value: what it was asked once costs nothing again

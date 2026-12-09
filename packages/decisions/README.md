@@ -77,7 +77,8 @@ boolean, lists of one kind of these and `not(...)` of such a list. A cell of any
 whose value nobody states as it is (an expression that computes, another decision's result)
 counts only where both rules leave it open, and two columns that read one variable take
 one value. The value respects the variable's and the columns' types (a whole number for an
-`integer` or `long`) and the column's allowed values, and is never a blank string, which
+`integer` or `long`) and the column's allowed values (a cell that excludes values takes one
+the column lists, and stays an exclusion until then), and is never a blank string, which
 the simulator reads as missing. Last, the engine's own unary tests are asked whether every
 cell of both rules accepts it. A rule already reported as a duplicate or as shadowed gets
 no second finding: whatever matches together with it matches the rule that subsumes it.
