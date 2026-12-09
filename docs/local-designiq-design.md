@@ -1348,10 +1348,11 @@ the app-only error policy, the `mcpb` kind only. They carry no file text; they a
 because the model has its own tools for both (`list_models`, `create_model`). Their wire types
 live beside the others in `@designiq/contracts/live-host`, so a Live Host can implement them later.
 
-- `widget_list_models {widgetKey, repo, root?, notation, query?}` answers
+- `widget_list_models {widgetKey, repo, root?, notation?, query?}` answers
   `WidgetListModelsWire {repo, root, models: [{path, notation, name}], more}`: the models of
-  exactly that notation in the models folder, from the scan `list_models` reads (sorted by path,
-  one per notation and stem, so the same duplicates rule), each with its own name (`null` when it
+  exactly that notation in the models folder, or of every notation when the call names none (the
+  filter of the "Open…" tree), from the scan `list_models` reads (sorted by path, one per notation
+  and stem, so the same duplicates rule), each with its own name (`null` when it
   has none or the file does not read: the gate refuses it, or the disk denies the read, as for a
   file of another user or one another program holds on Windows). A file that does not read
   never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
@@ -1374,8 +1375,9 @@ live beside the others in `@designiq/contracts/live-host`, so a Live Host can im
   widget loaded from, as `save_model_content` does. Its log line names the path and the root
   only, never the title.
 
-The `notation` is required, and one no modeler opens (Markdown, the board) is refused; a create
-whose path has another notation's extension is refused (`path/wrong-notation`), as a read is.
+A `notation` the call names must be one a modeler opens: Markdown and the board are refused, in
+the list as in a create (where it is required). A create whose path has another notation's
+extension is refused (`path/wrong-notation`), as a read is.
 
 **Not registered:** the todo tools, `mint_ws_ticket`, release and git tools.
 

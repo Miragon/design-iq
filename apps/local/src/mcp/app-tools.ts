@@ -28,10 +28,11 @@
  * MiB in one message and closes the connection past it.
  *
  * The modeler's "Open…" and "New …" take their own arguments (WidgetListModelsArgs,
- * WidgetCreateModelArgs: the key, `repo`, `root?` and the widget's `notation`, which
- * is required and one a modeler opens): `widget_list_models` answers the models of
- * that notation in the folder (WidgetListModelsWire: paths, notations and names,
- * never text; at most 500 and `more`, narrowed by the picker's `query`),
+ * WidgetCreateModelArgs: the key, `repo`, `root?` and a `notation` a modeler opens,
+ * which only the list may leave out): `widget_list_models` answers the models of
+ * that notation, or of every one, in the folder (WidgetListModelsWire: paths,
+ * notations and names, never text; at most 500 and `more`, narrowed by the filter's
+ * `query`),
  * `widget_create_model` makes one from create_model's starter text,
  * gated as create_model is, and answers WidgetCreateModelWire.
  *
@@ -455,10 +456,15 @@ export function registerAppOnlyTools(
     {
       title: "List models (designIQ modeler widget only)",
       description:
-        "Internal to the designIQ modeler widget (needs its key): the models of the widget's notation in the folder " +
-        "it loaded from, for its Open… picker: paths and names, no file contents; at most 500, and how many more.",
+        "Internal to the designIQ modeler widget (needs its key): the models of one notation, or of every one, in " +
+        "the folder it loaded from, for its Open… filter: paths and names, no file contents; at most 500, and how " +
+        "many more.",
       inputSchema: z.object({
         ...widgetArgs,
+        notation: z
+          .string()
+          .optional()
+          .describe("internal to the designIQ modeler widget: a notation, absent for every one"),
         query: z.string().optional().describe("internal to the designIQ modeler widget: its filter text"),
       }),
       annotations: READ,
@@ -466,7 +472,9 @@ export function registerAppOnlyTools(
     },
     keyed(
       "widget_list_models",
-      (a: ListArgs) => checkModeler(a.notation),
+      (a: ListArgs) => {
+        if (a.notation !== undefined) checkModeler(a.notation);
+      },
       async (a: ListArgs) => {
         const ctx = await tc.widgetRepo("widget_list_models", { repo: a.repo, root: a.root });
         return (await listWidgetModels(

@@ -22,7 +22,7 @@ import type {
 const REPO = "models@1a2b3c4d";
 const ROOT = "/work/models";
 
-test("widget_list_models: the widget names its own notation and may filter; the answer is paths, notations and names, never text, and how many more", () => {
+test("widget_list_models: the widget names a notation or none and may filter; the answer is paths, notations and names, never text, and how many more", () => {
   const loaded = { widgetKey: "k", repo: REPO, notation: "wardley" } satisfies WidgetListModelsArgs;
   // before a read named the root id, a read passes the open call's root, as every app-only read does
   const first = { widgetKey: "k", root: ROOT, notation: "wardley" } satisfies WidgetListModelsArgs;
@@ -35,8 +35,10 @@ test("widget_list_models: the widget names its own notation and may filter; the 
   } satisfies WidgetListModelsArgs;
   // @ts-expect-error the query is the filter's text, nothing else
   const wrongQuery: WidgetListModelsArgs = { widgetKey: "k", repo: REPO, notation: "wardley", query: ["tea"] };
-  // @ts-expect-error notation is required: a widget lists the models of its own notation only
-  const noNotation: WidgetListModelsArgs = { widgetKey: "k", repo: REPO };
+  // without a notation: the models of every notation, as the tree's filter asks across them
+  const every = { widgetKey: "k", repo: REPO, query: "tea" } satisfies WidgetListModelsArgs;
+  // @ts-expect-error a notation is a registry id, one string
+  const twoNotations: WidgetListModelsArgs = { widgetKey: "k", repo: REPO, notation: ["wardley", "bpmn"] };
   // @ts-expect-error the key is required, as on every app-only call
   const noKey: WidgetListModelsArgs = { repo: REPO, notation: "wardley" };
   const answer = {
@@ -65,7 +67,8 @@ test("widget_list_models: the widget names its own notation and may filter; the 
   assert.equal(filtered.query, "tea shop");
   assert.equal(wrongQuery.notation, "wardley");
   assert.equal(loaded.notation, first.notation);
-  assert.equal(noNotation.repo, REPO);
+  assert.equal("notation" in every, false);
+  assert.equal(twoNotations.repo, REPO);
   assert.equal(noKey.notation, "wardley");
   assert.equal(untitled.path, "maps/c.owm");
 });
@@ -81,7 +84,7 @@ test("widget_create_model: a write names the root id; the answer is the path, it
   const untitled: WidgetCreateModelArgs = { widgetKey: "k", repo: REPO, notation: "bpmn", path: "p/new.bpmn" };
   // @ts-expect-error a write needs the root id the widget loaded from, as save_model_content does
   const noRepo: WidgetCreateModelArgs = { widgetKey: "k", notation: "bpmn", path: "p/new.bpmn" };
-  // @ts-expect-error notation is required: a widget creates the models of its own notation only
+  // @ts-expect-error notation is required: a create names the notation of the model it makes
   const noNotation: WidgetCreateModelArgs = { widgetKey: "k", repo: REPO, path: "p/new.bpmn" };
   // the shared fields mean what they mean on every other app-only call
   const shared: Pick<LocalAppCallArgs, "widgetKey" | "repo" | "root" | "path"> = args;

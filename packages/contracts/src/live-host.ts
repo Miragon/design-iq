@@ -1051,18 +1051,18 @@ export interface ModelVersionWire {
 }
 
 /** designIQ local (ADR 0010): the arguments of the app-only `widget_list_models`,
- *  which the modeler's "Open…" picker calls: the models of the widget's own
- *  notation in the folder it loaded from. `widgetKey`, `repo` and `root` as on
- *  every app-only read (LocalAppCallArgs); a Live Host may implement it later
- *  with the same shapes */
+ *  which the modeler's "Open…" filter calls: the models of the folder the widget
+ *  loaded from, of one notation or of every one. `widgetKey`, `repo` and `root`
+ *  as on every app-only read (LocalAppCallArgs); a Live Host may implement it
+ *  later with the same shapes */
 export interface WidgetListModelsArgs extends Omit<LocalAppCallArgs, "path" | "notation"> {
-  /** the widget's registry notation: only its models are listed, and one no
-   *  modeler opens is refused */
-  notation: string;
-  /** the picker's filter text: only the models whose path or name holds every
-   *  word of it, in any letter case (the rule the picker filters by itself);
-   *  absent or blank: every model. The picker sends it when an answer left
-   *  models out (`more`), so every model stays reachable by typing */
+  /** a registry notation: only its models are listed, and one no modeler opens
+   *  is refused; absent: the models of every notation (the tree's filter) */
+  notation?: string;
+  /** the filter text: only the models whose path or name holds every word of
+   *  it, in any letter case (the rule the widget filters by itself); absent or
+   *  blank: every model. The widget sends it as the user types, so every model
+   *  stays reachable by typing */
   query?: string;
 }
 
@@ -1078,10 +1078,11 @@ export interface WidgetModelWire {
 }
 
 /** designIQ local (ADR 0010): the app-only `widget_list_models` answer: the
- *  models of one notation in the models folder (that match the query), sorted
- *  by path, one per stem (the duplicates rule of list_models); the first 500
- *  at most, and fewer when their rows would pass 100,000 bytes of JSON, so an
- *  answer stays far below the size at which a widget's tool result breaks */
+ *  models of one notation, or of every one, in the models folder (that match the
+ *  query), sorted by path, one per notation and stem (the duplicates rule of
+ *  list_models); the first 500 at most, and fewer when their rows would pass
+ *  100,000 bytes of JSON, so an answer stays far below the size at which a
+ *  widget's tool result breaks */
 export interface WidgetListModelsWire {
   /** the root id, as in ContentWire.repo */
   repo: string;
