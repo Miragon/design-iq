@@ -1496,8 +1496,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    polls `model_version` while visible and reloads on focus when clean; when dirty, the conflict
    card decides.
 5. **"Ask the assistant"** sends the path and a sanitized one-line error and names `validate` and
-   `get_outline`. Today it quotes the parser's message and asks Claude to "fix the file", which in
-   local mode pushes Claude towards a file it must not read. It quotes the path only as it is, by
+   `get_outline`. The Live Host's asks Claude to "fix the file" and names `get_model_content`, which
+   in local mode would push Claude towards a file it must not read; it follows the same rules of the
+   path and the error (`liveHostAskText`), with the repository beside the path. It quotes the path only as it is, by
    the hand-off's rule (item 9, `quotablePath` in `core/local.ts`), and between backticks as the
    hand-off does, ``validate (path `<path>`)``: the rule refuses the backtick, so nothing in a name
    ends the quote, whereas a double quote, which a name may hold, would have ended a quote in

@@ -753,7 +753,10 @@ copy are spoken by their own toast or decision card, so nothing is said twice.
 modeler…", "Loading order-to-cash…", "No model received" (the host sent no tool input),
 "Could not load order-to-cash" (the read failed: **Try again**, Open in designIQ),
 "order-to-cash could not be displayed" (the file does not parse: **Ask the assistant to
-fix it** sends the path and the parser error into the chat through `ui/message`), and
+fix it** sends the path, its repository and the line and column the parser named into the
+chat through `ui/message`, never the parser's message, which quotes the file; the path goes
+between backticks by `quotablePath`, and a path that rule refuses is not written: the text
+says that `list_models` finds it), and
 "The Event Storming modeler could not start" (Try again).
 
 `open_modeler` renders an interactive bpmn-js modeler: pan/zoom, edit, and save
