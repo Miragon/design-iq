@@ -195,10 +195,11 @@ worker thread; what still runs on the server's thread are the case runs of `simu
 
 `test/mcpb-smoke.test.ts` runs the built bundle the way Claude Desktop does (unpacked, started
 with the manifest's command line, driven over stdio) and skips when there is no bundle;
-`DESIGNIQ_SMOKE_REQUIRED=1` (CI, the release) makes a missing bundle a failure. It holds the
-manifest to the icon, the docs page and support, and the bundle to its size budget: packed below
-6,000,000 bytes, each `ui://` resource below 2,500,000, and its `whereami` to the commit of the
-checkout it runs in (a bundle built at another commit fails there: build it anew).
+`DESIGNIQ_SMOKE_REQUIRED=1` (CI, the release) makes a missing bundle a failure, and one built
+with a tracked file changed. It holds the manifest to the icon, the docs page and support, and the
+bundle to its size budget: packed below 6,000,000 bytes, each `ui://` resource below 2,500,000,
+and its `whereami` to the commit of the checkout it runs in (a bundle built at another commit
+fails there: build it anew).
 `DESIGNIQ_SMOKE_NODE=<path to node>` runs it with another Node, such as Node 20.
 `test/mcpb-pack.test.ts` holds the pack to its bytes, `test/build-commit.test.ts` the build commit.
 

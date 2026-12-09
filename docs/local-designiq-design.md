@@ -1676,7 +1676,8 @@ The bpmn-cli worker is bundled as its own entry.
   such as a tarball, or git refusing the folder), which does not stop the build. The plugin zip ships the same server, so the same commit.
   `whereami` names it; run from source there is none, and the server runs no git, since it runs
   on the user's content folder. The release's checkout of the tag gives the commit
-  (`test/build-commit.test.ts`, and the smoke tests hold the bundle to the checkout's `HEAD`).
+  (`test/build-commit.test.ts`, and the smoke tests hold the bundle to the checkout's `HEAD`,
+  in CI and the release to a build with no tracked file changed).
 - **Unsigned.** `mcpb sign` 2.1.2 writes bundles Desktop rejects ("Invalid comment length",
   [mcpb#278][mcpb278]), Desktop's verifier reports every bundle as unsigned ([mcpb#276][mcpb276]),
   and the `isDesktopExtensionSignatureRequired` policy therefore refuses every extension

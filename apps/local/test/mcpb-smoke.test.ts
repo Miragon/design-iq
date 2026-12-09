@@ -4,11 +4,12 @@
  * with the manifest's command line (`node ${__dirname}/server/index.js --kind mcpb`)
  * on a temp copy of process-documentation (DESIGNIQ_ROOT), and driven over stdio the
  * way the host and a modeler do: initialize with the MCP Apps extension, tools/list,
- * list_models, get_outline of a BPMN process (the bundled BPMN worker) and a Wardley
- * Map, open_modeler with its hint and resource, the ui:// resource with the boot in
- * place, get_model_content with the widget key, a save_model_content round trip,
- * the modeler's "Open…" and "New …" (widget_list_models and widget_create_model with
- * the key), edit_model on BPMN, edit_text on Wardley, edit_model and layout_model on a
+ * whereami (the bundle names the commit of this checkout's HEAD), list_models,
+ * get_outline of a BPMN process (the bundled BPMN worker) and a Wardley Map,
+ * open_modeler with its hint and resource, the ui:// resource with the boot in place,
+ * get_model_content with the widget key, a save_model_content round trip, the
+ * modeler's "Open…" and "New …" (widget_list_models and widget_create_model with the
+ * key), edit_model on BPMN, edit_text on Wardley, edit_model and layout_model on a
  * Value Chain (the bundled change worker, which runs the registered engines and their
  * gate), the decision tests (the lazily loaded @designiq/decisions, inferno's production
  * build) and validate. Then the sweep: no model-visible result carries a canary, the
@@ -18,7 +19,8 @@
  *
  *   pnpm --filter @designiq/web build && pnpm --filter @miragon/design-iq-local build:mcpb
  *
- * DESIGNIQ_SMOKE_REQUIRED=1 (CI, the release) makes a missing bundle a failure instead.
+ * DESIGNIQ_SMOKE_REQUIRED=1 (CI, the release) makes a missing bundle a failure instead,
+ * and one built with a tracked file changed (whereami: "with uncommitted changes").
  * DESIGNIQ_SMOKE_NODE names another node binary to run the bundle with (Node 20, the
  * manifest's floor). The manifest is held to what an install dialog shows (the icon, the
  * docs page, where to get support) and the bundle to its size budget: packed below
@@ -296,6 +298,15 @@ test(
       `the bundle names commit ${String(build?.commit)}, this checkout is at ${commit}: build:mcpb builds it anew`,
     );
     assert.equal(typeof build?.dirty, "boolean", "whereami: whether tracked files had changes");
+    // CI and the release build from their checkout as it came: a step that changed a tracked file
+    // before the build would ship a bundle that says "with uncommitted changes to tracked files"
+    if (REQUIRED) {
+      assert.equal(
+        build?.dirty,
+        false,
+        "DESIGNIQ_SMOKE_REQUIRED=1: no tracked file had changes when the bundle was built",
+      );
+    }
     assert.match(
       where.text.split("\n")[1] ?? "",
       new RegExp(`^build: commit ${commit}(, with uncommitted changes to tracked files)?$`),
