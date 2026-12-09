@@ -825,7 +825,11 @@ rights, so a crafted body must not be able to splice its own steps into the work
 model's path and its id go between backticks, by the rule every quoted path of the widgets
 follows (`quotablePath`), so a double quote in a folder name ends no quote and adds no step;
 a path that rule refuses (a control or invisible character, a backtick, more than 1,000
-characters) is not written, and the order says that `list_models` finds it. The
+characters) is not written, and the order says that `list_models` finds it. The todo's title,
+its type's name and template id and each anchored element's id and name follow the same rule,
+since the anchor block is an HTML comment in the body that the tracker hides: each goes
+between backticks or is left out (an element whose id the rule refuses reads "an element whose
+id cannot be quoted here"). The
 widget then returns to inline display, closes the card and confirms with a toast ("Sent
 #38 to the assistant"), because the answer arrives in the conversation, not in the iframe;
 a client that refuses the message gets a toast with **Open #38** in the tracker instead.
