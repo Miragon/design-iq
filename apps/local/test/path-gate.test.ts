@@ -437,7 +437,8 @@ test("a create the system refuses after the gate (Windows checks a folder's ACL 
       ["processes/acl/a/b/new.bpmn", "processes/acl"],
       ["processes/acl/new.tests.yaml", "processes/acl"],
     ] as const) {
-      const refused = createRefusal(repo, at(path), path, errno(code));
+      // the POSIX words on every system: Windows has its own, below
+      const refused = createRefusal(repo, at(path), path, errno(code), "linux");
       assert.equal(refused?.code, "path/no-access", `${code} ${path}: code`);
       assert.deepEqual(refused?.facts, { path, folder }, `${code} ${path}: facts`);
       assert.equal(refused?.message, noAccess(folder, path), `${code} ${path}: message`);
