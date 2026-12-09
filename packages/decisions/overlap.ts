@@ -17,22 +17,35 @@
  * expression that computes, another decision's result, no expression) makes a
  * claim only where both rules leave it open, and the columns that read one
  * variable take one value: the example is per variable. Its value is one the
- * variable's type and the columns' types and allowed values admit, never a
- * blank string (the simulator reads one as a missing value).
+ * variable's type and the columns' types and allowed values admit (those read
+ * as a cell is, once per column), never a blank string (the simulator reads
+ * one as a missing value). A cell the engine refuses a value in that the
+ * check read in it makes no claim from then on, nor does its rule.
  *
- * Bounded: each later rule is charged its pairs with the earlier rules it is
- * compared with, times the columns compared, before it is compared; once a
- * charge would pass OVERLAP_BUDGET the check stops, and the analysis says
- * where. A rule the analysis already named as a duplicate or as shadowed is
- * not searched again: what overlaps it overlaps the rule that subsumes it.
+ * Bounded, since an editing engine analyses a decision before and after each
+ * edit, and the Checks panel on each change: at most OVERLAP_BUDGET steps in
+ * one table. A pair of rules the check looks at is a step (under ANY, one
+ * more per output), each pair of cells it compares one per value or range it
+ * walks (two lists of numbers side by side, a list of strings looked up in
+ * the other), working out an example as many again, and asking the engine
+ * about a cell ENGINE_CALL_STEPS plus ENGINE_CHAR_STEPS per character of its
+ * text; a cell and value the engine was asked about before cost nothing. The
+ * engine is asked only once every variable has a value, so a pair one of
+ * them rules out costs no engine call. Once a step would pass the bound the
+ * check stops at the rule it compares, and the analysis says where. A rule
+ * the analysis already named as a duplicate or as shadowed is not searched
+ * again: what overlaps it overlaps the rule that subsumes it.
  */
 import type { DecisionView } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
 
 import { type DecisionVariable, isUntyped, variableOf } from "./model.ts";
 
-/** at most this many pairs of cells in one table: pairs of rules times the columns they are compared on */
+/** at most this many steps in one table (the module comment says what a step is) */
 export const OVERLAP_BUDGET = 4_000_000;
+/** the steps of asking the engine about one cell: this many, and ENGINE_CHAR_STEPS per character of the cell */
+export const ENGINE_CALL_STEPS = 1_000;
+export const ENGINE_CHAR_STEPS = 50;
 
 /** a value of an example input: a number, a string or a boolean, as a scenario states it */
 export type ExampleValue = string | number | boolean;
@@ -198,29 +211,41 @@ function testOf(node: FeelTreeNode, text: string): Cell | undefined {
   return { kind: "boolean", values: new Set([literal.value]) };
 }
 
-/** the values either cell accepts, when both are of one kind and neither is negated */
-function eitherOf(a: Cell, b: Cell): Cell | undefined {
-  if (a.kind === "number" && b.kind === "number")
-    return { kind: "number", ranges: normalized([...a.ranges, ...b.ranges]) };
-  if (a.kind === "string" && b.kind === "string" && !a.negated && !b.negated) {
-    return { kind: "string", values: new Set([...a.values, ...b.values]), negated: false };
-  }
-  if (a.kind === "boolean" && b.kind === "boolean")
-    return { kind: "boolean", values: new Set([...a.values, ...b.values]) };
-  return undefined;
-}
-
-/** what a list of positive unary tests (a PositiveUnaryTests node) accepts */
+/**
+ * What a list of positive unary tests (a PositiveUnaryTests node) accepts:
+ * the values any of them does, when they are of one kind and, in a list of
+ * more than one, none is a != of a string. Gathered in one pass and joined
+ * once, so a long list costs what its items do.
+ */
 function listOf(node: FeelTreeNode, text: string): Cell | undefined {
-  let out: Cell | undefined;
+  const tests: Cell[] = [];
   for (const test of childrenOf(node)) {
     const parts = test.name === "PositiveUnaryTest" ? childrenOf(test) : [];
     const cell = parts.length === 1 ? testOf(parts[0]!, text) : undefined;
-    if (!cell) return undefined;
-    out = out ? eitherOf(out, cell) : cell;
-    if (!out) return undefined;
+    if (!cell || (tests.length > 0 && cell.kind !== tests[0]!.kind)) return undefined;
+    tests.push(cell);
   }
-  return out;
+  if (tests.length <= 1) return tests[0];
+  const kind = tests[0]!.kind;
+  if (kind === "number") {
+    const ranges: Range[] = [];
+    for (const cell of tests) if (cell.kind === "number") ranges.push(...cell.ranges);
+    return { kind, ranges: normalized(ranges) };
+  }
+  if (kind === "string") {
+    const values = new Set<string>();
+    for (const cell of tests) {
+      if (cell.kind !== "string" || cell.negated) return undefined;
+      for (const v of cell.values) values.add(v);
+    }
+    return { kind, values, negated: false };
+  }
+  if (kind === "boolean") {
+    const values = new Set<boolean>();
+    for (const cell of tests) if (cell.kind === "boolean") for (const v of cell.values) values.add(v);
+    return { kind, values };
+  }
+  return undefined;
 }
 
 /** the values of a cell's kind it does not accept */
@@ -264,17 +289,33 @@ function readCell(text: string): Cell | undefined {
   return broken ? undefined : cellOf(tree, text);
 }
 
-/** whether some number is in both normalized range lists */
+/** whether `r`, which starts no later than `s` ends, ends before `s` does: the one a walk of two lists moves past */
+const endsFirst = (r: Range, s: Range): boolean => r.hi < s.hi || (r.hi === s.hi && !r.hiIn && s.hiIn);
+
+/** whether some number is in both normalized range lists: one walk of both, side by side */
 function rangesMeet(a: readonly Range[], b: readonly Range[]): boolean {
-  const holds = (r: Range, x: number): boolean =>
-    (x > r.lo || (r.loIn && x === r.lo)) && (x < r.hi || (r.hiIn && x === r.hi));
-  for (const r of a) {
-    for (const s of b) {
-      const [lo, hi] = [Math.max(r.lo, s.lo), Math.min(r.hi, s.hi)];
-      if (lo < hi || (lo === hi && holds(r, lo) && holds(s, lo))) return true;
-    }
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (!isEmpty(bothOf(a[i]!, b[j]!))) return true;
+    if (endsFirst(a[i]!, b[j]!)) i++;
+    else j++;
   }
   return false;
+}
+
+/** the numbers both normalized range lists hold, normalized: one walk of both, side by side */
+function rangesBoth(a: readonly Range[], b: readonly Range[]): Range[] {
+  const out: Range[] = [];
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    const both = bothOf(a[i]!, b[j]!);
+    if (!isEmpty(both)) out.push(both);
+    if (endsFirst(a[i]!, b[j]!)) i++;
+    else if (endsFirst(b[j]!, a[i]!)) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return out;
 }
 
 /** some value of `values` that `other` holds (or, `outside`, does not hold) */
@@ -300,7 +341,7 @@ function meet(a: Cell, b: Cell): Cell | undefined {
   if (a.kind === "any") return b;
   if (b.kind === "any") return a;
   if (a.kind === "number" && b.kind === "number") {
-    const ranges = normalized(a.ranges.flatMap((r) => b.ranges.map((s) => bothOf(r, s))));
+    const ranges = rangesBoth(a.ranges, b.ranges);
     return ranges.length > 0 ? { kind: "number", ranges } : undefined;
   }
   if (a.kind === "boolean" && b.kind === "boolean") {
@@ -309,11 +350,33 @@ function meet(a: Cell, b: Cell): Cell | undefined {
   }
   if (a.kind !== "string" || b.kind !== "string") return undefined;
   if (a.negated && b.negated) return { kind: "string", values: new Set([...a.values, ...b.values]), negated: true };
-  const [listed, other] = a.negated ? [b, a] : [a, b];
-  const values = new Set(
-    [...listed.values].filter((v) => (other.negated ? !other.values.has(v) : other.values.has(v))),
-  );
+  // the listed values of the shorter list (or of the one that lists them) that the other accepts
+  const [listed, other] = a.negated ? [b, a] : b.negated || a.values.size <= b.values.size ? [a, b] : [b, a];
+  const values = new Set<string>();
+  for (const v of listed.values) if (other.values.has(v) !== other.negated) values.add(v);
   return values.size > 0 ? { kind: "string", values, negated: false } : undefined;
+}
+
+/** the values or ranges a cell lists, at least one: what reading it once costs */
+function sizeOf(cell: Cell): number {
+  if (cell.kind === "number") return Math.max(1, cell.ranges.length);
+  if (cell.kind === "string") return Math.max(1, cell.values.size + (cell.negated ? 1 : 0));
+  return 1;
+}
+
+/**
+ * The steps comparing two cells takes (meets, meet), at least one: the
+ * values or ranges the comparison walks. Two lists of numbers it walks side
+ * by side, a list of strings it looks up in the other one, the shorter of two
+ * or the one that lists them where the other excludes, and two exclusions it
+ * joins.
+ */
+function stepsOf(a: Cell, b: Cell): number {
+  if (a.kind === "number" && b.kind === "number") return Math.max(1, a.ranges.length, b.ranges.length);
+  if (a.kind !== "string" || b.kind !== "string") return 1;
+  if (a.negated && b.negated) return Math.max(1, a.values.size, b.values.size);
+  if (a.negated || b.negated) return Math.max(1, (a.negated ? b : a).values.size);
+  return Math.max(1, Math.min(a.values.size, b.values.size));
 }
 
 /** a number in the range, a whole one where `integer`: an end it holds, else a whole number near its start */
@@ -339,7 +402,10 @@ function valueIn(cell: Cell, integer: boolean): ExampleValue | undefined {
   }
   if (cell.kind === "boolean") return [...cell.values][0];
   if (cell.kind !== "string") return undefined;
-  if (!cell.negated) return [...cell.values].find((v) => v.trim() !== "");
+  if (!cell.negated) {
+    for (const v of cell.values) if (v.trim() !== "") return v;
+    return undefined;
+  }
   for (let n = 1; ; n++) {
     const value = n === 1 ? "other" : `other ${n}`;
     if (!cell.values.has(value)) return value;
@@ -348,7 +414,6 @@ function valueIn(cell: Cell, integer: boolean): ExampleValue | undefined {
 
 /** whether the engine's unary test accepts the value, as the simulator evaluates a cell */
 function accepts(text: string, value: ExampleValue): boolean {
-  if (isAny(text)) return true;
   try {
     return unaryTest(text, { "?": value }).value === true;
   } catch {
@@ -397,7 +462,7 @@ export interface Overlap {
 
 export interface OverlapResult {
   readonly overlaps: Overlap[];
-  /** the index of the first rule the check did not compare, when its bound stopped it */
+  /** the index of the rule the check was comparing when its bound stopped it: neither it nor a later one is named */
   readonly stoppedAt?: number;
 }
 
@@ -406,7 +471,12 @@ interface Compared {
   readonly index: number;
   readonly cells: readonly Cell[];
   readonly then: readonly (string | undefined)[];
+  /** the engine accepted no value the check read in one of its cells: the check makes no claim on it from then on */
+  refused: boolean;
 }
+
+/** what a step of the check returns when the bound stopped it */
+const STOP = Symbol("stop");
 
 /**
  * The overlaps of a decision table under UNIQUE or, with `differing`, ANY: for
@@ -446,13 +516,15 @@ export function overlapsOf(
     return group;
   });
   // a column's allowed values: none (every value), what they accept, or null where the check does not read them
-  const allowedText = view.inputs.map((input) => {
+  const allowed = view.inputs.map((input) => {
     const items = input.inputValues.filter((v) => v.trim() !== "");
-    return items.length > 0 ? items.join(",") : undefined;
+    return items.length > 0 ? (readCell(items.join(",")) ?? null) : undefined;
   });
-  const allowed = allowedText.map((text) => (text === undefined ? undefined : (readCell(text) ?? null)));
   const read = view.inputs.map((_, c) => c).filter((c) => groupOf[c] !== undefined);
-  const width = Math.max(1, read.length);
+
+  let spent = 0;
+  /** whether the check may take `steps` more: false once they pass the bound */
+  const spend = (steps: number): boolean => (spent += steps) <= OVERLAP_BUDGET;
 
   /** a rule as the check compares it, or undefined where one of its cells makes no claim */
   const compared = (index: number): Compared | undefined => {
@@ -472,61 +544,119 @@ export function overlapsOf(
       const values = allowed[c];
       if (values === null) return undefined;
       if (values !== undefined) cell = meet(cell, values);
-      if (!cell) return undefined;
+      // a cell no value of the variable's type passes (a blank string alone, no whole number) matches no input
+      if (!cell || valueIn(cell, group.integer) === undefined) return undefined;
       out.push(cell);
     }
-    return { index, cells: out, then: of.then };
+    return { index, cells: out, then: of.then, refused: false };
   };
 
   const differ = (a: Compared, b: Compared): boolean =>
     a.then.some((key, n) => key !== undefined && b.then[n] !== undefined && key !== b.then[n]);
 
-  /** one input both rules match, checked by the engine's unary tests, or undefined */
-  const exampleOf = (a: Compared, b: Compared): Array<[string, ExampleValue]> | undefined => {
+  /**
+   * One input both rules match by the cells as the check reads them, each
+   * variable's value one its columns' allowed values admit; undefined when
+   * there is none, STOP when the bound stopped it. Asks the engine nothing:
+   * a variable no value of which both rules accept rules a pair out before
+   * the engine is asked about any other.
+   */
+  const exampleOf = (a: Compared, b: Compared): Array<[string, ExampleValue]> | undefined | typeof STOP => {
     const example: Array<[string, ExampleValue]> = [];
     for (const group of groups.values()) {
       let cell: Cell | undefined = ANY;
       for (const c of group.columns) {
+        if (!spend(stepsOf(cell, a.cells[c]!) + stepsOf(a.cells[c]!, b.cells[c]!))) return STOP;
         cell = meet(cell, a.cells[c]!);
         cell = cell && meet(cell, b.cells[c]!);
         if (!cell) return undefined;
       }
       if (cell.kind === "any") continue;
+      for (const c of group.columns) {
+        const values = allowed[c];
+        if (values === null) return undefined;
+        if (values === undefined) continue;
+        if (!spend(stepsOf(cell, values))) return STOP;
+        cell = meet(cell, values);
+        if (!cell) return undefined;
+      }
+      if (!spend(sizeOf(cell))) return STOP;
       const value = valueIn(cell, group.integer);
       if (value === undefined) return undefined;
-      for (const c of group.columns) {
-        const text = allowedText[c];
-        if (!accepts(view.rules[a.index]!.when[c]!, value) || !accepts(view.rules[b.index]!.when[c]!, value)) {
-          return undefined;
-        }
-        if (text !== undefined && !accepts(text, value)) return undefined;
-      }
       example.push([group.variable, value]);
     }
     return example;
   };
 
-  const overlaps: Overlap[] = [];
-  const earlier: Compared[] = [];
-  let spent = 0;
-  for (let index = 0; index < view.rules.length; index++) {
-    const rule = compared(index);
-    if (!rule) continue;
-    if (!skip.has(index)) {
-      const charge = earlier.length * width;
-      if (spent + charge > OVERLAP_BUDGET) return { overlaps, stoppedAt: index };
-      spent += charge;
-      for (const before of earlier) {
-        if (differing && !differ(before, rule)) continue;
-        if (!read.every((c) => meets(before.cells[c]!, rule.cells[c]!))) continue;
-        const example = exampleOf(before, rule);
-        if (example) {
-          overlaps.push({ later: index, earlier: before.index, example });
-          break;
+  // the engine's verdicts by cell text and value: what it was asked once costs nothing again
+  const verdicts = new Map<string, Map<ExampleValue, boolean>>();
+  /** whether the engine accepts the value in the cell, STOP when asking it would pass the bound */
+  const engineAccepts = (text: string, value: ExampleValue): boolean | typeof STOP => {
+    if (isAny(text)) return true;
+    let known = verdicts.get(text);
+    const verdict = known?.get(value);
+    if (verdict !== undefined) return verdict;
+    if (!spend(ENGINE_CALL_STEPS + ENGINE_CHAR_STEPS * text.length)) return STOP;
+    if (known === undefined) verdicts.set(text, (known = new Map()));
+    const accepted = accepts(text, value);
+    known.set(value, accepted);
+    return accepted;
+  };
+
+  /** the rule of the two with a cell the engine does not accept the example in, undefined when both accept it */
+  const refusing = (
+    a: Compared,
+    b: Compared,
+    example: ReadonlyArray<readonly [string, ExampleValue]>,
+  ): Compared | undefined | typeof STOP => {
+    for (const [variable, value] of example) {
+      for (const c of groups.get(variable)!.columns) {
+        for (const rule of [a, b]) {
+          const verdict = engineAccepts(view.rules[rule.index]!.when[c]!, value);
+          if (verdict === STOP) return STOP;
+          if (!verdict) return rule;
         }
       }
     }
-    earlier.push(rule);
+    return undefined;
+  };
+
+  const overlaps: Overlap[] = [];
+  const earlier: Compared[] = [];
+  for (let index = 0; index < view.rules.length; index++) {
+    const rule = compared(index);
+    if (!rule) continue;
+    const stopped = { overlaps, stoppedAt: index };
+    if (!skip.has(index)) {
+      for (const before of earlier) {
+        // a pair of rules is a step, and their results under ANY one per output
+        if (!spend(differing ? 1 + rule.then.length : 1)) return stopped;
+        if (before.refused || (differing && !differ(before, rule))) continue;
+        let all = true;
+        for (const c of read) {
+          if (!spend(stepsOf(before.cells[c]!, rule.cells[c]!))) return stopped;
+          if (!meets(before.cells[c]!, rule.cells[c]!)) {
+            all = false;
+            break;
+          }
+        }
+        if (!all) continue;
+        const example = exampleOf(before, rule);
+        if (example === STOP) return stopped;
+        if (example === undefined) continue;
+        // the engine's own unary tests decide: a cell that refuses what the check read in it makes its rule unclaimed
+        const refused = refusing(before, rule, example);
+        if (refused === STOP) return stopped;
+        if (refused !== undefined) {
+          refused.refused = true;
+          if (refused === rule) break;
+          continue;
+        }
+        overlaps.push({ later: index, earlier: before.index, example });
+        break;
+      }
+    }
+    if (!rule.refused) earlier.push(rule);
   }
   return { overlaps };
 }

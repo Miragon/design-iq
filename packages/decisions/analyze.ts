@@ -548,9 +548,9 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
       severity: "INFO",
       code: "rules-overlap-unchecked",
       message:
-        `decision '${view.id}': the overlap check stopped before rule '${rule.id}' (${counted(stoppedAt + 1)} of ` +
-        `${counted(view.rules.length)}): it compares at most ${counted(OVERLAP_BUDGET)} pairs of cells in one table, ` +
-        "so the rules from there on are not checked for one",
+        `decision '${view.id}': the overlap check stopped at rule '${rule.id}' (${counted(stoppedAt + 1)} of ` +
+        `${counted(view.rules.length)}), at its bound of ${counted(OVERLAP_BUDGET)} steps in one table, ` +
+        "so that rule and the ones after it are not checked for one",
       ...at(rule.id),
     });
   }

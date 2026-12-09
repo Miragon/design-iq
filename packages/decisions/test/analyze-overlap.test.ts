@@ -17,7 +17,7 @@ import { unaryTest } from "feelin";
 
 import { analyzeDecision, type DecisionFinding } from "../analyze.ts";
 import { checkDecision } from "../gate.ts";
-import { OVERLAP_BUDGET } from "../overlap.ts";
+import { ENGINE_CALL_STEPS, ENGINE_CHAR_STEPS, OVERLAP_BUDGET } from "../overlap.ts";
 import { simulateDecision } from "../simulate.ts";
 import { view } from "./fixtures.ts";
 
@@ -355,32 +355,46 @@ test("a rule already named a duplicate or shadowed gets no second finding for it
   assert.match(findings[2]!.message, /^rules 'Rule_0' and 'Rule_3' both match one input \(s "a", n 2\)/);
 });
 
-test("the check is bounded: past its pairs of cells it names where it stopped, as an INFO", () => {
-  // disjoint ranges, but rule 1 overlaps rule 0 and the last rule overlaps rule 2
-  const n = Math.ceil(Math.sqrt(2 * OVERLAP_BUDGET)) + 10;
-  const rules = Array.from({ length: n }, (_, i) => ({
-    when: [i === 0 ? "[0..1]" : i === 1 ? "[1..2]" : i === n - 1 ? "21" : `[${10 * i}..${10 * i + 1}]`],
-  }));
-  const derived = table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules);
-  // the check charges each later rule its pairs with the rules before it, times the columns, before it compares them
-  let stop = 1;
-  for (let spent = 0; spent + stop <= OVERLAP_BUDGET; stop++) spent += stop;
-  const { findings, ok } = analyzeDecision(derived);
-  assert.equal(ok, true);
+test("the check is bounded by its steps: a pair of rules, and each pair of cells one per value or range it lists; past them it names where it stopped, as an INFO", () => {
+  for (const width of [1, 50]) {
+    // disjoint cells of `width` numbers each, but the last rule overlaps rule 2: every later rule is compared with
+    // every earlier one, each pair one step and its cells `width` more
+    const cellOf = (i: number): string => Array.from({ length: width }, (_, k) => `${1000 * i + k}`).join(", ");
+    let stop = 1;
+    while (stop * (stop + 1) * (width + 1) <= 2 * OVERLAP_BUDGET) stop++;
+    const n = stop + 10;
+    const rules = Array.from({ length: n }, (_, i) => ({ when: [i === n - 1 ? "[2000..2000.5]" : cellOf(i)] }));
+    const { findings, ok } = analyzeDecision(table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules));
+    assert.equal(ok, true);
+    assert.deepEqual(
+      findings.map((f) => [f.severity, f.code, f.rule]),
+      [["INFO", "rules-overlap-unchecked", `Rule_${stop}`]],
+      `cells of ${width}: the rule whose comparisons pass the bound, and none after it, is not checked`,
+    );
+    assert.equal(
+      findings[0]!.message,
+      `decision 'd': the overlap check stopped at rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
+        `${n.toLocaleString("en-US")}), at its bound of ${OVERLAP_BUDGET.toLocaleString("en-US")} steps in one ` +
+        "table, so that rule and the ones after it are not checked for one",
+    );
+  }
+});
+
+test("the bound counts what the check asks the engine: a table whose every rule overlaps the first stops long before its end", () => {
+  // each overlap asks the engine about two cells of at most 4 characters, after five steps of its own
+  const n = 2_500;
+  const rules = Array.from({ length: n }, (_, i) => ({ when: [i === 0 ? ">= 0" : `${i}`] }));
+  const { findings } = analyzeDecision(table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules));
+  const info = findings.at(-1)!;
+  assert.equal(info.code, "rules-overlap-unchecked");
+  const stop = Number(info.rule!.slice("Rule_".length));
   assert.deepEqual(
-    findings.map((f) => [f.severity, f.code, f.rule]),
-    [
-      ["WARN", "rules-overlap", "Rule_1"],
-      ["INFO", "rules-overlap-unchecked", `Rule_${stop}`],
-    ],
+    findings.slice(0, -1).map((f) => [f.code, f.rule, f.example]),
+    Array.from({ length: stop - 1 }, (_, i) => ["rules-overlap", `Rule_${i + 1}`, { x: i + 1 }]),
   );
-  assert.equal(
-    findings[1]!.message,
-    `decision 'd': the overlap check stopped before rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
-      `${n.toLocaleString("en-US")}): it compares at most ${OVERLAP_BUDGET.toLocaleString("en-US")} pairs of cells ` +
-      "in one table, so the rules from there on are not checked for one",
-  );
-  assert.ok(stop < n - 1, "the last rule is past the bound");
+  const most = OVERLAP_BUDGET / (2 * ENGINE_CALL_STEPS);
+  const least = OVERLAP_BUDGET / (2 * (ENGINE_CALL_STEPS + 4 * ENGINE_CHAR_STEPS) + 5);
+  assert.ok(stop - 1 >= Math.floor(least) - 1 && stop - 1 <= most, `${stop - 1} overlaps named`);
 });
 
 // ── random tables: certain, and complete on the shapes the check reads ────────

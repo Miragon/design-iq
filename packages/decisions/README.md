@@ -83,12 +83,20 @@ cell of both rules accepts it. A rule already reported as a duplicate or as shad
 no second finding: whatever matches together with it matches the rule that subsumes it.
 
 The check is bounded, since an editing engine analyses a decision before and after each
-edit: each later rule is charged its pairs with the earlier rules it is compared with,
-times the columns compared, and once a charge would pass 4,000,000 pairs of cells
-(`OVERLAP_BUDGET`, about 2,800 rules of one column or 1,600 of three) it stops. An INFO,
-`rules-overlap-unchecked`, names the rule it stopped before; the gate leaves INFOs out. On
-a table of 20,000 rules the whole analysis takes about as long as it did before the check:
-every cell is parsed once now, where its syntax and its exponent checks parsed it twice.
+edit and the DMN editor's Checks panel on every change: at most 4,000,000 steps in one
+table (`OVERLAP_BUDGET`). A pair of rules it looks at is a step (under ANY one more per
+output), each pair of cells it compares one per value or range it walks, working out an
+example as many again, and asking the engine about one cell 1,000 steps plus 50 per
+character of its text. Rules no two of which overlap thus fill it at about 2,000 rules
+when one column tells them apart and 1,400 when three must, and an overlap of two rules
+that test two columns each takes about 6,000 steps. The engine is asked only once every
+variable has a value, so a pair one variable rules out costs no engine call, and never
+twice about one cell and value; a cell that refuses a value the check read in it makes no
+claim from then on, nor does its rule. Once a step would pass the bound the check stops,
+and an INFO, `rules-overlap-unchecked`, names the rule it stopped at; the gate leaves INFOs
+out. On a table of 20,000 rules the whole analysis takes about as long as it did before
+the check: every cell is parsed once now, where its syntax and its exponent checks parsed
+it twice, and a list in a cell is read in one pass.
 
 ### The analysis on its own
 

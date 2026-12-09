@@ -1563,8 +1563,26 @@ test("a finding names a second element only by an id of the decision view, whate
   );
 });
 
-/** a decision view of one table: `inputs` input columns, one output, the rules given */
-function tableView(hitPolicy: HitPolicy, inputs: number, rules: { when: string[]; then: string[] }[]): DerivedDecision {
+/** an input column of tableView: its expression, type and allowed values */
+interface ColumnOf {
+  readonly expression: string;
+  readonly typeRef: string;
+  readonly inputValues?: string[];
+}
+
+/**
+ * a decision view of one table: `inputs` input columns (string columns `c0`, `c1`, ... or the columns given), one
+ * output, the rules given
+ */
+function tableView(
+  hitPolicy: HitPolicy,
+  inputs: number | readonly ColumnOf[],
+  rules: { when: string[]; then: string[] }[],
+): DerivedDecision {
+  const columns: readonly ColumnOf[] =
+    typeof inputs === "number"
+      ? Array.from({ length: inputs }, (_, n) => ({ expression: `c${n}`, typeRef: "string" }))
+      : inputs;
   const decision: DecisionView = {
     id: "d",
     name: "D",
@@ -1572,12 +1590,12 @@ function tableView(hitPolicy: HitPolicy, inputs: number, rules: { when: string[]
     typeRef: "string",
     kind: "decisionTable",
     hitPolicy,
-    inputs: Array.from({ length: inputs }, (_, n) => ({
+    inputs: columns.map((column, n) => ({
       id: `Input_${n}`,
       label: `c${n}`,
-      expression: `c${n}`,
-      typeRef: "string",
-      inputValues: [],
+      expression: column.expression,
+      typeRef: column.typeRef,
+      inputValues: column.inputValues ?? [],
     })),
     outputs: [{ id: "Output_x", name: "x", label: "", typeRef: "string", outputValues: [] }],
     rules: rules.map((r, n) => ({ id: `Rule_${n}`, ...r })),
@@ -1591,7 +1609,7 @@ function tableView(hitPolicy: HitPolicy, inputs: number, rules: { when: string[]
   };
 }
 
-test("K13: the analysis of a table whose first rules are general, of an ANY table whose overlapping rules agree, and of UNIQUE tables the overlap check compares up to its bound, stays within its bound", (t) => {
+test("K13: the analysis of a table whose first rules are general, of an ANY table whose overlapping rules agree, and of UNIQUE tables the overlap check compares up to its bound (the engine's work included), stays within its bound", (t) => {
   // the engine analyses a decision before and after each edit; its shadow check once walked every earlier rule
   // that subsumes a later one (FIRST: the first half general, the second half specific; ANY: every overlap agrees)
   let seed = 7;
@@ -1612,11 +1630,52 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     when: ['"v"', `"a${n}","a${n + 1}"`, n % 3 === 0 ? "-" : `not("w${n % 7}")`],
     then: [n % 2 === 0 ? '"approve"' : '"reject"'],
   }));
+  // the steps the overlap check is bounded by include what it asks the engine, and a pair one variable rules out
+  // costs no engine call: a variable read in two columns (an age band from, to), a variable no two rules share a
+  // value of after one they all share, a long list of allowed values, and every rule overlapping the first
+  const age = { expression: "age", typeRef: "number" };
+  const bands = Array.from({ length: 1_500 }, (_, n) => ({
+    when: [`"s${n % 3}"`, `>= ${10 * n}`, `< ${10 * (n + 1)}`],
+    then: [`"b${n}"`],
+  }));
+  const ruledOut = Array.from({ length: 1_500 }, (_, n) => ({ when: [`>= ${n}`, "< 5", "> 10"], then: ['"x"'] }));
+  const allowedValues = [Array.from({ length: 5_000 }, (_, n) => `"v${n}"`).join(",")];
+  const listed = Array.from({ length: 1_000 }, (_, n) => ({ when: [`"v${n}","v${n + 1}"`], then: ['"x"'] }));
+  const first = Array.from({ length: 20_000 }, (_, n) => ({ when: [n === 0 ? ">= 0" : `${n}`], then: ['"x"'] }));
+  // a cell that lists many values is read in one pass: the list once took a pass per item (feelin parses one of
+  // 10,000 values in about half a second, and one of 20,000 in seconds)
+  const long = (from: number): string => Array.from({ length: 10_000 }, (_, n) => `"w${from + n}"`).join(",");
+  const lists = [0, 10_000].map((from) => ({ when: [long(from)], then: ['"x"'] }));
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
     ["UNIQUE, 3 inputs, 20,000 rules, none overlapping", tableView("UNIQUE", 3, disjoint), 4_000],
     ["UNIQUE, 3 inputs, 20,000 rules, each overlapping the one before", tableView("UNIQUE", 3, neighbours), 4_000],
+    [
+      "UNIQUE, 3 inputs, 1,500 rules in age bands, the age read in two columns",
+      tableView("UNIQUE", [{ expression: "segment", typeRef: "string" }, age, age], bands),
+      4_000,
+    ],
+    [
+      "UNIQUE, 3 inputs, 1,500 rules no two of which share a value of the variable read in two columns",
+      tableView("UNIQUE", [{ expression: "x", typeRef: "number" }, age, age], ruledOut),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input with 5,000 allowed values, 1,000 rules each overlapping the one before",
+      tableView("UNIQUE", [{ expression: "code", typeRef: "string", inputValues: allowedValues }], listed),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input, 2 rules each listing 10,000 values",
+      tableView("UNIQUE", [{ expression: "code", typeRef: "string" }], lists),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input, 20,000 rules each overlapping the first",
+      tableView("UNIQUE", [{ expression: "x", typeRef: "number" }], first),
+      4_000,
+    ],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);
