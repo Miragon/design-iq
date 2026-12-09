@@ -110,6 +110,12 @@ export interface BehaviourWords {
   readonly after: readonly CaseRun[];
   /** each decision's result shape in words (shapeOf), before and after the change */
   readonly shapes: { readonly before: ReadonlyMap<string, string>; readonly after: ReadonlyMap<string, string> };
+  /**
+   * the variables a decision of the file reads, before and after the change: an input data's that a requirement
+   * connects to it, and one its cells read that no input data binds. A case's missingInputs also name an input
+   * data nothing connects (the runs bind every variable), which no decision reads.
+   */
+  readonly reads: { readonly before: ReadonlySet<string>; readonly after: ReadonlySet<string> };
 }
 
 /** `text` cut as the outline cuts an item, a control character left after the cut a space (as the engines' lines) */
@@ -153,16 +159,15 @@ export function shapeOf(decision: DecisionView): string {
   return listed ? `a list of ${many}` : one;
 }
 
-/** the variables of `pick` that no run of `before` names and some run of `after` does, each with the cases that name it */
+/** the variables no run of `before` names and some run of `after` does, each with the cases (1-based) that name it */
 function newVariables(
-  before: readonly CaseRun[],
-  after: readonly CaseRun[],
-  pick: (run: CaseRun) => readonly string[],
+  before: ReadonlyArray<readonly string[]>,
+  after: ReadonlyArray<readonly string[]>,
 ): Map<string, number[]> {
-  const known = new Set(before.flatMap(pick));
+  const known = new Set(before.flat());
   const out = new Map<string, number[]>();
-  after.forEach((run, i) => {
-    for (const v of pick(run)) {
+  after.forEach((variables, i) => {
+    for (const v of variables) {
       if (known.has(v)) continue;
       out.set(v, [...(out.get(v) ?? []), i + 1]);
     }
@@ -201,8 +206,11 @@ export function behaviourLines(w: BehaviourWords): { lines: string[]; newlyFaili
       `change: ${verdicts.length > 0 ? verdicts.join(", ") : "every verdict stays"}`,
   ];
 
-  // why cases move, before the cases themselves: a refusal that fits its bytes keeps its first lines
-  for (const [v, numbers] of newVariables(before, after, (r) => r.missingInputs)) {
+  // why cases move, before the cases themselves: a refusal that fits its bytes keeps its first lines; a variable
+  // no case gives counts where a decision reads it, so an input data nothing connects yet is no news
+  const unsetReads = (runs: readonly CaseRun[], reads: ReadonlySet<string>): string[][] =>
+    runs.map((r) => r.missingInputs.filter((v) => reads.has(v)));
+  for (const [v, numbers] of newVariables(unsetReads(before, w.reads.before), unsetReads(after, w.reads.after))) {
     const name = cut(v, VARIABLE_CAP);
     lines.push(
       numbers.length === cases.length
@@ -211,7 +219,10 @@ export function behaviourLines(w: BehaviourWords): { lines: string[]; newlyFaili
             "reads after the change",
     );
   }
-  for (const [v, numbers] of newVariables(before, after, (r) => r.unknownInputs)) {
+  for (const [v, numbers] of newVariables(
+    before.map((r) => r.unknownInputs),
+    after.map((r) => r.unknownInputs),
+  )) {
     lines.push(
       `${caseNumbers(numbers)} ${numbers.length === 1 ? "gives" : "give"} ${cut(v, VARIABLE_CAP)}, which the ` +
         "decision no longer reads",
