@@ -105,7 +105,7 @@ interface Annotation {
 interface Reading {
   readonly annotations: Annotation[];
   readonly notes: Array<{ text: string; line: number }>;
-  /** source name → evolve target and new name */
+  /** source name → evolve target and new name, the last evolve of that name (the parser keeps it) */
   readonly evolve: Map<string, { target: number; to?: string }>;
   /** source name → decorators the lines give it */
   readonly decorators: Map<string, Set<string>>;
@@ -178,8 +178,9 @@ function read(lines: readonly SourceLine[], names: ReadonlySet<string>): Reading
       const at = COORDS.exec(rest);
       if (at) reading.notes.push({ text: readBreaks(rest.slice(0, at.index).trim()), line });
     } else if (keyword === "evolve") {
+      // a repeated evolve replaces the one before, as the parser reads it ("Repeated evolve for ...")
       const evolve = evolveOf(rest);
-      if (evolve && !reading.evolve.has(evolve.from)) {
+      if (evolve) {
         reading.evolve.set(evolve.from, { target: evolve.target, ...(evolve.to ? { to: readBreaks(evolve.to) } : {}) });
       }
     } else if (COMPONENT_KEYWORDS.includes(keyword)) {

@@ -286,6 +286,28 @@ test("wardley: an evolve that renames (`A->B`) is no link: the element evolves u
   assert.ok(!text.includes("evolves to"), "wardley overview: that link evolves nothing");
 });
 
+test("wardley: a repeated evolve replaces the one before, as the parser reads it", () => {
+  const map = (evolves: string): Model => ({
+    notation: "wardley",
+    path: "maps/cups.owm",
+    text: `component Tea [0.5, 0.5]\n${evolves}`,
+  });
+  const line = (model: Model): string | undefined =>
+    ok_(model)
+      .lines.find((l) => l.includes("cmp_tea"))
+      ?.trim();
+  assert.equal(
+    line(map("evolve Tea 0.6\nevolve Tea->Leaf Tea 0.7\n")),
+    'component cmp_tea "Tea" evo 0.50 vis 0.50 (product) · evolves to 0.70 as "Leaf Tea"',
+    "the later evolve, with its new name",
+  );
+  assert.equal(
+    line(map("evolve Tea->Leaf Tea 0.7\nevolve Tea 0.6\n")),
+    'component cmp_tea "Tea" evo 0.50 vis 0.50 (product) · evolves to 0.60',
+    "the later evolve, without the name the earlier gave",
+  );
+});
+
 test("wardley around, scope and find", () => {
   const around = ok("wardley", { kind: "around", id: "cmp_tea" });
   has(around.lines, "around cmp_tea, depth 1: 1 neighbour, 1 link", "wardley around");
