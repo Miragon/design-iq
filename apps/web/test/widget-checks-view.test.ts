@@ -1,7 +1,9 @@
 /**
  * The Checks card's vocabulary (src/mcp-app/core/checks-view.ts): rule numbers
  * instead of ids, the findings chip, the scenario outcome line, failing cases
- * first, the verdicts on the section and on the toggle, the run toast.
+ * first, the verdicts on the section and on the toggle, the run toast, and
+ * "Update to today's result" on a failing case: when it is offered, what its
+ * confirm says will change, its toast and the one line the model hears.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,6 +12,7 @@ import type { CaseOutcome, SuiteOutcome } from "@designiq/decisions/tests";
 
 import {
   annotateRuleIds,
+  canUpdateToToday,
   capturedTitle,
   caseDraftReason,
   caseLines,
@@ -30,9 +33,13 @@ import {
   scenarioSummary,
   selectOptions,
   suiteChip,
+  todayLines,
   toggleBadge,
   typedScenario,
   typedValue,
+  UPDATE_TO_TODAY,
+  updatedContext,
+  updatedTitle,
 } from "../src/mcp-app/core/checks-view.ts";
 import type { ScenarioInput } from "../src/mcp-app/core/engine.ts";
 import { scenarioOutcome } from "../src/mcp-app/engines/dmn-outcome.ts";
@@ -324,5 +331,95 @@ test("a test case the Checks card holds unsaved keeps the decision open on a swi
   assert.equal(
     caseDraftReason({ naming: true, saving: true }),
     "Your test case is still being saved, so this decision stays open. Try again in a moment.",
+  );
+});
+
+test("Update to today's result: offered where the expectation is unmet, never on a pass, a pending case or an unknown input alone", () => {
+  assert.equal(UPDATE_TO_TODAY, "Update to today's result");
+  const expect = { value: "manual-review", rules: ["Rule_review"] };
+  const unmet = 'decision \'credit\': expected "manual-review", got "approve"';
+  const unknown = "'segmnt' is not an input of this decision (check the spelling and the case)";
+  const row = (status: CaseOutcome["status"], extra: Partial<CaseOutcome> = {}, withExpect = true) => ({
+    index: 0,
+    testCase: { name: "x", given: {}, ...(withExpect ? { expect } : {}) },
+    result: outcomeOf("x", status, extra),
+    status,
+  });
+  assert.equal(canUpdateToToday(row("fail", { failures: [unmet] })), true);
+  assert.equal(canUpdateToToday(row("pass")), false);
+  // a case without an expectation fails nothing; every save records it (record: true)
+  assert.equal(canUpdateToToday(row("pending", {}, false)), false);
+  // today's result would not make a case pass that names an input the decision does not read
+  assert.equal(canUpdateToToday(row("fail", { failures: [unknown], unknownInputs: ["segmnt"] })), false);
+  assert.equal(canUpdateToToday(row("fail", { failures: [unknown, unmet], unknownInputs: ["segmnt"] })), true);
+  assert.equal(
+    canUpdateToToday({ testCase: { name: "x", given: {}, expect }, status: "unrun" }),
+    false,
+    "not run yet: nothing says what today's result is",
+  );
+});
+
+test("the confirm says what changes: the expectation that goes and today's result the save records instead", () => {
+  const ids = ruleIdNumbers(coverageRules(coverage));
+  const testCase = {
+    name: "Key account above the ceiling",
+    given: {},
+    expect: { value: "manual-review", rules: ["Rule_review"] },
+  };
+  const today = outcomeOf("x", "fail");
+  assert.deepEqual(todayLines(testCase, today, ids, 0), [
+    'Expected "manual-review" from Rule_review (rule 5).',
+    'Today: "approve" from Rule_key_account (rule 3).',
+  ]);
+  // a value alone; a result no rule reports (a literal expression, or no match)
+  const none = outcomeOf("x", "fail", { actual: { value: null, rules: [], decisions: {} } });
+  assert.deepEqual(todayLines({ ...testCase, expect: { value: 10 } }, none, ids, 0), ["Expected 10.", "Today: null."]);
+  // rules alone, a rule the numbering misses keeps its id; the expectations of other
+  // decisions go (the save records the suite's decision only), and the save records
+  // the other cases without an expectation too
+  assert.deepEqual(
+    todayLines(
+      { ...testCase, expect: { rules: ["Rule_gone", "Rule_review"], decisions: { risk: { value: "high" } } } },
+      today,
+      ids,
+      2,
+    ),
+    [
+      "Expected a result from Rule_gone, Rule_review (rule 5).",
+      'Today: "approve" from Rule_key_account (rule 3).',
+      "The expectations for decision risk are removed.",
+      "The save also records today's result for 2 cases without an expectation.",
+    ],
+  );
+  assert.equal(
+    todayLines({ ...testCase, expect: { value: "x", decisions: { a: {}, b: {} } } }, today, ids, 1)
+      .slice(2)
+      .join(" "),
+    "The expectations for decisions a, b are removed. The save also records today's result for 1 case without an expectation.",
+  );
+});
+
+test("after the update: the toast names the file, the model hears one short line with the case and its new value", () => {
+  assert.equal(
+    updatedTitle("Key account above the ceiling goes to a human", "processes/credit-limit-check.tests.yaml"),
+    "Updated “Key account above the ceiling goes to a human” in credit-limit-check.tests.yaml",
+  );
+  assert.equal(
+    updatedContext(
+      "Key account above the ceiling goes to a human",
+      "processes/credit-limit-check.tests.yaml",
+      "approve",
+    ),
+    'User set the test case "Key account above the ceiling goes to a human" in ' +
+      'processes/credit-limit-check.tests.yaml to today\'s result: "approve".',
+  );
+  // one short line: a long name and a long value are cut, a line break is a space
+  const long = "y".repeat(300);
+  const line = updatedContext(`two\nlines ${long}`, "processes/a.tests.yaml", { creditDecision: long });
+  assert.ok(!line.includes("\n"), "one line");
+  assert.ok(line.length <= 330, `short: ${line.length} characters`);
+  assert.match(
+    line,
+    /^User set the test case "two lines y+…" in processes\/a\.tests\.yaml to today's result: \{"creditDecision":"y+…\.$/,
   );
 });

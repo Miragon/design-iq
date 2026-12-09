@@ -14,7 +14,13 @@
  *                   just clicked becomes a reviewable file in the release PR
  *   Test cases      run_decision_tests: failing first; a click replays the case
  *                   ON the table (switching off the DRD first), which is the
- *                   better error message
+ *                   better error message. A failing case offers "Update to
+ *                   today's result", which only a person clicks: the first
+ *                   click says in words what changes, the second runs the
+ *                   suite again (what it says must still be what gets written)
+ *                   and saves the stored suite with that case's expectation
+ *                   removed, `record: true`: the server records what the saved
+ *                   decision produces for it today (CLAUDE.md hard rule 5)
  *
  * The verdict lives on the TR toggle (PanelBadge), never in the sync pill —
  * test results are not the save state (§5.4). The card never evaluates
@@ -43,6 +49,7 @@ import {
 import type { PanelHandle, WidgetChrome } from "./chrome/contracts";
 import { h } from "./chrome/dom";
 import {
+  canUpdateToToday,
   capturedTitle,
   caseDraftReason,
   caseLines,
@@ -63,8 +70,12 @@ import {
   scenarioSummary,
   selectOptions,
   suiteChip,
+  todayLines,
   toggleBadge,
   typedScenario,
+  UPDATE_TO_TODAY,
+  updatedContext,
+  updatedTitle,
 } from "./core/checks-view";
 import type { ScenarioInput } from "./core/engine";
 import type { DmnEngine } from "./engines/dmn";
@@ -160,6 +171,10 @@ export function mountChecks(deps: {
   let selected: number | undefined; // a suite position
   let naming: Scenario | undefined; // the scenario the open name field records
   let captureError: string | undefined;
+  /** "Update to today's result": the failing case whose confirm is open (its suite
+   *  position and name), the lines it showed last, and what it says beside them */
+  let updating: { index: number; name: string; shown: string; notice?: string; error?: string } | undefined;
+  /** a save of the suite is out (Save test case or Update test case): one at a time */
   let saving = false;
   const timers: Partial<Record<"tests" | "findings", ReturnType<typeof setTimeout>>> = {};
   const lastCheck: Record<"tests" | "findings", number> = { tests: 0, findings: 0 };
@@ -213,10 +228,14 @@ export function mountChecks(deps: {
     panel,
     toggle,
     heading,
-    // the open name field is the card's own Escape layer
+    // the open name field and an open update confirm are the card's own Escape layers
     escape: () => {
-      if (!naming) return false;
-      closeNaming();
+      if (naming) {
+        closeNaming();
+        return true;
+      }
+      if (!updating) return false;
+      if (!saving) closeUpdate();
       return true;
     },
     onOpen: () => {
@@ -652,12 +671,16 @@ export function mountChecks(deps: {
     const state = { ...(cases ? { cases: cases.length } : {}), ...(outcome ? { outcome } : {}), running };
     const chip = suiteChip(state);
     s.sum.replaceChildren(...(chip ? [chipNode(chip)] : []));
-    const focusedRow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".case")?.dataset.index;
+    const active = document.activeElement as HTMLElement | null;
+    const focusedRow = active?.closest<HTMLElement>(".case")?.dataset.index;
+    // an update control (its offer, Cancel, Update test case) keeps the focus too
+    const focusedControl = active?.closest<HTMLElement>("[data-focus]")?.dataset.focus;
     const sel = selectedRow();
     shownSelection = sel;
     const decision = suiteDecision() ?? "";
     const n = numbers();
     const body: Array<Node | undefined> = [];
+    let offered = false; // the open update confirm is drawn
     if (suiteError) body.push(h("div", { class: "callout danger" }, suiteError));
     if (cases === undefined) {
       if (!suiteError) body.push(h("p", { class: "sect-note" }, "Loading the test cases…"));
@@ -686,14 +709,233 @@ export function mountChecks(deps: {
     } else {
       const list = h("div", { class: "cases" });
       const ids = ruleIdNumbers(...ruleLists());
-      for (const row of caseRows(cases, outcome)) list.append(caseRow(row, row.index === sel, { n, ids, decision }));
+      for (const row of caseRows(cases, outcome)) {
+        list.append(caseRow(row, row.index === sel, { n, ids, decision }));
+        // read-only: no update, like Save as test case
+        if (readonly || !canUpdateToToday(row)) continue;
+        list.append(updateArea(row, ids));
+        offered ||= updating?.index === row.index;
+      }
       body.push(list);
       const coverage = outcome ? coverageLine(outcome.uncoveredRules, n, outcome.decision) : undefined;
       if (coverage) body.push(h("p", { class: "info-line" }, icon("info", 14), h("span", {}, coverage)));
     }
+    // the case passes now, or it went: its confirm goes too (never while its save is out)
+    if (updating && !offered && !saving) updating = undefined;
     s.body.replaceChildren(...body.filter((b): b is Node => b !== undefined));
-    // a re-render must not drop the focus a keyboard user had on a row
+    // a re-render must not drop the focus a keyboard user had on a row or an
+    // update control; a control that went hands it to its case's row
     if (focusedRow !== undefined) s.body.querySelector<HTMLElement>(`.case[data-index="${focusedRow}"]`)?.focus();
+    else if (focusedControl !== undefined) {
+      const control = s.body.querySelector<HTMLElement>(`[data-focus="${focusedControl}"]`);
+      if (control) control.focus();
+      else focusCase(Number(/\d+$/.exec(focusedControl)?.[0]));
+    }
+  }
+
+  /** the row of the case at this suite position takes the focus, revealed in the card's scroller */
+  function focusCase(index: number): void {
+    const row = sections.cases.body.querySelector<HTMLElement>(`.case[data-index="${index}"]`);
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    reveal(row);
+  }
+
+  /** cases other than this one without an expectation: a save with `record: true` records them too */
+  const alsoRecorded = (index: number): number =>
+    (cases ?? []).filter((c, i) => i !== index && c.expect === undefined).length;
+
+  /**
+   * Under a failing case: its offer, or, once clicked, the confirm that says
+   * what changes (the expectation that goes, today's result in its place) with
+   * Cancel and Update test case, which the lines describe for a screen reader.
+   * Never inside the row: the row is a button (a replay), and a button holds no
+   * other.
+   */
+  function updateArea(row: CaseRow, ids: Map<string, number>): HTMLElement {
+    const at = row.index;
+    if (updating?.index !== at || !row.result) {
+      const offer = h(
+        "button",
+        {
+          type: "button",
+          class: "pb",
+          "data-focus": `update-${at}`,
+          title: "Record what the saved decision produces today as this case's expected result",
+        },
+        UPDATE_TO_TODAY,
+      );
+      offer.onclick = () => startUpdate(row);
+      return h("div", { class: "case-update" }, offer);
+    }
+    const lines = todayLines(row.testCase, row.result, ids, alsoRecorded(at));
+    updating.shown = lines.join("\n");
+    const linesId = `case-today-${at}`;
+    const cancel = h("button", { type: "button", class: "pb", "data-focus": `update-cancel-${at}` }, "Cancel");
+    cancel.onclick = () => {
+      if (!saving) closeUpdate();
+    };
+    const message = updating.error ?? updating.notice;
+    const messageId = `case-today-note-${at}`;
+    // the lines (and what the card says beside them) are the button's description: a screen reader hears them with it
+    const confirm = h(
+      "button",
+      {
+        type: "button",
+        class: "pb primary",
+        "data-focus": `update-confirm-${at}`,
+        "aria-describedby": message ? `${linesId} ${messageId}` : linesId,
+      },
+      "Update test case",
+    );
+    // aria-disabled, not disabled: the focused button keeps the focus while the save runs
+    if (saving) {
+      confirm.setAttribute("aria-disabled", "true");
+      cancel.setAttribute("aria-disabled", "true");
+    }
+    confirm.onclick = () => void updateCase();
+    return h(
+      "div",
+      { class: "case-update confirm", role: "group", "aria-label": `${UPDATE_TO_TODAY}: ${row.testCase.name}` },
+      h("div", { class: "today", id: linesId }, ...lines.map((line) => h("p", {}, ...withCode(line)))),
+      message
+        ? h("p", { class: updating.error ? "scn-error" : "scn-error warning", id: messageId }, message)
+        : undefined,
+      h("div", { class: "form-actions" }, cancel, confirm),
+    );
+  }
+
+  /** the first click: the confirm opens and takes the focus; nothing is written */
+  function startUpdate(row: CaseRow): void {
+    if (saving) return;
+    updating = { index: row.index, name: row.testCase.name, shown: "" };
+    renderCases();
+    const confirm = sections.cases.body.querySelector<HTMLElement>(`[data-focus="update-confirm-${row.index}"]`);
+    confirm?.focus({ preventScroll: true });
+    const area = confirm?.closest<HTMLElement>(".case-update");
+    if (area) reveal(area);
+  }
+
+  /** Cancel or Escape: the confirm goes, the focus back to its offer */
+  function closeUpdate(): void {
+    if (!updating) return;
+    const { index } = updating;
+    const hadFocus =
+      sections.cases.body.querySelector(`.case-update.confirm`)?.contains(document.activeElement) ?? false;
+    updating = undefined;
+    renderCases();
+    if (hadFocus) sections.cases.body.querySelector<HTMLElement>(`[data-focus="update-${index}"]`)?.focus();
+  }
+
+  /** said when the run before the save finds nothing to update */
+  const noUpdate = (name: string): string => `“${name}” needs no update now: today's result meets its expectation.`;
+
+  /** the person's intent after a reload: the case at its place, else the first of its name */
+  function relocate(want: { index: number; name: string }): boolean {
+    const at =
+      cases?.[want.index]?.name === want.name ? want.index : (cases ?? []).findIndex((c) => c.name === want.name);
+    if (at < 0) return false;
+    want.index = at;
+    return true;
+  }
+
+  /**
+   * The second click. The suite runs first: what the confirm said must still be
+   * what the save records (the saved decision may have changed since the last
+   * run), else the confirm shows the new lines and asks again. Then the stored
+   * suite goes back with this case's expectation removed and `record: true`: the
+   * server records what the decision produces for it today, keeps every case
+   * that has an expectation and writes the file around them as it was. A file
+   * someone else wrote meanwhile is reloaded, the confirm stays: one more click.
+   */
+  async function updateCase(): Promise<void> {
+    const want = updating;
+    if (!ref || saving || !want || !cases) return;
+    const mine = generation;
+    const shown = want.shown;
+    const hadFocus = () =>
+      sections.cases.body.querySelector(`.case-update.confirm`)?.contains(document.activeElement) ?? false;
+    saving = true;
+    want.notice = undefined;
+    want.error = undefined;
+    renderScenario();
+    renderCases();
+    try {
+      const fresh = await runDecisionTests(app, ref);
+      if (mine !== generation) return;
+      outcome = fresh;
+      const row = caseRows(cases, outcome).find((r) => r.index === want.index);
+      if (!row?.result || row.testCase.name !== want.name || !canUpdateToToday(row)) {
+        const focus = hadFocus();
+        updating = undefined;
+        chrome.announce(noUpdate(want.name));
+        renderCases();
+        if (focus) focusCase(want.index);
+        return;
+      }
+      const lines = todayLines(row.testCase, row.result, ruleIdNumbers(...ruleLists()), alsoRecorded(want.index));
+      if (lines.join("\n") !== shown) {
+        want.notice = "Today's result changed meanwhile. Check it and confirm again.";
+        chrome.announce(`${want.notice} ${lines.join(" ")}`);
+        return;
+      }
+      const next = cases.map((c, i) => (i === want.index ? { name: c.name, given: c.given } : c));
+      const saved = await saveDecisionTests(app, ref, next, {
+        ...(testsVersion ? { baseVersion: testsVersion } : {}),
+        record: true,
+      });
+      if (mine !== generation) return;
+      if (saved.conflict) {
+        // someone else wrote the file: take theirs and run it, keep the confirm on this case
+        await loadSuite(false);
+        if (mine !== generation) return;
+        const kept = relocate(want);
+        if (kept && cases && cases.length > 0) await run(false);
+        if (mine !== generation) return;
+        const still = kept && caseRows(cases ?? [], outcome).some((r) => r.index === want.index && canUpdateToToday(r));
+        if (still) {
+          want.notice = "The test file changed meanwhile: reloaded it. Check the case and confirm again.";
+          chrome.announce(want.notice);
+          return;
+        }
+        const focus = hadFocus();
+        updating = undefined;
+        chrome.announce(kept ? noUpdate(want.name) : `“${want.name}” is no longer in the test file.`);
+        renderCases();
+        if (focus && kept) focusCase(want.index);
+        else if (focus) sections.cases.row.focus({ preventScroll: true });
+        return;
+      }
+      testsVersion = saved.baseVersion;
+      const focus = hadFocus();
+      updating = undefined;
+      chrome.toast({ tone: "success", title: updatedTitle(want.name, saved.path) });
+      // the run of the saved suite holds what the server recorded (a cut answer may miss the case)
+      const recorded = saved.outcome?.cases[want.index];
+      const value = recorded?.name === want.name ? recorded.actual.value : row.result.actual.value;
+      void app.updateModelContext({
+        content: [{ type: "text", text: updatedContext(want.name, saved.path, value) }],
+      });
+      saving = false;
+      await loadSuite(false);
+      if (mine !== generation) return;
+      if (cases && cases.length > 0) await run(false);
+      if (mine !== generation) return;
+      if (focus) focusCase(want.index);
+    } catch (err) {
+      if (mine !== generation) return;
+      const message = isMissingTool(err, "save_decision_tests")
+        ? "This connection cannot save test cases."
+        : (err as Error).message;
+      if (updating === want) want.error = message;
+      chrome.announce(message, true);
+    } finally {
+      if (mine === generation) {
+        saving = false;
+        renderScenario();
+        renderCases();
+      }
+    }
   }
 
   function caseRow(
@@ -902,6 +1144,7 @@ export function mountChecks(deps: {
         selected = undefined;
         naming = undefined;
         captureError = undefined;
+        updating = undefined;
         lastVerdict = undefined;
       }
       suiteError = undefined;

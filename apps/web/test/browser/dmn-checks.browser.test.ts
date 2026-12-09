@@ -1,0 +1,378 @@
+/**
+ * The decision widget's Checks card (src/mcp-app/dmn-checks.ts) in Chromium: the real chrome
+ * (shell.ts mountChrome on the skeleton of mcp-app-dmn.html) and the real dmn-js engine, against
+ * a host whose decision tools are @designiq/decisions/sidecar on a test file held in memory, the
+ * use-case both servers answer with (designIQ local's and the Live Host's save_decision_tests).
+ *
+ * "Update to today's result" (the user's guide, N5.6): after a change raised a key account's
+ * ceiling to 60,000, the case "Key account above the ceiling goes to a human" fails (expected
+ * manual-review by Rule_manual_review, today approve by Rule_key_account). Only a person updates
+ * it: the first click shows in words what changes, the second writes the stored suite with that
+ * case's expectation removed and `record: true`, so the server records today's result for it
+ * (CLAUDE.md hard rule 5). Every other case stays as it was in the file, byte for byte. A file
+ * someone else wrote meanwhile ends in the conflict path (reloaded, one more click), a decision
+ * that changed since the last run in a second confirm, a host without the tool in its words, and
+ * a read-only card offers no update.
+ */
+import "../../src/mcp-app/dmn-styles.css";
+
+import { type DecisionTestsStore, runTestsFor, saveTestsFor, storedTestsResult } from "@designiq/decisions/sidecar";
+import { parseTestSuite, type TestCase } from "@designiq/decisions/tests";
+import { deriveDecision } from "@designiq/notations/derive";
+import { extractModelGraph } from "@designiq/notations/extract";
+import { afterEach, expect, test } from "vitest";
+
+import credit from "../../../../process-documentation/processes/credit-limit-check.dmn?raw";
+import creditTests from "../../../../process-documentation/processes/credit-limit-check.tests.yaml?raw";
+import skeleton from "../../mcp-app-dmn.html?raw";
+import type { ToastSpec } from "../../src/mcp-app/core/lifecycle.ts";
+import { mountChecks } from "../../src/mcp-app/dmn-checks.ts";
+import { mountDmnEngine } from "../../src/mcp-app/engines/dmn.ts";
+import { mountChrome } from "../../src/mcp-app/shell.ts";
+
+const CASE_MS = 60_000;
+const REPO = "content@0000";
+const DMN = "processes/credit-limit-check.dmn";
+const TESTS = "processes/credit-limit-check.tests.yaml";
+const RAISED_CASE = "Key account above the ceiling goes to a human";
+/** the change of the guide: a key account's ceiling at 60,000 turns the fifth case red */
+const RAISED = credit.replace("&lt;= 50000", "&lt;= 60000");
+const UPDATE = "Update to today's result";
+const CONFIRM = "Update test case";
+
+interface Call {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+/** the conflict a store answers on a stale version, in the wire shape both servers use */
+interface Conflict {
+  path: string;
+  currentContent: string;
+  baseVersion: string;
+  error: string;
+}
+
+/** a host whose decision tools run the sidecar use-case on a test file in memory */
+function fakeHost(opts: { decision?: string; missing?: string[] } = {}) {
+  const state = { raw: creditTests, version: 1, decision: opts.decision ?? RAISED };
+  const calls: Call[] = [];
+  const contexts: string[] = [];
+  const token = () => `v${state.version}`;
+  const store: DecisionTestsStore<Conflict> = {
+    read: async (path) => (path === TESTS ? { raw: state.raw, baseVersion: token() } : undefined),
+    create: () => Promise.reject(new Error("the test file exists")),
+    async replace(path, text, baseVersion) {
+      if (baseVersion !== token()) {
+        return { ok: false, conflict: { path, currentContent: state.raw, baseVersion: token(), error: "stale" } };
+      }
+      state.raw = text;
+      state.version++;
+      return { ok: true, baseVersion: token() };
+    },
+  };
+  const view = () => {
+    const graph = extractModelGraph(DMN, state.decision);
+    if (!graph || graph.notation !== "dmn") throw new Error("the decision does not read");
+    return deriveDecision(graph);
+  };
+  async function answer(call: Call): Promise<unknown> {
+    const a = call.arguments;
+    switch (call.name) {
+      case "get_decision_tests":
+        return storedTestsResult(store, DMN);
+      case "run_decision_tests":
+        return runTestsFor(store, DMN, view());
+      case "save_decision_tests": {
+        const out = await saveTestsFor(
+          store,
+          DMN,
+          view(),
+          { cases: a.cases as TestCase[] },
+          {
+            ...(typeof a.baseVersion === "string" ? { baseVersion: a.baseVersion } : {}),
+            ...(typeof a.record === "boolean" ? { record: a.record } : {}),
+          },
+        );
+        if ("conflict" in out) {
+          const c = out.conflict;
+          return { ok: false, conflict: true, path: c.path, baseVersion: c.baseVersion, message: c.error };
+        }
+        return { ok: true, ...out };
+      }
+      default:
+        throw new Error(`Tool ${call.name} not found`);
+    }
+  }
+  const text = (value: string) => ({ content: [{ type: "text", text: value }] });
+  const app = {
+    addEventListener() {},
+    getHostContext: () => ({ displayMode: "inline", availableDisplayModes: ["inline"] }),
+    getHostCapabilities: () => ({}),
+    requestDisplayMode: async () => ({ mode: "inline" }),
+    sendSizeChanged: async () => ({}),
+    openLink: async () => ({ isError: false }),
+    async updateModelContext(params: { content: Array<{ type: string; text: string }> }) {
+      contexts.push(...params.content.map((c) => c.text));
+      return {};
+    },
+    async callServerTool(call: Call) {
+      calls.push(call);
+      if (opts.missing?.includes(call.name)) return { isError: true, ...text(`Tool ${call.name} not found`) };
+      try {
+        return text(JSON.stringify(await answer(call)));
+      } catch (e) {
+        return { isError: true, ...text((e as Error).message) };
+      }
+    },
+  };
+  return {
+    app,
+    calls,
+    contexts,
+    raw: () => state.raw,
+    /** someone else writes the test file */
+    write(raw: string) {
+      state.raw = raw;
+      state.version++;
+    },
+    /** someone else saves the decision */
+    decide(xml: string) {
+      state.decision = xml;
+    },
+    saves: () => calls.filter((c) => c.name === "save_decision_tests"),
+  };
+}
+
+const mounted: Array<{ destroy(): void }> = [];
+afterEach(() => {
+  for (const m of mounted.splice(0)) m.destroy();
+});
+
+async function mountCard(opts: { readonly?: boolean; missing?: string[] } = {}) {
+  const readonly = opts.readonly ?? false;
+  const page = new DOMParser().parseFromString(skeleton.replace(/<script[\s\S]*?<\/script>/g, ""), "text/html");
+  const root = document.createElement("div");
+  // the widget's frame: #app takes its whole height (chrome.css)
+  root.style.cssText = "position: fixed; inset: 0";
+  root.append(...page.body.childNodes);
+  document.body.append(root);
+  const server = fakeHost(opts);
+  const chrome = mountChrome({
+    app: server.app as never,
+    notation: "dmn",
+    noun: "decision",
+    readonly,
+    actions: {
+      save() {},
+      reload() {},
+      flushNow: async () => {},
+      openInDesignIQ() {},
+      deepLink: () => false,
+      retry() {},
+      askAssistant() {},
+      state: () => ({ dirty: false, live: false, saving: false, paused: false, inactive: false, editable: !readonly }),
+      displayName: () => undefined,
+      modelerMenu: () => undefined,
+    },
+  });
+  const engine = mountDmnEngine(document.getElementById("canvas")!, readonly, { insets: () => chrome.fitInsets() });
+  // the document is named and its import landed, as the lifecycle says it: no starting card over the card
+  chrome.setDocument({ repo: REPO, path: DMN });
+  await engine.importText(RAISED);
+  chrome.setSync({ kind: "saved" });
+  const toasts: ToastSpec[] = [];
+  const announced: string[] = [];
+  const checks = mountChecks({
+    app: server.app as never,
+    engine,
+    readonly,
+    chrome: {
+      ...chrome,
+      toast: (t: ToastSpec) => {
+        toasts.push(t);
+        chrome.toast(t);
+      },
+      announce: (message: string, assertive?: boolean) => {
+        announced.push(message);
+        chrome.announce(message, assertive);
+      },
+    },
+  });
+  mounted.push({
+    destroy() {
+      checks.destroy();
+      engine.destroy();
+      root.remove();
+    },
+  });
+  checks.read({ repo: REPO, path: DMN });
+  const toggle = document.getElementById("checks-toggle") as HTMLButtonElement;
+  await expect.poll(() => toggle.hidden, { timeout: CASE_MS }).toBe(false);
+  toggle.click();
+  const cases = () => document.getElementById("checks-cases")!;
+  const buttons = () => [...cases().querySelectorAll<HTMLButtonElement>("button")];
+  return {
+    server,
+    toasts,
+    announced,
+    verdict: () => document.getElementById("checks-verdict")?.textContent ?? "",
+    offers: () => buttons().filter((b) => b.textContent?.trim() === UPDATE),
+    button: (label: string) => buttons().find((b) => b.textContent?.trim() === label),
+    confirm: () => cases().querySelector<HTMLElement>('.case-update[role="group"]'),
+    focused: () => document.activeElement as HTMLElement | null,
+  };
+}
+
+/** a test file in its blocks: the head (its comments, `decision:`, `cases:`), then one per case */
+const blocks = (yaml: string): string[] => yaml.split(/\n(?= {2}- name: )/);
+
+test(
+  "a failing case: the first click shows the expectation and today's result, the second records that case alone",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard();
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    expect(w.offers(), "one offer, under the one failing case").toHaveLength(1);
+    expect(w.offers()[0]!.closest(".case-update")?.previousElementSibling?.textContent).toContain(RAISED_CASE);
+
+    // the first click writes nothing: it says what changes, and the confirm takes the focus
+    w.offers()[0]!.click();
+    const box = w.confirm();
+    expect(box?.textContent).toContain('Expected "manual-review" from Rule_manual_review (rule 5).');
+    expect(box?.textContent).toContain('Today: "approve" from Rule_key_account (rule 3).');
+    const confirm = w.button(CONFIRM)!;
+    expect(w.focused()).toBe(confirm);
+    const described = document.getElementById(confirm.getAttribute("aria-describedby") ?? "");
+    expect(described?.textContent, "a screen reader hears the lines with the button").toContain("Today:");
+    expect(w.server.saves()).toHaveLength(0);
+
+    // Cancel and Escape close it, nothing written, the focus back on the offer
+    w.button("Cancel")!.click();
+    expect(w.confirm()).toBeNull();
+    expect(w.focused()?.textContent?.trim()).toBe(UPDATE);
+    w.focused()!.click();
+    w.focused()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(w.confirm()).toBeNull();
+    expect(w.focused()?.textContent?.trim()).toBe(UPDATE);
+    expect(w.server.saves()).toHaveLength(0);
+
+    const before = w.server.raw();
+    w.offers()[0]!.click();
+    w.button(CONFIRM)!.click();
+    await expect
+      .poll(() => w.toasts.map((t) => t.title), { timeout: CASE_MS })
+      .toContain(`Updated “${RAISED_CASE}” in credit-limit-check.tests.yaml`);
+
+    // the call: the stored suite with that case's expectation removed, record: true, the file's version
+    const stored = parseTestSuite(before).cases;
+    const at = stored.findIndex((c) => c.name === RAISED_CASE);
+    expect(w.server.saves()).toHaveLength(1);
+    expect(w.server.saves()[0]!.arguments).toEqual({
+      repo: REPO,
+      path: DMN,
+      cases: stored.map((c, i) => (i === at ? { name: c.name, given: c.given } : c)),
+      baseVersion: "v1",
+      record: true,
+    });
+    // the file: that case's expectation is today's result, every other byte as it was
+    const after = w.server.raw();
+    expect(blocks(after)).toHaveLength(blocks(before).length);
+    for (const [i, block] of blocks(before).entries()) {
+      if (i !== at + 1) expect(blocks(after)[i], `block ${i}`).toBe(block);
+    }
+    expect(parseTestSuite(after).cases[at]).toEqual({
+      ...stored[at],
+      expect: { value: "approve", rules: ["Rule_key_account"] },
+    });
+    // the model hears one line: the case and its new value, never the YAML
+    expect(w.server.contexts).toEqual([
+      `User set the test case "${RAISED_CASE}" in ${TESTS} to today's result: "approve".`,
+    ]);
+    // the suite runs again: every case passes, nothing left to update, the focus on the case
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("7/7");
+    expect(w.offers()).toHaveLength(0);
+    expect(w.focused()?.closest(".case")?.textContent).toContain(RAISED_CASE);
+  },
+);
+
+test(
+  "someone else wrote the test file: the save conflicts, the card reloads it and keeps the confirm for one more click",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard();
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    w.offers()[0]!.click();
+    const theirs = w.server.raw().replace("cases:\n", "cases:\n  # reviewed by Petra\n");
+    w.server.write(theirs);
+
+    w.button(CONFIRM)!.click();
+    await expect
+      .poll(() => w.confirm()?.textContent ?? "", { timeout: CASE_MS })
+      .toContain("The test file changed meanwhile");
+    expect(w.server.saves().map((s) => s.arguments.baseVersion)).toEqual(["v1"]);
+    expect(w.server.raw(), "nothing of the stale save landed").toBe(theirs);
+    expect(w.toasts).toHaveLength(0);
+    expect(w.announced.at(-1)).toMatch(/^The test file changed meanwhile/);
+    expect(w.confirm()?.textContent).toContain('Today: "approve" from Rule_key_account (rule 3).');
+
+    // one more click: written on their version, their line kept
+    w.button(CONFIRM)!.click();
+    await expect
+      .poll(() => w.toasts.map((t) => t.title), { timeout: CASE_MS })
+      .toContain(`Updated “${RAISED_CASE}” in credit-limit-check.tests.yaml`);
+    expect(w.server.saves().map((s) => s.arguments.baseVersion)).toEqual(["v1", "v2"]);
+    expect(w.server.raw()).toContain("  # reviewed by Petra\n");
+    const after = parseTestSuite(w.server.raw()).cases.find((c) => c.name === RAISED_CASE);
+    expect(after?.expect).toEqual({ value: "approve", rules: ["Rule_key_account"] });
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("7/7");
+  },
+);
+
+test(
+  "the decision changed after the last run: the confirm shows today's new result and asks again before it writes",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard();
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    w.offers()[0]!.click();
+    // someone saves the decision: a key account now goes to a human by its own rule
+    w.server.decide(
+      RAISED.replace(
+        '<outputEntry id="LiteralExpression_key"><text>"approve"</text>',
+        '<outputEntry id="LiteralExpression_key"><text>"manual-review"</text>',
+      ),
+    );
+    w.button(CONFIRM)!.click();
+    await expect
+      .poll(() => w.confirm()?.textContent ?? "", { timeout: CASE_MS })
+      .toContain('Today: "manual-review" from Rule_key_account (rule 3).');
+    expect(w.confirm()?.textContent).toContain("Today's result changed meanwhile");
+    expect(w.server.saves(), "nothing written on what the person did not see").toHaveLength(0);
+
+    w.button(CONFIRM)!.click();
+    await expect.poll(() => w.server.saves().length, { timeout: CASE_MS }).toBe(1);
+    await expect.poll(() => w.toasts.length, { timeout: CASE_MS }).toBe(1);
+    const after = parseTestSuite(w.server.raw()).cases.find((c) => c.name === RAISED_CASE);
+    expect(after?.expect).toEqual({ value: "manual-review", rules: ["Rule_key_account"] });
+  },
+);
+
+test("read-only: a failing case offers no update", { timeout: CASE_MS }, async () => {
+  const w = await mountCard({ readonly: true });
+  await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+  expect(document.getElementById("checks-cases")?.textContent).toContain(RAISED_CASE);
+  expect(w.offers()).toHaveLength(0);
+});
+
+test("a host that cannot save test cases: the confirm says so and writes nothing", { timeout: CASE_MS }, async () => {
+  const w = await mountCard({ missing: ["save_decision_tests"] });
+  await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+  w.offers()[0]!.click();
+  w.button(CONFIRM)!.click();
+  await expect
+    .poll(() => w.confirm()?.textContent ?? "", { timeout: CASE_MS })
+    .toContain("This connection cannot save test cases.");
+  expect(w.server.raw()).toBe(creditTests);
+  expect(w.toasts).toHaveLength(0);
+});
