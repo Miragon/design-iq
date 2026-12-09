@@ -14,8 +14,9 @@
  *    of a folder share one); Markdown documents and boards say "No modeler
  *    here" and do nothing; a model of another notation a designIQ modeler
  *    opens is handed to the assistant (the line under the tree says so
- *    while it is active). The filter field keeps the focus while typed in:
- *    ↓/↑ go into the tree, Enter chooses the active row. In the tree: ↓/↑,
+ *    while it is active). The filter field (a WAI-ARIA combobox whose popup
+ *    is the tree, aria-activedescendant on both) keeps the focus while typed
+ *    in: ↓/↑ go into the tree, Enter chooses the active row. In the tree: ↓/↑,
  *    → and ← (open, enter, close a folder, or go to its folder), Home/End,
  *    Enter and Space choose, type-ahead; Escape closes the panel and the
  *    focus goes back to the menu button. A folder holding more than its
@@ -164,12 +165,18 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   const error = h("div", { class: "callout models-error", role: "alert", hidden: "" });
 
   // ── Open… ──
+  // a combobox over the tree (ARIA 1.2): the field points to the active row too, so a screen reader hears the row
+  // Enter in it chooses and that row's description (a model of another notation goes to the assistant)
   const filter = h("input", {
     id: "models-filter",
     class: "input",
     type: "text",
+    role: "combobox",
     autocomplete: "off",
     spellcheck: "false",
+    "aria-haspopup": "tree",
+    "aria-expanded": "true",
+    "aria-autocomplete": "list",
     "aria-controls": "models-tree",
     placeholder: "Filter by name or path",
     "aria-label": "Filter models",
@@ -345,16 +352,19 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     return li;
   }
 
-  /** the active row's look and the tree's pointer to it */
+  /** the active row's look and the pointers to it, the tree's and the filter field's */
   function paintActive(scroll = false): void {
     tree.querySelectorAll<HTMLElement>('[role="treeitem"]').forEach((li, i) => {
       li.setAttribute("aria-selected", String(i === active));
     });
     const row = rows[active];
     hint.hidden = row?.kind !== "model" || row.action !== "hand-off";
-    if (active < 0) tree.removeAttribute("aria-activedescendant");
-    else {
+    if (active < 0) {
+      tree.removeAttribute("aria-activedescendant");
+      filter.removeAttribute("aria-activedescendant");
+    } else {
       tree.setAttribute("aria-activedescendant", rowId(active));
+      filter.setAttribute("aria-activedescendant", rowId(active));
       if (scroll) document.getElementById(rowId(active))?.scrollIntoView?.({ block: "nearest" });
     }
   }
