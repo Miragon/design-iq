@@ -10,12 +10,18 @@ import { after, before, test } from "node:test";
 
 import { cutLongNames, cutLongProps } from "../src/domain/bpmn-names.ts";
 import type { EngineSeen } from "../src/domain/bpmn-vendor.ts";
-import { cut, CUT_NOTE } from "../src/domain/outline/budget.ts";
+import { cut } from "../src/domain/outline/budget.ts";
 import { ITEM_TEXT_CAP } from "../src/domain/outline/types.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
 import { Session } from "./mcp-session.ts";
 
 const PATH = "processes/long.bpmn";
+/** a task with a vendor attribute whose name is far over the cap: cut in every view */
+const VENDOR = "processes/vendor.bpmn";
+const ATTRIBUTE = `x:${"a".repeat(150)}`;
+/** the cut notes: what view element shows further, or that no view does */
+const CUT_NOTE = "… marks a cut text; view element shows an element's name, text or property whole.";
+const NO_MORE = "… marks a cut text; no view shows more.";
 const words = (n: number, from = 0): string => Array.from({ length: n }, (_, i) => `word${from + i}`).join(" ");
 /** a task name and a two-line annotation text, each far over the cap */
 const NAME = `Check ${words(60)}`;
@@ -36,7 +42,10 @@ before(async () => {
       "</bpmn:process>",
       `  <bpmn:textAnnotation id="Note_1"><bpmn:text>${NOTE}</bpmn:text></bpmn:textAnnotation>\n  </bpmn:process>`,
     );
-  const root = makeRepo({ [PATH]: xml });
+  const vendor = bpmnProcess("vendor", "Vendor")
+    .replace("xmlns:bpmn=", 'xmlns:x="http://example.com/x" xmlns:bpmn=')
+    .replace('name="Check order">', `name="Check order" ${ATTRIBUTE}="v">`);
+  const root = makeRepo({ [PATH]: xml, [VENDOR]: vendor });
   session = await Session.open("long texts", [], { kind: "plugin", env: { DESIGNIQ_ROOT: root } });
 });
 
@@ -67,7 +76,7 @@ test("find, overview, around and scope cut a long name or annotation text and po
     assert.ok(longestQuoted(text) <= ITEM_TEXT_CAP, `${label}: every quoted text within ${ITEM_TEXT_CAP} characters`);
     assert.ok(!text.includes(words(60)), `${label}: not the whole name`);
     assert.ok(!text.includes(words(40, 300)), `${label}: not the whole job type`);
-    assert.ok(text.endsWith(CUT_NOTE), `${label}: the last line points to view element`);
+    assert.ok(text.endsWith(`\n${CUT_NOTE}`), `${label}: the last line points to view element`);
   }
   for (const view of [undefined, { kind: "scope", id: "long" }]) {
     assert.ok((await outline(view)).includes(`job=${cut(JOB)}`), `${JSON.stringify(view)}: the job type, cut`);
@@ -81,7 +90,17 @@ test("view element shows the name and the job type whole", async () => {
   assert.ok(text.includes(NAME), "the whole name");
   // quoted, as the element view quotes an attribute with a space
   assert.ok(text.includes(`job="${JOB}"`), "the whole job type");
-  assert.ok(!text.includes(CUT_NOTE));
+  assert.ok(!text.includes("… marks"));
+});
+
+test("a vendor attribute's name cut in every view ends in a note that sends to no view", async () => {
+  for (const view of [undefined, { kind: "element", id: "Task_1" }, { kind: "around", id: "Task_1" }]) {
+    const answer = await session.call("get_outline", view ? { path: VENDOR, view } : { path: VENDOR });
+    assert.equal(answer.isError, false, `${JSON.stringify(view)}: answered`);
+    assert.ok(answer.text.includes(cut(ATTRIBUTE)), `${JSON.stringify(view)}: the attribute's name, cut`);
+    assert.ok(!answer.text.includes(ATTRIBUTE), `${JSON.stringify(view)}: never whole`);
+    assert.ok(answer.text.endsWith(`\n${NO_MORE}`), `${JSON.stringify(view)}: the note sends to no view`);
+  }
 });
 
 /** show's view of a process named `name` */

@@ -14,7 +14,7 @@
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import type { ModelGraph } from "@designiq/notations/extract";
 
-import { type Block, cut, CUT_MARK, CUT_NOTE, ELEMENT_TEXT_CAP, fitBlocks } from "./budget.ts";
+import { type Block, cut, CUT_MARK, DMN_CUT_NOTE, ELEMENT_TEXT_CAP, fitBlocks } from "./budget.ts";
 import { clampDepth, idList, resolveIn, type ViewContext } from "./graph.ts";
 import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView } from "./types.ts";
 
@@ -223,7 +223,7 @@ function rulesBlock(decision: DecisionView, rows: readonly Row[], head: string[]
 const RULE_CUT_NOTE = `${CUT_MARK} marks text cut: a cell or the text at ${ELEMENT_TEXT_CAP} characters, an id, a name or a label sooner.`;
 
 /** the blocks fitted to the budget, ending in `note` when a line holds a cut */
-function done(ctx: ViewContext, blocks: Block[], counts = ctx.counts, note = CUT_NOTE): OutlineResult {
+function done(ctx: ViewContext, blocks: Block[], counts = ctx.counts, note = DMN_CUT_NOTE): OutlineResult {
   const cutSomewhere = blocks.some((block) => [...block.head, ...block.body].some((line) => line.includes("…")));
   const fitted = fitBlocks(ctx.header, cutSomewhere ? [...blocks, { head: [note], body: [] }] : blocks, ctx.budget);
   return { ok: true, text: fitted.text, truncated: fitted.truncated, counts };

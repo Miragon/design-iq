@@ -4,6 +4,7 @@
  * contract is types.ts.
  */
 export {
+  BPMN_CUT_NOTE,
   cut,
   CUT_MARK,
   CUT_NOTE,
@@ -11,6 +12,7 @@ export {
   ELEMENT_TEXT_CAP,
   fitBudget,
   type FittedText,
+  NO_MORE_CUT_NOTE,
   utf8Bytes,
 } from "./budget.ts";
 export { countsLine, outline } from "./outline.ts";

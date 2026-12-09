@@ -953,20 +953,26 @@ model lies in lists none.
 A `get_outline` result has a default budget (4 to 8 KB, fixed with the leak test), its version
 line and the line naming its folder included: a summary first, then "+N more" with the view that
 shows the rest (`element`, `find`, `rules` with a
-range). Free text (names, BPMN documentation and text annotations, notes, rule annotations, board
-notes) is cut per item to about 120 characters, with a pointer to `view: "element"`, in every view
-but `element`; a BPMN `find` hit included, whose label the engine prints whole, and a property
-the BPMN engine shows on a node's line (a Zeebe job type, a script, a form, an assignee). A DMN rule's FEEL
-cells are such text: its row cuts each at 120 characters, and `view: "element"` on the rule shows
-each up to 1000, its cut note naming that bound and no other view (phase 2: an editing engine
-rewrites a cell whole, so Claude sees it whole first). Every other part of a graph outline's line
-(Wardley, Team Topology, Event Storming, Context Map, Value Chain, board) that a file writes is
-cut at 120 characters in every view, `element` included: the id, what an element sits on or in,
-a link's ends, the type and each free-text part of a detail, because a file the schema model
-refuses can write any text where a kind word belongs (a Team Topology team's type, a Value Chain
-element's or connection's type, a Context Map relationship's pattern, each of its roles at 20
-characters and its list of roles after eight, a board node's type). A detail built from such
-parts is shown whole, so a long one of short parts keeps its last facts.
+range). Free text (BPMN names, BPMN documentation and text annotations, notes, rule annotations,
+board notes, a link's label) is cut per item to about 120 characters, with a pointer to
+`view: "element"`, in every view but `element`; a BPMN `find` hit included, whose label the engine
+prints whole, and a property the BPMN engine shows on a node's line (a Zeebe job type, a script, a
+form, an assignee). A DMN rule's FEEL cells are such text: its row cuts each at 120 characters,
+and `view: "element"` on the rule shows each up to 1000, its cut note naming that bound and no
+other view (phase 2: an editing engine rewrites a cell whole, so Claude sees it whole first).
+Every other part of a graph outline's line (Wardley, Team Topology, Event Storming, Context Map,
+Value Chain, board) that a file writes is cut at 120 characters in every view, `element`
+included: the id, the name (a Wardley or Event Storming element's own DSL line in
+`view: "element"` shows it), what an element sits on or in, a link's ends, the type and each
+free-text part of a detail, because a file the schema model refuses can write any text where a
+kind word belongs (a Team Topology team's type, a Value Chain element's or connection's type, a
+Context Map relationship's pattern, each of its roles at 20 characters and its list of roles
+after eight, a board node's type). A detail built from such parts is shown whole, so a long one
+of short parts keeps its last facts. An outline that cut a text ends in a cut note that names
+what `view: "element"` shows further, never "more" of every part, so it holds whichever part was
+cut: a graph outline's free text and a link's label up to 1000 characters, a DMN rule's cells and
+text, a BPMN element's name, text or property whole; a BPMN outline that cut only a vendor
+attribute's name, which every view cuts, says that no view shows more.
 A DMN outline also reads the knowledge sources and business knowledge models with their knowledge
 and authority requirements, names a requirement by its ends only, flags what the diagram does not
 draw ("not drawn") and says once when a file has no diagram at all.

@@ -15,7 +15,8 @@
  * Value Chain connection's type, a Context Map pattern, its list of roles, a
  * team or a model it names) where its producer builds it, so a detail of short
  * parts stays whole and keeps its last facts. A cut ends in "…", the outline
- * then in CUT_NOTE.
+ * then in CUT_NOTE, which names what view element shows further (the free text
+ * and a link's label), so it holds after a cut id, name or type too.
  */
 import { closestElements } from "@designiq/notations/elements";
 

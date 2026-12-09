@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { NOTATIONS } from "@designiq/notations";
 
 import { withArticle } from "../src/domain/article.ts";
-import { cut, ELEMENT_TEXT_CAP, utf8Bytes } from "../src/domain/outline/budget.ts";
+import { cut, CUT_NOTE, ELEMENT_TEXT_CAP, utf8Bytes } from "../src/domain/outline/budget.ts";
 import { type Item, itemLine, type Link, linkLine } from "../src/domain/outline/graph.ts";
 import { fitBudget, outline } from "../src/domain/outline/index.ts";
 import { jsonErrorOffset } from "../src/domain/outline/json-error.ts";
@@ -577,6 +577,33 @@ test("board: groups, models by file, notes by text, images and arrows; scope lis
   assert.equal(ok("board", { kind: "find", text: "feeds" }).result.counts["matches"], 1);
 });
 
+test("the cut note promises what view element shows further, so it holds after a cut id, name or type too", () => {
+  const note = "… marks a cut text; view element shows free text and a link's label up to 1000 characters.";
+  assert.equal(CUT_NOTE, note, "the graph outlines' cut note");
+  const long = (c: string): string => c.repeat(300);
+  const model: Model = {
+    notation: "board",
+    path: "boards/long.board",
+    text: [
+      { format: "structured-model", meta: { title: "Long", version: 1 }, version: 1 },
+      { id: "n_note", kind: "node", type: "text", text: long("t"), x: 0, y: 0, width: 9, height: 9, z: "a" },
+      { id: "n_odd", kind: "node", type: long("y"), x: 20, y: 0, width: 9, height: 9, z: "b" },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  };
+  const overview = ok_(model);
+  assert.equal(overview.lines.at(-1), note, "board overview: ends in the cut note");
+  // the free text: cut in the overview, whole in view element
+  assert.ok(overview.text.includes(`${"t".repeat(119)}…`) && !overview.text.includes("t".repeat(120)));
+  const text = run(model, { kind: "element", id: "n_note" });
+  assert.ok(text.ok && text.text.includes(`text: ${long("t")}`), "board element: the free text whole");
+  // the type: cut in every view, view element included, which the note does not promise to show
+  const type = run(model, { kind: "element", id: "n_odd" });
+  assert.ok(type.ok && type.text.includes(`${"y".repeat(119)}…`) && !type.text.includes("y".repeat(120)));
+  assert.ok(type.ok && type.text.split("\n").at(-1) === note, "board element: the same note, true there too");
+});
+
 test("board: a file its strict reader refuses still outlines, with the line it fails on", () => {
   const model: Model = { ...MODELS["board"]!, text: `${BOARD}\nnot a line of JSON` };
   const result = run(model, { kind: "overview" });
@@ -766,12 +793,23 @@ test("dmn element: a rule's cut note names the element view's 1000 characters an
     "dmn element: the rule's cut note",
   );
   assert.ok(!element.some((line) => line.includes("view element")), "dmn element: no pointer to the view it is");
-  // the overview cuts the same cell at 120 and points to view element, which shows more
-  assert.equal(
-    longCell(1001, { kind: "overview" }).at(-1),
-    "… marks text cut at 120 characters; view element shows more.",
-    "dmn overview: the cut note",
-  );
+  // the overview cuts the same cell at 120 and points to view element on the rule, which shows more
+  const note = "… marks a cut text; view element on a rule shows its cells and text up to 1000 characters.";
+  assert.equal(longCell(1001, { kind: "overview" }).at(-1), note, "dmn overview: the cut note");
+  // a decision's element view cuts a long name as every view does: its note promises nothing more of it
+  const longName: Model = {
+    notation: "dmn",
+    path: "processes/long-name.dmn",
+    text: DMN.replace(
+      'id="credit-limit-check" name="Credit limit check"',
+      `id="credit-limit-check" name="${"n".repeat(300)}"`,
+    ),
+  };
+  const named = run(longName, { kind: "overview" });
+  assert.ok(named.ok && named.text.includes(`${"n".repeat(119)}…`), "dmn overview: the name, cut");
+  const decision = run(longName, { kind: "element", id: "credit-limit-check" });
+  assert.ok(decision.ok && !decision.text.includes("n".repeat(120)), "dmn element: the name, cut there too");
+  assert.equal(decision.ok && decision.text.split("\n").at(-1), note, "dmn element: the note, true there too");
   assert.ok(!longCell(1000).some((line) => line.startsWith("… marks")), "dmn element: nothing cut, no note");
 });
 
