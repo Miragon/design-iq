@@ -914,7 +914,9 @@ the web app's Decision-checks order:
   (`` `processes/credit-limit-check.tests.yaml` ``), by the rule every quoted path of the
   widgets follows (`quotablePath`), so a double quote in a name ends no quote; a path with
   a control or invisible character or a backtick is not written: the line says "the
-  decision's tests file" instead.
+  decision's tests file" instead. The case's name, which the tests file or the name field
+  holds, goes between backticks by the same rule (cut at 120 characters), or is left out
+  ("a test case"), so a name cannot close a quote and name another tests file.
 
 The suite runs from boot (discovery starts as soon as the path is known, so the toggle
 appears with its verdict, or never on a host without the decision tools) and again after

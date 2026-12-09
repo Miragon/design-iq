@@ -319,7 +319,7 @@ test(
     });
     // the model hears one line: the case and its new value, never the YAML
     expect(w.server.contexts).toEqual([
-      `User set the test case "${RAISED_CASE}" in \`${TESTS}\` to today's result: "approve".`,
+      `User set the test case \`${RAISED_CASE}\` in \`${TESTS}\` to today's result: "approve".`,
     ]);
     // the suite runs again: every case passes, nothing left to update, the focus on the case
     await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("7/7");
@@ -383,7 +383,7 @@ test(
     const after = parseTestSuite(w.server.raw()).cases.find((c) => c.name === RAISED_CASE);
     expect(after?.expect).toEqual({ value: "manual-review", rules: ["Rule_key_account"] });
     expect(w.server.contexts, "the save's answer, not the confirm, says what was written").toEqual([
-      `User set the test case "${RAISED_CASE}" in \`${TESTS}\` to today's result: "manual-review".`,
+      `User set the test case \`${RAISED_CASE}\` in \`${TESTS}\` to today's result: "manual-review".`,
     ]);
   },
 );

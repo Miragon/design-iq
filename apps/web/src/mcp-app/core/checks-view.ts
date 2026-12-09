@@ -431,9 +431,12 @@ export const capturedTitle = (name: string, path: string): string => `Saved “$
  *  a cleaned one would name another file */
 const testsFile = (path: string): string => (quotablePath(path) ? `\`${path}\`` : "the decision's tests file");
 
-/** what the model hears after Save as test case (ui/update-model-context): the file and the case's name */
-export const capturedContext = (name: string, path: string): string =>
-  `User saved a test case in ${testsFile(path)}: "${name}".`;
+/** what the model hears after Save as test case (ui/update-model-context): the file and the case's name as
+ *  caseName quotes it, or the file alone */
+export function capturedContext(name: string, path: string): string {
+  const quoted = caseName(name);
+  return `User saved a test case in ${testsFile(path)}${quoted ? `: ${quoted}` : ""}.`;
+}
 
 // ── Update to today's result (a failing case, a person's two clicks) ────────
 
@@ -515,13 +518,29 @@ function item(text: string): string {
 }
 
 /**
- * What the model hears after the update (ui/update-model-context): one short
- * line with the case's name and its new value, each cut, and the tests file
- * as testsFile names it, never the file's YAML. run_decision_tests shows the
- * model both anyway.
+ * A case's name as a context line quotes it: between backticks, cut by item,
+ * when the one rule of a quoted path (quotablePath) holds for the name and
+ * for its cut, else undefined and the line leaves the name out. The name
+ * comes from the tests file or the name field; between double quotes it could
+ * close its quote and name another tests file before the real one.
  */
-export const updatedContext = (name: string, path: string, value: unknown): string =>
-  `User set the test case "${item(name)}" in ${testsFile(path)} to today's result: ${item(show(value ?? null))}.`;
+function caseName(name: string): string | undefined {
+  if (!quotablePath(name)) return undefined;
+  const cut = item(name);
+  return quotablePath(cut) ? `\`${cut}\`` : undefined;
+}
+
+/**
+ * What the model hears after the update (ui/update-model-context): one short
+ * line with the case's name as caseName quotes it (else "a test case") and
+ * its new value, cut, and the tests file as testsFile names it, never the
+ * file's YAML. run_decision_tests shows the model both anyway.
+ */
+export function updatedContext(name: string, path: string, value: unknown): string {
+  const quoted = caseName(name);
+  const which = quoted ? `the test case ${quoted}` : "a test case";
+  return `User set ${which} in ${testsFile(path)} to today's result: ${item(show(value ?? null))}.`;
+}
 
 /**
  * Why designIQ local's Open… and New decision… wait for the Checks card: a
