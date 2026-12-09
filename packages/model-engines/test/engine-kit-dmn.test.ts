@@ -1694,6 +1694,23 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     outputValues: [],
   }));
   const manyOutputs: DerivedDecision = { ...unwritten, decisions: [{ ...unwritten.decisions[0]!, outputs }] };
+  // the shadow check compares an ANY table's rules by their results as well, by a key that follows what a rule writes:
+  // one over every output of the table once made these tables (some 6 MB of XML each) take a minute or run out of heap
+  const unwrittenOf = (when: (n: number) => string): DerivedDecision => {
+    const view = tableView(
+      "ANY",
+      1,
+      Array.from({ length: 60_000 }, (_, n) => ({ when: [when(n)], then: [] })),
+    );
+    const outputs = Array.from({ length: 20_000 }, (_, n) => ({
+      id: `Output_${n}`,
+      name: `o${n}`,
+      label: "",
+      typeRef: "string",
+      outputValues: [],
+    }));
+    return { ...view, decisions: [{ ...view.decisions[0]!, outputs }] };
+  };
   // the rounds of digits that make an example's decimal short run once the example is complete, not for each pair:
   // these rules meet in 100 ranges that hold no shorter decimal (16 rounds each) and share no whole number of the
   // integer column, so no example is complete, and once each pair worked out the 100 short decimals it threw away
@@ -1758,6 +1775,12 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       4_000,
     ],
     ["ANY, 1 input, 2,000 outputs, 3,000 rules without output entries", manyOutputs, 4_000],
+    ["ANY, 1 input, 20,000 outputs, 60,000 rules without output entries", unwrittenOf((n) => `"s${n}"`), 4_000],
+    [
+      "ANY, 1 input, 20,000 outputs, 60,000 rules without output entries, all with one input entry",
+      unwrittenOf(() => '"s"'),
+      4_000,
+    ],
     [
       "UNIQUE, 101 inputs, 950 rules that meet in 100 ranges without a short decimal but share no whole number",
       tableView("UNIQUE", shortless, noExample),

@@ -30,9 +30,12 @@ const valueOf = (entry: string): string => {
   }
   return value;
 };
-/** whether two rules of these tables (one output, one entry each) yield the same results, as the engine compares them */
-const sameOutputs = (a: string[], b: string[]): boolean =>
-  a.length === b.length && a.every((entry, n) => valueOf(entry) === valueOf(b[n] ?? ""));
+/**
+ * whether two rules of these tables (outputs of names of their own) yield the same results, as the engine compares
+ * them: per output, an entry the rule leaves out yields null, and one past the outputs yields nothing
+ */
+const sameOutputs = (a: string[], b: string[], outputs: number): boolean =>
+  Array.from({ length: outputs }, (_, n) => n).every((n) => valueOf(a[n] ?? "") === valueOf(b[n] ?? ""));
 
 /** a finding of the check: its code, the rule it is about and the earlier rule its message names */
 interface Shadow {
@@ -53,7 +56,7 @@ function reference(view: DecisionView): Shadow[] {
       if (subsumes(rule.when, before.when)) {
         found.push({ code: "duplicate-rule", rule: rule.id, other: before.id });
       } else if (["FIRST", "UNIQUE", "ANY"].includes(policy)) {
-        if (policy === "ANY" && sameOutputs(before.then, rule.then)) continue;
+        if (policy === "ANY" && sameOutputs(before.then, rule.then, view.outputs.length)) continue;
         found.push({ code: "rule-shadowed", rule: rule.id, other: before.id });
       }
       break;
@@ -66,7 +69,7 @@ const POLICIES: HitPolicy[] = ["UNIQUE", "FIRST", "ANY", "PRIORITY", "COLLECT", 
 
 test("the shadow and duplicate findings are the pairwise comparison's: random tables of every hit policy", () => {
   // few distinct entries, so that rules subsume each other often; spaces around a test and a rule of
-  // another arity (a broken table) among them
+  // another arity (a broken table) among them, and rules that leave outputs out or write one past them
   const entries = ["-", "", " - ", '"a"', ' "a" ', '"b"', ">= 3", "< 3"];
   const outputs = ['"x"', '"y"', ' "x" ', "10", "10.0", "", "null"];
   let seed = 41;
@@ -84,7 +87,7 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
     const rules = Array.from({ length: next(14) }, (_, n) => ({
       id: `Rule_${n}`,
       when: Array.from({ length: next(10) === 0 ? columns + 1 : columns }, () => entries[next(entries.length)]!),
-      then: [outputs[next(outputs.length)]!],
+      then: Array.from({ length: next(4) }, () => outputs[next(outputs.length)]!),
     }));
     const decision: DecisionView = {
       id: "d",
@@ -100,7 +103,10 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
         typeRef: "string",
         inputValues: [],
       })),
-      outputs: [{ id: "Output_1", name: "o", label: "o", typeRef: "string", outputValues: [] }],
+      outputs: [
+        { id: "Output_1", name: "o", label: "o", typeRef: "string", outputValues: [] },
+        { id: "Output_2", name: "p", label: "p", typeRef: "string", outputValues: [] },
+      ],
       rules,
       requires: { inputData: [], decisions: [] },
     };
@@ -233,6 +239,7 @@ test("ANY: a rule an earlier one subsumes is named only where the engine reads t
     ["one number written two ways", ["a"], ["10"], ["10.0"], false],
     ["an empty entry and null", ["a"], [""], ["null"], false],
     ["an entry the rule leaves out and null", ["a", "b"], ['"x"', "null"], ['"x"'], false],
+    ["no output entries, and null and an empty one", ["a", "b"], [], ["null", ""], false],
     ["two outputs of one key, the last agreeing", ["a", "a"], ['"x"', '"z"'], ['"y"', '"z"'], false],
     ["two outputs of one label, the last agreeing", ["|g", "g|G"], ['"x"', '"z"'], ['"y"', '"z"'], false],
     ["an entry past the outputs", ["a"], ['"x"', '"p"'], ['"x"', '"q"'], false],
@@ -240,6 +247,7 @@ test("ANY: a rule an earlier one subsumes is named only where the engine reads t
     ["a number and a string", ["a"], ["10"], ['"10"'], true],
     ["two outputs of one key, the last differing", ["a", "a"], ['"x"', '"z"'], ['"x"', '"w"'], true],
     ["an entry the rule leaves out and a string", ["a", "b"], ['"x"', '"y"'], ['"x"'], true],
+    ["no output entries and a string", ["a", "b"], [], ["null", '"y"'], true],
   ];
   for (const [what, outputs, first, second, differ] of cases) {
     const derived = table(outputs, first, second);

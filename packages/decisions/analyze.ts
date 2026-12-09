@@ -209,18 +209,23 @@ const identityOf = (when: readonly string[]): string => JSON.stringify(when.map(
 /**
  * A rule's results as the engine compares them under ANY, whose legality
  * condition is that they agree: per output column that tells results apart
- * (resultColumnsOf), the literal it yields (an empty entry and one the rule
- * leaves out yield null), else the text that computes it. Two rules with the
- * same key agree, and with literals that differ certainly differ; a result
- * computed by another text counts as another one.
+ * (`isResult`, from resultColumnsOf) and that the rule writes, the literal it
+ * yields, else the text that computes it. A null is left out, as is a column
+ * the rule leaves out (it yields null too), so an empty entry, a missing one
+ * and `null` agree, and the key is as long as what the rule writes, not as
+ * the table's outputs (a key over every output once made a table of 20,000
+ * outputs and 60,000 rules without output entries take a minute or run out
+ * of heap). Two rules with the same key agree, and with literals that differ
+ * certainly differ; a result computed by another text counts as another one.
  */
-function resultsKeyOf(rule: DecisionView["rules"][number], cells: RuleCells, columns: readonly number[]): string {
-  return JSON.stringify(
-    columns.map((c) => {
-      const entry = rule.then[c]?.trim() ?? "";
-      return entry === "" ? "null" : (cells.then[c] ?? [entry]);
-    }),
-  );
+function resultsKeyOf(rule: DecisionView["rules"][number], cells: RuleCells, isResult: readonly boolean[]): string {
+  const written: [number, string][] = [];
+  rule.then.forEach((entry, c) => {
+    if (!isResult[c]) return;
+    const value = entry.trim() === "" ? "null" : (cells.then[c] ?? JSON.stringify([entry.trim()]));
+    if (value !== "null") written.push([c, value]);
+  });
+  return JSON.stringify(written);
 }
 
 /**
@@ -518,7 +523,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
   // shadowing / duplicates — only where subsumption is certain
   const named = new Set<number>();
   const earlierRules = new EarlierRules();
-  const columns = policy === "ANY" ? resultColumnsOf(view) : [];
+  const isResult: boolean[] = [];
+  if (policy === "ANY") for (const c of resultColumnsOf(view)) isResult[c] = true;
   for (let later = 0; later < view.rules.length; later++) {
     const rule = view.rules[later];
     if (!rule) continue;
@@ -526,7 +532,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     // ANY is the one policy that EXISTS to allow overlapping rules: it is violated only when the overlapping
     // rules disagree on the result, as the engine compares results. An agreeing overlap is well-formed DMN, so
     // the search skips it for a real one.
-    const outputs = policy === "ANY" ? resultsKeyOf(rule, cells[later]!, columns) : undefined;
+    const outputs = policy === "ANY" ? resultsKeyOf(rule, cells[later]!, isResult) : undefined;
     const earlier = earlierRules.first(rule.when, outputs);
     const before = earlier === undefined ? undefined : view.rules[earlier];
     if (before) {
