@@ -65,10 +65,14 @@ earlier rules' entries, column by column, and leaves out what cannot come first.
 earlier rule subsumes leaves nothing out: its search visits each earlier entry its own
 entries match, so 8,192 rules over every mix of `-` and one test in 13 columns, then 4,300
 that none of them subsumes, took seconds. Each entry the search visits is a step, at most
-4,000,000 in one table (`SHADOW_BUDGET`). Once a step would pass it the search stops, and
-an INFO, `rules-shadow-unchecked`, names the rule it stopped at: from that rule on, a rule
-is named only as a duplicate of an identical earlier one, and the others go to the overlap
-check below, which is bounded on its own.
+4,000,000 in one analysis (`SHADOW_BUDGET`), which every decision table of the file shares:
+the analysis checks each of them, so a bound per table would grow with the number of
+tables. Once a step would pass it the search stops, and an INFO, `rules-shadow-unchecked`,
+names the rule it stopped at: from that rule on, a rule is named only as a duplicate of an
+identical earlier one, and the others go to the overlap check below, which is bounded on
+its own. A later table is searched no more either: where its search would take a step, its
+own INFO names the table and the rule the check stopped at, and its rules too are named
+only as duplicates.
 
 ### Rules that match together
 
@@ -109,8 +113,10 @@ matches together with it matches the rule that subsumes it.
 
 The check is bounded, since an editing engine analyses a decision before and after each
 edit and the DMN editor's Checks panel on every change: at most 4,000,000 steps in one
-table (`OVERLAP_BUDGET`). A pair of rules it looks at is a step (under ANY one more per
-output), each pair of cells it compares one per value or range it walks, working out an
+analysis (`OVERLAP_BUDGET`), which every decision table of the file shares (a bound per
+table let a file of 60 small tables that each reached it take 12 seconds). A pair of rules
+it looks at is a step (under ANY one more per output), each pair of cells it compares one
+per value or range it walks, working out an
 example as many again (a range costs that step: its number is an end, a whole number near
 its start or the midpoint of its ends), and asking the engine about one cell 1,000 steps
 plus 50 per character of its text. Rules no two of which overlap thus fill it at about
@@ -122,8 +128,10 @@ never twice about one cell and value. Only such an example has its midpoints mad
 in a rule the engine refuses it in, which the check compares no more: the rounds run at
 most twice per rule and variable, not once per pair. A cell that refuses a value the check
 read in it makes no claim from then on, nor does its rule. Once a step would pass the bound
-the check stops, and an INFO, `rules-overlap-unchecked`, names the rule it stopped at; the
-gate leaves INFOs out. On a table of 20,000 rules the whole analysis takes about as long as
+the check stops, and an INFO, `rules-overlap-unchecked`, names the rule it stopped at. It
+compares no pair of a later table either: each later table where it would compare one gets
+an INFO of its own, which names the table and the rule the check stopped at. The gate
+leaves INFOs out. On a table of 20,000 rules the whole analysis takes about as long as
 it did before the check: every cell is parsed once now, where its syntax and its exponent
 checks parsed it twice, and a list in a cell is read in one pass.
 

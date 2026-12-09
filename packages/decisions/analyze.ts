@@ -32,6 +32,7 @@ import {
   resultColumnsOf,
   resultOf,
   type RuleCells,
+  Steps,
 } from "./overlap.ts";
 
 export type Severity = "ERROR" | "WARN" | "INFO";
@@ -181,7 +182,10 @@ function literalsOf(entry: string): string[] {
 /** hit policies where an earlier rule makes a subsumed later one unreachable */
 const FIRST_WINS = new Set(["FIRST", "UNIQUE", "ANY"]);
 
-/** at most this many steps for the shadow check in one table: a node its search takes from its stack is one */
+/**
+ * at most this many steps for the shadow check in one analysis, for every table of the file: a node its search takes
+ * from its stack is one
+ */
 export const SHADOW_BUDGET = 4_000_000;
 
 /** a trie node of the rules' input entries: one level per column */
@@ -260,20 +264,26 @@ function resultsKeyOf(
  * out, and its search takes every node its entries match from its stack
  * (8,192 rules over every mix of "-" and one test in 13 columns, then 4,300
  * none of them subsumes, took 6 to 7 seconds). Each node taken from a stack
- * is a step, and once a step would pass SHADOW_BUDGET in the table the
+ * is a step, of the steps every table of the file shares (`steps`, at most
+ * SHADOW_BUDGET in one analysis), and once a step would pass the bound the
  * search stops at the rule it searches for (`stoppedAt`): from that rule on,
  * only the identical earlier rule is looked up, a duplicate is named as
  * before, and a rule the analysis leaves unnamed goes to the overlap check,
- * which has a bound of its own.
+ * which has a bound of its own. In a later table the first search that would
+ * take a step stops there, so its rules are named as duplicates alone too.
  */
 class EarlierRules {
   readonly #byArity = new Map<number, EntryNode>();
   /** the first rule of each identity (identityOf): the identical earlier rule, for ANY and past the bound */
   readonly #identical = new Map<string, number>();
-  /** the nodes the searches took from their stacks so far */
-  #spent = 0;
-  /** the index of the rule whose search passed SHADOW_BUDGET: it and the rules after it are searched no more */
+  /** the nodes the searches take from their stacks, counted for the whole analysis */
+  readonly #steps: Steps;
+  /** the index of the rule whose search passed the bound: it and the rules after it are searched no more */
   stoppedAt: number | undefined;
+
+  constructor(steps: Steps) {
+    this.#steps = steps;
+  }
 
   /**
    * adds the rule at `index`, after every rule before it, with its identity (identityOf) and its results (the id of
@@ -332,7 +342,7 @@ class EarlierRules {
       depths.push(depth);
     };
     while (nodes.length > 0) {
-      if (++this.#spent > SHADOW_BUDGET) {
+      if (!this.#steps.take(1)) {
         this.stoppedAt = index;
         return identical;
       }
@@ -394,7 +404,52 @@ interface Inputs {
   readonly produced: ReadonlySet<string>;
 }
 
-function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFinding[]): void {
+/** the steps of the shadow and the overlap check in one analysis, each shared by every table of the file */
+interface Bounds {
+  readonly shadow: Steps;
+  readonly overlap: Steps;
+}
+
+/**
+ * The INFO of a check whose bound stopped it at the rule at `index` of a table: where it stopped, and what that
+ * leaves of the check (`left`, what holds for the rules it did not check). The steps are the file's (Steps): where
+ * an earlier table spent them, the INFO names the rule of that table the check stopped at and says what that leaves
+ * of this table's rules; else the check stopped here, which the INFO of each later table names.
+ */
+function stoppedInfo(
+  view: DecisionView,
+  steps: Steps,
+  index: number,
+  code: string,
+  check: string,
+  left: string,
+): DecisionFinding {
+  const bound = `at its bound of ${counted(steps.bound)} steps, which the decision tables of the file share`;
+  const earlier = steps.stop;
+  if (earlier !== undefined) {
+    return {
+      severity: "INFO",
+      code,
+      message:
+        `decision '${view.id}': the ${check} check stopped at rule '${earlier.rule}' of decision ` +
+        `'${earlier.decision}', ${bound}, so the rules of this table ${left}`,
+      decision: view.id,
+    };
+  }
+  const rule = view.rules[index]!;
+  steps.stop = { decision: view.id, rule: rule.id };
+  return {
+    severity: "INFO",
+    code,
+    message:
+      `decision '${view.id}': the ${check} check stopped at rule '${rule.id}' (${counted(index + 1)} of ` +
+      `${counted(view.rules.length)}), ${bound}, so that rule and the ones after it ${left}`,
+    decision: view.id,
+    rule: rule.id,
+  };
+}
+
+function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findings: DecisionFinding[]): void {
   const policy = view.hitPolicy ?? "UNIQUE";
   // UNIQUE and ANY forbid rules that match together (ANY where their results differ): the overlap check reads the cells
   const overlapChecked = policy === "UNIQUE" || policy === "ANY";
@@ -580,7 +635,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
 
   // shadowing / duplicates — only where subsumption is certain
   const named = new Set<number>();
-  const earlierRules = new EarlierRules();
+  const earlierRules = new EarlierRules(bounds.shadow);
   const isResult: boolean[] = [];
   if (policy === "ANY") for (const c of resultColumnsOf(view)) isResult[c] = true;
   // each distinct results key once, as a number: the search compares those at every node of a rule's path
@@ -681,20 +736,20 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     earlierRules.add(rule.when, identity, outputs ?? 0, later);
   }
   if (earlierRules.stoppedAt !== undefined) {
-    const rule = view.rules[earlierRules.stoppedAt]!;
-    findings.push({
-      severity: "INFO",
-      code: "rules-shadow-unchecked",
-      message:
-        `decision '${view.id}': the shadow check stopped at rule '${rule.id}' (${counted(earlierRules.stoppedAt + 1)} ` +
-        `of ${counted(view.rules.length)}), at its bound of ${counted(SHADOW_BUDGET)} steps in one table, so that ` +
-        "rule and the ones after it are named only as a duplicate of an earlier rule",
-      ...at(rule.id),
-    });
+    const left = "are named only as a duplicate of an earlier rule";
+    findings.push(stoppedInfo(view, bounds.shadow, earlierRules.stoppedAt, "rules-shadow-unchecked", "shadow", left));
   }
 
   if (!overlapChecked) return;
-  const { overlaps, stoppedAt } = overlapsOf(view, cells, inputs.variables, inputs.produced, named, policy === "ANY");
+  const { overlaps, stoppedAt } = overlapsOf(
+    view,
+    cells,
+    inputs.variables,
+    inputs.produced,
+    named,
+    policy === "ANY",
+    bounds.overlap,
+  );
   for (const { later, earlier, example } of overlaps) {
     const [a, b] = [view.rules[earlier]!.id, view.rules[later]!.id];
     findings.push({
@@ -708,16 +763,9 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     });
   }
   if (stoppedAt !== undefined) {
-    const rule = view.rules[stoppedAt]!;
-    findings.push({
-      severity: "INFO",
-      code: "rules-overlap-unchecked",
-      message:
-        `decision '${view.id}': the overlap check stopped at rule '${rule.id}' (${counted(stoppedAt + 1)} of ` +
-        `${counted(view.rules.length)}), at its bound of ${counted(OVERLAP_BUDGET)} steps in one table, ` +
-        "so that rule and the ones after it are not checked for one",
-      ...at(rule.id),
-    });
+    findings.push(
+      stoppedInfo(view, bounds.overlap, stoppedAt, "rules-overlap-unchecked", "overlap", "are not checked for one"),
+    );
   }
 }
 
@@ -877,8 +925,11 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   // column of every decision, and `usedBy` already carries the per-decision answer
   const variables = decisionVariables(view);
   const inputs: Inputs = { variables, produced: new Set(view.decisions.map((d) => d.variable)) };
+  // the checks' bounds hold for the file, not for each table: the analysis checks every table of it, and a bound per
+  // table let a file of 60 small tables that each reached the overlap check's bound take 12 seconds
+  const bounds: Bounds = { shadow: new Steps(SHADOW_BUDGET), overlap: new Steps(OVERLAP_BUDGET) };
   for (const decision of view.decisions) {
-    if (decision.kind === "decisionTable") analyzeTable(decision, inputs, findings);
+    if (decision.kind === "decisionTable") analyzeTable(decision, inputs, bounds, findings);
     else if (decision.kind === "literalExpression") {
       const expression = decision.expression ?? "";
       const parse = expressionOf(expression);

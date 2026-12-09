@@ -7,14 +7,15 @@
  * through both. Under ANY the analysis names a shadowed rule only where the
  * results certainly differ, so where an entry computes a result it names a
  * part of what the reference names, and never anything else. Past its bound
- * of steps the search stops and the check names duplicates alone.
+ * of steps, which every table of a file shares, the search stops and the
+ * check names duplicates alone, in that table and in the later ones.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 
-import { analyzeDecision, SHADOW_BUDGET } from "../analyze.ts";
+import { analyzeDecision, type DecisionFinding, SHADOW_BUDGET } from "../analyze.ts";
 import { simulateDecision } from "../simulate.ts";
 
 const isAny = (entry: string): boolean => entry.trim() === "" || entry.trim() === "-";
@@ -324,70 +325,85 @@ test("ANY: a rule an earlier one subsumes is named only where the engine reads t
   }
 });
 
-test("the shadow check is bounded by its steps, each node its search takes from its stack: past them it names where it stopped, as an INFO, and then names a rule only as a duplicate", () => {
-  // the first 1,024 rules hold every mix of "-" and "v" in 10 columns and close with "q" (the first subsumes the
-  // others); the rules after them test "v" throughout and close with a value of their own, so no earlier rule
-  // subsumes one, and the search for each takes every one of the 2,047 nodes of those 10 columns from its stack
-  const columns = 10;
-  const nodes = 2 ** (columns + 1) - 1;
-  const mixes = 2 ** columns;
-  const unsubsumed = Math.ceil(SHADOW_BUDGET / nodes) + 10;
-  const n = mixes + unsubsumed;
+/**
+ * The table whose shadow search passes its bound: the first 1,024 rules hold every mix of "-" and "v" in 10 columns
+ * and close with "q" (the first subsumes the others); the rules after them test "v" throughout and close with a
+ * value of their own, so no earlier rule subsumes one, and the search for each takes every one of the 2,047 nodes of
+ * those 10 columns from its stack. `after` are rules added at its end.
+ */
+const COLUMNS = 10;
+const NODES = 2 ** (COLUMNS + 1) - 1;
+const MIXES = 2 ** COLUMNS;
+const UNSUBSUMED = Math.ceil(SHADOW_BUDGET / NODES) + 10;
+const BOUNDED = MIXES + UNSUBSUMED;
+function bounded(hitPolicy: HitPolicy, after: { when: string[]; then: string[] }[] = []): DecisionView {
   const rules = [
-    ...Array.from({ length: mixes }, (_, i) => ({
-      when: [...Array.from({ length: columns }, (_, k) => ((i >> k) & 1 ? '"v"' : "-")), '"q"'],
+    ...Array.from({ length: MIXES }, (_, i) => ({
+      when: [...Array.from({ length: COLUMNS }, (_, k) => ((i >> k) & 1 ? '"v"' : "-")), '"q"'],
       then: ['"x"'],
     })),
-    ...Array.from({ length: unsubsumed }, (_, j) => ({
-      when: [...Array.from({ length: columns }, () => '"v"'), `"r${j}"`],
+    ...Array.from({ length: UNSUBSUMED }, (_, j) => ({
+      when: [...Array.from({ length: COLUMNS }, () => '"v"'), `"r${j}"`],
       then: ['"y"'],
     })),
-    // past the bound: a rule identical to the first, one identical to a rule after the mixes, and one the first
-    // subsumes that is identical to none
-    { when: [...Array.from({ length: columns }, () => "-"), '"q"'], then: ['"z"'] },
-    { when: [...Array.from({ length: columns }, () => '"v"'), '"r3"'], then: ['"z"'] },
-    { when: ['"w"', ...Array.from({ length: columns - 1 }, () => "-"), '"q"'], then: ['"z"'] },
+    ...after,
   ];
-  const view = (hitPolicy: HitPolicy): DerivedDecision => ({
+  return {
+    id: "d",
     name: null,
-    decisions: [
-      {
-        id: "d",
-        name: null,
-        variable: "d",
-        typeRef: "string",
-        kind: "decisionTable",
-        hitPolicy,
-        inputs: Array.from({ length: columns + 1 }, (_, c) => ({
-          id: `Input_${c}`,
-          label: `c${c}`,
-          expression: `c${c}`,
-          typeRef: "string",
-          inputValues: [],
-        })),
-        outputs: [{ id: "Output_1", name: "o", label: "o", typeRef: "string", outputValues: [] }],
-        rules: rules.map((r, i) => ({ id: `Rule_${i}`, ...r })),
-        requires: { inputData: [], decisions: [] },
-      },
-    ],
-    inputData: [],
-    stats: { decisions: 1, inputData: 0, rules: rules.length },
-  });
+    variable: "d",
+    typeRef: "string",
+    kind: "decisionTable",
+    hitPolicy,
+    inputs: Array.from({ length: COLUMNS + 1 }, (_, c) => ({
+      id: `Input_${c}`,
+      label: `c${c}`,
+      expression: `c${c}`,
+      typeRef: "string",
+      inputValues: [],
+    })),
+    outputs: [{ id: "Output_1", name: "o", label: "o", typeRef: "string", outputValues: [] }],
+    rules: rules.map((r, i) => ({ id: `Rule_${i}`, ...r })),
+    requires: { inputData: [], decisions: [] },
+  };
+}
+
+/** a file of the decisions given */
+const fileOf = (...decisions: DecisionView[]): DerivedDecision => ({
+  name: null,
+  decisions,
+  inputData: [],
+  stats: { decisions: decisions.length, inputData: 0, rules: decisions.reduce((s, d) => s + d.rules.length, 0) },
+});
+
+/** the rule the shadow check's INFO names, by its number */
+const stopOf = (f: { rule?: string }): number => Number(/^Rule_(\d+)$/.exec(f.rule ?? "")?.[1]);
+
+test("the shadow check is bounded by its steps, each node its search takes from its stack: past them it names where it stopped, as an INFO, and then names a rule only as a duplicate", () => {
+  // past the bound: a rule identical to the first, one identical to a rule after the mixes, and one the first
+  // subsumes that is identical to none
+  const after = [
+    { when: [...Array.from({ length: COLUMNS }, () => "-"), '"q"'], then: ['"z"'] },
+    { when: [...Array.from({ length: COLUMNS }, () => '"v"'), '"r3"'], then: ['"z"'] },
+    { when: ['"w"', ...Array.from({ length: COLUMNS - 1 }, () => "-"), '"q"'], then: ['"z"'] },
+  ];
+  const n = BOUNDED;
   // the first rules' searches take some 20 steps each (under ANY one, as their results are the first one's), so the
   // bound stops the search for an unsubsumed rule at most 16 before the one whose search would pass it alone
-  const last = mixes + Math.floor(SHADOW_BUDGET / nodes);
+  const last = MIXES + Math.floor(SHADOW_BUDGET / NODES);
   for (const policy of ["FIRST", "UNIQUE", "ANY"] as const) {
-    const { findings, ok } = analyzeDecision(view(policy));
+    const { findings, ok } = analyzeDecision(fileOf(bounded(policy, after)));
     assert.equal(ok, true, policy);
     const infos = findings.filter((f) => f.severity === "INFO" && f.code === "rules-shadow-unchecked");
     assert.equal(infos.length, 1, `${policy}: ${JSON.stringify(findings.filter((f) => f.severity === "INFO"))}`);
-    const stop = Number(/^Rule_(\d+)$/.exec(infos[0]!.rule ?? "")?.[1]);
+    const stop = stopOf(infos[0]!);
     assert.ok(stop >= last - 16 && stop <= last, `${policy}: stopped at ${stop}, the bound passes at ${last}`);
     assert.equal(
       infos[0]!.message,
       `decision 'd': the shadow check stopped at rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
-        `${(n + 3).toLocaleString("en-US")}), at its bound of ${SHADOW_BUDGET.toLocaleString("en-US")} steps in ` +
-        "one table, so that rule and the ones after it are named only as a duplicate of an earlier rule",
+        `${(n + 3).toLocaleString("en-US")}), at its bound of ${SHADOW_BUDGET.toLocaleString("en-US")} steps, ` +
+        "which the decision tables of the file share, so that rule and the ones after it are named only as a " +
+        "duplicate of an earlier rule",
     );
     // past the bound, the rules identical to an earlier one are named as before, and the one the first subsumes not
     const shadows = findings.filter((f) => f.code === "duplicate-rule" || f.code === "rule-shadowed");
@@ -395,7 +411,7 @@ test("the shadow check is bounded by its steps, each node its search takes from 
       shadows.filter((f) => Number(f.rule?.slice("Rule_".length)) >= stop).map((f) => [f.code, f.rule, otherOf(f)]),
       [
         ["duplicate-rule", `Rule_${n}`, "Rule_0"],
-        ["duplicate-rule", `Rule_${n + 1}`, `Rule_${mixes + 3}`],
+        ["duplicate-rule", `Rule_${n + 1}`, `Rule_${MIXES + 3}`],
       ],
       policy,
     );
@@ -403,9 +419,46 @@ test("the shadow check is bounded by its steps, each node its search takes from 
     if (policy !== "ANY") {
       assert.deepEqual(
         shadows.filter((f) => Number(f.rule?.slice("Rule_".length)) < stop).map((f) => [f.code, f.rule, otherOf(f)]),
-        Array.from({ length: mixes - 1 }, (_, i) => ["rule-shadowed", `Rule_${i + 1}`, "Rule_0"]),
+        Array.from({ length: MIXES - 1 }, (_, i) => ["rule-shadowed", `Rule_${i + 1}`, "Rule_0"]),
         policy,
       );
     }
   }
+});
+
+test("the shadow check's bound is the file's: once one table spends it, a later table names a rule only as a duplicate and says where the check stopped, as an INFO", () => {
+  // a table of a rule that subsumes the next one and is identical to the third: on its own, a shadowed rule and a
+  // duplicate; and a table of one rule, which has nothing to search
+  const later = (id: string, when: string[]): DecisionView => ({
+    ...bounded("FIRST"),
+    id,
+    variable: id,
+    inputs: [{ id: "Input_0", label: "c0", expression: "c0", typeRef: "string", inputValues: [] }],
+    rules: when.map((w, i) => ({ id: `Rule_${i}`, when: [w], then: [`"r${i}"`] })),
+  });
+  const general = later("e", ["-", '"a"', ""]);
+  const single = later("f", ['"a"']);
+  const named = (f: DecisionFinding): string[] => [f.severity, f.code, f.decision ?? "", f.rule ?? ""];
+  assert.deepEqual(analyzeDecision(fileOf(general)).findings.map(named), [
+    ["WARN", "rule-shadowed", "e", "Rule_1"],
+    ["WARN", "duplicate-rule", "e", "Rule_2"],
+  ]);
+  const { findings } = analyzeDecision(fileOf(bounded("FIRST"), general, single));
+  const first = findings.filter((f) => f.decision === "d" && f.severity === "INFO");
+  assert.equal(first.length, 1, JSON.stringify(first));
+  const stop = stopOf(first[0]!);
+  assert.deepEqual(
+    findings.filter((f) => f.decision !== "d").map(named),
+    [
+      ["WARN", "duplicate-rule", "e", "Rule_2"],
+      ["INFO", "rules-shadow-unchecked", "e", ""],
+    ],
+    "the later table names the duplicate, not the shadowed rule, and the table of one rule nothing",
+  );
+  assert.equal(
+    findings.at(-1)!.message,
+    `decision 'e': the shadow check stopped at rule 'Rule_${stop}' of decision 'd', at its bound of ` +
+      `${SHADOW_BUDGET.toLocaleString("en-US")} steps, which the decision tables of the file share, so the rules ` +
+      "of this table are named only as a duplicate of an earlier rule",
+  );
 });

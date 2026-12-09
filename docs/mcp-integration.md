@@ -500,10 +500,10 @@ engine treats a broken expression as "did not match": a typo in a rule is otherw
 indistinguishable from a rule that legitimately did not apply. It reports FEEL that does
 not parse, rules that can never fire (or that guarantee a UNIQUE violation), requirements
 whose result variable nothing reads, and cycles. The search for such rules takes at most
-4,000,000 steps in one table and says, as an INFO (`rules-shadow-unchecked`), where it
-stopped; past it only a rule identical to an earlier one is named. It also returns, per
-variable, the literals and numeric boundaries the rules use: the raw material for writing
-test cases.
+4,000,000 steps for all decision tables of the file together and says, as an INFO
+(`rules-shadow-unchecked`), where it stopped, in that table and in each later one; past it
+only a rule identical to an earlier one is named. It also returns, per variable, the
+literals and numeric boundaries the rules use: the raw material for writing test cases.
 
 Under UNIQUE, and under ANY where two results certainly differ, it names two rules that one
 input matches together (`rules-overlap`, a WARN), with that input in the message and as the
@@ -511,8 +511,9 @@ finding's `example`, keyed by variable: pass it to `simulate_decision` as `given
 violation. It names a pair only when that is certain from the model: ranges, comparisons and
 literal lists are compared, a cell of any other shape (a function, a reference, a date) makes
 no claim, and the engine's own unary tests accept the input in every cell of both rules. The
-check takes at most 4,000,000 steps in one table, what it asks the engine included, and says,
-as an INFO (`rules-overlap-unchecked`), where it stopped (packages/decisions/README.md).
+check takes at most 4,000,000 steps for all decision tables of the file together, what it asks
+the engine included, and says, as an INFO (`rules-overlap-unchecked`), where it stopped, in
+that table and in each later one it does not check (packages/decisions/README.md).
 
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.

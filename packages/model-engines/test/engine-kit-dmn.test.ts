@@ -31,7 +31,7 @@ import { test } from "node:test";
 
 import { analyzeDecision } from "@designiq/decisions/analyze";
 import { AppError } from "@designiq/http-kit";
-import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
+import { type DecisionView, type DerivedDecision, deriveDecision, type HitPolicy } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
@@ -358,6 +358,32 @@ async function large(): Promise<string> {
   return canonicalOf(largeRaw(n));
 }
 const LARGE = await large();
+
+/**
+ * K13's file of many small tables: 60 UNIQUE decision tables of one number column, each a first rule that lists the
+ * numbers 0 to 999 and 650 rules of one number each from 1 on, which each overlap the first, as written by hand
+ */
+function manyTablesRaw(): string {
+  const first = Array.from({ length: 1_000 }, (_, n) => `${n}`).join(",");
+  const decisions = Array.from({ length: 60 }, (_, k) => {
+    const rules = [first, ...Array.from({ length: 650 }, (_, i) => `${i + 1}`)].map(
+      (cell, i) =>
+        `<rule id="Rule_${k}_${i}"><inputEntry id="UnaryTests_${k}_${i}"><text>${cell}</text></inputEntry>` +
+        `<outputEntry id="LiteralExpression_${k}_${i}"><text>"r${i}"</text></outputEntry></rule>`,
+    );
+    return (
+      `<decision id="table_${k}" name="Table ${k}"><variable id="Variable_${k}" name="table_${k}" typeRef="string" />` +
+      `<decisionTable id="DecisionTable_${k}" hitPolicy="UNIQUE">` +
+      `<input id="Input_${k}" label="X"><inputExpression id="InputExpression_${k}" typeRef="number"><text>x</text>` +
+      `</inputExpression></input><output id="Output_${k}" name="result" typeRef="string" />\n` +
+      `${rules.join("\n")}\n</decisionTable></decision>`
+    );
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_many" name="Many" namespace="http://designiq.dev/dmn/many">
+${decisions.join("\n")}
+</definitions>`;
+}
 
 /** K13's batch: a rule added at the top of the table, a cell of the first rule set */
 const LARGE_OPS: Ops = [
@@ -1773,6 +1799,21 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       { when: Array.from({ length: 20_000 }, () => "-"), then: ['"a"'] },
       { when: Array.from({ length: 20_000 }, (_, n) => (n === 19_999 ? '"v"' : "-")), then: ['"b"'] },
     ]);
+  // the overlap check's steps are the file's, not each table's, as the analysis checks every table of a file: 60
+  // small tables that each reach the bound alone (each rule after the first overlaps it, which asks the engine about
+  // the first rule's list of 1,000 numbers with a value of its own; about 7 MB of XML) took 12 seconds while each
+  // table had a bound of its own
+  const manyText = manyTablesRaw();
+  const manyBytes = Buffer.byteLength(manyText, "utf8");
+  assert.ok(manyBytes > 6_500_000 && manyBytes < KIT_MAX_DOC_BYTES, `the file of many tables: ${manyBytes} bytes`);
+  const many = deriveDecision(extractModelGraph("dmn", manyText)!);
+  assert.equal(many.decisions.length, 60);
+  assert.ok(
+    analyzeDecision({ ...many, decisions: [many.decisions[0]!] }).findings.some(
+      (f) => f.code === "rules-overlap-unchecked",
+    ),
+    "a table of the file alone reaches the overlap check's bound",
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1877,6 +1918,7 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ["UNIQUE, 20,000 inputs, 2 rules, the first one more general", deep("UNIQUE"), 4_000],
     ["FIRST, 20,000 inputs, 2 rules, the first one more general", deep("FIRST"), 4_000],
     ["ANY, 20,000 inputs, 2 rules, the first one more general", deep("ANY"), 4_000],
+    ["UNIQUE, 60 tables of 1 input, each a rule listing 1,000 numbers and 650 rules that overlap it", many, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

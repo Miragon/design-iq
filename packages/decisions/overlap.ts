@@ -36,34 +36,63 @@
  *
  * Bounded, since an editing engine analyses a decision before and after each
  * edit, and the Checks panel on each change: at most OVERLAP_BUDGET steps in
- * one table. A pair of rules the check looks at is a step (under ANY, one
- * more per output), each pair of cells it compares one per value or range it
- * walks (two lists of numbers side by side, a list of strings looked up in
- * the other), working out an example as many again (a range costs that
- * step: its number is an end, a whole number near its start or the midpoint
- * of its ends), and asking the engine about a cell ENGINE_CALL_STEPS plus
- * ENGINE_CHAR_STEPS per character of its text; a cell and value the engine
- * was asked about before cost nothing. The engine is asked only once every
- * variable has a value, so a pair one of them rules out costs no engine
- * call, and only then are the rounds of digits that make a midpoint short
- * run (`0.15` for `(0.1..0.2)`, at most 16 per number): such an example ends
- * in an overlap or in a rule the engine refuses it in, which the check
- * compares no more, so they run at most twice per rule and variable, not
- * once per pair. Once a step would pass the bound the check stops at the
- * rule it compares, and the analysis says where. A rule the analysis
- * already named as a duplicate or as shadowed is not searched again: what
- * overlaps it overlaps the rule that subsumes it.
+ * one analysis, which every decision table of the file shares (Steps), as the
+ * analysis checks each of them (a bound per table let a file of 60 small
+ * tables that each reached it take 12 seconds). A pair of rules the check
+ * looks at is a step (under ANY, one more per output), each pair of cells it
+ * compares one per value or range it walks (two lists of numbers side by
+ * side, a list of strings looked up in the other), working out an example as
+ * many again (a range costs that step: its number is an end, a whole number
+ * near its start or the midpoint of its ends), and asking the engine about a
+ * cell ENGINE_CALL_STEPS plus ENGINE_CHAR_STEPS per character of its text; a
+ * cell and value the engine was asked about before cost nothing. The engine
+ * is asked only once every variable has a value, so a pair one of them rules
+ * out costs no engine call, and only then are the rounds of digits that make
+ * a midpoint short run (`0.15` for `(0.1..0.2)`, at most 16 per number): such
+ * an example ends in an overlap or in a rule the engine refuses it in, which
+ * the check compares no more, so they run at most twice per rule and
+ * variable, not once per pair. Once a step would pass the bound the check
+ * stops at the rule it compares and compares no pair of a later table: the
+ * analysis says where it stopped, in that table and in each later one where
+ * it would have compared a pair. A rule the analysis already named as a
+ * duplicate or as shadowed is not searched again: what overlaps it overlaps
+ * the rule that subsumes it.
  */
 import type { DecisionView } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
 
 import { type DecisionVariable, freeVariablesOf, isUntyped, outputKeyOf, variableOf } from "./model.ts";
 
-/** at most this many steps in one table (the module comment says what a step is) */
+/** at most this many steps in one analysis, for every table of the file (the module comment says what a step is) */
 export const OVERLAP_BUDGET = 4_000_000;
 /** the steps of asking the engine about one cell: this many, and ENGINE_CHAR_STEPS per character of the cell */
 export const ENGINE_CALL_STEPS = 1_000;
 export const ENGINE_CHAR_STEPS = 50;
+
+/**
+ * The steps one check takes in one analysis (analyzeDecision), which every
+ * decision table of the file shares: a file of many tables is bounded as one
+ * of them is. Once a step would pass `bound` the check stops, and every step
+ * after it passes the bound too, so a later table is not checked, however few
+ * steps it would take. `stop` is where it stopped, which the INFO of each
+ * later table names.
+ */
+export class Steps {
+  readonly bound: number;
+  #spent = 0;
+  /** the decision and the rule the check stopped at, once it did */
+  stop: { readonly decision: string; readonly rule: string } | undefined;
+
+  constructor(bound: number) {
+    this.bound = bound;
+  }
+
+  /** whether `n` more steps stay within the bound: false once they pass it, and from then on */
+  take(n: number): boolean {
+    this.#spent += n;
+    return this.#spent <= this.bound;
+  }
+}
 
 /** a value of an example input: a number, a string or a boolean, as a scenario states it */
 export type ExampleValue = string | number | boolean;
@@ -569,6 +598,9 @@ const STOP = Symbol("stop");
  * with it (under ANY, one whose result certainly differs), with that input.
  * `cells` is the analysis's reading of each rule; `variables` what a caller
  * states, and `produced` the names decisions bind, which no caller states.
+ * `steps` are the check's in the analysis, which the tables before this one
+ * took from too: once they are spent, the first pair the check would compare
+ * is where it stops.
  */
 export function overlapsOf(
   view: DecisionView,
@@ -577,6 +609,7 @@ export function overlapsOf(
   produced: ReadonlySet<string>,
   skip: ReadonlySet<number>,
   differing: boolean,
+  steps: Steps,
 ): OverlapResult {
   const stated = new Map(variables.map((v) => [v.name, v]));
   const groups = new Map<string, Group>();
@@ -607,9 +640,8 @@ export function overlapsOf(
   });
   const read = view.inputs.map((_, c) => c).filter((c) => groupOf[c] !== undefined);
 
-  let spent = 0;
-  /** whether the check may take `steps` more: false once they pass the bound */
-  const spend = (steps: number): boolean => (spent += steps) <= OVERLAP_BUDGET;
+  /** whether the check may take `n` more steps: false once they pass the bound of the analysis */
+  const spend = (n: number): boolean => steps.take(n);
 
   /** a rule as the check compares it, or undefined where one of its cells makes no claim */
   const compared = (index: number): Compared | undefined => {

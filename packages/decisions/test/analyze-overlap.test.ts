@@ -558,10 +558,63 @@ test("the check is bounded by its steps: a pair of rules, and each pair of cells
     assert.equal(
       findings[0]!.message,
       `decision 'd': the overlap check stopped at rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
-        `${n.toLocaleString("en-US")}), at its bound of ${OVERLAP_BUDGET.toLocaleString("en-US")} steps in one ` +
-        "table, so that rule and the ones after it are not checked for one",
+        `${n.toLocaleString("en-US")}), at its bound of ${OVERLAP_BUDGET.toLocaleString("en-US")} steps, which ` +
+        "the decision tables of the file share, so that rule and the ones after it are not checked for one",
     );
   }
+});
+
+test("the bound is the file's: once one table spends it, a later table the check would compare is not checked and says where it stopped, as an INFO", () => {
+  // the first table as in the test above (cells of one number), whose last rule overlaps rule 2 past the bound
+  let stop = 1;
+  while (stop * (stop + 1) * 2 <= 2 * OVERLAP_BUDGET) stop++;
+  const n = stop + 10;
+  const rules = Array.from({ length: n }, (_, i) => ({ when: [i === n - 1 ? "[2000..2000.5]" : `${1000 * i}`] }));
+  const first = table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules).decisions[0]!;
+  const later = (id: string, policy: HitPolicy, when: string[]): DecisionView => ({
+    ...table(
+      policy,
+      [{ expression: "y", typeRef: "number" }],
+      when.map((w) => ({ when: [w] })),
+    ).decisions[0]!,
+    id,
+    variable: id,
+  });
+  // two rules that overlap, which a file of their table alone names; a table of one rule, which has no pair to
+  // compare; and the same two rules under FIRST, which the overlap check does not read
+  const overlapping = later("e", "UNIQUE", ["> 1", "< 5"]);
+  const single = later("f", "UNIQUE", ["> 1"]);
+  const firstWins = later("g", "FIRST", ["> 1", "< 5"]);
+  const fileOf = (...decisions: DecisionView[]): DerivedDecision => ({
+    name: null,
+    decisions,
+    inputData: [],
+    stats: { decisions: decisions.length, inputData: 0, rules: decisions.reduce((s, d) => s + d.rules.length, 0) },
+  });
+  assert.deepEqual(
+    overlaps(fileOf(overlapping)).map((f) => [f.decision, f.rule, f.example]),
+    [["e", "Rule_1", { y: 2 }]],
+  );
+  const { findings, ok } = analyzeDecision(fileOf(first, overlapping, single, firstWins));
+  assert.equal(ok, true);
+  assert.deepEqual(
+    findings.map((f) => [f.severity, f.code, f.decision, f.rule]),
+    [
+      ["INFO", "rules-overlap-unchecked", "d", `Rule_${stop}`],
+      ["INFO", "rules-overlap-unchecked", "e", undefined],
+    ],
+    "the table where the steps ran out, then the later table whose pair the check would compare, never its overlap",
+  );
+  const bound = `at its bound of ${OVERLAP_BUDGET.toLocaleString("en-US")} steps, which the decision tables of the file share`;
+  assert.deepEqual(
+    findings.map((f) => f.message),
+    [
+      `decision 'd': the overlap check stopped at rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
+        `${n.toLocaleString("en-US")}), ${bound}, so that rule and the ones after it are not checked for one`,
+      `decision 'e': the overlap check stopped at rule 'Rule_${stop}' of decision 'd', ${bound}, so the rules of ` +
+        "this table are not checked for one",
+    ],
+  );
 });
 
 test("under ANY a pair of rules costs one step more per output the table has, an output a rule writes no entry for too", () => {
