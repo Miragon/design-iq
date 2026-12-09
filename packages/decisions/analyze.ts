@@ -28,6 +28,7 @@ import {
   type FeelTree,
   OVERLAP_BUDGET,
   overlapsOf,
+  resultColumnsOf,
   resultOf,
   type RuleCells,
 } from "./overlap.ts";
@@ -195,21 +196,32 @@ interface EntryNode {
   readonly tests: Map<string, EntryNode>;
   /** the entries that accept anything ("-" or "") */
   any?: EntryNode;
-  /** the first rule below this node (rules are added in their order), and its outputs */
+  /** the first rule below this node (rules are added in their order), and its results (resultsKeyOf) */
   readonly first: number;
   readonly firstOutputs: string;
-  /** the first rule below this node whose outputs differ from the first's */
+  /** the first rule below this node whose results differ from the first's */
   other?: number;
 }
 
 /** a rule's entries with "-" and "" alike: two rules subsume each other when these are the same */
 const identityOf = (when: readonly string[]): string => JSON.stringify(when.map((e) => (isAny(e) ? null : e.trim())));
+
 /**
- * A rule's outputs: two rules that produce literally the same result have the
- * same, ANY's legality condition (unlike an input test, an output entry has no
- * "any", so they compare verbatim)
+ * A rule's results as the engine compares them under ANY, whose legality
+ * condition is that they agree: per output column that tells results apart
+ * (resultColumnsOf), the literal it yields (an empty entry and one the rule
+ * leaves out yield null), else the text that computes it. Two rules with the
+ * same key agree, and with literals that differ certainly differ; a result
+ * computed by another text counts as another one.
  */
-const outputsOf = (then: readonly string[]): string => JSON.stringify(then.map((e) => e.trim()));
+function resultsKeyOf(rule: DecisionView["rules"][number], cells: RuleCells, columns: readonly number[]): string {
+  return JSON.stringify(
+    columns.map((c) => {
+      const entry = rule.then[c]?.trim() ?? "";
+      return entry === "" ? "null" : (cells.then[c] ?? [entry]);
+    }),
+  );
+}
 
 /**
  * Which earlier rule subsumes a later one first (subsumes), found without
@@ -219,20 +231,20 @@ const outputsOf = (then: readonly string[]): string => JSON.stringify(then.map((
  * the first rule below it, so the search goes depth first towards the
  * smallest index and leaves a subtree whose first rule comes after the best
  * found so far. Under ANY an earlier rule counts only when it is identical
- * or has other outputs: the identical ones are a lookup of their own, and
- * each node also keeps the first rule below it whose outputs differ from its
- * first rule's, which bounds the search the same way. A table near the save
- * gate's 8 MB holds some 20,000 rules, whose pairs took seconds to compare (an
- * editing engine analyses a decision before and after each edit).
+ * or has other results (resultsKeyOf): the identical ones are a lookup of
+ * their own, and each node also keeps the first rule below it whose results
+ * differ from its first rule's, which bounds the search the same way. A
+ * table near the save gate's 8 MB holds some 20,000 rules, whose pairs took
+ * seconds to compare (an editing engine analyses a decision before and after
+ * each edit).
  */
 class EarlierRules {
   readonly #byArity = new Map<number, EntryNode>();
   /** the first rule of each identity: the identical earlier rule ANY asks for */
   readonly #identical = new Map<string, number>();
 
-  /** adds the rule at `index`, after every rule before it */
-  add(when: readonly string[], then: readonly string[], index: number): void {
-    const outputs = outputsOf(then);
+  /** adds the rule at `index`, after every rule before it, with its results (resultsKeyOf) */
+  add(when: readonly string[], outputs: string, index: number): void {
     const identity = identityOf(when);
     if (!this.#identical.has(identity)) this.#identical.set(identity, index);
     const nodeAt = (node: EntryNode | undefined): EntryNode => {
@@ -256,12 +268,12 @@ class EarlierRules {
 
   /**
    * The smallest index of a rule added so far that subsumes `when`; with
-   * `then` (ANY), of one that is identical to it or has other outputs.
+   * `outputs`, its results (ANY), of one that is identical to it or has
+   * other results.
    */
-  first(when: readonly string[], then?: readonly string[]): number | undefined {
+  first(when: readonly string[], outputs?: string): number | undefined {
     const root = this.#byArity.get(when.length);
     if (!root) return undefined;
-    const outputs = then === undefined ? undefined : outputsOf(then);
     const bound = (node: EntryNode): number =>
       outputs === undefined || node.firstOutputs !== outputs ? node.first : (node.other ?? Infinity);
     let best = outputs === undefined ? Infinity : (this.#identical.get(identityOf(when)) ?? Infinity);
@@ -506,13 +518,16 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
   // shadowing / duplicates — only where subsumption is certain
   const named = new Set<number>();
   const earlierRules = new EarlierRules();
+  const columns = policy === "ANY" ? resultColumnsOf(view) : [];
   for (let later = 0; later < view.rules.length; later++) {
     const rule = view.rules[later];
     if (!rule) continue;
     // the first earlier rule that subsumes this one: what a check of every earlier rule in order stops at.
     // ANY is the one policy that EXISTS to allow overlapping rules: it is violated only when the overlapping
-    // rules disagree on the result. An agreeing overlap is well-formed DMN, so the search skips it for a real one.
-    const earlier = earlierRules.first(rule.when, policy === "ANY" ? rule.then : undefined);
+    // rules disagree on the result, as the engine compares results. An agreeing overlap is well-formed DMN, so
+    // the search skips it for a real one.
+    const outputs = policy === "ANY" ? resultsKeyOf(rule, cells[later]!, columns) : undefined;
+    const earlier = earlierRules.first(rule.when, outputs);
     const before = earlier === undefined ? undefined : view.rules[earlier];
     if (before) {
       if (subsumes(rule.when, before.when) || FIRST_WINS.has(policy)) named.add(later);
@@ -535,7 +550,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
         });
       }
     }
-    earlierRules.add(rule.when, rule.then, later);
+    earlierRules.add(rule.when, outputs ?? "", later);
   }
 
   if (!overlapChecked) return;

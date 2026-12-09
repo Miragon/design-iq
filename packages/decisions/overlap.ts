@@ -624,14 +624,7 @@ export function overlapsOf(
     return { index, cells: out, then: of.then, refused: false };
   };
 
-  // the output columns that tell results apart: the engine keys a rule's results by outputKeyOf, so of columns
-  // that share a key the last one's value is the result, and only it differs or not. It sets each by assignment,
-  // and a literal assigned to `__proto__` is no key of the object it builds (null makes the object's prototype,
-  // which no comparison of results reads): under that key no two results differ
-  const lastOfKey = new Map<string, number>();
-  view.outputs.forEach((output, n) => lastOfKey.set(outputKeyOf(output), n));
-  lastOfKey.delete("__proto__");
-  const results = [...lastOfKey.values()];
+  const results = resultColumnsOf(view);
   const differ = (a: Compared, b: Compared): boolean =>
     results.some((n) => a.then[n] !== undefined && b.then[n] !== undefined && a.then[n] !== b.then[n]);
 
@@ -775,6 +768,21 @@ export function overlapsOf(
     if (!rule.refused) earlier.push(rule);
   }
   return { overlaps };
+}
+
+/**
+ * The output columns that tell two rules' results apart: the engine keys a
+ * rule's results by outputKeyOf, so of columns that share a key the last
+ * one's value is the result, and only it differs or not. It sets each by
+ * assignment, and a literal assigned to `__proto__` is no key of the object
+ * it builds (null makes the object's prototype, which no comparison of
+ * results reads): a column keyed so tells none apart.
+ */
+export function resultColumnsOf(view: DecisionView): number[] {
+  const lastOfKey = new Map<string, number>();
+  view.outputs.forEach((output, n) => lastOfKey.set(outputKeyOf(output), n));
+  lastOfKey.delete("__proto__");
+  return [...lastOfKey.values()];
 }
 
 /**

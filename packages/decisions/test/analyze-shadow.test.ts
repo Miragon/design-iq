@@ -9,8 +9,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
+import { evaluate } from "feelin";
 
 import { analyzeDecision } from "../analyze.ts";
+import { simulateDecision } from "../simulate.ts";
 
 const isAny = (entry: string): boolean => entry.trim() === "" || entry.trim() === "-";
 
@@ -18,8 +20,19 @@ const subsumes = (general: string[], specific: string[]): boolean =>
   general.length === specific.length &&
   general.every((entry, n) => isAny(entry) || entry.trim() === (specific[n] ?? "").trim());
 
+/** the value an output entry yields, as the engine evaluates it (null for an empty one): each text once */
+const values = new Map<string, string>();
+const valueOf = (entry: string): string => {
+  let value = values.get(entry);
+  if (value === undefined) {
+    value = JSON.stringify(entry.trim() === "" ? null : evaluate(entry, {}).value);
+    values.set(entry, value);
+  }
+  return value;
+};
+/** whether two rules of these tables (one output, one entry each) yield the same results, as the engine compares them */
 const sameOutputs = (a: string[], b: string[]): boolean =>
-  a.length === b.length && a.every((entry, n) => entry.trim() === (b[n] ?? "").trim());
+  a.length === b.length && a.every((entry, n) => valueOf(entry) === valueOf(b[n] ?? ""));
 
 /** a finding of the check: its code, the rule it is about and the earlier rule its message names */
 interface Shadow {
@@ -55,7 +68,7 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
   // few distinct entries, so that rules subsume each other often; spaces around a test and a rule of
   // another arity (a broken table) among them
   const entries = ["-", "", " - ", '"a"', ' "a" ', '"b"', ">= 3", "< 3"];
-  const outputs = ['"x"', '"y"', ' "x" '];
+  const outputs = ['"x"', '"y"', ' "x" ', "10", "10.0", "", "null"];
   let seed = 41;
   const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
   let compared = 0;
@@ -154,7 +167,7 @@ test("the shadow and duplicate findings are the pairwise comparison's on the tab
     tables.push([`${policy}, general first, one output`, view(policy, 12, generalFirst(400, 12, ['"x"']))]);
     tables.push([
       `${policy}, general first, outputs differ`,
-      view(policy, 12, generalFirst(400, 12, ['"x"', '"y"', ' "x" '])),
+      view(policy, 12, generalFirst(400, 12, ['"x"', '"y"', ' "x" ', "10", "10.0"])),
     ]);
     tables.push([`${policy}, dead ends`, view(policy, 10, deadEnds(300, 10))]);
     tables.push([`${policy}, overlaps agreeing`, view(policy, 2, agreeing(600))]);
@@ -175,5 +188,57 @@ test("the shadow and duplicate findings are the pairwise comparison's on the tab
       expected.map((e) => [e.code, e.rule, true]),
       name,
     );
+  }
+});
+
+test("ANY: a rule an earlier one subsumes is named only where the engine reads their results as different, as the simulator shows", () => {
+  /** an ANY table of one number column: "-" and then "> 1", with outputs written "name|label" and these entries */
+  const table = (outputs: readonly string[], first: string[], second: string[]): DerivedDecision => {
+    const decision: DecisionView = {
+      id: "d",
+      name: null,
+      variable: "d",
+      typeRef: "string",
+      kind: "decisionTable",
+      hitPolicy: "ANY",
+      inputs: [{ id: "Input_0", label: "amount", expression: "amount", typeRef: "number", inputValues: [] }],
+      outputs: outputs.map((written, n) => {
+        const [name = "", label = ""] = written.split("|");
+        return { id: `Output_${n}`, name, label, typeRef: "string", outputValues: [] };
+      }),
+      rules: [
+        { id: "Rule_0", when: ["-"], then: first },
+        { id: "Rule_1", when: ["> 1"], then: second },
+      ],
+      requires: { inputData: [], decisions: [] },
+    };
+    return { name: null, decisions: [decision], inputData: [], stats: { decisions: 1, inputData: 0, rules: 2 } };
+  };
+  const named = (derived: DerivedDecision): string[] =>
+    analyzeDecision(derived)
+      .findings.filter((f) => ["rule-shadowed", "duplicate-rule", "rules-overlap"].includes(f.code))
+      .map((f) => `${f.code} ${f.rule}`);
+  const cases: [string, string[], string[], string[], boolean][] = [
+    ["one number written two ways", ["a"], ["10"], ["10.0"], false],
+    ["an empty entry and null", ["a"], [""], ["null"], false],
+    ["an entry the rule leaves out and null", ["a", "b"], ['"x"', "null"], ['"x"'], false],
+    ["two outputs of one key, the last agreeing", ["a", "a"], ['"x"', '"z"'], ['"y"', '"z"'], false],
+    ["two outputs of one label, the last agreeing", ["|g", "g|G"], ['"x"', '"z"'], ['"y"', '"z"'], false],
+    ["an entry past the outputs", ["a"], ['"x"', '"p"'], ['"x"', '"q"'], false],
+    ["an output keyed __proto__", ["__proto__"], ['"x"'], ['"y"'], false],
+    ["a number and a string", ["a"], ["10"], ['"10"'], true],
+    ["two outputs of one key, the last differing", ["a", "a"], ['"x"', '"z"'], ['"x"', '"w"'], true],
+    ["an entry the rule leaves out and a string", ["a", "b"], ['"x"', '"y"'], ['"x"'], true],
+  ];
+  for (const [what, outputs, first, second, differ] of cases) {
+    const derived = table(outputs, first, second);
+    const outcome = simulateDecision(derived, { amount: 2 }).decisions[0]!;
+    assert.deepEqual(outcome.matchedRules, ["Rule_0", "Rule_1"], `${what}: both rules match`);
+    assert.equal(
+      outcome.violation !== undefined,
+      differ,
+      `${what}: the simulator ${differ ? "reports" : "sees no"} violation`,
+    );
+    assert.deepEqual(named(derived), differ ? ["rule-shadowed Rule_1"] : [], what);
   }
 });
