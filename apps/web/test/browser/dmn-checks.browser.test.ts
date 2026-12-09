@@ -9,10 +9,12 @@
  * manual-review by Rule_manual_review, today approve by Rule_key_account). Only a person updates
  * it: the first click shows in words what changes, the second writes the stored suite with that
  * case's expectation removed and `record: true`, so the server records today's result for it
- * (CLAUDE.md hard rule 5). Every other case stays as it was in the file, byte for byte. A file
- * someone else wrote meanwhile ends in the conflict path (reloaded, one more click), a decision
- * that changed since the last run in a second confirm, a host without the tool in its words, and
- * a read-only card offers no update.
+ * (CLAUDE.md hard rule 5). Every other case stays as it was in the file, byte for byte, but one
+ * without an expectation, which the save records too and the confirm says so. A file someone else
+ * wrote meanwhile ends in the conflict path (reloaded, one more click), a decision that changed
+ * since the last run in a second confirm (also when a run behind the open confirm finds it), a
+ * held Enter never confirms, a host without the tool says so in its words, and a read-only card
+ * offers no update.
  */
 import "../../src/mcp-app/dmn-styles.css";
 
@@ -45,6 +47,13 @@ const KEY_TO_REVIEW = RAISED.replace(
 );
 const UPDATE = "Update to today's result";
 const CONFIRM = "Update test case";
+/** the example's cases and one more without an expectation, at the end */
+const PENDING_CASE = "A tiny order from a standard customer";
+const WITH_PENDING = `${creditTests.trimEnd()}
+
+  - name: ${PENDING_CASE}
+    given: { customerSegment: standard, orderValue: 200, overdueInvoices: 0 }
+`;
 const NO_UPDATE = `“${RAISED_CASE}” needs no update now: today's result meets its expectation.`;
 const CHANGED = "Today's result changed meanwhile. Check it and confirm again.";
 
@@ -62,8 +71,10 @@ interface Conflict {
 }
 
 /** a host whose decision tools run the sidecar use-case on a test file in memory */
-function fakeHost(opts: { decision?: string; missing?: string[] } = {}) {
-  const state = { raw: creditTests, version: 1, decision: opts.decision ?? RAISED };
+function fakeHost(opts: { decision?: string; missing?: string[]; tests?: string } = {}) {
+  const state = { raw: opts.tests ?? creditTests, version: 1, decision: opts.decision ?? RAISED };
+  /** runs when a save_decision_tests call arrives, before the server answers it */
+  let onSave: (() => void) | undefined;
   const calls: Call[] = [];
   const contexts: string[] = [];
   const token = () => `v${state.version}`;
@@ -92,6 +103,7 @@ function fakeHost(opts: { decision?: string; missing?: string[] } = {}) {
       case "run_decision_tests":
         return runTestsFor(store, DMN, view());
       case "save_decision_tests": {
+        onSave?.();
         const out = await saveTestsFor(
           store,
           DMN,
@@ -148,6 +160,10 @@ function fakeHost(opts: { decision?: string; missing?: string[] } = {}) {
     decide(xml: string) {
       state.decision = xml;
     },
+    /** something that happens after the card's last run, before the server answers its save */
+    beforeSave(run: () => void) {
+      onSave = run;
+    },
     saves: () => calls.filter((c) => c.name === "save_decision_tests"),
   };
 }
@@ -157,7 +173,7 @@ afterEach(() => {
   for (const m of mounted.splice(0)) m.destroy();
 });
 
-async function mountCard(opts: { readonly?: boolean; missing?: string[] } = {}) {
+async function mountCard(opts: { readonly?: boolean; missing?: string[]; tests?: string } = {}) {
   const readonly = opts.readonly ?? false;
   const page = new DOMParser().parseFromString(skeleton.replace(/<script[\s\S]*?<\/script>/g, ""), "text/html");
   const root = document.createElement("div");
@@ -307,6 +323,66 @@ test(
     await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("7/7");
     expect(w.offers()).toHaveLength(0);
     expect(w.focused()?.closest(".case")?.textContent).toContain(RAISED_CASE);
+  },
+);
+
+test(
+  "a case without an expectation: the confirm says the save records it too, and only it and the clicked case change",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard({ tests: WITH_PENDING });
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    expect(w.offers(), "a pending case offers nothing: every save records it anyway").toHaveLength(1);
+    w.offers()[0]!.click();
+    expect(w.confirm()?.textContent).toContain(
+      "The save also records today's result for 1 case without an expectation.",
+    );
+
+    const before = w.server.raw();
+    w.button(CONFIRM)!.click();
+    await expect
+      .poll(() => w.toasts.map((t) => t.title), { timeout: CASE_MS })
+      .toContain(`Updated “${RAISED_CASE}” in credit-limit-check.tests.yaml`);
+    const stored = parseTestSuite(before).cases;
+    const at = stored.findIndex((c) => c.name === RAISED_CASE);
+    const pending = stored.findIndex((c) => c.name === PENDING_CASE);
+    const after = w.server.raw();
+    expect(blocks(after)).toHaveLength(blocks(before).length);
+    for (const [i, block] of blocks(before).entries()) {
+      if (i !== at + 1 && i !== pending + 1) expect(blocks(after)[i], `block ${i}`).toBe(block);
+    }
+    expect(parseTestSuite(after).cases).toEqual(
+      stored.map((c, i) =>
+        i === at
+          ? { ...c, expect: { value: "approve", rules: ["Rule_key_account"] } }
+          : i === pending
+            ? { ...c, expect: { value: "approve", rules: ["Rule_small_order"] } }
+            : c,
+      ),
+    );
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("8/8");
+  },
+);
+
+test(
+  "the model hears the value the save recorded: the decision changed between the card's last run and the save",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard();
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    w.offers()[0]!.click();
+    expect(w.confirm()?.textContent).toContain('Today: "approve" from Rule_key_account (rule 3).');
+    // someone's save of the decision lands after the run on the second click, before the server records
+    w.server.beforeSave(() => w.server.decide(KEY_TO_REVIEW));
+    w.button(CONFIRM)!.click();
+    await expect
+      .poll(() => w.toasts.map((t) => t.title), { timeout: CASE_MS })
+      .toContain(`Updated “${RAISED_CASE}” in credit-limit-check.tests.yaml`);
+    const after = parseTestSuite(w.server.raw()).cases.find((c) => c.name === RAISED_CASE);
+    expect(after?.expect).toEqual({ value: "manual-review", rules: ["Rule_key_account"] });
+    expect(w.server.contexts, "the save's answer, not the confirm, says what was written").toEqual([
+      `User set the test case "${RAISED_CASE}" in ${TESTS} to today's result: "manual-review".`,
+    ]);
   },
 );
 
