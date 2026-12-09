@@ -162,7 +162,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         // designIQ local: no parser message (it quotes the file) and no "fix
         // the file", which would send the model to the file it must not read
         const text = cfg.local
-          ? localAskText(spec.noun, doc?.path ?? input?.path ?? "the model", error)
+          ? localAskText(spec.noun, doc?.path ?? input?.path, error)
           : `The ${spec.noun} ${where} could not be displayed in the modeler widget. The parser reported: ${error}\nPlease fix the file so it opens again.`;
         app.sendMessage({ role: "user", content: [{ type: "text", text }] }).then(
           (result) => {
