@@ -194,6 +194,15 @@ test("numbers, ranges and their lists: an overlap is named with a value both acc
   assert.deepEqual(pair("number", "(1..2)", "(1.5..3)"), { x: 1.8 });
   // a value between two ends is a short decimal, not their midpoint's binary noise
   assert.deepEqual(pair("number", "(0.1..0.2)", "-"), { x: 0.15 });
+  // the one number between two ends, however long; none where the ends are next to each other (one ulp apart)
+  assert.deepEqual(pair("number", "(0.5..0.5000000000000002)", "-"), { x: 0.5000000000000001 });
+  assert.equal(pair("number", "(0.5..0.5000000000000001)", "-"), undefined);
+  assert.equal(pair("integer", "(0.5..0.5000000000000002)", "-"), undefined);
+  // past 2 ** 53 every number is whole: a short one between the ends, in an integer column too
+  const huge = "(100000000000000000000..1000000000000000000000)";
+  assert.deepEqual(pair("number", huge, "-"), { x: 6e20 });
+  assert.deepEqual(pair("integer", huge, "-"), { x: 6e20 });
+  assert.deepEqual(pair("integer", "(9007199254740992..9007199254741000)", "-"), { x: 9007199254740996 });
   assert.equal(pair("integer", "(1..2)", "(1.5..3)"), undefined);
   assert.deepEqual(pair("long", "(1..3)", "(1.5..3)"), { x: 2 });
 });

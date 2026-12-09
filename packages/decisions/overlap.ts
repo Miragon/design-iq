@@ -31,9 +31,11 @@
  * one table. A pair of rules the check looks at is a step (under ANY, one
  * more per output), each pair of cells it compares one per value or range it
  * walks (two lists of numbers side by side, a list of strings looked up in
- * the other), working out an example as many again, and asking the engine
- * about a cell ENGINE_CALL_STEPS plus ENGINE_CHAR_STEPS per character of its
- * text; a cell and value the engine was asked about before cost nothing. The
+ * the other), working out an example as many again (a range costs that step
+ * whatever it holds: the rounds of digits that make a decimal between its
+ * ends short run only where they find one), and asking the engine about a
+ * cell ENGINE_CALL_STEPS plus ENGINE_CHAR_STEPS per character of its text; a
+ * cell and value the engine was asked about before cost nothing. The
  * engine is asked only once every variable has a value, so a pair one of
  * them rules out costs no engine call. Once a step would pass the bound the
  * check stops at the rule it compares, and the analysis says where. A rule
@@ -386,9 +388,8 @@ function stepsOf(a: Cell, b: Cell): number {
   return Math.max(1, Math.min(a.values.size, b.values.size));
 }
 
-/** a short decimal strictly between two finite numbers: their midpoint, rounded to as few digits as stay between */
-function shortBetween(lo: number, hi: number): number {
-  const mid = lo / 2 + hi / 2;
+/** a short decimal strictly between two finite numbers: `mid`, their midpoint, to as few digits as stay between */
+function shortBetween(lo: number, hi: number, mid: number): number {
   for (let digits = 1; digits < 17; digits++) {
     const x = Number(mid.toPrecision(digits));
     if (x > lo && x < hi) return x;
@@ -398,17 +399,24 @@ function shortBetween(lo: number, hi: number): number {
 
 /**
  * A number in the range, a whole one where `integer`: an end it holds, else
- * a whole number near its start, else a short decimal between its ends.
+ * a whole number near its start, else a short decimal between its ends. The
+ * rounds of digits that shorten the decimal run only where they find one:
+ * where the midpoint lies strictly between the ends and, in an integer
+ * column, is whole (below 2 ** 53 the whole number near the start is the
+ * first one there is). Any other range costs a few comparisons, the one step
+ * the check counts for it.
  */
 function numberIn(r: Range, integer: boolean): number | undefined {
   const inside = (x: number): boolean => (x > r.lo || (r.loIn && x === r.lo)) && (x < r.hi || (r.hiIn && x === r.hi));
-  const candidates: number[] = [];
-  if (r.loIn) candidates.push(r.lo);
-  if (r.hiIn) candidates.push(r.hi);
-  if (Number.isFinite(r.lo)) candidates.push(Math.floor(r.lo) + 1);
-  else candidates.push(Number.isFinite(r.hi) ? Math.ceil(r.hi) - 1 : 0);
-  if (Number.isFinite(r.lo) && Number.isFinite(r.hi)) candidates.push(shortBetween(r.lo, r.hi));
-  return candidates.find((x) => Number.isFinite(x) && inside(x) && (!integer || Number.isInteger(x)));
+  const fits = (x: number): boolean => Number.isFinite(x) && inside(x) && (!integer || Number.isInteger(x));
+  if (r.loIn && fits(r.lo)) return r.lo;
+  if (r.hiIn && fits(r.hi)) return r.hi;
+  const near = Number.isFinite(r.lo) ? Math.floor(r.lo) + 1 : Number.isFinite(r.hi) ? Math.ceil(r.hi) - 1 : 0;
+  if (fits(near)) return near;
+  const mid = r.lo / 2 + r.hi / 2;
+  if (!(mid > r.lo && mid < r.hi) || (integer && !Number.isInteger(mid))) return undefined;
+  const short = shortBetween(r.lo, r.hi, mid);
+  return fits(short) ? short : mid;
 }
 
 /** one value a cell accepts, never a blank string; undefined when it accepts none such */

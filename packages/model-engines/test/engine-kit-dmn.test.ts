@@ -1665,6 +1665,20 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
   const lists = [0, 10_000].map((from) => ({ when: [long(from)], then: ['"x"'] }));
   // a cell that excludes values stays an exclusion within allowed values: it once became the list of the rest
   const excluding = Array.from({ length: 20_000 }, (_, n) => ({ when: [`not("v${n}")`, `"t${n}"`], then: ['"x"'] }));
+  // working out an example counts one step per range it looks at, so a range must cost about that whatever it holds:
+  // one with no number between its ends (one ulp wide), or with decimals there but no whole number in an integer
+  // column (two ulps wide), once took 16 rounds of digits before it gave up. These rules meet in 20 such ranges (and
+  // differ in a number of their own), so each pair looks at all 20, up to the bound
+  const ulp = (x: number): number => Number.EPSILON * 2 ** Math.floor(Math.log2(x));
+  const tight = (width: (k: number) => number): { when: string[]; then: string[] }[] => {
+    const ranges = Array.from({ length: 20 }, (_, k) => `(${k + 0.5}..${k + 0.5 + width(k) * ulp(k + 0.5)})`);
+    return Array.from({ length: 1_200 }, (_, n) => ({
+      when: [[`-${10 * (n + 1)}`, ...ranges].join(", ")],
+      then: ['"x"'],
+    }));
+  };
+  const oneUlp = tight(() => 1);
+  const noWhole = tight((k) => 1 + (k % 2));
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1705,6 +1719,16 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     [
       "UNIQUE, 1 input, 20,000 rules each overlapping the first",
       tableView("UNIQUE", [{ expression: "x", typeRef: "number" }], first),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input, 1,200 rules that meet in 20 ranges one ulp wide",
+      tableView("UNIQUE", [{ expression: "x", typeRef: "number" }], oneUlp),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 integer input, 1,200 rules that meet in 20 ranges one or two ulps wide",
+      tableView("UNIQUE", [{ expression: "x", typeRef: "integer" }], noWhole),
       4_000,
     ],
   ] as const) {
