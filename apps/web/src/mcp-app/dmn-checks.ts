@@ -765,6 +765,8 @@ export function mountChecks(deps: {
           type: "button",
           class: "pb",
           "data-focus": `update-${at}`,
+          // its words first, then its case: several failing cases' offers stay apart in a list of buttons
+          "aria-label": `${UPDATE_TO_TODAY}: ${row.testCase.name}`,
           title: "Record what the saved decision produces today as this case's expected result",
         },
         UPDATE_TO_TODAY,

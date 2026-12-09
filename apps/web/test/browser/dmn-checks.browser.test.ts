@@ -247,6 +247,8 @@ test(
     await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
     expect(w.offers(), "one offer, under the one failing case").toHaveLength(1);
     expect(w.offers()[0]!.closest(".case-update")?.previousElementSibling?.textContent).toContain(RAISED_CASE);
+    // a screen reader that lists the buttons tells the offers of several failing cases apart
+    expect(w.offers()[0]!.getAttribute("aria-label")).toBe(`${UPDATE}: ${RAISED_CASE}`);
 
     // the first click writes nothing: it says what changes, and the confirm takes the focus
     w.offers()[0]!.click();
