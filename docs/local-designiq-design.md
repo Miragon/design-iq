@@ -1511,7 +1511,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    first, or another model of the notation has the stem) is refused in the form's own words,
    such as "`<path>` exists already. Choose another name.", and so is a folder link on the way
    that leads nowhere ("`<link>` on the way to `<path>` is a link that leads to no folder. Choose
-   another folder or name."): they name no tool, since the user sees none. A switch or a create first runs `flushNow`: when the canvas does not end
+   another folder or name.") and a folder on the way designIQ may not open or write to
+   ("`<folder>` on the way to `<path>` is a folder designIQ may not write to. Choose another
+   folder."): they name no tool, since the user sees none. A switch or a create first runs `flushNow`: when the canvas does not end
    saved (a conflict, no connection, a refused save) the model stays open with the reason, so no
    unsaved work is dropped. A test case the DMN Checks card holds unsaved (its name field open,
    or its save out) keeps the decision open too, before any flush, which could not save it
