@@ -23,7 +23,7 @@ import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, joinWords, opAt, quoted } from "../kit/report.ts";
 import { contextId, relationshipId } from "./ids.ts";
-import { CONTEXT_KEYS, type ContextKind, type Hint, HINTS, RELATIONSHIP_KEYS } from "./ops.ts";
+import { CATALOG, CONTEXT_KEYS, type ContextKind, type Hint, HINTS, RELATIONSHIP_KEYS } from "./ops.ts";
 import { CONTEXT_SIZE, placeAll, type PlaceRequest } from "./place.ts";
 import { type Attribution, ruleOutcome } from "./rules.ts";
 
@@ -93,6 +93,7 @@ export class MapBatch implements AddressSpace<Named> {
   readonly doc: CmDocument;
   readonly aliases = new Map<string, string>();
   readonly what = "context or relationship";
+  readonly newIds = CATALOG.ids;
   readonly #elements = new Map<string, Element>();
   readonly #fresh = new Set<string>();
   readonly #requests: PlaceRequest[] = [];

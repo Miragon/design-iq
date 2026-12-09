@@ -214,6 +214,25 @@ test("an input data no requirement connects to a decision is read by none: no li
   assert.ok(connected.ok && connected.tests?.includes(reads), "connected later: the line");
 });
 
+test("after an add-only dry run, an op that names the id it answered is refused saying a dry run saved none", async () => {
+  const { ctx, disk } = repo();
+  const before = disk();
+  const dry = await edit(ctx, [{ op: "add", kind: "inputData", name: "Region", variable: "region" }], { dryRun: true });
+  assert.ok(dry.ok && dry.created.some((l) => l.includes("InputData_region")), "the dry run answers the id");
+  const e = await refused(edit(ctx, [{ op: "connect", source: "InputData_region", target: "credit-limit-check" }]));
+  assert.equal(e.code, "dmn-edit/not-found");
+  assert.match(
+    e.message,
+    /^op 0 \(connect\): no decision, input data, knowledge source, column or rule InputData_region; ids a dry run answered were never saved; candidates: /,
+  );
+  // a typo of an id the file has: its candidates, no word of a dry run
+  const typo = await refused(
+    edit(ctx, [{ op: "connect", source: "InputData_order_valu", target: "credit-limit-check" }]),
+  );
+  assert.ok(!typo.message.includes("dry run"), "a typo");
+  assert.equal(disk(), before, "nothing written");
+});
+
 test("going from one output to two reports the changed result shape, and turns every case with an expected value red", async () => {
   const { ctx } = repo();
   const ops = [

@@ -54,7 +54,7 @@ import type { ParsedOp } from "../kit/ops.ts";
 import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
 import { connectionId, elementId, isReservedId } from "./ids.ts";
 import { layoutConnection, routing, type VcRoute, type VcShape } from "./layout.ts";
-import { STEP_HINTS, type StepHint } from "./ops.ts";
+import { CATALOG, STEP_HINTS, type StepHint } from "./ops.ts";
 import {
   APPEND_GAP,
   appendMiddle,
@@ -196,6 +196,7 @@ interface Line {
 export class ChainBatch implements AddressSpace<Named> {
   readonly aliases = new Map<string, string>();
   readonly what = "element or connection";
+  readonly newIds = CATALOG.ids;
   readonly out: BatchResult = {
     created: [],
     changed: [],

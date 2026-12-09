@@ -33,6 +33,7 @@ import type { Finding as PlatformFinding } from "@miragon/design-iq-validator";
 
 import { type Attempt, type AttemptContext, changeModel, type ChangeResult, type ChangeTool } from "../core/change.ts";
 import type { BpmnChangeWire, Lint, ToolWords } from "../core/contract.ts";
+import { DRY_RUN_IDS, oneOff } from "../kit/address.ts";
 import type { BpmnEngineRunner } from "./tasks.ts";
 
 export type { BpmnChangeWire };
@@ -315,14 +316,30 @@ const REMEDY: Record<string, string> = {
 };
 
 /**
+ * the shape of the ids bpmn-cli gives new elements unless the file's lint declares its own conventions: the
+ * element's type with a lower-case first letter, then its name in camelCase (`userTask_checkInvoice`)
+ */
+const NEW_ID = /^[a-z][A-Za-z]*_[A-Za-z][A-Za-z0-9]*$/;
+
+/**
  * `E_NOT_FOUND in ops[1] (Task_Aa): No element with id "Task_Aa" (did you mean: Task_A?)`
  * plus the engine's details: the candidates, a room-making op, the errors a
- * change would add, the hint — in tool words (toolWords).
+ * change would add, the hint, in tool words (toolWords). An element of a new
+ * id's shape that is no typo of a candidate adds that ids a dry run answered
+ * were never saved (DRY_RUN_IDS).
  */
 export function engineError(e: BpmnError): AppError {
   const d = e.details;
   const where = [d.op !== undefined ? `in ops[${d.op}]` : "", d.element ? `(${d.element})` : ""].filter(Boolean);
-  const lines = [`${e.code}${where.length > 0 ? ` ${where.join(" ")}` : ""}: ${toolWords(e.message)}`];
+  // an element of a new id's shape that no candidate is one character off: perhaps one a dry run answered
+  const unsaved =
+    e.code === "E_NOT_FOUND" &&
+    typeof d.element === "string" &&
+    NEW_ID.test(d.element) &&
+    !oneOff(d.element, d.candidates ?? [])
+      ? `; ${DRY_RUN_IDS}`
+      : "";
+  const lines = [`${e.code}${where.length > 0 ? ` ${where.join(" ")}` : ""}: ${toolWords(e.message)}${unsaved}`];
   const errors = e.code === "E_VALIDATION" && Array.isArray(d.errors) ? (d.errors as Finding[]) : [];
   for (const f of errors) lines.push(`- ${warningLine({ ...f, hint: undefined })}`);
   // what a lossy import would drop

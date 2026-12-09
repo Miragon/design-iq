@@ -35,7 +35,7 @@ import type { ParsedOp } from "../kit/ops.ts";
 import { cut, joinWords, opAt, quoted } from "../kit/report.ts";
 import { endsOf, interactionSize, pairKey, sameEnds } from "./arrange.ts";
 import { annotationId, connectorOf, flowId, interactionId, reservedId, teamId } from "./ids.ts";
-import { type AddKind, type Hint, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
+import { type AddKind, CATALOG, type Hint, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
 import { freshAnnotation, freshFlow, freshInteraction, freshTeam, placeAll, type PlaceRequest } from "./place.ts";
 
 type Element =
@@ -124,6 +124,7 @@ export class TopologyBatch implements AddressSpace<Named> {
   readonly doc: TtDocument;
   readonly aliases = new Map<string, string>();
   readonly what = "team, interaction, flow or annotation";
+  readonly newIds = CATALOG.ids;
   readonly #elements = new Map<string, Element>();
   readonly #fresh = new Set<string>();
   readonly #requests: PlaceRequest[] = [];

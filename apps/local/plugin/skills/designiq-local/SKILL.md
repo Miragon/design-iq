@@ -100,8 +100,9 @@ A model file is a file with a registered extension in the models folder that the
   from `get_outline` (view `element` or `section`); never guess a file's text. A refusal gives
   the number of matches and where they are, never text.
 - `edit_model(path, ops[], dryRun?, baseVersion?, lint?)` applies operations that name ids or
-  names, never coordinates. Try a larger change with `dryRun` first. An edit that adds
-  validation errors is refused unless `lint` is `"warn"`.
+  names, never coordinates. Try a larger change with `dryRun` first. A dry run saves nothing, so
+  the ids it answers name nothing yet: send the whole batch again without `dryRun`, not ops for
+  those ids alone. An edit that adds validation errors is refused unless `lint` is `"warn"`.
 - A Context Map's strategic rules (one relationship per pair, roles that fit the pattern) and a
   Value Chain's rules (one connection of a type per pair, no hierarchy in a circle, a step removed
   with its sub-steps) refuse a change whatever `lint` says; the refusal names the operation to

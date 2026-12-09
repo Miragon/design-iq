@@ -1066,7 +1066,8 @@ conflict instead. Inside the engine, the platform validator refuses an error the
 add and lists it; errors the document already had are named as such in the save's refusal.
 `dryRun` answers `wouldSave` (and why not) without saving. An engine refusal comes back as a tool error
 starting with its code (`E_NOT_FOUND in ops[1]: …`, `E_VALIDATION: …`); a save-gate refusal with the gate's
-verdict. A model whose
+verdict. An `E_NOT_FOUND` for an id of the shape the engine gives a new element (`userTask_checkInvoice`)
+that no candidate is one character off adds that ids a dry run answered were never saved. A model whose
 processes are all non-executable is edited as a design model: a decision link keeps the file's
 spelling, and a new one with no engine spelling to follow is an unprefixed `calledDecision`.
 

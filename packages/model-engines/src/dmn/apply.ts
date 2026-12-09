@@ -46,7 +46,7 @@ import {
 } from "./drd.ts";
 import { isVariableName, renameVariable } from "./feel.ts";
 import { cellId, columnId, columnPartId, drgId, logicId, requirementId, ruleId } from "./ids.ts";
-import { ADD_KEYS, type AddKind, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
+import { ADD_KEYS, type AddKind, CATALOG, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
 import { type DrdChanges, ends } from "./place.ts";
 import type {
   AssociationElement,
@@ -312,6 +312,7 @@ export class DmnBatch {
       },
       aliases: this.aliases,
       what,
+      newIds: CATALOG.ids,
     };
   }
 

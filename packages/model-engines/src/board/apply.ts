@@ -30,7 +30,7 @@ import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
 import { type BoardDoc, firstLine, typeWord } from "./doc.ts";
 import { modelFile } from "./files.ts";
 import { arrowId, groupId, isReservedId, modelNodeId, noteId } from "./ids.ts";
-import { ADD_HINTS, MOVE_HINTS, type NodeKind, type SideHint } from "./ops.ts";
+import { ADD_HINTS, CATALOG, MOVE_HINTS, type NodeKind, type SideHint } from "./ops.ts";
 import {
   type At,
   cellSlot,
@@ -98,6 +98,7 @@ export class BoardBatch implements AddressSpace<Named> {
   readonly doc: BoardDoc;
   readonly aliases = new Map<string, string>();
   readonly what = "node or arrow";
+  readonly newIds = CATALOG.ids;
   /** the arrows the batch made: the facing pass turns them without a line */
   readonly freshArrows = new Set<string>();
   readonly #refs: RefContext | undefined;
