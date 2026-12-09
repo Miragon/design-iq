@@ -671,10 +671,11 @@ export function mountChecks(deps: {
     const state = { ...(cases ? { cases: cases.length } : {}), ...(outcome ? { outcome } : {}), running };
     const chip = suiteChip(state);
     s.sum.replaceChildren(...(chip ? [chipNode(chip)] : []));
-    const active = document.activeElement as HTMLElement | null;
+    // only a focus inside this section is this section's to keep (another card's control keeps its own)
+    const active = s.body.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     const focusedRow = active?.closest<HTMLElement>(".case")?.dataset.index;
     // an update control (its offer, Cancel, Update test case) keeps the focus too
-    const focusedControl = active?.closest<HTMLElement>("[data-focus]")?.dataset.focus;
+    const focusedControl = active?.closest<HTMLElement>('[data-focus^="update-"]')?.dataset.focus;
     const sel = selectedRow();
     shownSelection = sel;
     const decision = suiteDecision() ?? "";

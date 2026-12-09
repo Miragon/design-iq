@@ -449,6 +449,26 @@ test(
   },
 );
 
+test(
+  "a run keeps the focus on a control outside the test cases, whatever its data-focus key",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard();
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    // another card's control with a key that ends in a digit, as the todos card writes them
+    const elsewhere = document.createElement("button");
+    elsewhere.dataset.focus = "todo-1:chip:3";
+    elsewhere.textContent = "Elsewhere";
+    document.getElementById("checks")!.append(elsewhere);
+    elsewhere.focus();
+    // Run, clicked without taking the focus: the card draws its cases twice
+    document.getElementById("test-run")!.click();
+    await expect.poll(() => w.server.calls.filter((c) => c.name === "run_decision_tests").length).toBe(2);
+    await expect.poll(() => document.getElementById("test-run")!.textContent).toBe("Run");
+    expect(w.focused()).toBe(elsewhere);
+  },
+);
+
 test("read-only: a failing case offers no update", { timeout: CASE_MS }, async () => {
   const w = await mountCard({ readonly: true });
   await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
