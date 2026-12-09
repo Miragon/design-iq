@@ -412,7 +412,9 @@ Notation verbs: Context Map `reverse`; Board `group`, `ungroup`; DMN `accept`.
 ctx_payments`); more than one match is `ambiguous` with the ids; none is `not-found` with up to
   5 closest ids. A reference of the shape of a new id (the catalog's id patterns; BPMN: bpmn-cli's
   default `userTask_checkInvoice`) that no candidate is one character off adds that ids a dry run
-  answered were never saved: a dry run saves nothing, so an id it answered names nothing.
+  answered were never saved: a dry run saves nothing, so an id it answered names nothing. BPMN
+  adds it only to its plain "No element with id", not where bpmn-cli says why the id is gone (an
+  op before this one removed or renamed it) or that it names vendor data.
 - **Ids:** the notation's house prefix plus a slug from `processIdFromName`
   (`packages/notations/index.ts:251-259`) with `-` swapped for the notation's separator; a
   collision gets `_2`, `_3`; checked against the schema model's own id rules

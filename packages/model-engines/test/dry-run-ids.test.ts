@@ -71,9 +71,9 @@ for (const [notation, engine] of Object.entries(ENGINES)) {
 }
 
 test("BPMN: an element of a new id's shape, not found and no candidate one character off, says ids a dry run answered were never saved", () => {
-  const notFound = (element: string, candidates: string[]): string =>
+  const notFound = (element: string, candidates: string[], what = "element"): string =>
     engineError(
-      new BpmnError("E_NOT_FOUND", `No element with id "${element}"`, "model", { element, candidates, op: 1 }),
+      new BpmnError("E_NOT_FOUND", `No ${what} with id "${element}"`, "model", { element, candidates, op: 1 }),
     ).message;
   assert.equal(
     notFound("userTask_packGoods", ["Task_A"]),
@@ -81,9 +81,30 @@ test("BPMN: an element of a new id's shape, not found and no candidate one chara
       "candidates: Task_A",
   );
   assert.ok(notFound("userTask_packGoods", []).includes(CLAUSE), "without candidates");
+  assert.ok(notFound("lane_sales", [], "process, participant or lane").includes(CLAUSE), "another kind of element");
   // a typo of Task_A: the candidate is the answer; one of userTask_packGoods too
   assert.ok(!notFound("Task_Aa", ["Task_A"]).includes(CLAUSE), "a typo");
   assert.ok(!notFound("userTask_packGood", ["userTask_packGoods"]).includes(CLAUSE), "a typo of a new id's shape");
   // an id of another shape than bpmn-cli gives a new element (a modeler's own, a co-editor's rename)
   assert.ok(!notFound("Task_fulfill_order", ["Task_fulfil"]).includes(CLAUSE), "not a new id's shape");
+});
+
+test("BPMN: the engine's own word on why an id is gone (an op before this one removed or renamed it, vendor data) gets no clause", () => {
+  const error = (message: string, details: Record<string, unknown>): string =>
+    engineError(new BpmnError("E_NOT_FOUND", message, "model", { op: 2, ...details })).message;
+  const removed = error(
+    'ops[2] (rename): "$pack": $pack named userTask_packGoods, which an op before this one removed',
+    { element: "userTask_packGoods" },
+  );
+  assert.ok(removed.includes("which an op before this one removed") && !removed.includes(CLAUSE), "removed");
+  const renamed = error(
+    'No element with id "userTask_packGoods": an op before this one renamed it to serviceTask_packGoods (a retype or a trigger change gave it the prefix of its new kind)',
+    { element: "userTask_packGoods", candidates: ["serviceTask_packGoods"] },
+  );
+  assert.ok(renamed.includes("renamed it to serviceTask_packGoods") && !renamed.includes(CLAUSE), "renamed");
+  const vendor = error(
+    '"zeebe_ioMapping" is not a BPMN element: it is the id of zeebe:ioMapping vendor extension data inside Task_1',
+    { element: "zeebe_ioMapping", candidates: ["Task_1"] },
+  );
+  assert.ok(vendor.includes("vendor extension data") && !vendor.includes(CLAUSE), "vendor data");
 });

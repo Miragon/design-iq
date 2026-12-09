@@ -322,11 +322,17 @@ const REMEDY: Record<string, string> = {
 const NEW_ID = /^[a-z][A-Za-z]*_[A-Za-z][A-Za-z0-9]*$/;
 
 /**
+ * bpmn-cli's plain not-found (`No element with id "x"`, perhaps with "did you mean"), not one where it says
+ * why the id is gone itself (an op before this one removed or renamed it) or that it names vendor data
+ */
+const PLAIN_NOT_FOUND = /^No [^"]+ with id "/;
+
+/**
  * `E_NOT_FOUND in ops[1] (Task_Aa): No element with id "Task_Aa" (did you mean: Task_A?)`
  * plus the engine's details: the candidates, a room-making op, the errors a
- * change would add, the hint, in tool words (toolWords). An element of a new
- * id's shape that is no typo of a candidate adds that ids a dry run answered
- * were never saved (DRY_RUN_IDS).
+ * change would add, the hint, in tool words (toolWords). A plain not-found of
+ * an element of a new id's shape that is no typo of a candidate adds that ids
+ * a dry run answered were never saved (DRY_RUN_IDS).
  */
 export function engineError(e: BpmnError): AppError {
   const d = e.details;
@@ -334,6 +340,8 @@ export function engineError(e: BpmnError): AppError {
   // an element of a new id's shape that no candidate is one character off: perhaps one a dry run answered
   const unsaved =
     e.code === "E_NOT_FOUND" &&
+    PLAIN_NOT_FOUND.test(e.message) &&
+    !e.message.includes("an op before this one") &&
     typeof d.element === "string" &&
     NEW_ID.test(d.element) &&
     !oneOff(d.element, d.candidates ?? [])
