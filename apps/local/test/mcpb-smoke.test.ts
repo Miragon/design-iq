@@ -72,6 +72,7 @@ interface Manifest {
   name: string;
   display_name: string;
   version: string;
+  description: string;
   server: { type: string; entry_point: string; mcp_config: { command: string; args: string[] } };
   tools: Array<{ name: string; description: string }>;
   user_config?: unknown;
@@ -150,8 +151,9 @@ test(
   (t) => {
     const pkg = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { version: string };
     assert.equal(manifest.manifest_version, "0.3");
+    // the id a reinstall replaces by stays; the name the user sees is Miragon Design
     assert.equal(manifest.name, "design-iq-local");
-    assert.equal(manifest.display_name, "designIQ local");
+    assert.equal(manifest.display_name, "Miragon Design");
     assert.equal(manifest.version, pkg.version);
     assert.equal(manifest.server.type, "node");
     assert.equal(manifest.server.entry_point, "server/index.js");
@@ -210,10 +212,13 @@ test(
     assert.equal(manifest.homepage, DOCS, "homepage: the docs page");
     assert.equal(manifest.documentation, DOCS, "documentation: the docs page");
     assert.equal(manifest.support, "https://github.com/Miragon/design-iq/issues", "support: the issues (D11)");
-    for (const k of ["local", "process-modeling", "bpmn"]) {
+    for (const k of ["local", "process-modeling", "bpmn", "miragon", "designiq"]) {
       assert.ok(manifest.keywords?.includes(k), `keyword ${k}`);
     }
+    assert.match(manifest.description, /^Miragon Design on a content repository on your computer: /, "description");
     const long = manifest.long_description ?? "";
+    assert.match(long, /^Miragon Design lets Claude work with the models on your computer: /, "the product's name");
+    assert.doesNotMatch(`${manifest.description}\n${long}`, /designIQ local/, "no other name for the product");
     assert.match(long, /~\/designIQ/, "where models live: the designIQ workspace");
     assert.match(long, /no network calls/, "no network");
     assert.match(long, /never hands Claude a model file's whole text/, "the hard rule in plain words");
@@ -227,7 +232,7 @@ test(
     // Windows is claimed as far as a green local-windows run proves it, and none has yet: a preview
     assert.match(
       long,
-      /On Windows designIQ local is a preview: designIQ's CI runs the tools' tests on Windows, and the modelers there are not checked yet\./,
+      /On Windows Miragon Design is a preview: designIQ's CI runs the tools' tests on Windows, and the modelers there are not checked yet\./,
       "what Windows claims",
     );
     assert.doesNotMatch(long, /tools work/, "no claim that a green run on Windows does not back yet");
@@ -264,6 +269,11 @@ test(
       tools.filter((t) => !app.includes(t)).map((t) => t.name),
       manifest.tools.map((t) => t.name),
       "the manifest lists the model-visible tools",
+    );
+    assert.match(
+      manifest.tools.find((t) => t.name === "whereami")?.description ?? "",
+      /^What this Miragon Design server sees and which folder it uses as the content repository/,
+      "the install dialog names the server as the user sees it",
     );
     assert.equal(s.resources.size, 7, "seven widget resources");
     assert.match(s.key ?? "", /^[0-9a-f]{64}$/, "the widget key from the resources");

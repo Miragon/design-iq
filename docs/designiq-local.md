@@ -8,7 +8,9 @@ Storming boards and documents, brings in a model file from elsewhere on your com
 every notation but Markdown and boards in a designIQ modeler, where you edit the model yourself.
 
 It comes as a Claude Desktop extension, a file named `design-iq-local.mcpb` that every designIQ
-release carries. It runs in the Node that Claude Desktop brings, so you install nothing else.
+release carries. In Claude Desktop the extension is called **Miragon Design**: its install dialog
+and Settings > Extensions show that name, and Claude knows the extension by it. It runs in the
+Node that Claude Desktop brings, so you install nothing else.
 
 ## What it is
 
@@ -33,8 +35,8 @@ release carries. It runs in the Node that Claude Desktop brings, so you install 
   It uses the folder of your session, a recent designIQ folder or one you name, and offers your
   designIQ workspace when there is none ([First steps](#first-steps)).
 
-The same server also runs as a Claude Code plugin for the terminal and the IDE. This page is
-about the desktop extension.
+The same server also runs as a Claude Code plugin for the terminal and the IDE, under the same
+name. This page is about the desktop extension.
 
 ## Requirements
 
@@ -76,18 +78,18 @@ shasum -a 256 -c design-iq-local.mcpb.sha256
 
 1. Double-click `design-iq-local.mcpb`. Claude Desktop opens its install dialog. Or open
    **Settings > Extensions** in Claude Desktop and drag the file onto that page.
-2. If Claude Desktop warns that the extension is not signed, that is expected: designIQ local is
+2. If Claude Desktop warns that the extension is not signed, that is expected: Miragon Design is
    not signed yet, because signed extensions do not work in Claude Desktop today
    ([mcpb#278](https://github.com/modelcontextprotocol/mcpb/issues/278),
    [mcpb#276](https://github.com/modelcontextprotocol/mcpb/issues/276)). The checksum above and
    the [build provenance](#for-admins) say where the file comes from.
-3. Confirm the installation. The extension shows up as **designIQ local** in Settings >
+3. Confirm the installation. The extension shows up as **Miragon Design** in Settings >
    Extensions.
 
 ## First steps
 
 Start a chat and ask for something designIQ does, for example "Create a process Order intake
-with designIQ local". Without a folder, Claude answers with the places it can use:
+with Miragon Design". Without a folder, Claude answers with the places it can use:
 
 - **your designIQ workspace**, the folder `designIQ` in your home folder (`~/designIQ`, on
   Windows `%USERPROFILE%\designIQ`). Claude
@@ -114,7 +116,7 @@ around a path are fine.
 
 A model file you have elsewhere, a download or another tool's export, comes into your designIQ
 folder by its path. Copy the file's path and paste it into the chat, for example "Import
-/Users/me/Downloads/order-intake.bpmn with designIQ local":
+/Users/me/Downloads/order-intake.bpmn with Miragon Design":
 
 - **On a Mac**, in Finder: right-click the file, hold the Option key and choose "Copy … as
   Pathname".
@@ -269,17 +271,18 @@ second to run.
 An installed extension does not update itself, and designIQ local makes no update check. To
 update, download the newest `design-iq-local.mcpb` (the same link as above) and open it. Every
 version has the same extension id, so Claude Desktop is expected to install it in place of the
-older one. If **Settings > Extensions** still lists the older version afterwards, uninstall
-designIQ local there (your models and the list of recent folders stay, see
-[Uninstall](#uninstall)) and open the new file again. Claude Desktop is reported not to install
-the same version again, so a file you already installed changes nothing. To see which version
-runs, ask Claude to call `whereami` of designIQ local; its first line names the version, and the
-line after it the commit the file was built from (`build: commit 1a2b3c4`), which tells two
-files of one version apart, such as test builds.
+older one. If **Settings > Extensions** still lists the older version afterwards (a version from
+before the extension was called Miragon Design shows up as **designIQ local**), uninstall it there
+(your models and the list of recent folders stay, see [Uninstall](#uninstall)) and open the new
+file again. Claude Desktop is reported not to install the same version again, so a file you
+already installed changes nothing. To see which version runs, ask Claude to call `whereami` of
+Miragon Design; its first line starts with `Miragon Design` and the version, and the line after
+it names the commit the file was built from (`build: commit 1a2b3c4`), which tells two files of
+one version apart, such as test builds.
 
 ## Uninstall
 
-In **Settings > Extensions**, open designIQ local and uninstall it. Your models stay where they
+In **Settings > Extensions**, open Miragon Design and uninstall it. Your models stay where they
 are, the designIQ workspace too. So does the list of recent folders, which holds folder paths
 only: `~/Library/Application Support/designIQ/state.json` on macOS,
 `%LOCALAPPDATA%\designIQ\state.json` on Windows. Delete it by hand if you want it gone.
@@ -387,7 +390,7 @@ online is downloaded when designIQ reads it.
 
 ## Troubleshooting
 
-Ask Claude: "Call whereami of designIQ local." It answers with what the server sees, paths and
+Ask Claude: "Call whereami of Miragon Design." It answers with what the server sees, paths and
 names only: its version, the build (the commit the file was built from; "with uncommitted changes
 to tracked files" when the build had some, "commit unknown" when it was built with no git checkout
 of designIQ, "from source" when the server runs from the repository's sources), the Node it runs
@@ -397,7 +400,7 @@ recent folders.
 | What you see                                               | What helps                                                                                                                                                                          |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No modeler shows                                           | Send any message and ask again; otherwise open the model in the Code tab or an incognito chat ([Where the modelers show](#where-the-modelers-show)).                                |
-| Claude finds no designIQ tools                             | Check that designIQ local is on in Settings > Extensions. In a Code session, see [claude-code#113877](https://github.com/anthropics/claude-code/issues/113877).                     |
+| Claude finds no designIQ tools                             | Check that Miragon Design is on in Settings > Extensions. In a Code session, see [claude-code#113877](https://github.com/anthropics/claude-code/issues/113877).                     |
 | Claude asks for a folder each time                         | Several recent folders exist and the chat names none: say which one, or start in the Code tab with the project open.                                                                |
 | An import is refused for a private place                   | Copy the file to another folder, for example Downloads, and import it from there ([Bring a model file in](#bring-a-model-file-in)).                                                 |
 | Claude says the widget key was rotated                     | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                                          |

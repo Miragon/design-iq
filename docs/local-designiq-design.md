@@ -1729,12 +1729,14 @@ The bpmn-cli worker is bundled as its own entry.
   extension, Beluga, the other workflows and the Markdown at the root. Everything else runs
   them, so the widgets' imports from `apps/web/src/lib` and the example content the smoke test
   copies cannot slip past a list.
-- **One name.** What the user sees is "designIQ local" everywhere: the `.mcpb`'s `display_name`,
-  `serverInfo.title` in both kinds, `whereami` and the plugin kind's open hint, which calls the
-  `.mcpb` "the designIQ local desktop extension". The ids stay: server `designiq-local` (so the
-  tool names are unchanged), plugin and extension `design-iq-local`. Spike 3's server was named
+- **One name.** What the user sees is "Miragon Design" everywhere (`SERVER_TITLE`,
+  `src/domain/names.ts`): the `.mcpb`'s `display_name`, `serverInfo.title` in both kinds,
+  `whereami` and the plugin kind's open hint, which calls the `.mcpb` "the Miragon Design desktop
+  extension", and the plugin's `displayName`. The ids stay: server `designiq-local` (so the tool
+  names are unchanged), plugin and extension `design-iq-local`. Spike 3's server was named
   `designiq-desktop`, and `serverInfo.title` said "designIQ desktop" in the `mcpb` kind until
-  2026-12-05.
+  2026-12-05 and "designIQ local" until 2026-12-09, when the product named the desktop extension
+  Miragon Design.
 
 ### Windows
 

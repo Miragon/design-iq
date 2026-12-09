@@ -3,8 +3,8 @@
  * the notation registry's extensions and labels, the modeler tools' names, the
  * notations edit_model changes and the validator's sanitizing flag. This test holds
  * them to @designiq/notations, @designiq/mcp-kit/widgets,
- * @designiq/model-engines/engines and the validator's CLI, and the guard to node:
- * builtins and the syntax of Node 20.
+ * @designiq/model-engines/engines and the validator's CLI, the name its reasons give the
+ * server to src/domain/names.ts, and the guard to node: builtins and the syntax of Node 20.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -17,6 +17,7 @@ import { EDIT_NOTATIONS } from "@designiq/model-engines/engines";
 import { NOTATIONS } from "@designiq/notations";
 import { CLI_USAGE } from "@miragon/design-iq-validator";
 
+import { SERVER_TITLE } from "../src/domain/names.ts";
 import { GUARD, GUARD_NODE } from "./guard-harness.ts";
 
 interface Tables {
@@ -26,6 +27,7 @@ interface Tables {
   validatorFlag: string;
   editNotations: string[];
   hints: Record<string, string>;
+  serverTitle: string;
 }
 
 const tables = JSON.parse(execFileSync(GUARD_NODE, [GUARD, "--tables"], { encoding: "utf8" })) as Tables;
@@ -58,6 +60,11 @@ test("the guard's EDIT_NOTATIONS is the registry's, and its deny hint sends exac
     assert.equal(hint.includes("change it with edit_model"), EDIT_NOTATIONS.includes(n.id), `${n.id}: edit_model`);
   }
   assert.ok(tables.hints["decision-tests"]?.includes("run_decision_tests"), "decision tests: their own hint");
+});
+
+test("the guard's reasons name the server as the user sees it, the server's title", () => {
+  assert.equal(tables.serverTitle, SERVER_TITLE);
+  assert.ok(tables.hints.bpmn?.startsWith(`Use the ${SERVER_TITLE} tools: `), "a deny hint names it");
 });
 
 test("a decision's tests are the <stem>.tests.yaml the decisions package reads", () => {

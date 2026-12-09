@@ -56,7 +56,7 @@ file's whole text to the model: the modelers load and save the file themselves. 
 extension (`design-iq-local.mcpb`) is attached to every release:
 [designIQ local](designiq-local.md) says how to install and use it. Its Claude Code plugin is not
 published yet; [its README](https://github.com/Miragon/design-iq/blob/main/apps/local/README.md)
-says how to build it.
+says how to build it. The extension and the plugin show up as Miragon Design.
 
 ## Connect an AI client
 

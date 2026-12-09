@@ -15,6 +15,7 @@ import { ENGINES } from "@designiq/model-engines/engines";
 import { McpServer } from "@modelcontextprotocol/server";
 
 import { FolderState, ROOTS_TIMEOUT_MS, type RootsAnswer } from "../domain/folder.ts";
+import { SERVER_NAME, SERVER_TITLE } from "../domain/names.ts";
 import { registerAppOnlyTools } from "./app-tools.ts";
 import { createToolContext, type ServerDeps, type ToolContext } from "./context.ts";
 import { registerDecisionTools } from "./decision-tools.ts";
@@ -26,11 +27,6 @@ import { registerModelTools } from "./model-tools.ts";
 import { registerOpenTools } from "./open-tools.ts";
 import { registerOutlineTools } from "./outline-tools.ts";
 import { registerWidgetResources, servedWidgets } from "./widgets.ts";
-
-/** serverInfo.name: the server key both artifacts use (.mcp.json, the .mcpb manifest) */
-export const SERVER_NAME = "designiq-local";
-/** serverInfo.title: the one name the user sees, in both kinds, as the .mcpb manifest's display_name */
-export const SERVER_TITLE = "designIQ local";
 
 export interface LocalServer {
   readonly server: McpServer;

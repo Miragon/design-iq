@@ -25,6 +25,7 @@ import {
   ruleLine,
   type WorkspaceFacts,
 } from "../domain/folder.ts";
+import { SERVER_NAME, SERVER_TITLE } from "../domain/names.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { refusalFacts, type ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -53,7 +54,7 @@ export function registerFolderTools(server: McpServer, tc: ToolContext): void {
     {
       title: "Where designIQ looks",
       description:
-        "designIQ diagnostics: what this designIQ local server sees (its version and the commit it was built from, " +
+        `designIQ diagnostics: what this ${SERVER_TITLE} server sees (its version and the commit it was built from, ` +
         "its kind, runtime, the MCP client and its declared capabilities, the client's roots and their history, the " +
         "environment variable names it reads) and which folder it uses as the content repository, with the rule " +
         "that chose it. Paths and names only, never file contents.",
@@ -318,9 +319,9 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     deps.kind === "mcpb"
       ? `${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
         `widget key ${widgets?.keyKept ? `kept in a file next to the server${widgets.keyGuard ? `; ${widgets.keyGuard}` : ""}` : "for this process only"}`
-      : "none in the plugin kind; the designIQ local desktop extension has them";
+      : `none in the plugin kind; the ${SERVER_TITLE} desktop extension has them`;
   const lines: string[] = [
-    `designIQ local ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
+    `${SERVER_TITLE} ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
     // test builds of one version differ only in their commit
     `build: ${buildWords(r.build)}`,
     `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${protocol ?? "unknown"}`,
@@ -357,7 +358,8 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
   const text = lines.join("\n");
   return modelResult(text, {
     server: {
-      name: "designiq-local",
+      name: SERVER_NAME,
+      title: SERVER_TITLE,
       version: deps.version,
       kind: deps.kind,
       kindSource: r.kindSource,

@@ -1,11 +1,11 @@
 ---
 name: designiq-local
-description: Work with the models of a designIQ content repository (a folder with a designiq.yml, legacy bpmiq.yml) through the designIQ local MCP tools - BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event Storming boards, Context Maps, Value Chains, Markdown documents and boards. Use whenever the user asks about, explains, changes, creates, validates or wants to open a model there. Claude never reads, greps, cats, diffs or prints a model file itself.
+description: Work with the models of a designIQ content repository (a folder with a designiq.yml, legacy bpmiq.yml) through the Miragon Design MCP tools - BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event Storming boards, Context Maps, Value Chains, Markdown documents and boards. Use whenever the user asks about, explains, changes, creates, validates or wants to open a model there. Claude never reads, greps, cats, diffs or prints a model file itself.
 ---
 
-# designIQ local
+# Miragon Design
 
-This plugin starts designIQ local, an MCP server (`designiq-local`) on the content repository of
+This plugin starts Miragon Design, an MCP server (`designiq-local`) on the content repository of
 this session, and a guard hook. The server reads and writes the model files; you see outlines,
 counts, ids, names and findings, never a model file's text (ADR 0010). Ground every answer in
 what the tools return.
@@ -171,7 +171,7 @@ The `open_*` tools (`open_modeler`, `open_decision_modeler`, `open_wardley_model
 `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`,
 `open_value_chain_modeler`) open a model in its modeler where the app renders MCP Apps. Claude
 Code (terminal, IDE, Desktop Code tab) shows no modeler for a plugin's server, and the tool's
-answer says so: tell the user to open the model in Claude Desktop with the designIQ local desktop
+answer says so: tell the user to open the model in Claude Desktop with the Miragon Design desktop
 extension. Never claim that a modeler is open, and never read the file instead.
 
 ## git

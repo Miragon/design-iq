@@ -80,7 +80,7 @@ async function whereami(build: RuntimeFacts["build"]): Promise<Where> {
 }
 
 const FIRST =
-  "designIQ local 0.0.0-test, kind plugin (test), pid 1, node v24.0.0, test, started 2026-12-09T00:00:00.000Z";
+  "Miragon Design 0.0.0-test, kind plugin (test), pid 1, node v24.0.0, test, started 2026-12-09T00:00:00.000Z";
 const lines = (w: Where): string[] => w.text.split("\n");
 const server = (w: Where): Record<string, unknown> => w.structured.server as Record<string, unknown>;
 

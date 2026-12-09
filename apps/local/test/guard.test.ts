@@ -24,6 +24,8 @@ const outside = fixture("designiq-guard-outside-", {
 function denied(r: GuardRun, what: string, canaries: readonly string[] = repo.canaries): void {
   assert.ok(r.denied, `${what}: denied`);
   assert.ok(r.reason.includes("designIQ"), `${what}: the reason names designIQ`);
+  // the server by the name the user sees (src/domain/names.ts), never by an earlier one
+  assert.ok(!r.reason.includes("designIQ local"), `${what}: the reason names the server Miragon Design`);
   const out = r.stdout + r.stderr;
   assert.ok(!canaries.some((c) => out.includes(c)), `${what}: no file text in the guard's output`);
 }
@@ -52,7 +54,25 @@ test("Read, Edit, MultiEdit, Write, NotebookEdit and a content Grep on a model f
   }
 });
 
-test("a deny reason points to the designIQ local tools for the notation it names", () => {
+test("a deny reason names the server's tools by the name the user sees: Miragon Design", () => {
+  const says = (r: GuardRun, phrase: string, what: string): void => {
+    denied(r, what);
+    assert.ok(r.reason.includes(phrase), `${what}: the reason says "${phrase}"`);
+  };
+  says(call("Read", { file_path: at("processes/order.bpmn") }), "Use the Miragon Design tools: ", "Read order.bpmn");
+  says(call("Read", { file_path: at("processes/pricing.dmn") }), "Use the Miragon Design tools: ", "Read pricing.dmn");
+  says(bash("cat processes/*"), "Use the Miragon Design tools: list_models lists the models", "Bash cat processes/*");
+  says(bash("git diff"), "get_outline and validate (Miragon Design) show", "git diff");
+  says(bash("tar -cf - ."), "list_models, get_outline and validate (Miragon Design) show", "tar -cf - .");
+  says(bash("npx @miragon/design-iq-validator@5 --root ."), "the validate tool of Miragon Design", "validator");
+  says(
+    call("ReadMcpResourceTool", { server: "designiq-local", uri: "ui://designiq/modeler-1a2b3c4d.html" }),
+    "call its open_* tool (Miragon Design)",
+    "a widget resource",
+  );
+});
+
+test("a deny reason points to the Miragon Design tools for the notation it names", () => {
   const reason = (path: string) => call("Read", { file_path: at(path) }).reason;
   assert.ok(reason("processes/order.bpmn").includes("edit_model"), "standard repo: Read order.bpmn names edit_model");
   assert.ok(
@@ -316,6 +336,14 @@ test("the widget key file and the host logs are denied everywhere", () => {
   denied(bash("cat ~/.npm/_npx/*/node_modules/@miragon/design-iq-local/src/.designiq-widget-key", home, env), "glob");
   denied(bash("tail -n 50 ~/Library/Logs/Claude/mcp-server-designiq-desktop.log", home, env), "home: tail ~ log");
   denied(bash("grep -r designiq ~/Library/Logs/Claude", home, env), "home: grep the log folder");
+  assert.ok(
+    call("Read", { file_path: key }, home, env).reason.includes("it belongs to the Miragon Design server"),
+    "home: the key's reason names the server as the user sees it",
+  );
+  assert.ok(
+    call("Read", { file_path: desktopLog }, home, env).reason.includes("call whereami (Miragon Design)"),
+    "home: a log's reason names the server as the user sees it",
+  );
   allowed(call("Read", { file_path: join(home, "notes.txt") }, home, env), "home: Read notes.txt");
 });
 
