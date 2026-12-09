@@ -1744,6 +1744,14 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     { when: [`${" ".repeat(1_995_000)}"a"${" ".repeat(1_995_000)}`], then: ['"x"'] },
     ...Array.from({ length: 29_800 }, () => ({ when: ['"a"'], then: ['"x"'] })),
   ];
+  // the overlap check asks the engine about the cells of two rules once their example is complete, and a cell of "-"
+  // accepts the example without it: it once told so from the cell's text, trimmed again for each rule the earlier one
+  // overlaps, so a "-" within 4 MB of spaces took 13 seconds over the 3,353 rules it overlapped up to the bound
+  // (about 4.5 MB of XML)
+  const spacedAny = [
+    { when: [`${" ".repeat(1_995_000)}-${" ".repeat(1_995_000)}`, "> 0"], then: ['"x"'] },
+    ...Array.from({ length: 3_400 }, (_, n) => ({ when: [`${n}`, "-"], then: ['"y"'] })),
+  ];
   // the shadow check's search for a rule no earlier rule subsumes takes every node of the earlier rules' entries that
   // its own entries match from its stack: rules over every mix of "-" and "v" in 13 columns that close with "q", then
   // 4,300 of "v" throughout that close with a value of their own, each search taking some 16,000 nodes, once took 6
@@ -1842,6 +1850,18 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     [
       "FIRST, 1 input, a first rule whose input entry tests within 4 MB of spaces, then 29,800 rules of that test",
       tableView("FIRST", 1, spaced),
+      4_000,
+    ],
+    [
+      'UNIQUE, 2 inputs, a first rule with a "-" within 4 MB of spaces, then 3,400 rules that overlap it',
+      tableView(
+        "UNIQUE",
+        [
+          { expression: "x", typeRef: "number" },
+          { expression: "y", typeRef: "number" },
+        ],
+        spacedAny,
+      ),
       4_000,
     ],
     [

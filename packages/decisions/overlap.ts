@@ -708,9 +708,8 @@ export function overlapsOf(
 
   // the engine's verdicts by cell text and value: what it was asked once costs nothing again
   const verdicts = new Map<string, Map<ExampleValue, boolean>>();
-  /** whether the engine accepts the value in the cell, STOP when asking it would pass the bound */
+  /** whether the engine accepts the value in a cell the check read (not "-"), STOP when asking would pass the bound */
   const engineAccepts = (text: string, value: ExampleValue): boolean | typeof STOP => {
-    if (isAny(text)) return true;
     let known = verdicts.get(text);
     const verdict = known?.get(value);
     if (verdict !== undefined) return verdict;
@@ -730,6 +729,10 @@ export function overlapsOf(
     for (const [variable, value] of example) {
       for (const c of groups.get(variable)!.columns) {
         for (const rule of [a, b]) {
+          // a cell of "-" or none accepts it, which its reading says: its text, which can be as long as spaces make
+          // it, is read once per rule, not once per pair (a "-" within 4 MB of spaces, trimmed again for each rule its
+          // rule overlapped, took 13 seconds)
+          if (rule.cells[c]!.kind === "any") continue;
           const verdict = engineAccepts(view.rules[rule.index]!.when[c]!, value);
           if (verdict === STOP) return STOP;
           if (!verdict) return rule;
