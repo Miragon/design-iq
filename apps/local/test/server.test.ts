@@ -599,6 +599,58 @@ test("the decision modeler's test suite: read with its YAML, save, and the confl
   assert.equal(restored.ok, true, "a save on the current token goes through");
 });
 
+test("the decision modeler's Update to today's result: the suite with one case's expect removed and record: true rewrites that case alone", async () => {
+  // the user's guide, N5.6: a key account's ceiling raised to 60,000 turns one stored case red
+  const root = exampleCopy("today");
+  const tests = "processes/credit-limit-check.tests.yaml";
+  writeFileSync(join(root, DMN), disk(root, DMN).replace("&lt;= 50000", "&lt;= 60000"));
+  const s = await open("mcpb today", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: root } });
+  // the modeler's first read names its folder, which every later call of the card passes
+  const id = (await s.app<{ repo: string }>("get_model_content", { path: DMN, notation: "dmn" })).repo;
+  assert.equal(id, rootIdOf(realpathSync.native(root)), "the root id of the copy");
+  type Case = { name: string; given: Record<string, unknown>; expect?: Record<string, unknown> };
+  type Run = { passed: number; failed: number; cases: Array<{ name: string; status: string }> };
+  const stored = await s.app<{ suite: { cases: Case[] }; baseVersion: string }>("get_decision_tests", {
+    repo: id,
+    path: DMN,
+  });
+  const ran = await s.app<Run>("run_decision_tests", { repo: id, path: DMN });
+  const red = ran.cases.findIndex((c) => c.status === "fail");
+  assert.deepEqual(
+    ran.cases.filter((c) => c.status === "fail").map((c) => c.name),
+    ["Key account above the ceiling goes to a human"],
+    "precondition: the one case the change turned red",
+  );
+  const before = disk(root, tests);
+
+  const cases = stored.suite.cases.map((c, i) => (i === red ? { name: c.name, given: c.given } : c));
+  const saved = await s.app<Record<string, unknown>>("save_decision_tests", {
+    repo: id,
+    path: DMN,
+    cases,
+    baseVersion: stored.baseVersion,
+    record: true,
+  });
+  assert.equal(saved.ok, true, "saved");
+
+  // the file in its blocks (the head, then one per case): that case's block changed, every other byte stayed
+  const blocks = (yaml: string): string[] => yaml.split(/\n(?= {2}- name: )/);
+  const after = disk(root, tests);
+  assert.equal(blocks(after).length, blocks(before).length, "as many cases as before");
+  for (const [i, block] of blocks(before).entries()) {
+    if (i !== red + 1) assert.equal(blocks(after)[i], block, `block ${i} as it was, byte for byte`);
+  }
+  assert.notEqual(blocks(after)[red + 1], blocks(before)[red + 1], "the red case's block changed");
+  const reread = await s.app<{ suite: { cases: Case[] } }>("get_decision_tests", { repo: id, path: DMN });
+  assert.deepEqual(
+    reread.suite.cases[red],
+    { ...stored.suite.cases[red], expect: { value: "approve", rules: ["Rule_key_account"] } },
+    "its expectation is what the decision produces today",
+  );
+  const again = await s.app<Run>("run_decision_tests", { repo: id, path: DMN });
+  assert.deepEqual([again.passed, again.failed], [7, 0], "every case passes again");
+});
+
 // ── the path gate ───────────────────────────────────────────────────────────
 
 test("a path outside the models folder, a traversal, an absolute path and a non-model are refused with the path only", async () => {
