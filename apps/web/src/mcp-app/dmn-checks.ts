@@ -720,8 +720,12 @@ export function mountChecks(deps: {
       const coverage = outcome ? coverageLine(outcome.uncoveredRules, n, outcome.decision) : undefined;
       if (coverage) body.push(h("p", { class: "info-line" }, icon("info", 14), h("span", {}, coverage)));
     }
-    // the case passes now, or it went: its confirm goes too (never while its save is out)
-    if (updating && !offered && !saving) updating = undefined;
+    // the case passes now, or it went: its confirm goes too, said (never while its save is out)
+    if (updating && !offered && !saving) {
+      const { name } = updating;
+      updating = undefined;
+      chrome.announce(cases?.some((c) => c.name === name) ? noUpdate(name) : noLongerThere(name));
+    }
     s.body.replaceChildren(...body.filter((b): b is Node => b !== undefined));
     // a re-render must not drop the focus a keyboard user had on a row or an
     // update control; a control that went hands it to its case's row
@@ -769,7 +773,13 @@ export function mountChecks(deps: {
       return h("div", { class: "case-update" }, offer);
     }
     const lines = todayLines(row.testCase, row.result, ids, alsoRecorded(at));
-    updating.shown = lines.join("\n");
+    // a run behind the open confirm (the person's own autosave) changed what it says: said, and asked again
+    const text = lines.join("\n");
+    if (updating.shown && updating.shown !== text && !saving) {
+      updating.notice = CHANGED_MEANWHILE;
+      chrome.announce(`${CHANGED_MEANWHILE} ${lines.join(" ")}`);
+    }
+    updating.shown = text;
     const linesId = `case-today-${at}`;
     const cancel = h("button", { type: "button", class: "pb", "data-focus": `update-cancel-${at}` }, "Cancel");
     cancel.onclick = () => {
@@ -831,8 +841,11 @@ export function mountChecks(deps: {
     if (hadFocus) sections.cases.body.querySelector<HTMLElement>(`[data-focus="update-${index}"]`)?.focus();
   }
 
-  /** said when the run before the save finds nothing to update */
+  /** said when a run finds nothing to update, or the case gone from the file */
   const noUpdate = (name: string): string => `“${name}” needs no update now: today's result meets its expectation.`;
+  const noLongerThere = (name: string): string => `“${name}” is no longer in the test file.`;
+  /** said beside the confirm when a run changed its lines: the next click writes what it says now */
+  const CHANGED_MEANWHILE = "Today's result changed meanwhile. Check it and confirm again.";
 
   /** the person's intent after a reload: the case at its place, else the first of its name */
   function relocate(want: { index: number; name: string }): boolean {
@@ -879,7 +892,8 @@ export function mountChecks(deps: {
       }
       const lines = todayLines(row.testCase, row.result, ruleIdNumbers(...ruleLists()), alsoRecorded(want.index));
       if (lines.join("\n") !== shown) {
-        want.notice = "Today's result changed meanwhile. Check it and confirm again.";
+        want.notice = CHANGED_MEANWHILE;
+        want.shown = lines.join("\n"); // said here: the confirm's next draw says it no second time
         chrome.announce(`${want.notice} ${lines.join(" ")}`);
         return;
       }
@@ -904,7 +918,7 @@ export function mountChecks(deps: {
         }
         const focus = hadFocus();
         updating = undefined;
-        chrome.announce(kept ? noUpdate(want.name) : `“${want.name}” is no longer in the test file.`);
+        chrome.announce(kept ? noUpdate(want.name) : noLongerThere(want.name));
         renderCases();
         if (focus && kept) focusCase(want.index);
         else if (focus) sections.cases.row.focus({ preventScroll: true });

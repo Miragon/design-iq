@@ -38,9 +38,15 @@ const TESTS = "processes/credit-limit-check.tests.yaml";
 const RAISED_CASE = "Key account above the ceiling goes to a human";
 /** the change of the guide: a key account's ceiling at 60,000 turns the fifth case red */
 const RAISED = credit.replace("&lt;= 50000", "&lt;= 60000");
+/** the same change, and a key account's own rule now sends it to a human too */
+const KEY_TO_REVIEW = RAISED.replace(
+  '<outputEntry id="LiteralExpression_key"><text>"approve"</text>',
+  '<outputEntry id="LiteralExpression_key"><text>"manual-review"</text>',
+);
 const UPDATE = "Update to today's result";
 const CONFIRM = "Update test case";
 const NO_UPDATE = `“${RAISED_CASE}” needs no update now: today's result meets its expectation.`;
+const CHANGED = "Today's result changed meanwhile. Check it and confirm again.";
 
 interface Call {
   name: string;
@@ -218,6 +224,8 @@ async function mountCard(opts: { readonly?: boolean; missing?: string[] } = {}) 
     server,
     toasts,
     announced,
+    /** the person's own save of the decision landed (the card runs again, at most every 5 s) */
+    saved: () => checks.saved({ repo: REPO, path: DMN }),
     /** the TR toggle's verdict, and the Test cases section's chip */
     verdict: () => document.getElementById("checks-verdict")?.textContent ?? "",
     chip: () => cases().querySelector(".sect-row .sum")?.textContent ?? "",
@@ -341,17 +349,16 @@ test(
     await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
     w.offers()[0]!.click();
     // someone saves the decision: a key account now goes to a human by its own rule
-    w.server.decide(
-      RAISED.replace(
-        '<outputEntry id="LiteralExpression_key"><text>"approve"</text>',
-        '<outputEntry id="LiteralExpression_key"><text>"manual-review"</text>',
-      ),
-    );
+    w.server.decide(KEY_TO_REVIEW);
     w.button(CONFIRM)!.click();
     await expect
       .poll(() => w.confirm()?.textContent ?? "", { timeout: CASE_MS })
       .toContain('Today: "manual-review" from Rule_key_account (rule 3).');
-    expect(w.confirm()?.textContent).toContain("Today's result changed meanwhile");
+    expect(w.confirm()?.textContent).toContain(CHANGED);
+    expect(
+      w.announced.filter((a) => a.startsWith(CHANGED)),
+      "said once",
+    ).toHaveLength(1);
     expect(w.server.saves(), "nothing written on what the person did not see").toHaveLength(0);
 
     w.button(CONFIRM)!.click();
@@ -359,6 +366,37 @@ test(
     await expect.poll(() => w.toasts.length, { timeout: CASE_MS }).toBe(1);
     const after = parseTestSuite(w.server.raw()).cases.find((c) => c.name === RAISED_CASE);
     expect(after?.expect).toEqual({ value: "manual-review", rules: ["Rule_key_account"] });
+  },
+);
+
+test(
+  "a run behind an open confirm: new lines are said and asked for again, a case that passes now closes it, said",
+  { timeout: CASE_MS },
+  async () => {
+    const w = await mountCard();
+    await expect.poll(w.verdict, { timeout: CASE_MS }).toBe("1 failing");
+    w.offers()[0]!.click();
+    const confirm = w.button(CONFIRM)!;
+    expect(w.focused()).toBe(confirm);
+
+    // the person's own table edit saved the decision: the card runs the suite again behind the confirm
+    w.server.decide(KEY_TO_REVIEW);
+    w.saved();
+    await expect
+      .poll(() => w.confirm()?.textContent ?? "", { timeout: CASE_MS })
+      .toContain('Today: "manual-review" from Rule_key_account (rule 3).');
+    expect(w.confirm()?.textContent, "the change is said beside the new lines").toContain(CHANGED);
+    expect(w.announced.find((a) => a.startsWith(CHANGED))).toContain('Today: "manual-review"');
+    expect(w.focused()?.textContent?.trim()).toBe(CONFIRM);
+    expect(w.server.saves()).toHaveLength(0);
+
+    // the next run finds the case passes: the confirm goes, said, and the focus moves to its row
+    w.server.decide(credit);
+    w.saved();
+    await expect.poll(w.confirm, { timeout: CASE_MS }).toBeNull();
+    expect(w.announced).toContain(NO_UPDATE);
+    expect(w.focused()?.closest(".case")?.textContent).toContain(RAISED_CASE);
+    expect(w.server.saves()).toHaveLength(0);
   },
 );
 
