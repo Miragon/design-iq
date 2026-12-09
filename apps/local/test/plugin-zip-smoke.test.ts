@@ -213,6 +213,19 @@ test(
     assert.equal(server.version, pkg.version, "whereami: the package's version");
     assert.equal(server.node, spawnSync(NODE, ["--version"], { encoding: "utf8" }).stdout.trim(), "whereami: the node");
     assert.match(where.text, /^designIQ local \S+, kind plugin \(--kind plugin\)/, "whereami: the first line");
+    // the .mcpb's server, so the .mcpb's commit: this checkout's HEAD when it was built from it
+    const build = (where.structured?.server as { build?: { from?: string; commit?: unknown } }).build;
+    assert.equal(build?.from, "bundle", "whereami: a bundle, not the source");
+    const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: APP, encoding: "utf8" });
+    if (head.status === 0) {
+      const commit = head.stdout.trim().slice(0, 7);
+      assert.equal(build?.commit, commit, `whereami: the commit of this checkout, ${commit}`);
+      assert.match(
+        where.text.split("\n")[1] ?? "",
+        new RegExp(`^build: commit ${commit}\\b`),
+        "whereami: the build line",
+      );
+    }
     const current = where.structured?.current as { root?: string; via?: string };
     assert.equal(current.root, realpathSync.native(content), "whereami: the content copy");
     assert.equal(current.via, "d", "whereami: found from the working directory");

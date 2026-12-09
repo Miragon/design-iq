@@ -62,6 +62,9 @@ export default {
           // live-host: every subprocess (git) goes through adapters/git/run.ts —
           // workspaces + release use runGit, nothing else shells out.
           "^apps/live-host/src/adapters/git/run\\.ts$",
+          // designIQ local's .mcpb build (a build script, no server code): buildStamp asks git
+          // for the commit it bundles, which whereami names; the server itself runs no git.
+          "^apps/local/scripts/build-files\\.ts$",
         ],
       },
       to: { dependencyTypes: ["core"], path: "^(node:)?child_process$" },

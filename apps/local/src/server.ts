@@ -66,6 +66,7 @@ import { loadWidgetFiles } from "./adapters/fs/widget-files.ts";
 import { keyMatches, keyRotated, loadWidgetKey, rotateWidgetKey, widgetKeyGuard } from "./adapters/fs/widget-key.ts";
 import { LineReader } from "./adapters/stdio/line-reader.ts";
 import { idsReader } from "./application/outline-ids.ts";
+import { buildFacts } from "./domain/build.ts";
 import { requestMaxBytes } from "./domain/content-parts.ts";
 import type { Kind } from "./domain/folder.ts";
 import { caseInsensitive, defaultWorkspace, type PlacesInput, stateFile } from "./domain/places.ts";
@@ -91,6 +92,12 @@ const BUNDLED_ENGINE_WORKER =
 declare const DESIGNIQ_BUNDLED_CHANGE_WORKER: string | undefined;
 const BUNDLED_CHANGE_WORKER =
   typeof DESIGNIQ_BUNDLED_CHANGE_WORKER === "string" ? join(HERE, DESIGNIQ_BUNDLED_CHANGE_WORKER) : undefined;
+
+/** set by the .mcpb build (scripts/build-files.ts buildStamp): the commit the bundle was built from, as seven hex
+ *  digits with "-dirty" when a tracked file had changes, or "unknown" without git; undefined when run from source,
+ *  which runs no git (domain/build.ts) */
+declare const DESIGNIQ_BUILD_COMMIT: string | undefined;
+const BUILD = buildFacts(typeof DESIGNIQ_BUILD_COMMIT === "string" ? DESIGNIQ_BUILD_COMMIT : undefined);
 
 interface Options {
   readonly command: "serve" | "rotate-key";
@@ -282,6 +289,7 @@ async function main(): Promise<void> {
       envNames: Object.keys(process.env)
         .filter((k) => /^(DESIGNIQ_|CLAUDE|MCP_)/.test(k))
         .sort(),
+      build: BUILD,
     },
   });
   // the SDK's stdio reader takes 10 MiB in one message and closes the connection past it: a modeler's save of a

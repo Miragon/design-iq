@@ -277,6 +277,35 @@ test(
 );
 
 test(
+  "whereami names the commit the bundle was built from: this checkout's HEAD, in a line and in server.build",
+  { skip: SKIP },
+  async (t) => {
+    const where = await s.call("whereami");
+    assert.equal(where.isError, false, "whereami answered");
+    const build = (where.structured?.server as { build?: { from?: string; commit?: unknown; dirty?: unknown } }).build;
+    assert.equal(build?.from, "bundle", "whereami: a bundle, not the source");
+    const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" });
+    if (head.status !== 0) {
+      t.diagnostic("no git checkout to compare the bundle's commit with");
+      return;
+    }
+    const commit = head.stdout.trim().slice(0, 7);
+    assert.equal(
+      build?.commit,
+      commit,
+      `the bundle names commit ${String(build?.commit)}, this checkout is at ${commit}: build:mcpb builds it anew`,
+    );
+    assert.equal(typeof build?.dirty, "boolean", "whereami: whether tracked files had changes");
+    assert.match(
+      where.text.split("\n")[1] ?? "",
+      new RegExp(`^build: commit ${commit}(, with uncommitted changes to tracked files)?$`),
+      "whereami: the build line",
+    );
+    t.diagnostic(where.text.split("\n")[1] ?? "");
+  },
+);
+
+test(
   "list_models and get_outline of a BPMN process (the bundled worker) and a Wardley Map",
   { skip: SKIP },
   async () => {
