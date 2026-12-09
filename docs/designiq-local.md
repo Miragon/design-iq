@@ -30,8 +30,8 @@ Node that Claude Desktop brings, so you install nothing else.
   until you update it in the decision modeler: under a failing case its Checks card offers
   **Update to today's result**, which shows the expected result and today's, and records today's
   on your second click. An edit that lets two rules of a UNIQUE table match one input together
-  says so, with that input, and so do the decision checks. The modelers load and save the file themselves, with a key that only they
-  hold.
+  says so, with that input, and so do the decision checks. The modelers load and save the file
+  themselves, with a key that only they hold.
 - **Nothing to set up at install time.** designIQ local asks for no folder when you install it.
   It uses the folder of your session, a recent designIQ folder or one you name, and offers your
   designIQ workspace when there is none ([First steps](#first-steps)).
