@@ -8,6 +8,8 @@
  * candidates without that clause.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import type { RefContext } from "@designiq/content-core";
@@ -20,6 +22,8 @@ import { EngineRefusal } from "../src/core/contract.ts";
 import { ENGINES } from "../src/engines.ts";
 
 const CLAUSE = "ids a dry run answered were never saved";
+
+const REPO = join(import.meta.dirname, "..", "..", "..");
 
 const WORDS = { outline: "get_outline", edit: "edit_model", operations: "describe_operations", layout: "layout_model" };
 
@@ -107,4 +111,38 @@ test("BPMN: the engine's own word on why an id is gone (an op before this one re
     { element: "zeebe_ioMapping", candidates: ["Task_1"] },
   );
   assert.ok(vendor.includes("vendor extension data") && !vendor.includes(CLAUSE), "vendor data");
+});
+
+test("an id the file holds as another kind, or one an earlier op of the batch removed, gets no word of a dry run", async () => {
+  const dmn = readFileSync(join(REPO, "process-documentation/processes/credit-limit-check.dmn"), "utf8");
+  const refused = (ops: readonly unknown[]): Promise<EngineRefusal> => refusal("dmn", dmn, ops);
+  // an input data where a decision belongs, an output column where an input column belongs
+  const kind = await refused([{ op: "add", kind: "rule", decision: "InputData_order_value" }]);
+  assert.equal(kind.code, "not-found");
+  assert.ok(kind.message.includes("InputData_order_value") && !kind.message.includes(CLAUSE), kind.message);
+  const column = await refused([
+    { op: "set", id: "Rule_blocked_customer", set: { when: { Output_credit_decision: "1" } } },
+  ]);
+  assert.equal(column.code, "not-found");
+  assert.ok(column.message.includes("Output_credit_decision") && !column.message.includes(CLAUSE), column.message);
+  // removed by an op before: it was in the file, never a dry run's answer
+  const gone = await refused([
+    { op: "remove", ids: ["Rule_blocked_customer"] },
+    { op: "set", id: "Rule_blocked_customer", set: { annotation: "x" } },
+  ]);
+  assert.equal(gone.code, "not-found");
+  assert.ok(gone.message.includes("Rule_blocked_customer") && !gone.message.includes(CLAUSE), gone.message);
+  // the same in a notation whose ids resolve in one space: a context removed by an op before
+  const template = templateFor("context-map", "kit", "Kit")!;
+  const added = await ENGINES["context-map"]!.apply(template, [{ op: "add", kind: "context", name: "Payments" }], {
+    path: "processes/kit.cm.json",
+    refs: REFS,
+    words: WORDS,
+  });
+  const removed = await refusal("context-map", added.text, [
+    { op: "remove", ids: ["ctx_payments"] },
+    { op: "remove", ids: ["ctx_payments"] },
+  ]);
+  assert.equal(removed.code, "not-found");
+  assert.ok(!removed.message.includes(CLAUSE), removed.message);
 });

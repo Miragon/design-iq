@@ -135,6 +135,11 @@ export class BoardBatch implements AddressSpace<Named> {
     }
   }
 
+  /** an id an earlier op of the batch removed: it was in the file, never a dry run's answer (AddressSpace.held) */
+  held(id: string): boolean {
+    return this.out.ids.removed.includes(id);
+  }
+
   #usage(op: ParsedOp, what: string, ids?: string[]): EngineRefusal {
     return new EngineRefusal("usage", `${opAt(op.index, op.verb)}: ${what}`, "usage", {
       op: op.index,

@@ -273,6 +273,11 @@ export class ChainBatch implements AddressSpace<Named> {
     for (const id of this.#routes.keys()) yield { id };
   }
 
+  /** an id an earlier op of the batch removed: it was in the file, never a dry run's answer (AddressSpace.held) */
+  held(id: string): boolean {
+    return this.out.ids.removed.includes(id);
+  }
+
   #item(ref: string, at: At): Item {
     const { element, note } = resolve(ref, at, this);
     if (note !== undefined) this.out.notes.push(note);

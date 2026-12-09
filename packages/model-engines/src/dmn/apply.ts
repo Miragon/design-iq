@@ -313,6 +313,8 @@ export class DmnBatch {
       aliases: this.aliases,
       what,
       newIds: CATALOG.ids,
+      // an id of another kind than the filter takes, or one an earlier op removed
+      held: (id) => this.taken.has(id) || this.out.ids.removed.includes(id),
     };
   }
 

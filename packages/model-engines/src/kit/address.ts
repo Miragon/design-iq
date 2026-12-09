@@ -5,8 +5,9 @@
  * of that name are `ambiguous`, with their ids; none is `not-found`, with up to
  * five ids closest to the reference, a search bounded by the work it does. A
  * reference of the shape the engine gives a new element (its catalog's id
- * patterns) that is no typo of an id there (none is one character off) may be
- * one a dry run answered, which saves nothing: the refusal says so in a clause
+ * patterns) that is no typo of an id there (none is one character off) and
+ * names nothing the file holds or held (AddressSpace.held) may be one a dry
+ * run answered, which saves nothing: the refusal says so in a clause
  * (DRY_RUN_IDS). A refusal names the caller's reference and the notation's ids,
  * each cut as the outline cuts it, nothing else of the file. Pure.
  */
@@ -28,6 +29,11 @@ export interface AddressSpace<T extends Named> {
   readonly what: string;
   /** the shapes of the ids the engine gives new elements, its catalog's (`ctx_<slug>`) */
   readonly newIds?: readonly string[];
+  /**
+   * whether the file holds `id` beyond what this space resolves (another kind of element) or held it
+   * until an earlier op of the batch removed it: such an id is no dry run's answer
+   */
+  held?(id: string): boolean;
 }
 
 /** what a not-found refusal of a reference of a new id's shape adds: a dry run's answer names ids it never saved */
@@ -157,9 +163,10 @@ export function resolve<T extends Named>(ref: string, at: At, space: AddressSpac
     })(),
   );
   const candidates = scored.map(([, id]) => id);
-  // the shape of a new id, and no typo of one there: perhaps one a dry run answered
+  // the shape of a new id, no typo of one there and nothing the file holds or held: perhaps one a dry run answered
   const typo = scored[0] !== undefined && scored[0][0] <= 1;
-  const unsaved = !typo && (space.newIds ?? []).some((pattern) => idShape(pattern).test(ref));
+  const unsaved =
+    !typo && (space.newIds ?? []).some((pattern) => idShape(pattern).test(ref)) && space.held?.(ref) !== true;
   throw new EngineRefusal(
     "not-found",
     `${where}: no ${space.what} ${cut(ref)}${unsaved ? `; ${DRY_RUN_IDS}` : ""}` +

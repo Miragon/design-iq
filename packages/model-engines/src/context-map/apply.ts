@@ -132,6 +132,11 @@ export class MapBatch implements AddressSpace<Named> {
     for (const e of this.#elements.values()) yield { id: e.id, name: e.kind === "context" ? e.c.label : e.r.label };
   }
 
+  /** an id an earlier op of the batch removed: it was in the file, never a dry run's answer (AddressSpace.held) */
+  held(id: string): boolean {
+    return this.out.ids.removed.includes(id);
+  }
+
   /** the element `ref` names */
   #resolve(ref: string, op: ParsedOp): Element {
     const { element, note } = resolve(ref, { op: op.index, verb: op.verb }, this);

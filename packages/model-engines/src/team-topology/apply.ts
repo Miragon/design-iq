@@ -167,6 +167,11 @@ export class TopologyBatch implements AddressSpace<Named> {
     for (const e of this.#elements.values()) yield { id: e.id, name: nameOf(e) };
   }
 
+  /** an id an earlier op of the batch removed: it was in the file, never a dry run's answer (AddressSpace.held) */
+  held(id: string): boolean {
+    return this.out.ids.removed.includes(id);
+  }
+
   /**
    * the interactions' ends as the topology had them, without what the batch
    * added: read when first needed, which is before the batch removes a team
