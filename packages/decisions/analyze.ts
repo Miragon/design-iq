@@ -565,10 +565,13 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
   };
   /**
    * the literal a rule's entry in an output column yields, as resultOf keys it: null for an empty or missing entry,
-   * undefined for one that computes
+   * undefined for one that computes. Read from the rule's cells, which hold one value per entry, read as the table
+   * was: never from its text again, which a later rule would pay for as long as that text is
    */
-  const literalAt = (index: number, c: number): string | undefined =>
-    (view.rules[index]!.then[c] ?? "").trim() === "" ? "null" : cells[index]!.then[c];
+  const literalAt = (index: number, c: number): string | undefined => {
+    const then = cells[index]!.then;
+    return c < then.length ? then[c] : "null";
+  };
   // per earlier rule a later one is compared with: its result columns that hold a literal other than null
   const literalsOf = new Map<number, Map<number, string>>();
   const literalsAt = (index: number): Map<number, string> => {
@@ -587,7 +590,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
    * Under ANY: whether the results of two rules certainly differ as the engine compares them. In some result
    * column both yield a literal (null for an empty or missing entry) and the two differ, and neither rule may hide
    * its results (hidingColumnsOf); a result an entry computes may be anything. One pass over the later rule's
-   * entries, with the earlier rule's literals read once for every later rule.
+   * results, with the earlier rule's literals gathered once for every later rule, both from the cells: no text is
+   * read again (an earlier entry of 4 MB of spaces, trimmed again for each of 29,800 later rules, took a minute).
    */
   const certainlyDiffer = (earlier: number, later: number): boolean => {
     if (cells[earlier]!.hides || cells[later]!.hides) return false;

@@ -1730,6 +1730,13 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     when: Array.from({ length: 23_000 }, () => "-"),
     then: [quotes],
   }));
+  // under ANY a later rule's results are compared with those of the earlier rule that subsumes it, whose entries are
+  // read once: each later rule once trimmed them again, so an entry of 4 MB of spaces before a text that computes
+  // (a CDATA section keeps them) took a minute under the 29,800 rules after it (about 7.4 MB of XML)
+  const padded = [
+    { when: ["-"], then: [`${" ".repeat(3_990_000)}"" + "x"`] },
+    ...Array.from({ length: 29_800 }, (_, n) => ({ when: [`"s${n}"`], then: ['"y"'] })),
+  ];
   // the shadow check's search goes one level down per input column: it once did so by recursion, and a table of
   // some 8,000 input columns overflowed the stack (a RangeError out of the analysis and the gate)
   const deep = (policy: HitPolicy): DerivedDecision =>
@@ -1804,6 +1811,11 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     [
       "ANY, 23,000 inputs, 2 rules whose one output computes a text of 2 MB of escaped quotes",
       tableView("ANY", 23_000, computing),
+      4_000,
+    ],
+    [
+      "ANY, 1 input, a first rule whose output computes after 4 MB of spaces, then 29,800 rules",
+      tableView("ANY", 1, padded),
       4_000,
     ],
     ["UNIQUE, 20,000 inputs, 2 rules, the first one more general", deep("UNIQUE"), 4_000],
