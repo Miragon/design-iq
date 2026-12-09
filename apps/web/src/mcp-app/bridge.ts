@@ -279,13 +279,18 @@ function quoted(path: string | undefined, room: number): string | undefined {
 const UNQUOTED = " Its exact path cannot be quoted here.";
 
 /** what the model hears after a landed save (ui/update-model-context): the
- *  Live Host's names the repository too; designIQ local's is the one line
- *  "User saved `<path>` in the modeler widget.", never longer than
- *  SAVE_REPORT_MAX_BYTES and never more than that line (ADR 0010: no file
- *  text, the model reads the change through get_outline). A path the line
- *  may not quote as it is, or has no room for, is not written at all */
+ *  Live Host's "User saved `<path>` in <repo> in the modeler widget.";
+ *  designIQ local's the one line "User saved `<path>` in the modeler
+ *  widget.", never longer than SAVE_REPORT_MAX_BYTES and never more than that
+ *  line (ADR 0010: no file text, the model reads the change through
+ *  get_outline). Either quotes the path by quotablePath; a path the line may
+ *  not quote as it is, or (local) has no room for, is not written at all */
 export function savedReport(doc: { repo: string; path: string }, local: boolean): string {
-  if (!local) return `User saved ${doc.repo}/${doc.path} in the modeler widget.`;
+  if (!local) {
+    const tail = ` in ${doc.repo} in the modeler widget.`;
+    const path = quoted(doc.path, Number.POSITIVE_INFINITY);
+    return path !== undefined ? `User saved ${path}${tail}` : `User saved a model${tail}${UNQUOTED}`;
+  }
   const head = "User saved ";
   const tail = " in the modeler widget.";
   const path = quoted(doc.path, SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail));

@@ -761,7 +761,10 @@ says that `list_models` finds it), and
 
 `open_modeler` renders an interactive bpmn-js modeler: pan/zoom, edit, and save
 through the same validated, `baseVersion`-guarded path as `save_model_content`
-(`lint:"warn"`; a save tells the model to re-read instead of trusting stale text). A
+(`lint:"warn"`; a save tells the model to re-read instead of trusting stale text, in one
+line, ``User saved `<path>` in <repo> in the modeler widget.``, the path between backticks
+by `quotablePath` or, when that rule refuses it, "a model" and "Its exact path cannot be
+quoted here."). A
 concurrent save raises a **decision card** ("Someone saved this model in the
 meantime.") with one row per choice and what it does: **Load their version** (your
 last change is discarded), **Overwrite anyway** (their change is replaced right away),
