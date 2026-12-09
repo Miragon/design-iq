@@ -304,14 +304,21 @@ export function folderContents<M extends { readonly path: string }>(
   return { folders, models: direct };
 }
 
-/** a query's words, lower case; none for an absent or blank query */
+/** a text as the query rule compares it: lower case, then composed (NFC), so a name macOS stores decomposed
+ *  matches a word typed composed */
+const fold = (text: string): string => text.toLowerCase().normalize("NFC");
+
+/** a query's words, lower case and composed; none for an absent or blank query */
 export function queryWords(query: string | undefined): string[] {
-  return (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  return fold(query ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
 }
 
-/** whether every word lies in the path or the name, in any letter case (the picker's own rule) */
+/** whether every word lies in the path or the name, in any letter case and either Unicode composition (the
+ *  tree's own rule) */
 export function matchesQuery(words: readonly string[], path: string, name: string | null): boolean {
-  const hay = `${path}\n${name ?? ""}`.toLowerCase();
+  const hay = fold(`${path}\n${name ?? ""}`);
   return words.every((w) => hay.includes(w));
 }
 

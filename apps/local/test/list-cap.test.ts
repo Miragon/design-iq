@@ -26,6 +26,8 @@ import {
   LIST_MORE_CHARS,
   LIST_MORE_FOLDERS,
   listFolder,
+  matchesQuery,
+  queryWords,
   WIDGET_LIST_CAP,
   WIDGET_LIST_MAX_BYTES,
 } from "../src/domain/model-list.ts";
@@ -710,6 +712,15 @@ test("widget_list_models' use-case: a query is the picker's filter, every word i
     );
   }
   assert.deepEqual((await listWidgetModels(ctx, "wardley", { query: "tea coffee" })).models, [], "every word");
+  // the rule's own words: a name or a path written decomposed (as macOS often stores it) matches a word typed
+  // composed, and back
+  assert.equal(matchesQuery(queryWords("caf\u00e9"), "processes/cafe\u0301.owm", null), true, "a decomposed path");
+  assert.equal(
+    matchesQuery(queryWords("R\u00c9SUM\u00c9"), "p/x.owm", "Re\u0301sume\u0301"),
+    true,
+    "a decomposed name",
+  );
+  assert.equal(matchesQuery(queryWords("cafe\u0301"), "processes/caf\u00e9.owm", null), true, "a decomposed word");
   assert.deepEqual(
     (await listWidgetModels(ctx, "wardley", { query: "order" })).models,
     [],

@@ -244,4 +244,18 @@ test("the filter's rule, the server's: every word in the path or the name, any c
     ["processes/order.bpmn", "processes/maps/tea.owm", "processes/notes.md"],
   );
   assert.deepEqual(filterModels(models, "tea cash"), [], "every word");
+  // a name or a path written decomposed (as macOS often stores it) matches a word typed composed, and back
+  const accents = [m("processes/cafe\u0301.owm", "wardley", null), m("processes/x.bpmn", "bpmn", "Re\u0301sume\u0301")];
+  assert.deepEqual(
+    filterModels(accents, "caf\u00e9").map((x) => x.path),
+    ["processes/cafe\u0301.owm"],
+  );
+  assert.deepEqual(
+    filterModels(accents, "R\u00c9SUM\u00c9").map((x) => x.path),
+    ["processes/x.bpmn"],
+  );
+  assert.deepEqual(
+    filterModels([m("processes/caf\u00e9.owm", "wardley", null)], "cafe\u0301").map((x) => x.path),
+    ["processes/caf\u00e9.owm"],
+  );
 });
