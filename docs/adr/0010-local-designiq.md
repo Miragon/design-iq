@@ -191,6 +191,8 @@ Phase 2 is done (planned at about 3 to 4 weeks, inferred; its plan, PR by PR:
 Topology and DMN (its tables, with the behaviour diff and `accept`, and its requirements diagram)
 behind `edit_model`, `describe_operations` and `layout_model` (`tidy`, `redraw` and the new
 `repair`), Team Topology's interaction warnings, and the engines and their gate in a worker thread.
+The modelers ask Claude for its side panel (K3, unchecked), and a person sets a test case an
+accepted edit turned red to today's result with one button in the decision modeler's Checks card.
 What the design called a conformance kit is the engine kit (K1 to K17), which every engine passes
 over its notation's template, the fixtures the plan names, a CRLF copy and a text near the size
 cap; two DMN fixtures the engine refuses by design, the DMN 1.2 file and the decisions package's
@@ -226,6 +228,8 @@ checks N0 to N8 only the user can run against a build, is still the user's to do
 - [#534 fix(local): every free-text field of a graph outline is cut](https://github.com/Miragon/design-iq/pull/534)
 - [#536 fix(model-engines, local): the save gate line agrees with the warnings a change added](https://github.com/Miragon/design-iq/pull/536)
 - [#537 fix(model-engines): a move goes next to its neighbour or is refused in words](https://github.com/Miragon/design-iq/pull/537)
+- [#538 feat(local): the modelers open in Claude's side panel](https://github.com/Miragon/design-iq/pull/538)
+- [#539 feat(web): a person sets a failing test case to today's result in the decision modeler](https://github.com/Miragon/design-iq/pull/539)
 - and PR 12 of the plan, which closes the phase: the kit over every fixture, these phases and the
   session check
 

@@ -1799,7 +1799,9 @@ Value Chain, Team Topology and DMN (its tables, with the behaviour diff and `acc
 stored test cases, and its requirements diagram), `edit_text` for Wardley, Event Storming and
 Markdown. The layout modes are `tidy`, `redraw` and the new `repair`, as each notation's catalog
 names them; Team Topology gained its interaction warnings; the engines and their gate run in a
-worker thread, the store's save gate and the outline ids of a large text in a second one. What
+worker thread, the store's save gate and the outline ids of a large text in a second one. The
+modelers ask Claude for its side panel (K3, unchecked), and a person sets a test case an accepted
+edit turned red to today's result with one button in the decision modeler's Checks card. What
 this section called a conformance kit is the engine kit (`packages/model-engines/test/engine-kit.ts`,
 the checks K1 to K17 of the plan's section 7, renamed because `@miragon/modeler-api` has a
 conformance kit of its own): one `engine-kit-<notation>.test.ts` per engine runs it over the
@@ -1853,6 +1855,8 @@ ADR 0010's phases and the session check.
 | [#534 fix(local): every free-text field of a graph outline is cut](https://github.com/Miragon/design-iq/pull/534)                                      | a review finding             |
 | [#536 fix(model-engines, local): the save gate line agrees with the warnings a change added](https://github.com/Miragon/design-iq/pull/536)            | the user guide's probe       |
 | [#537 fix(model-engines): a move goes next to its neighbour or is refused in words](https://github.com/Miragon/design-iq/pull/537)                     | the user guide's probe       |
+| [#538 feat(local): the modelers open in Claude's side panel](https://github.com/Miragon/design-iq/pull/538)                                            | the user, 2026-12-09         |
+| [#539 feat(web): a person sets a failing test case to today's result in the decision modeler](https://github.com/Miragon/design-iq/pull/539)           | E10, check N5.6              |
 
 ### Phase 2: the decisions E1 to E23
 

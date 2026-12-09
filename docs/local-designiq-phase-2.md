@@ -1909,9 +1909,9 @@ erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin 
    Claude schreibt keinen erwarteten Wert in die Testdatei.
 5. Prompt: `Prüfe den Ordner mit validate.` Erwartet: 1 Fehler `decision/test-failed`. So bleibt
    auch die CI des Inhalts-Repos rot, bis jemand den Fall anpasst.
-6. Prompt: `Öffne credit-limit-check im Decision-Modeler.` Passe im Checks-Panel den erwarteten
-   Wert des roten Falls selbst an und speichere. Prompt: `Prüfe den Ordner mit validate.`
-   Erwartet: 0 Fehler.
+6. Prompt: `Öffne credit-limit-check im Decision-Modeler.` Klicke im Checks-Panel beim roten Fall
+   `Update to today's result`, prüfe alt gegen neu und bestätige mit `Update test case`. Prompt:
+   `Prüfe den Ordner mit validate.` Erwartet: 0 Fehler.
 7. Terminal: `git diff --stat`. Notiere die Zahl geänderter Zeilen (erwartet: einmalige
    Umformatierung, etwa 80 Zeilen, F35).
 
