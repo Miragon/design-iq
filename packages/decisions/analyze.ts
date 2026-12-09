@@ -246,16 +246,17 @@ function resultsKeyOf(
  * that accept anything and the one that tests what it tests. Each node keeps
  * the first rule below it, so the search goes depth first towards the
  * smallest index and leaves a subtree whose first rule comes after the best
- * found so far. Under ANY an earlier rule counts only when it is identical
- * or may have other results (another resultsKeyOf): the identical ones are a
- * lookup of their own, and each node also keeps the first rule below it whose
- * results key differs from its first rule's, which bounds the search the
- * same way. The keys are compared by the number the table gives each distinct
- * one, so a node of a rule's path compares two numbers, however long the
- * texts a key holds (keys compared in full at each node once took 15 seconds
- * for two rules of 23,000 columns). A table near the save gate's 8 MB holds
- * some 20,000 rules, whose pairs took seconds to compare (an editing engine
- * analyses a decision before and after each edit).
+ * found so far, on a stack of its own (a call per column overflowed the call
+ * stack at some 8,000 input columns). Under ANY an earlier rule counts only
+ * when it is identical or may have other results (another resultsKeyOf): the
+ * identical ones are a lookup of their own, and each node also keeps the
+ * first rule below it whose results key differs from its first rule's, which
+ * bounds the search the same way. The keys are compared by the number the
+ * table gives each distinct one, so a node of a rule's path compares two
+ * numbers, however long the texts a key holds (keys compared in full at each
+ * node once took 15 seconds for two rules of 23,000 columns). A table near
+ * the save gate's 8 MB holds some 20,000 rules, whose pairs took seconds to
+ * compare (an editing engine analyses a decision before and after each edit).
  */
 class EarlierRules {
   readonly #byArity = new Map<number, EntryNode>();
@@ -297,24 +298,35 @@ class EarlierRules {
       outputs === undefined || node.firstOutputs !== outputs ? node.first : (node.other ?? Infinity);
     let best = outputs === undefined ? Infinity : (this.#identical.get(identityOf(when)) ?? Infinity);
     const keys = when.map((e) => e.trim());
-    const search = (node: EntryNode, depth: number): void => {
-      if (bound(node) >= best) return;
+    // depth first, on a stack of its own rather than one call per column (a table of some 8,000 input columns
+    // overflowed the call stack): the nodes still to search and their depths, the last one next. A node is left
+    // out when it is taken from the stack, against the best found by then, as a call for it would have
+    const nodes: EntryNode[] = [root];
+    const depths: number[] = [0];
+    const push = (node: EntryNode | undefined, depth: number): void => {
+      if (node === undefined) return;
+      nodes.push(node);
+      depths.push(depth);
+    };
+    while (nodes.length > 0) {
+      const node = nodes.pop()!;
+      const depth = depths.pop()!;
+      if (bound(node) >= best) continue;
       if (depth === keys.length) {
         best = bound(node);
-        return;
+        continue;
       }
       const any = node.any;
       const test = node.tests.get(keys[depth]!);
-      // the child whose first rule comes first, first: its search may leave the other one out
-      if (any && test && bound(test) < bound(any)) {
-        search(test, depth + 1);
-        search(any, depth + 1);
-        return;
+      // the child whose first rule comes first, first (pushed last): its search may leave the other one out
+      if (any !== undefined && test !== undefined && bound(test) < bound(any)) {
+        push(any, depth + 1);
+        push(test, depth + 1);
+      } else {
+        push(test, depth + 1);
+        push(any, depth + 1);
       }
-      if (any) search(any, depth + 1);
-      if (test) search(test, depth + 1);
-    };
-    search(root, 0);
+    }
     return best === Infinity ? undefined : best;
   }
 }

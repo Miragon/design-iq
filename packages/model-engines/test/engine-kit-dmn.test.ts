@@ -1730,6 +1730,13 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     when: Array.from({ length: 23_000 }, () => "-"),
     then: [quotes],
   }));
+  // the shadow check's search goes one level down per input column: it once did so by recursion, and a table of
+  // some 8,000 input columns overflowed the stack (a RangeError out of the analysis and the gate)
+  const deep = (policy: HitPolicy): DerivedDecision =>
+    tableView(policy, 20_000, [
+      { when: Array.from({ length: 20_000 }, () => "-"), then: ['"a"'] },
+      { when: Array.from({ length: 20_000 }, (_, n) => (n === 19_999 ? '"v"' : "-")), then: ['"b"'] },
+    ]);
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1799,6 +1806,9 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       tableView("ANY", 23_000, computing),
       4_000,
     ],
+    ["UNIQUE, 20,000 inputs, 2 rules, the first one more general", deep("UNIQUE"), 4_000],
+    ["FIRST, 20,000 inputs, 2 rules, the first one more general", deep("FIRST"), 4_000],
+    ["ANY, 20,000 inputs, 2 rules, the first one more general", deep("ANY"), 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);
