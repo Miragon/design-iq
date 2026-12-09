@@ -471,6 +471,45 @@ test("ANY: an overlap counts only where the results certainly differ", () => {
   const beside = keyed(["__proto__", "b"], ['"x"', '"z"'], ['"y"', '"w"']);
   assert.equal(overlaps(beside).length, 1, "an output of its own name beside it still differs");
   assertCertain(beside, overlaps(beside), "an output of its own name beside it");
+  // the engine compares results by the JSON of that object: a value an entry computes under `__proto__` becomes its
+  // prototype, whose toJSON (a date's, a duration's, a context's) then writes the object, as does a function under
+  // `toJSON`, and the other results are hidden. A rule that writes such a value makes no claim under ANY
+  const hiding: [string[], string[], string[]][] = [
+    [
+      ["a", "__proto__"],
+      ['"x"', 'date("2020-01-01")'],
+      ['"y"', 'date("2020-01-01")'],
+    ],
+    [
+      ["a", "|__proto__"],
+      ['"x"', 'duration("P1D")'],
+      ['"y"', 'duration("P1D")'],
+    ],
+    [
+      ["a", "__proto__"],
+      ['"x"', "{toJSON: upper case}"],
+      ['"y"', "{toJSON: upper case}"],
+    ],
+    [
+      ["a", "toJSON"],
+      ['"x"', "string"],
+      ['"y"', "string"],
+    ],
+  ];
+  for (const [outputs, first, second] of hiding) {
+    const what = `${outputs.join(", ")}: ${first.join(", ")} and ${second.join(", ")}`;
+    const hidden = keyed(outputs, first, second);
+    const outcome = simulateDecision(hidden, { amount: 2 }).decisions[0]!;
+    assert.deepEqual(outcome.matchedRules, ["Rule_0", "Rule_1"], `${what}: both rules match`);
+    assert.equal(outcome.violation, undefined, `${what}: the engine sees no violation`);
+    const found = overlaps(hidden);
+    assertCertain(hidden, found, what);
+    assert.deepEqual(found, [], `${what}: no claim`);
+  }
+  // a literal under `toJSON` is no function: the object is written as it is, and the results differ
+  const literalToJson = keyed(["a", "toJSON"], ['"x"', '"t"'], ['"y"', '"t"']);
+  assert.equal(overlaps(literalToJson).length, 1, "a literal under toJSON");
+  assertCertain(literalToJson, overlaps(literalToJson), "a literal under toJSON");
   // the other names an object has are keys of its own once assigned
   for (const name of ["constructor", "toString", "hasOwnProperty", "valueOf", "__defineGetter__"]) {
     const own = keyed([name], ['"x"'], ['"y"']);

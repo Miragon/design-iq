@@ -7,7 +7,11 @@
  * other values stand under one key the engine reports a result by
  * (outputKeyOf): of output columns that share a key only the last counts, as
  * the engine keeps its value, and `__proto__` is none, as the engine sets a
- * result by assignment, which keeps no literal under that key.
+ * result by assignment, which keeps no literal under that key. A rule that
+ * writes a value no literal gives under `__proto__` or `toJSON` makes no
+ * claim under ANY: the engine compares results by their JSON, and such a
+ * value (a date, a duration, a context with a `toJSON`, a function) can
+ * write the whole object the rule's results are kept in (hidingColumnsOf).
  *
  * A pair is named only when that is certain from the model alone: the check
  * finds one input both rules match, and the engine's own unary tests (feelin's,
@@ -526,6 +530,11 @@ export interface RuleCells {
   readonly when: readonly (Cell | undefined)[];
   /** per output column: the value it yields as a key, undefined where it computes one */
   readonly then: readonly (string | undefined)[];
+  /**
+   * under ANY: the rule writes a value no literal gives in a column hidingColumnsOf names, which can hide its
+   * results from the engine's comparison, so it makes no claim that they differ
+   */
+  hides: boolean;
 }
 
 /** two rules one input matches together: the later rule's index, the earlier one's, and that input */
@@ -606,7 +615,7 @@ export function overlapsOf(
   const compared = (index: number): Compared | undefined => {
     const rule = view.rules[index]!;
     const of = cells[index];
-    if (!of || rule.when.length !== view.inputs.length) return undefined;
+    if (!of || rule.when.length !== view.inputs.length || (differing && of.hides)) return undefined;
     const out: Cell[] = [];
     for (let c = 0; c < view.inputs.length; c++) {
       if (isAny(rule.when[c]!)) {
@@ -775,14 +784,35 @@ export function overlapsOf(
  * rule's results by outputKeyOf, so of columns that share a key the last
  * one's value is the result, and only it differs or not. It sets each by
  * assignment, and a literal assigned to `__proto__` is no key of the object
- * it builds (null makes the object's prototype, which no comparison of
- * results reads): a column keyed so tells none apart.
+ * it builds (null makes the object's prototype, and a string, number or
+ * boolean is dropped): a column keyed so tells none apart. A value an entry
+ * computes there is another matter (hidingColumnsOf).
  */
 export function resultColumnsOf(view: DecisionView): number[] {
   const lastOfKey = new Map<string, number>();
   view.outputs.forEach((output, n) => lastOfKey.set(outputKeyOf(output), n));
   lastOfKey.delete("__proto__");
   return [...lastOfKey.values()];
+}
+
+/** the keys under which a value an entry computes can hide a rule's other results (hidingColumnsOf) */
+const HIDING_KEYS: ReadonlySet<string> = new Set(["__proto__", "toJSON"]);
+
+/**
+ * Per output column, whether a value no literal gives can hide every other
+ * result of the rule that writes it there. The engine compares the results
+ * of rules under ANY by the JSON of the object it keeps each rule's results
+ * in, and JSON calls a `toJSON` the object has. A value an entry computes
+ * under `__proto__` (a date, a duration, a context with a `toJSON`) becomes
+ * the object's prototype, and its `toJSON` then writes the object; under
+ * `toJSON`, a function (`string`, `upper case`) does the same. Two rules that
+ * write such a value can thus agree in what the engine compares however
+ * their other results differ: a rule that writes one there (a computed
+ * entry, one with a syntax error or an exponent, anything but a literal)
+ * makes no claim under ANY.
+ */
+export function hidingColumnsOf(view: DecisionView): boolean[] {
+  return view.outputs.map((output) => HIDING_KEYS.has(outputKeyOf(output)));
 }
 
 /**

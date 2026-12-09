@@ -56,7 +56,8 @@ would need interval arithmetic, because a false "unreachable" is worse than a mi
 Under ANY a subsumed rule counts only where its results and the earlier rule's differ as
 the engine compares them: by the value a literal yields (`10` and `10.0` agree, as do an
 empty entry, one the rule leaves out and `null`), under the keys the engine reports results
-by ([below](#rules-that-match-together)); a result an entry computes counts by its text.
+by, and never where one of the two can hide its results under `__proto__` or `toJSON`
+([below](#rules-that-match-together)); a result an entry computes counts by its text.
 
 ### Rules that match together
 
@@ -84,12 +85,16 @@ boolean, lists of one kind of these and `not(...)` of such a list. A cell of any
 reads a variable when its expression is the variable's name, of any script and of words too
 (`größe`, `Kunden Typ`). A column whose value nobody states as it is (an expression that
 computes, another decision's result) counts only where both rules leave it open, and two
-columns that read one variable take one value. The value respects the variable's and the columns' types (a whole number for an
-`integer` or `long`) and the column's allowed values (a cell that excludes values takes one
-the column lists, and stays an exclusion until then), and is never a blank string, which
-the simulator reads as missing. Last, the engine's own unary tests are asked whether every
-cell of both rules accepts it. A rule already reported as a duplicate or as shadowed gets
-no second finding: whatever matches together with it matches the rule that subsumes it.
+columns that read one variable take one value. The value respects the variable's and the
+columns' types (a whole number for an `integer` or `long`) and the column's allowed values
+(a cell that excludes values takes one the column lists, and stays an exclusion until then),
+and is never a blank string, which the simulator reads as missing. Last, the engine's own
+unary tests are asked whether every cell of both rules accepts it. Under ANY a rule that
+writes a value no literal gives under `__proto__` or `toJSON` (a date, a duration, a
+context, a function such as `string`) makes no claim: the engine compares results by their
+JSON, and such a value can write the whole object that holds the rule's results, which hides
+them. A rule already reported as a duplicate or as shadowed gets no second finding: whatever
+matches together with it matches the rule that subsumes it.
 
 The check is bounded, since an editing engine analyses a decision before and after each
 edit and the DMN editor's Checks panel on every change: at most 4,000,000 steps in one

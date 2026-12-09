@@ -26,6 +26,7 @@ import {
   cellOf,
   type ExampleValue,
   type FeelTree,
+  hidingColumnsOf,
   OVERLAP_BUDGET,
   overlapsOf,
   resultColumnsOf,
@@ -351,6 +352,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
   // UNIQUE and ANY forbid rules that match together (ANY where their results differ): the overlap check reads the cells
   const overlapChecked = policy === "UNIQUE" || policy === "ANY";
   const cells: RuleCells[] = [];
+  // under ANY, the output columns where a value an entry computes can hide a rule's other results
+  const hiding = policy === "ANY" ? hidingColumnsOf(view) : [];
   const at = (rule?: string, column?: string): Pick<DecisionFinding, "decision" | "rule" | "column"> => ({
     decision: view.id,
     ...(rule ? { rule } : {}),
@@ -451,7 +454,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     }
     const when: RuleCells["when"][number][] = [];
     const then: RuleCells["then"][number][] = [];
-    if (overlapChecked) cells.push({ when, then });
+    const read: RuleCells = { when, then, hides: false };
+    if (overlapChecked) cells.push(read);
     rule.when.forEach((entry, n) => {
       if (isAny(entry)) {
         when.push(undefined);
@@ -523,6 +527,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
         });
       }
     });
+    // a value no literal gives (then holds none for it) under a key that can hide the rule's other results
+    read.hides = policy === "ANY" && rule.then.some((_, n) => hiding[n] === true && then[n] === undefined);
   }
 
   // shadowing / duplicates — only where subsumption is certain
@@ -546,17 +552,21 @@ function analyzeTable(view: DecisionView, inputs: Inputs, findings: DecisionFind
     // the search skips it for a real one.
     const outputs = policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult)) : undefined;
     const earlier = earlierRules.first(rule.when, outputs);
-    const before = earlier === undefined ? undefined : view.rules[earlier];
-    if (before) {
-      if (subsumes(rule.when, before.when) || FIRST_WINS.has(policy)) named.add(later);
-      if (subsumes(rule.when, before.when)) {
+    if (earlier !== undefined) {
+      const before = view.rules[earlier]!;
+      const duplicate = subsumes(rule.when, before.when);
+      // under ANY a rule that may hide its results (hidingColumnsOf), or whose earlier rule may, claims no shadow
+      const shadowed =
+        !duplicate && FIRST_WINS.has(policy) && !(policy === "ANY" && (cells[later]!.hides || cells[earlier]!.hides));
+      if (duplicate || shadowed) named.add(later);
+      if (duplicate) {
         findings.push({
           severity: "WARN",
           code: "duplicate-rule",
           message: `rule '${rule.id}' tests exactly the same inputs as '${before.id}'`,
           ...at(rule.id),
         });
-      } else if (FIRST_WINS.has(policy)) {
+      } else if (shadowed) {
         findings.push({
           severity: "WARN",
           code: "rule-shadowed",
