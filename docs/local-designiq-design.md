@@ -1530,8 +1530,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    narrows the rows at hand at once with the server's word rule (every word in the path or the name)
    and, once the typing pauses (250 ms), asks `widget_list_models` without a notation and with its
    text as the `query`: the matches show under their folders, every folder open, with "Showing …
-   Type to filter." when the answer left matches out. It asks nothing when every folder is in and
-   none left rows out. Meanwhile it says "Searching the models in this folder…" while no row
+   Type to filter." when the answer left matches out. The first match the modeler opens in place is
+   active, else the first of another notation, and Enter in the field chooses it. It asks nothing
+   when every folder is in and none left rows out. Meanwhile it says "Searching the models in this folder…" while no row
    matches, and it shows only the newest request's answer; a failed request is asked again when its
    text is typed again, a cleared filter shows the folders again without a request (with the row
    that was active there), and a text typed while the models folder loads counts once it arrives.

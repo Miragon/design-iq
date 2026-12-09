@@ -279,6 +279,32 @@ test("the filter is a combobox over the tree: a screen reader hears the row Ente
   p.close();
 });
 
+test("the filter chooses a match this modeler opens in place before one it hands to the assistant", async () => {
+  const p = await panelOf({
+    models: [...MIXED, { path: "maps/flows/tea.bpmn", notation: "bpmn", name: "Tea" }],
+    debounceMs: 5,
+  });
+  p.panel.showOpen();
+  await tick();
+  p.type(p.filter(), "tea");
+  await tick(20);
+  // the folders' rows come first, a process and a team topology in them; the map is still the one Enter opens
+  assert.deepEqual(
+    p.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows1", false],
+      ["Tea, process", false],
+      ["teams1", false],
+      ["Shop, Team Topology", false],
+      ["Tea shop, Wardley Map", true],
+    ],
+  );
+  p.key(p.filter(), "Enter");
+  await tick();
+  assert.equal(p.calls.at(-1), "open models@1a2b3c4d maps/tea.owm /w");
+  p.close();
+});
+
 test("a folder that cannot be listed says so and closes; a models folder that cannot be listed says so; Open… again asks afresh", async () => {
   let fail = "folder maps/flows";
   const p = await panelOf({
