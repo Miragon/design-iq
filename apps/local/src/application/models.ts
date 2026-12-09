@@ -425,14 +425,15 @@ export async function listWidgetModels(
  * hidden or node_modules one). From the scan list_models reads, so the same
  * duplicates rule and no hidden folder: the folders directly in it that hold
  * models, each with the models below it, then its own models, each with its own
- * name; never a text and never findings. At most WIDGET_LIST_CAP rows, folders
+ * name; never a text and never findings. A folder the gate would refuse (a
+ * backslash or a control character in it) is no entry and counts nowhere. At most WIDGET_LIST_CAP rows, folders
  * first, and WIDGET_LIST_MAX_BYTES of JSON; `moreFolders` and `more` count what is
  * left out. Only a listed model is read, for its name.
  */
 export async function listWidgetFolder(ctx: RepoContext, folder: string | undefined): Promise<WidgetFolderWire> {
   const scope = folder !== undefined ? listFolder(folder, ctx.repo.models) : ctx.repo.models;
   const listing = await ctx.store.list(ctx.repo);
-  const contents = folderContents(listing.models, scope);
+  const contents = folderContents(listing.models, scope, ctx.repo.models);
   const folders: WidgetFolderEntryWire[] = [];
   const models: WidgetModelWire[] = [];
   let moreFolders = 0;

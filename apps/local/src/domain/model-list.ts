@@ -255,16 +255,40 @@ export const WIDGET_LIST_MAX_BYTES = 100_000;
  * (widget_list_folder): the folders directly in `scope` that hold a model of
  * `models` (repo-relative, sorted by path; "." is the repository), each with the
  * models in it and below it, sorted by path, and the models directly in `scope`,
- * in their order. A path outside `scope` counts for nothing.
+ * in their order. A path outside `scope` counts for nothing, and neither does a
+ * model in a folder the tree could not open, one listFolder refuses in the models
+ * folder `modelsFolder` (a backslash or a control character in it, a drive letter
+ * at its start): it is no entry and counts in no folder, so the counts are what
+ * the tree reaches. widget_list_models still finds it.
  */
 export function folderContents<M extends { readonly path: string }>(
   models: readonly M[],
   scope: string,
+  modelsFolder: string,
 ): { folders: Array<{ path: string; models: number }>; models: M[] } {
   const direct: M[] = [];
   const below = new Map<string, number>();
+  // each folder a model lies in, once: whether the gate takes it (then it takes every folder above it too)
+  const opens = new Map<string, boolean>();
+  const browsable = (path: string): boolean => {
+    const dir = path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+    // the models folder "." itself: its own models lie in no folder
+    if (dir === "") return true;
+    let ok = opens.get(dir);
+    if (ok === undefined) {
+      try {
+        listFolder(dir, modelsFolder);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+      opens.set(dir, ok);
+    }
+    return ok;
+  };
   for (const m of models) {
     if (scope !== "." && !m.path.startsWith(`${scope}/`)) continue;
+    if (!browsable(m.path)) continue;
     const rel = scope === "." ? m.path : m.path.slice(scope.length + 1);
     const cut = rel.indexOf("/");
     if (cut < 0) {
