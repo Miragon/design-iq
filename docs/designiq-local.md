@@ -25,8 +25,10 @@ release carries. It runs in the Node that Claude Desktop brings, so you install 
   to, and does not remove what a table still reads. Claude can also tidy a diagram, draw it anew
   or draw what has no place in it yet. An edit of a decision runs its stored test cases before and
   after the change: one it would turn red stops the edit until you say yes, and then stays red
-  until you update it in the decision modeler. The modelers load and save the file themselves,
-  with a key that only they hold.
+  until you update it in the decision modeler: under a failing case its Checks card offers
+  **Update to today's result**, which shows the expected result and today's, and records today's
+  on your second click. The modelers load and save the file themselves, with a key that only they
+  hold.
 - **Nothing to set up at install time.** designIQ local asks for no folder when you install it.
   It uses the folder of your session, a recent designIQ folder or one you name, and offers your
   designIQ workspace when there is none ([First steps](#first-steps)).
