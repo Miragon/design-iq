@@ -2156,13 +2156,20 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   click in Claude Desktop on a Mac, and do the panel's title-bar buttons make it fill the chat
   area? A report says Claude ignored the preference for a local server on 2026-11-11
   ([EndeavorMCP#303][endeavor303]).
-- **K4, Open… on a model of another notation:** the modeler sends Claude a `ui/message`, "Open
-  `<path>` in its designIQ modeler." ([Widget changes](#widget-changes) 9). Unchecked in Claude
-  Desktop: does the message arrive from a local `.mcpb`'s modeler and how does its approval look;
-  does the host declare the message capability; is the prompt visible while the modeler fills
-  the side panel or the chat area; does the model call the right `open_*` tool with the path in
-  the folder in use (an older modeler's folder after a `use_folder`), and does the new modeler
-  take the side panel from the one that asked?
+- **K4, Open… on a model of another notation:** the modeler sends Claude a `ui/message`,
+  ``Open `<path>` in its designIQ modeler.`` ([Widget changes](#widget-changes) 9). Claude
+  Desktop is reported to ask the user to approve such a message, to take at most 8,000
+  characters and to take it only after a user action; the hand-off's message has at most 1,032
+  (the path at most 1,000). Unchecked in Claude Desktop: does the message arrive from a local
+  `.mcpb`'s modeler and how does its approval look; does the host declare the message
+  capability; is a message sent after awaited work still taken as the user's action: Open…
+  sends it after the save, New… of another notation after a save, the create and a second save,
+  so seconds after the click (most likely to fail: New… on a slow folder); while the approval
+  waits, does the host hold the request past the SDK's 60 s timeout, so that the toast says
+  "Could not ask the assistant" although the message goes through later; is the prompt visible
+  while the modeler fills the side panel or the chat area; does the model call the right
+  `open_*` tool with the path in the folder in use (an older modeler's folder after a
+  `use_folder`), and does the new modeler take the side panel from the one that asked?
 - **A model file attached to the chat:** with a `.bpmn` attached and "import the attached file",
   does Claude ask for the file's path and call `import_model`, or work from the attachment?
   Unchecked; the docs tell the user not to attach a model file either way, since its text reaches
