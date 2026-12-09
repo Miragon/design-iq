@@ -971,9 +971,10 @@ export interface RoomPresenceWire {
 /** designIQ local (ADR 0010): the arguments of every app-only call a widget makes
  *  to the local server about one model (`get_model_content`, `save_model_content`,
  *  `model_version`, `get_decision_tests`, `save_decision_tests`), next to that
- *  tool's own fields (`content`, `baseVersion`, `lint`, …); `widget_list_models`
- *  and `widget_create_model` take their own (WidgetListModelsArgs,
- *  WidgetCreateModelArgs). The Live Host never sees them. */
+ *  tool's own fields (`content`, `baseVersion`, `lint`, …); `widget_list_models`,
+ *  `widget_list_folder` and `widget_create_model` take their own
+ *  (WidgetListModelsArgs, WidgetListFolderArgs, WidgetCreateModelArgs). The Live
+ *  Host never sees them. */
 export interface LocalAppCallArgs {
   /** WidgetBootWire.widgetKey; a call without the right key is refused */
   widgetKey: string;
@@ -1090,6 +1091,47 @@ export interface WidgetListModelsWire {
   root: string;
   models: WidgetModelWire[];
   /** the models that match and are not in `models`; 0 when it holds every one */
+  more: number;
+}
+
+/** designIQ local (ADR 0010): the arguments of the app-only `widget_list_folder`,
+ *  which the modeler's "Open…" tree calls for each folder it opens: one folder of
+ *  the models folder the widget loaded from. `widgetKey`, `repo` and `root` as on
+ *  every app-only read (LocalAppCallArgs); a Live Host may implement it later
+ *  with the same shapes */
+export interface WidgetListFolderArgs extends Omit<LocalAppCallArgs, "path" | "notation"> {
+  /** a folder an earlier answer named (WidgetFolderEntryWire.path), repo-relative
+   *  and "/"-separated, gated as list_models' folder is; absent: the models folder */
+  folder?: string;
+}
+
+/** one folder of a `widget_list_folder` answer */
+export interface WidgetFolderEntryWire {
+  /** repo-relative, "/"-separated: the `folder` that lists it */
+  path: string;
+  /** the models in it and in every folder below it, of every notation */
+  models: number;
+}
+
+/** designIQ local (ADR 0010): the app-only `widget_list_folder` answer: the
+ *  folders directly in the listed folder that hold models (hidden and
+ *  node_modules folders never do), by path, then its own models of every
+ *  notation, by path, one per notation and stem (the duplicates rule of
+ *  list_models); paths, notations and names, never a file's text and never its
+ *  findings. Within widget_list_models' caps: 500 rows at most, folders and
+ *  models together, and fewer when they would pass 100,000 bytes of JSON */
+export interface WidgetFolderWire {
+  /** the root id, as in ContentWire.repo */
+  repo: string;
+  /** the folder's absolute path */
+  root: string;
+  /** the folder listed, repo-relative ("." for the repository's root, a models folder `.`) */
+  folder: string;
+  folders: WidgetFolderEntryWire[];
+  models: WidgetModelWire[];
+  /** the folders that are not in `folders`; 0 when it holds every one */
+  moreFolders: number;
+  /** the models directly in the folder that are not in `models`; 0 when it holds every one */
   more: number;
 }
 

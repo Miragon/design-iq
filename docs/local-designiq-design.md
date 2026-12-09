@@ -1343,10 +1343,11 @@ every answer to its budget and prints the sizes, and pings the server while the 
 request of 48 MB and while the Checks card analyses a table near the cap (G9); the engine-stall
 test loads its board the same way.
 
-Two more are the modeler's own "Open…" and "New …" (B2, 2026-12-06), on the same terms: the key,
-the app-only error policy, the `mcpb` kind only. They carry no file text; they are app-only
-because the model has its own tools for both (`list_models`, `create_model`). Their wire types
-live beside the others in `@designiq/contracts/live-host`, so a Live Host can implement them later.
+Three more are the modeler's own "Open…" and "New …" (B2, 2026-12-06; the tree 2026-12-09), on
+the same terms: the key, the app-only error policy, the `mcpb` kind only. They carry no file text;
+they are app-only because the model has its own tools for them (`list_models`, `create_model`).
+Their wire types live beside the others in `@designiq/contracts/live-host`, so a Live Host can
+implement them later.
 
 - `widget_list_models {widgetKey, repo, root?, notation?, query?}` answers
   `WidgetListModelsWire {repo, root, models: [{path, notation, name}], more}`: the models of
@@ -1367,6 +1368,20 @@ live beside the others in `@designiq/contracts/live-host`, so a Live Host can im
   again with its filter text ([Widget changes](#widget-changes) 9). Each row costs a read of its
   file for the name; a model left out is read only when its path alone does not decide the
   query. Neither the query nor a name reaches the log.
+- `widget_list_folder {widgetKey, repo, root?, folder?}` answers
+  `WidgetFolderWire {repo, root, folder, folders: [{path, models}], models, moreFolders, more}`
+  (`models` as `widget_list_models` gives them): one folder of the models folder for the "Open…"
+  tree, the models folder itself when the call names none. From the same scan as
+  `widget_list_models` (one per notation and stem, no hidden or `node_modules` folder, which the
+  scan never enters): the folders directly in it that hold models, by path, each with the count of
+  models in it and below it, of every notation, then its own models of every notation by path,
+  each with its name as above. A `folder` is gated as `list_models`' `folder` argument
+  (`listFolder`: repo-relative, inside the models folder, no `..`, no hidden or `node_modules`
+  segment, no backslash, no control character); one without models, or one that is gone, answers
+  empty. The caps are `widget_list_models`' (500 rows, folders and models together, the folders
+  first, and 100,000 bytes); `moreFolders` and `more` count what is left out, and a model past the
+  row cap is counted unread. The widget asks it once per folder it opens, never for a folder no
+  answer named.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
   `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
   [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file nor with another model's
