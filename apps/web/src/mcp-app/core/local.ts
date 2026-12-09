@@ -210,3 +210,31 @@ export function localAskText(noun: string, path: string | undefined, error: stri
     `Use the designIQ tools validate (path \`${path}\`) ${tools}`
   );
 }
+
+/** the model a Live Host widget names in "Ask the assistant": the document it read, else its tool input */
+export interface AskTarget {
+  repo?: string;
+  path?: string;
+  id?: string;
+}
+
+/** "Ask the assistant" on the Live Host, by the rules of localAskText: the
+ *  path between backticks by quotablePath, with the repository beside it (an
+ *  input that names the model by its id alone: the id, by the same rule), or
+ *  no path; the error as errorSummary's one line, never the parser's message,
+ *  which quotes the file. The Live Host's model may read and save the file, so
+ *  the text asks it to fix the file and names the tools that read and check
+ *  it. */
+export function liveHostAskText(noun: string, model: AskTarget, error: string): string {
+  const repo = model.repo ?? "this repository";
+  const fix =
+    "Please fix the file so it opens again: get_model_content reads it and validate_model names what is wrong.";
+  const failed = `could not be displayed in the designIQ modeler widget: ${errorSummary(error)}.`;
+  if (model.path !== undefined && quotablePath(model.path)) {
+    return `The ${noun} \`${model.path}\` in ${repo} ${failed} ${fix}`;
+  }
+  if (model.path === undefined && model.id !== undefined && quotablePath(model.id)) {
+    return `The ${noun} with the id \`${model.id}\` in ${repo} ${failed} ${fix}`;
+  }
+  return `The ${noun} in ${repo} ${failed} Its exact path cannot be quoted here; list_models finds it. ${fix}`;
+}

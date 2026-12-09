@@ -41,7 +41,7 @@ import { startChangeProbe } from "./change-probe.ts";
 import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
 import { elsewhereDetail } from "./feedback.ts";
 import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
-import { localAskText, widgetPlan } from "./local.ts";
+import { liveHostAskText, localAskText, widgetPlan } from "./local.ts";
 import { modelsActions } from "./models-actions.ts";
 import { widgetPorts } from "./ports.ts";
 import type { SwitchHost } from "./switch.ts";
@@ -156,14 +156,12 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       askAssistant: (error) => {
         const doc = lc?.linkTarget();
         const input = lc?.lastInput();
-        const where = doc
-          ? `${doc.path} in ${doc.repo}`
-          : `${input?.path ?? input?.id ?? "the model"} in ${input?.repo ?? "this repository"}`;
-        // designIQ local: no parser message (it quotes the file) and no "fix
-        // the file", which would send the model to the file it must not read
+        // neither names the parser's message (it quotes the file) nor a path
+        // quotablePath refuses; designIQ local asks for no "fix the file"
+        // either, which would send the model to the file it must not read
         const text = cfg.local
           ? localAskText(spec.noun, doc?.path ?? input?.path, error)
-          : `The ${spec.noun} ${where} could not be displayed in the modeler widget. The parser reported: ${error}\nPlease fix the file so it opens again.`;
+          : liveHostAskText(spec.noun, doc ?? { repo: input?.repo, path: input?.path, id: input?.id }, error);
         app.sendMessage({ role: "user", content: [{ type: "text", text }] }).then(
           (result) => {
             if (result.isError) {
