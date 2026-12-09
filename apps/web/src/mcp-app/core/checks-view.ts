@@ -433,14 +433,19 @@ export const UPDATE_TO_TODAY = "Update to today's result";
  * A failing case whose expectation is unmet: what the save records for it
  * (recordExpectations, the suite's decision's value and rules) is its result
  * today. A case without an expectation fails nothing, and every save records
- * it anyway (`record: true`); a case that fails only on an input the
- * decision does not read would fail again (runDecisionTests writes one
- * failure per unknown input, before the expectation's).
+ * it anyway (`record: true`). A case that names an input the decision does
+ * not read would fail again, whatever its expectation (runDecisionTests
+ * writes one failure per unknown input): its own red line asks to fix the
+ * input, so it is not offered.
  */
 export function canUpdateToToday(row: Pick<CaseRow, "testCase" | "result" | "status">): boolean {
   const r = row.result;
   return (
-    row.status === "fail" && row.testCase.expect !== undefined && !!r && r.failures.length > r.unknownInputs.length
+    row.status === "fail" &&
+    row.testCase.expect !== undefined &&
+    !!r &&
+    r.unknownInputs.length === 0 &&
+    r.failures.length > 0
   );
 }
 

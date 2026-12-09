@@ -863,7 +863,8 @@ the web app's Decision-checks order:
   decides. Clicking a case replays it: the widget switches from the DRD to that
   decision's table, fills the scenario and scrolls the lit rule into view. Under a
   failing case, **Update to today's result** makes what the decision produces now its
-  expectation, and only a person clicks it: the first click shows what changes
+  expectation (not on a case that names an input the decision does not read: that
+  case would fail again), and only a person clicks it: the first click shows what changes
   (`Expected "manual-review" from Rule_manual_review (rule 5).` and
   `Today: "approve" from Rule_key_account (rule 3).`), the second runs the suite
   again, so that what it showed is what gets written, and saves the stored suite with

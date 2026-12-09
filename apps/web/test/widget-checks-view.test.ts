@@ -334,7 +334,7 @@ test("a test case the Checks card holds unsaved keeps the decision open on a swi
   );
 });
 
-test("Update to today's result: offered where the expectation is unmet, never on a pass, a pending case or an unknown input alone", () => {
+test("Update to today's result: offered where the expectation is unmet, never on a pass, a pending case or an unknown input", () => {
   assert.equal(UPDATE_TO_TODAY, "Update to today's result");
   const expect = { value: "manual-review", rules: ["Rule_review"] };
   const unmet = 'decision \'credit\': expected "manual-review", got "approve"';
@@ -349,9 +349,10 @@ test("Update to today's result: offered where the expectation is unmet, never on
   assert.equal(canUpdateToToday(row("pass")), false);
   // a case without an expectation fails nothing; every save records it (record: true)
   assert.equal(canUpdateToToday(row("pending", {}, false)), false);
-  // today's result would not make a case pass that names an input the decision does not read
+  // today's result would not make a case pass that names an input the decision does not read:
+  // its unknown input fails it again after the update, with or without an unmet expectation
   assert.equal(canUpdateToToday(row("fail", { failures: [unknown], unknownInputs: ["segmnt"] })), false);
-  assert.equal(canUpdateToToday(row("fail", { failures: [unknown, unmet], unknownInputs: ["segmnt"] })), true);
+  assert.equal(canUpdateToToday(row("fail", { failures: [unknown, unmet], unknownInputs: ["segmnt"] })), false);
   assert.equal(
     canUpdateToToday({ testCase: { name: "x", given: {}, expect }, status: "unrun" }),
     false,
