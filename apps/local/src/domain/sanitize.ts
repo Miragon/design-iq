@@ -212,25 +212,24 @@ function namedIds(message: string, ids: ReadonlySet<string> | undefined): string
   return out;
 }
 
-/** the YAML reader's words in a decision's test file finding, up to the end of their first line */
-const YAML_WORDS = /: not valid YAML \u2014 ([^\n]*)/;
-
 /** the place the YAML reader names, which ends the first line of its words (the lines it quotes follow) */
 const YAML_PLACE = / at line (\d+), column (\d+):?$/;
 
 /**
  * Where a decision's finding names a place in the file. Only a reader's words
  * do: the DMN reader's (decision/unreadable), and the YAML reader's in a test
- * file's (decision/tests-invalid), whose place ends the first line of its
- * words. Every other word names rules, cells, variables, cases or the path,
- * and is no place: an overlap's example of a variable "Number of lines" of 10
- * read as line 10, and so did a test case of that name in a file of 3 lines.
+ * file's (decision/tests-invalid: `<file>: not valid YAML`, a dash and its
+ * words), whose place ends the first line of its words. Every other word names
+ * rules, cells, variables, cases or the path, and is no place: an overlap's
+ * example of a variable "Number of lines" of 10 read as line 10, and so did a
+ * test case of that name in a file of 3 lines.
  */
-function decisionPlace(ruleId: string, message: string, text?: string): { line?: number; column?: number } {
-  if (ruleId === "decision/unreadable") return positionOf(message, text);
-  if (ruleId !== "decision/tests-invalid") return {};
-  const words = YAML_WORDS.exec(message)?.[1];
-  const place = words === undefined ? null : YAML_PLACE.exec(words);
+function decisionPlace(f: RawFinding, text?: string): { line?: number; column?: number } {
+  if (f.ruleId === "decision/unreadable") return positionOf(f.message, text);
+  // the test suite's own words start with the file too, and quote a case's name, which may hold the YAML reader's
+  const yaml = `${f.file}: not valid YAML \u2014 `;
+  if (f.ruleId !== "decision/tests-invalid" || !f.message.startsWith(yaml)) return {};
+  const place = YAML_PLACE.exec(f.message.slice(yaml.length).split("\n", 1)[0]!);
   return place ? { line: Number(place[1]), column: Number(place[2]) } : {};
 }
 
@@ -238,7 +237,7 @@ function decisionPlace(ruleId: string, message: string, text?: string): { line?:
 export function sanitizeFinding(f: RawFinding, ctx: SanitizeContext = {}): Diagnostic {
   const ruleId = RULE_ID.test(f.ruleId) ? f.ruleId : "unknown/rule";
   const { line, column } = ruleId.startsWith("decision/")
-    ? decisionPlace(ruleId, f.message, ctx.text)
+    ? decisionPlace(f, ctx.text)
     : positionOf(f.message, ctx.text);
   return {
     severity: f.severity === "ERROR" ? "ERROR" : "WARN",

@@ -176,7 +176,10 @@ test("a decision's finding from its analysis or its tests names no place in the 
   for (const message of [
     "processes/o.tests.yaml: case #1 ('Number of lines 10'): 'given' must be a mapping of variable → value",
     "processes/o.tests.yaml: case #2 ('a'): given.line 7 must be a string, number, boolean or null",
-    "processes/order lines 2.tests.yaml: expected a mapping with a 'cases' list",
+    "processes/o.tests.yaml: expected a mapping with a 'cases' list",
+    // a case named with the YAML reader's words, which read as its place
+    "processes/o.tests.yaml: case #1 ('x: not valid YAML \u2014 y at line 9, column 2:\nmore'): 'given' must be a " +
+      "mapping of variable → value",
   ]) {
     const d = sanitizeFinding({
       severity: "ERROR",
@@ -203,7 +206,7 @@ test("a decision's finding from its analysis or its tests names no place in the 
     const d = sanitizeFinding({
       severity: "ERROR",
       ruleId: "decision/tests-invalid",
-      file: "processes/o.tests.yaml",
+      file: message.slice(0, message.indexOf(": not valid YAML")),
       message,
     });
     assert.deepEqual([d.line, d.column], place, message);
