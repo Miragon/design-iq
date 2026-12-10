@@ -8,6 +8,7 @@
  * that matters finds.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -233,6 +234,48 @@ test("a number in a message is written as a cell writes it: no exponent", () => 
   );
   assert.equal(numberText(-0.0000001), "-0.0000001");
   assert.equal(numberText(5e-324), "5e-324", "too small for its digits: as JavaScript writes it");
+});
+
+test("the analysis loads and writes numbers as before where Intl formats at most 20 fraction digits, as on Node 20", () => {
+  // a format of 100 fraction digits, made as the module loaded, threw on Node 20 (which designIQ local's bundle runs
+  // on in Claude Desktop): the server ended before its first answer
+  let seed = 11;
+  const next = (): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed / 0x7fffffff);
+  const bits = new DataView(new ArrayBuffer(8));
+  const values: number[] = [0, -0, 5e-324, -5e-324, 1e21, 1e-7, 1e-6, 1e-100, 1.5e-100, 1e-101, 123e-102, 1e300];
+  values.push(Number.MAX_VALUE, Number.MIN_SAFE_INTEGER, 0.1 + 0.2, NaN, Infinity, -Infinity, 2 ** 70, -(2 ** -60));
+  for (let i = 0; i < 20_000; i++) {
+    if (i % 2 === 0) values.push((next() - 0.5) * 10 ** Math.floor(next() * 700 - 350));
+    else {
+      bits.setUint32(0, Math.floor(next() * 2 ** 32));
+      bits.setUint32(4, Math.floor(next() * 2 ** 32));
+      values.push(bits.getFloat64(0));
+    }
+  }
+  const asText = (v: number): string => (Object.is(v, -0) ? "-0" : String(v));
+  const child = `
+    const RealFormat = Intl.NumberFormat;
+    const check = (options) => {
+      if (options && options.maximumFractionDigits > 20) throw new RangeError("maximumFractionDigits value is out of range.");
+    };
+    Intl.NumberFormat = function NumberFormat(locales, options) { check(options); return new RealFormat(locales, options); };
+    const realLocale = Number.prototype.toLocaleString;
+    Number.prototype.toLocaleString = function (locales, options) { check(options); return realLocale.call(this, locales, options); };
+    const { numberText } = await import(${JSON.stringify(new URL("../analyze.ts", import.meta.url).href)});
+    const values = JSON.parse(await new Response(process.stdin).text()).map(Number);
+    process.stdout.write(JSON.stringify(values.map(numberText)));
+  `;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", child], {
+    input: JSON.stringify(values.map(asText)),
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const written = JSON.parse(run.stdout) as string[];
+  values.forEach((v, i) => {
+    const text = v.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 100 });
+    assert.equal(written[i], Number(text) === v ? text : String(v), asText(v));
+  });
 });
 
 test("a number in a message is written without a formatter of its own: 100,000 numbers in well under a second, as each was written before", () => {
