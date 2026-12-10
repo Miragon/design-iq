@@ -1107,10 +1107,10 @@ test("what an overlap's finding holds counts against the bound, a step per chara
   const valued = table(
     "UNIQUE",
     [
-      { expression: "x", typeRef: "string", inputValues: [`"${"v".repeat(400_000)}"`] },
+      { expression: "x", typeRef: "string", inputValues: [`"${"v".repeat(16_000)}"`] },
       { expression: "y", typeRef: "string" },
     ],
-    [{ when: ['!= "a"', "-"] }, ...Array.from({ length: 50 }, (_, k) => ({ when: ['!= "b"', `"k${k}"`] }))],
+    [{ when: ['!= "a"', "-"] }, ...Array.from({ length: 600 }, (_, k) => ({ when: ['!= "b"', `"k${k}"`] }))],
   );
   for (const [what, derived] of [
     ["long names", named],
@@ -1300,6 +1300,29 @@ test("the INFO of each table after the one the check stopped in names where it s
   assert.ok(infos[1]!.message.includes(`'${"r".repeat(40)}...'`), infos[1]!.message.slice(0, 200));
   const written = JSON.stringify(findings).length;
   assert.ok(written < 2 * long.length + 500 * later.length, `${written} characters`);
+});
+
+test("a string longer than 16,383 code units is not read: its rule makes no claim, and no lookup compares it whole", () => {
+  // V8 hashes a longer string by its length alone, so a set of many such strings of one length is one chain, and each
+  // lookup compared it with all of them: 2 columns of 200 allowed strings of 17,000 characters and 40 rules took 12
+  // seconds (main 0.06)
+  const long = (side: string, k: number): string => `"${"p".repeat(17_000)}${side}${String(k).padStart(3, "0")}"`;
+  const derived = table(
+    "UNIQUE",
+    [
+      { expression: "x", typeRef: "string", inputValues: Array.from({ length: 200 }, (_, k) => long("A", k)) },
+      { expression: "x", typeRef: "string", inputValues: Array.from({ length: 200 }, (_, k) => long("B", k)) },
+    ],
+    Array.from({ length: 40 }, (_, j) => ({ when: [`not("v${j}")`, "-"] })),
+  );
+  const started = performance.now();
+  assert.deepEqual(overlaps(derived), []);
+  const ms = Math.round(performance.now() - started);
+  assert.ok(ms < 1_000, `${ms} ms`);
+  const at = (n: number): string => `"${"a".repeat(n)}"`;
+  assert.deepEqual(pair("string", at(16_383), `${at(16_383)},"b"`), { x: "a".repeat(16_383) });
+  assert.equal(pair("string", at(16_384), `${at(16_384)},"b"`), undefined);
+  assert.equal(pair("string", '"a"', '"a","b"', [at(16_384)]), undefined, "nor as an allowed value");
 });
 
 // ── random tables: certain, and complete on the shapes the check reads ────────

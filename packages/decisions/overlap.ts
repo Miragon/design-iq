@@ -227,6 +227,15 @@ function escapedString(inner: string): string | undefined {
   return failed ? undefined : value;
 }
 
+/**
+ * At most this many code units in a string the check reads, in a cell, an
+ * allowed value or a result: V8 hashes a longer string by its length alone,
+ * so a set of many such strings of one length is one chain, and each lookup
+ * compares it with all of them (2 columns of 200 allowed strings of 17,000
+ * characters and 40 rules took 12 seconds). A longer one makes no claim.
+ */
+export const MAX_STRING_UNITS = 16_383;
+
 /** the value a literal node writes, when it is a number, a string or a boolean the check reads */
 function literalOf(node: FeelTreeNode, text: string): Literal | undefined {
   const written = text.slice(node.from, node.to);
@@ -239,6 +248,7 @@ function literalOf(node: FeelTreeNode, text: string): Literal | undefined {
   if (node.name !== "StringLiteral" || written.length < 2 || !written.startsWith('"') || !written.endsWith('"')) {
     return undefined;
   }
+  if (written.length > MAX_STRING_UNITS + 2) return undefined;
   const inner = written.slice(1, -1);
   if (!inner.includes("\\")) return { kind: "string", value: inner };
   const value = escapedString(inner);
@@ -620,6 +630,8 @@ function allowedOf(
   if (!spend(ALLOWED_VALUE_STEPS * inputValues.length)) return STOP;
   const items = inputValues.filter((v) => v.trim() !== "");
   if (items.length === 0) return undefined;
+  // an item longer than a string the check reads is not read, nor are the column's other values (MAX_STRING_UNITS)
+  if (items.some((item) => item.length > MAX_STRING_UNITS + 2)) return null;
   const literals: Cell[] = [];
   for (const item of items) {
     const literal = plainLiteralOf(item.trim());
