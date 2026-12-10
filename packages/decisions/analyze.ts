@@ -28,9 +28,11 @@ import {
   type FeelTree,
   hasShortSpaceRuns,
   hidingColumnsOf,
+  NULL_RESULT,
   OVERLAP_BUDGET,
   overlapsOf,
   resultColumnsOf,
+  ResultNumbers,
   resultOf,
   type RuleCells,
   Steps,
@@ -202,7 +204,7 @@ interface EntryNode {
   other?: number;
 }
 
-/** the results true, false and null (as resultOf keys them) whose word an input column's label or expression holds */
+/** the results true, false and null whose word an input column's label or expression holds */
 function boundLiterals(view: DecisionView): Set<string> {
   const bound = new Set<string>();
   for (const input of view.inputs) {
@@ -219,33 +221,36 @@ const identityOf = (when: readonly string[]): string => JSON.stringify(when.map(
 /**
  * A rule's results as the engine compares them under ANY, whose legality
  * condition is that they agree: per output column that tells results apart
- * (`isResult`, from resultColumnsOf) and that the rule writes, the literal it
- * yields, else the text that computes it, and per column where such a text
- * can hide the others (`hiding`, from hidingColumnsOf) that text. A null is
- * left out, as is a column the rule leaves out (it yields null too), so an
- * empty entry, a missing one and `null` agree, and the key is as long as what
- * the rule writes, not as the table's outputs (a key over every output once
- * made a table of 20,000 outputs and 60,000 rules without output entries take
- * a minute or run out of heap). Two rules with the same key agree; two with
- * other keys may agree as well (`5 + 5` and `10`), which certainlyDiffer
- * tells. A text stands in the key in a list of its own, so it is escaped
- * once, as the key is written: a key that held it escaped twice was twice as
- * long.
+ * (`isResult`, from resultColumnsOf) and that the rule writes, the number of
+ * the literal it yields, else of the text that computes it (ResultNumbers),
+ * and per column where such a text can hide the others (`hiding`, from
+ * hidingColumnsOf) that text's number. A null is left out, as is a column the
+ * rule leaves out (it yields null too), so an empty entry, a missing one and
+ * `null` agree, and the key is as long as what the rule writes, not as the
+ * table's outputs (a key over every output once made a table of 20,000
+ * outputs and 60,000 rules without output entries take a minute or run out of
+ * heap), and holds numbers, never a result's text. Two rules with the same
+ * key agree; two with other keys may agree as well (`5 + 5` and `10`), which
+ * certainlyDiffer tells.
  */
 function resultsKeyOf(
   rule: DecisionView["rules"][number],
   cells: RuleCells,
   isResult: readonly boolean[],
   hiding: readonly boolean[],
+  numbers: ResultNumbers,
 ): string {
-  const written: [number, string | [string]][] = [];
+  const written: number[] = [];
   rule.then.forEach((entry, c) => {
     if (!isResult[c] && !hiding[c]) return;
-    const value: string | [string] = entry.trim() === "" ? "null" : (cells.then[c] ?? [entry.trim()]);
+    const literal = cells.then[c];
+    if (literal === NULL_RESULT) return;
     // a literal counts in a column that tells results apart, a text that computes a value in either
-    if (value !== "null" && (isResult[c] || typeof value !== "string")) written.push([c, value]);
+    if (literal !== undefined) {
+      if (isResult[c]) written.push(c, literal);
+    } else written.push(c, numbers.text(entry.trim()));
   });
-  return JSON.stringify(written);
+  return written.join(",");
 }
 
 /**
@@ -574,6 +579,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
   // a context that holds them (an input labelled false makes the result `false` that input's value), so such a
   // literal is read as computed. Any label or expression that holds the word counts, whatever space is around it.
   const bound = policy === "ANY" ? boundLiterals(view) : new Set<string>();
+  const numbers = new ResultNumbers();
   for (const rule of view.rules) {
     if (rule.when.length !== view.inputs.length) {
       findings.push({
@@ -634,7 +640,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
           message: `rule '${rule.id}' leaves output '${output}' empty — it yields null when this rule fires`,
           ...at(rule.id, output),
         });
-        then.push("null");
+        then.push(NULL_RESULT);
         return;
       }
       const parse = expressionOf(entry);
@@ -659,7 +665,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
       }
       // only ANY compares results: a table of another policy reads none
       const result = policy === "ANY" && !literal ? resultOf(parse(), entry) : undefined;
-      then.push(result !== undefined && bound.has(result) ? undefined : result);
+      const word = result === null ? "null" : result?.kind === "boolean" ? String(result.value) : undefined;
+      then.push(result === undefined || (word !== undefined && bound.has(word)) ? undefined : numbers.literal(result));
       const allowed = view.outputs[n]?.outputValues ?? [];
       if (allowed.length > 0 && !allowed.some((v) => v.trim() === entry.trim())) {
         findings.push({
@@ -687,23 +694,23 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     return id;
   };
   /**
-   * the literal a rule's entry in an output column yields, as resultOf keys it: null for an empty or missing entry,
-   * undefined for one that computes. Read from the rule's cells, which hold one value per entry, read as the table
-   * was: never from its text again, which a later rule would pay for as long as that text is
+   * the number of the literal a rule's entry in an output column yields (ResultNumbers): NULL_RESULT for an empty or
+   * missing entry, undefined for one that computes. Read from the rule's cells, which hold one value per entry, read
+   * as the table was: never from its text again, which a later rule would pay for as long as that text is
    */
-  const literalAt = (index: number, c: number): string | undefined => {
+  const literalAt = (index: number, c: number): number | undefined => {
     const then = cells[index]!.then;
-    return c < then.length ? then[c] : "null";
+    return c < then.length ? then[c] : NULL_RESULT;
   };
   // per earlier rule a later one is compared with: its result columns that hold a literal other than null
-  const literalsOf = new Map<number, Map<number, string>>();
-  const literalsAt = (index: number): Map<number, string> => {
+  const literalsOf = new Map<number, Map<number, number>>();
+  const literalsAt = (index: number): Map<number, number> => {
     let literals = literalsOf.get(index);
     if (literals === undefined) {
       literals = new Map();
       for (let c = 0; c < view.rules[index]!.then.length; c++) {
         const value = isResult[c] ? literalAt(index, c) : undefined;
-        if (value !== undefined && value !== "null") literals.set(c, value);
+        if (value !== undefined && value !== NULL_RESULT) literals.set(c, value);
       }
       literalsOf.set(index, literals);
     }
@@ -722,8 +729,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     // the columns where the earlier rule's literal meets a value of the later rule's other than null
     let met = 0;
     for (let c = 0; c < view.rules[later]!.then.length; c++) {
-      const value = isResult[c] ? literalAt(later, c) : "null";
-      if (value === "null") continue;
+      const value = isResult[c] ? literalAt(later, c) : NULL_RESULT;
+      if (value === NULL_RESULT) continue;
       const literal = literals.get(c);
       if (literal !== undefined) met++;
       if (value === undefined) continue;
@@ -741,7 +748,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     // rules disagree on the result, as the engine compares results. An agreeing overlap is well-formed DMN, so
     // the search skips a rule of the same results key for one of another, and names it only where their
     // results certainly differ: a pair that may agree is no claim.
-    const outputs = policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult, hiding)) : undefined;
+    const outputs =
+      policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult, hiding, numbers)) : undefined;
     const identity = identityOf(rule.when);
     const identical = earlierRules.identical(identity);
     const earlier = earlierRules.first(rule.when, identical, later, outputs);

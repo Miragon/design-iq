@@ -198,7 +198,7 @@ const childrenOf = (node: FeelTreeNode): FeelTreeNode[] => {
   return out;
 };
 
-type Literal =
+export type Literal =
   | { readonly kind: "number"; readonly value: number }
   | { readonly kind: "string"; readonly value: string }
   | { readonly kind: "boolean"; readonly value: boolean };
@@ -925,8 +925,8 @@ interface Group {
 export interface RuleCells {
   /** per input column: what its cell accepts, undefined where the check reads no such cell */
   readonly when: readonly (Cell | undefined)[];
-  /** per output column: the value it yields as a key, undefined where it computes one */
-  readonly then: readonly (string | undefined)[];
+  /** per output column: the number of the literal it yields (ResultNumbers), undefined where it computes one */
+  readonly then: readonly (number | undefined)[];
   /**
    * under ANY: the rule writes a value no literal gives in a column hidingColumnsOf names, which can hide its
    * results from the engine's comparison, so it makes no claim that they differ
@@ -952,7 +952,7 @@ export interface OverlapResult {
 interface Compared {
   readonly index: number;
   readonly cells: readonly Cell[];
-  readonly then: readonly (string | undefined)[];
+  readonly then: readonly (number | undefined)[];
   /**
    * the check makes no claim on it from then on: one of its cells stands in a column whose allowed values it does not
    * read, or the engine accepted no value the check read in one of its cells
@@ -1292,14 +1292,53 @@ export function hidingColumnsOf(view: DecisionView): boolean[] {
 }
 
 /**
- * The value an output cell yields as a key two cells compare by, read from
- * the parse of its text (which has no syntax error): a number, string or
- * boolean literal, or null; undefined where the cell computes its value.
+ * The value an output cell yields, read from the parse of its text (which has
+ * no syntax error): a number, string or boolean literal, or null; undefined
+ * where the cell computes its value.
  */
-export function resultOf(tree: FeelTree, text: string): string | undefined {
+export function resultOf(tree: FeelTree, text: string): Literal | null | undefined {
   const top = childrenOf(tree.topNode);
   if (top.length !== 1) return undefined;
-  if (top[0]!.name === "null") return "null";
-  const literal = literalOf(top[0]!, text);
-  return literal && JSON.stringify(literal.value);
+  if (top[0]!.name === "null") return null;
+  return literalOf(top[0]!, text);
+}
+
+/** the number of the result null, an empty or missing entry's or the literal's (ResultNumbers) */
+export const NULL_RESULT = 0;
+
+/**
+ * The numbers a table gives the results its rules write under ANY, which the
+ * checks compare instead of their text: one per literal as the engine compares
+ * it (by its JSON, so an infinite number is null), and one per text that
+ * computes a result, a text longer than a string the check reads one of its
+ * own, which no other equals (two such rules may agree all the same, which
+ * makes no claim). Compared by their text, results of 16,400 code units that
+ * differ at their end were one hash chain in a map (V8 hashes a longer string
+ * by its length alone: 1,430 rules took 11 seconds), and one result of 3,885
+ * tabs in 2,000 rules was compared whole for each pair (3.5 seconds).
+ */
+export class ResultNumbers {
+  readonly #strings = new Map<string, number>();
+  readonly #others = new Map<string, number>();
+  readonly #texts = new Map<string, number>();
+  #next = NULL_RESULT + 1;
+
+  /** the number of a literal result, NULL_RESULT for null; a string is no longer than MAX_STRING_UNITS (literalOf) */
+  literal(value: Literal | null): number {
+    if (value === null) return NULL_RESULT;
+    if (value.kind === "string") return this.#numberOf(this.#strings, value.value);
+    const json = JSON.stringify(value.value);
+    return json === "null" ? NULL_RESULT : this.#numberOf(this.#others, json);
+  }
+
+  /** the number of a text that computes a result */
+  text(text: string): number {
+    return text.length > MAX_STRING_UNITS ? this.#next++ : this.#numberOf(this.#texts, text);
+  }
+
+  #numberOf(numbers: Map<string, number>, key: string): number {
+    let number = numbers.get(key);
+    if (number === undefined) numbers.set(key, (number = this.#next++));
+    return number;
+  }
 }

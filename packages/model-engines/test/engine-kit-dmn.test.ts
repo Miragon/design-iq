@@ -2032,6 +2032,20 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       ...Array.from({ length: 3_000 }, (_, k) => ({ when: ['"a"', `"k${k}"`], then: ['"b"'] })),
     ],
   );
+  // under ANY each result is compared by a number the table gives it, never by its text: keys of 16,400 two-byte code
+  // units that differ at their end were one hash chain (V8 hashes a longer string by its length alone), 1,430 rules
+  // took 11 seconds (main 0.48), and 2,000 rules of one result of 3,885 tabs compared it for every pair, 3.5 (main 0.5)
+  const tabbed = (tabs: number, tail: string): string => `"\u3042${"\t".repeat(tabs)}${tail}"`;
+  const longResults = tableView(
+    "ANY",
+    [{ expression: "x", typeRef: "string" }],
+    Array.from({ length: 1_430 }, (_, k) => ({ when: [`"${k}"`], then: [tabbed(5_460, String(k).padStart(4, "0"))] })),
+  );
+  const sameLongResults = tableView(
+    "ANY",
+    [{ expression: "x", typeRef: "string" }],
+    Array.from({ length: 2_000 }, (_, k) => ({ when: [`"${k}"`], then: [tabbed(3_885, "")] })),
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2178,6 +2192,8 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       spacedExpression,
       4_000,
     ],
+    ["ANY, 1,430 rules whose results of 5,460 tabs differ at their end", longResults, 4_000],
+    ["ANY, 2,000 rules of one result of 3,885 tabs", sameLongResults, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);
