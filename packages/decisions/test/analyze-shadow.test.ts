@@ -591,3 +591,40 @@ test("earlierRuleOf reads the earlier rule a rule finding names, whatever its id
   );
   assert.equal(earlierRuleOf({ severity: "INFO", code: "variables", message: "rule 'r'", rule: "r" }), undefined);
 });
+
+test("an INFO of a check its bound stopped names the decision and the rule by their ids cut at 40 characters: the INFO of every later table holds a long id once", () => {
+  // the INFO wrote each table's id whole in its message beside its decision field, which no step counts: 425 tables
+  // with ids of 16,000 backslashes after a table that spent the bound made the analysis's JSON outgrow what a string
+  // holds, where main's did not
+  const long = (tag: string): string => `${tag}${"\\".repeat(20_000)}`;
+  const decision = (id: string, rules: Array<{ id: string; when: string }>): DecisionView => ({
+    id,
+    name: null,
+    variable: id,
+    typeRef: "string",
+    kind: "decisionTable",
+    hitPolicy: "UNIQUE",
+    inputs: [{ id: `${id}_in`, label: "x", expression: "x", typeRef: "number", inputValues: [] }],
+    outputs: [{ id: `${id}_out`, name: id, label: "", typeRef: "string", outputValues: [] }],
+    rules: rules.map((r) => ({ id: r.id, when: [r.when], then: ['"a"'] })),
+    requires: { inputData: [], decisions: [] },
+  });
+  // every rule overlaps the first: the overlap check stops in the first table, at a rule with a long id
+  const first = decision(
+    long("a"),
+    Array.from({ length: 2_500 }, (_, i) => ({
+      id: i === 2_000 ? long("r") : `R${i}`,
+      when: i === 0 ? ">= 0" : `${i}`,
+    })),
+  );
+  const later = [long("b"), long("c"), long("d")].map((id) =>
+    decision(id, [
+      { id: "R0", when: "1" },
+      { id: "R1", when: "2" },
+    ]),
+  );
+  const file: DerivedDecision = { ...fileOf(first), decisions: [first, ...later] };
+  const infos = analyzeDecision(file).findings.filter((f) => f.code.endsWith("-unchecked"));
+  assert.ok(infos.length >= 4, JSON.stringify(infos.map((f) => [f.code, f.message.length])));
+  for (const info of infos) assert.ok(info.message.length < 600, `${info.code}: ${info.message.length} characters`);
+});
