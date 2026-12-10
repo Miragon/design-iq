@@ -414,11 +414,18 @@ interface Bounds {
   readonly overlap: Steps;
 }
 
+/** an id of another table in a message, cut after 40 characters, of which no more than its first 81 code units are read */
+function shortId(id: string): string {
+  const points = Array.from(id.slice(0, 81));
+  return points.length <= 40 ? id : `${points.slice(0, 40).join("")}...`;
+}
+
 /**
  * The INFO of a check whose bound stopped it at the rule at `index` of a table: where it stopped, and what that
  * leaves of the check (`left`, what holds for the rules it did not check). The steps are the file's (Steps): where
  * an earlier table spent them, the INFO names the rule of that table the check stopped at and says what that leaves
- * of this table's rules; else the check stopped here, which the INFO of each later table names.
+ * of this table's rules; else the check stopped here, which the INFO of each later table names, its ids cut short
+ * (shortId): written out whole, a rule id of 1,000,000 characters in the INFOs of 18,000 later tables ran out of heap.
  */
 function stoppedInfo(
   view: DecisionView,
@@ -435,8 +442,8 @@ function stoppedInfo(
       severity: "INFO",
       code,
       message:
-        `decision '${view.id}': the ${check} check stopped at rule '${earlier.rule}' of decision ` +
-        `'${earlier.decision}', ${bound}, so the rules of this table ${left}`,
+        `decision '${view.id}': the ${check} check stopped at rule '${shortId(earlier.rule)}' of decision ` +
+        `'${shortId(earlier.decision)}', ${bound}, so the rules of this table ${left}`,
       decision: view.id,
     };
   }

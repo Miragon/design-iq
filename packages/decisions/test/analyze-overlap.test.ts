@@ -1246,6 +1246,36 @@ test("a rule cell with a comment is kept from the overlap check: a quote in a co
   assert.equal(hasShortSpaceRuns("< 10, > 20"), true);
 });
 
+test("the INFO of each table after the one the check stopped in names where it stopped cut short: a long id is written out once, not once per table", () => {
+  // 18,000 later tables whose INFOs each named a rule id of 1,000,000 characters ran out of heap when the analysis
+  // was written out as JSON, as every host writes it
+  const long = "r".repeat(100_000);
+  const first = table(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string" }],
+    [{ when: [Array.from({ length: 3_000 }, (_, i) => `"a${i}"`).join(",")] }, { when: ['"a1"'] }],
+  ).decisions[0]!;
+  const stopper: DecisionView = { ...first, rules: first.rules.map((r, n) => (n === 1 ? { ...r, id: long } : r)) };
+  const later = Array.from({ length: 1_000 }, (_, k): DecisionView => ({
+    ...table("UNIQUE", [{ expression: "y", typeRef: "string" }], [{ when: ['"a"'] }, { when: ['"b"'] }]).decisions[0]!,
+    id: `t${k}`,
+    variable: `t${k}`,
+  }));
+  const decisions = [stopper, ...later];
+  const { findings } = analyzeDecision({
+    name: null,
+    decisions,
+    inputData: [],
+    stats: { decisions: decisions.length, inputData: 0, rules: 2 + 2 * later.length },
+  });
+  const infos = findings.filter((f) => f.code === "rules-overlap-unchecked");
+  assert.equal(infos.length, 1 + later.length);
+  assert.equal(infos[0]!.rule, long, "the table it stopped in names the rule whole");
+  assert.ok(infos[1]!.message.includes(`'${"r".repeat(40)}...'`), infos[1]!.message.slice(0, 200));
+  const written = JSON.stringify(findings).length;
+  assert.ok(written < 2 * long.length + 500 * later.length, `${written} characters`);
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
