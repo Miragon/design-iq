@@ -110,6 +110,22 @@ function scenario(o: Partial<Omit<Scenario, "calls">> = {}): Scenario {
   return s;
 }
 
+/**
+ * The server's answers held until the test lets them go: what the filter shows at once is read before any answer
+ * lands, however long the typing takes (Playwright's keys outlast the panel's 20 ms pause on a loaded runner)
+ */
+function held(answer: Scenario["list"]): { list: Scenario["list"]; go(): void } {
+  let go!: () => void;
+  const open = new Promise<void>((resolve) => (go = resolve));
+  return {
+    list: async (query) => {
+      await open;
+      return answer(query);
+    },
+    go,
+  };
+}
+
 let now: Scenario = scenario();
 let chrome: WidgetChrome;
 let panel: ModelsPanel;
@@ -335,12 +351,15 @@ test("Markdown documents and boards stand in the tree with no modeler here and n
 });
 
 test("the filter: the rows at hand at once, then the server's matches of every notation under their folders; a match no row has says so", async () => {
+  const tea = held(async (query) => serverList(query));
+  now = scenario({ list: tea.list });
   await showOpen();
   await userEvent.click(filter());
   await userEvent.keyboard("tea");
   // at once: what the open folders hold
   expect(view()).toEqual(["v maps1", "  Tea shop, Wardley MapOpen now"]);
   await expect.poll(() => now.calls).toContain("list tea");
+  tea.go();
   await expect
     .poll(() => view())
     .toEqual(["v maps2", "  v old1", "    Tea shop 2019, Wardley Map", "  Tea shop, Wardley MapOpen now"]);
@@ -349,12 +368,14 @@ test("the filter: the rows at hand at once, then the server's matches of every n
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => now.calls.at(-1)).toBe(`open ${REPO} processes/maps/old/tea-2019.owm ${ROOT_DIR}`);
 
-  now = scenario();
+  const discount = held(async (query) => serverList(query));
+  now = scenario({ list: discount.list });
   await showOpen();
   await userEvent.click(filter());
   await userEvent.keyboard("discount");
   expect(view(), "nothing at hand matches").toEqual([]);
   expect($(".models-note").textContent).toBe("Searching the models in this folder…");
+  discount.go();
   await expect.poll(() => view()).toEqual(["v sales1", "  Discount, decision"]);
   expect($(".models-note").hidden, "every match shown: nothing to say").toBe(true);
   await userEvent.keyboard("zzz");
