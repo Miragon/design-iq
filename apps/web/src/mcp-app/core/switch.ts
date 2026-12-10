@@ -182,6 +182,14 @@ export function handOffSent(path: string, o: { created?: boolean } = {}): ToastS
       };
 }
 
+/** why the host failed, as the first sentence of a toast's words: with its stop, which the SDK's "Request timed out"
+ *  leaves out, and nothing when it says nothing */
+function reasonSentence(message: string): string {
+  const text = message.trim();
+  if (!text) return "";
+  return /[.!?…]$/.test(text) ? `${text} ` : `${text}. `;
+}
+
 /** the host refused the message, or it failed (`message`): the user asks in the chat instead */
 export function handOffFailed(path: string, message?: string, o: { created?: boolean } = {}): ToastSpec {
   const ask = o.created
@@ -189,7 +197,12 @@ export function handOffFailed(path: string, message?: string, o: { created?: boo
     : `Ask the assistant to open ${promptPath(path)} in its designIQ modeler.`;
   return message === undefined
     ? { tone: "danger", title: "Your client refused the message", detail: ask, key: "hand-off" }
-    : { tone: "danger", title: "Could not ask the assistant", detail: `${message} ${ask}`, key: "hand-off" };
+    : {
+        tone: "danger",
+        title: "Could not ask the assistant",
+        detail: `${reasonSentence(message)}${ask}`,
+        key: "hand-off",
+      };
 }
 
 /**
