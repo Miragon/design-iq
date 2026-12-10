@@ -53,10 +53,11 @@ DMN (its tables and its requirements diagram), Team Topologies, Context Maps, Va
 boards with operations and lays out their diagrams, edits Wardley Maps, Event Storming boards and
 Markdown with exact replacements, validates, and opens the seven modelers in Claude Desktop. Unlike the two above, it never hands a model
 file's whole text to the model: the modelers load and save the file themselves. Its Claude Desktop
-extension (`design-iq-local.mcpb`) is attached to every release:
-[designIQ local](designiq-local.md) says how to install and use it. Its Claude Code plugin is not
-published yet; [its README](https://github.com/Miragon/design-iq/blob/main/apps/local/README.md)
-says how to build it. The extension and the plugin show up as Miragon Design.
+extension (`miragon-design.mcpb`, up to 5.20.0 `design-iq-local.mcpb`) is attached to every
+release since 5.19.0: [designIQ local](designiq-local.md) says how to install and use it. Its
+Claude Code plugin is not published yet;
+[its README](https://github.com/Miragon/design-iq/blob/main/apps/local/README.md) says how to
+build it. The extension and the plugin show up as Miragon Design.
 
 ## Connect an AI client
 

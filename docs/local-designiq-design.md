@@ -1673,10 +1673,13 @@ The bpmn-cli worker is bundled as its own entry.
   directory no longer accepts `.mcpb` submissions and wants local servers in plugins
   ([MCPB docs][doc-mcpb]), the one route reported not to render widgets ([claude-ai-mcp#274][cam274]).
 - **The release asset** (decided 2026-12-05). Every whole-repo release `vX.Y.Z` carries
-  `design-iq-local.mcpb` and `design-iq-local.mcpb.sha256` (`<sha256>  design-iq-local.mcpb`),
+  `miragon-design.mcpb` and `miragon-design.mcpb.sha256` (`<sha256>  miragon-design.mcpb`),
   names without a version, so
-  `https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb` stays one
-  link, and a release that changes only the Live Host ships one too. The page for its users is
+  `https://github.com/Miragon/design-iq/releases/latest/download/miragon-design.mcpb` stays one
+  link, and a release that changes only the Live Host ships one too. Up to 5.20.0 the file was
+  `design-iq-local.mcpb`; since 2026-12-10 it is named as Claude Desktop names the extension
+  (Miragon Design), while the manifest's `name` stays `design-iq-local`, so a new file replaces
+  an extension installed from an old one. The page for its users is
   `docs/designiq-local.md` (`/designiq-local` on the docs site), which the manifest names as
   `homepage` and `documentation`; `support` is the repository's issues, and there is no
   `privacy_policies` field (the server makes no service call; the page has a privacy section).
@@ -1684,7 +1687,7 @@ The bpmn-cli worker is bundled as its own entry.
   without a cache, twice with `SOURCE_DATE_EPOCH` at the tag commit's time, and both builds must
   give one sha256; the smoke test runs the bundle on Node 24 and Node 20. Job `mcpb-release`
   attaches both files and attests the `.mcpb`'s build provenance
-  (`gh attestation verify design-iq-local.mcpb --repo Miragon/design-iq`).
+  (`gh attestation verify miragon-design.mcpb --repo Miragon/design-iq`).
 - **A reproducible pack.** mcpb's `packExtension` stamps the current time and the disk's modes on
   every entry, so one tag gave another sha256 per build. `build-mcpb.ts` packs the staging folder
   as the plugin zip does (fflate: sorted entries, mode 0644, level 9, one time, `SOURCE_DATE_EPOCH`'s

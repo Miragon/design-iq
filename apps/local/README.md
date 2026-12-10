@@ -20,10 +20,10 @@ for Claude Desktop), the Claude Code plugin `design-iq-local` in `plugin/` with 
 of [phase 2's plan](../../docs/local-designiq-phase-2.md#9-checks-only-the-user-can-do), which a
 person runs with a build in Claude Code and Claude Desktop, are still open.
 
-The `.mcpb` is a release asset: from the first release that includes it, every designIQ release
-carries `design-iq-local.mcpb`, its `.sha256` and a build provenance attestation, under names
-without a version, so
-`https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb` stays one
+The `.mcpb` is a release asset: every designIQ release after 5.20.0 carries `miragon-design.mcpb`
+(5.19.0 and 5.20.0 `design-iq-local.mcpb`), its `.sha256` and a build provenance attestation,
+under names without a version, so
+`https://github.com/Miragon/design-iq/releases/latest/download/miragon-design.mcpb` stays one
 link (`.github/workflows/release-please.yml`, jobs `mcpb` and `mcpb-release`). Its users read
 [designIQ local in Claude Desktop](../../docs/designiq-local.md). It is unsigned (signing does not
 work in Claude Desktop yet) and checks for no updates. Its manifest lists macOS, Windows and Linux;
@@ -122,7 +122,7 @@ pnpm --filter @designiq/web build
 pnpm --filter @miragon/design-iq-local build:mcpb
 ```
 
-This writes `apps/local/dist/design-iq-local.mcpb` and `design-iq-local.mcpb.sha256` next to it
+This writes `apps/local/dist/miragon-design.mcpb` and `miragon-design.mcpb.sha256` next to it
 (`dist/` is git-ignored; about 5 MB packed and 18 MB unpacked). Inside: `manifest.json`
 (manifest 0.3, `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no settings;
 the docs page as `homepage` and `documentation`, the repository's issues as `support`, a

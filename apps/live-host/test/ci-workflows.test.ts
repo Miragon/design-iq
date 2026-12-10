@@ -443,6 +443,38 @@ test("release-please.yml attaches the extension to a release: the job that packa
   assert.ok(steps(attach).some((step) => /^gh release upload "\$TAG" /.test(step.run ?? "")));
 });
 
+// the desktop extension's file, as Claude Desktop calls the extension (Miragon Design): the name
+// apps/local's build writes and the users' page links (apps/local/test/names.test.ts)
+const MCPB_FILE = "miragon-design.mcpb";
+
+test("the workflows build, keep, check, attach and attest the .mcpb as miragon-design.mcpb, with its .sha256", () => {
+  for (const file of ["validate.yml", "release-please.yml"]) {
+    assert.deepEqual([...new Set(text(file).match(/[\w-]+\.mcpb\b/g))], [MCPB_FILE], `${file}: no other .mcpb file`);
+  }
+  const built = `apps/local/dist/${MCPB_FILE}\napps/local/dist/${MCPB_FILE}.sha256\n`;
+  for (const [file, id] of [
+    ["validate.yml", "local-mcpb"],
+    ["release-please.yml", "mcpb"],
+  ] as const) {
+    const all = steps(workflow(file).jobs[id]);
+    const build = all.find((step) => step.run?.includes("build:mcpb")) ?? assert.fail(`${file}: ${id} builds none`);
+    assert.equal(build.run!.match(new RegExp(`cat apps/local/dist/${MCPB_FILE}\\.sha256`, "g"))?.length, 2, file);
+    const kept = all.find((step) => uses(step, "actions/upload-artifact"));
+    assert.equal(kept?.with?.path, built, `${file}: ${id} keeps the .mcpb and its .sha256`);
+  }
+  const attach = steps(workflow("release-please.yml").jobs["mcpb-release"]);
+  assert.ok(
+    attach.some((step) => step.run === `sha256sum -c ${MCPB_FILE}.sha256`),
+    "the .sha256 names the file",
+  );
+  assert.ok(
+    attach.some((step) => step.run?.startsWith(`gh release upload "$TAG" mcpb/${MCPB_FILE} mcpb/${MCPB_FILE}.sha256 `)),
+    "both attached under the names the users' page links",
+  );
+  const attest = attach.find((step) => uses(step, "actions/attest-build-provenance"));
+  assert.equal(attest?.with?.["subject-path"], `mcpb/${MCPB_FILE}`);
+});
+
 test("validate.yml boots the image release.yml builds, with the script release.yml boots it with", () => {
   const imageSteps = steps(validate.jobs.image);
   const build = imageSteps.find((step) => step.run?.startsWith("docker build "));

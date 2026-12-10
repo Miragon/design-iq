@@ -11,20 +11,28 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 
+import { MCPB_BUNDLE, writeChecksum } from "../scripts/build-files.ts";
 import { KEYWORDS, LONG_DESCRIPTION } from "../scripts/manifest-text.ts";
 import { overBudget } from "../src/domain/decision-behaviour.ts";
 import { insteadOf } from "../src/domain/edit-lanes.ts";
 import { SERVER_NAME, SERVER_TITLE } from "../src/domain/names.ts";
 import { importOpenLine } from "../src/mcp/import-tools.ts";
 import { INSTRUCTIONS } from "../src/mcp/instructions.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const NAME = "Miragon Design";
 const OLD = /designIQ local/;
 const plugin = (path: string): string => readFileSync(new URL(`../plugin/${path}`, import.meta.url), "utf8");
+const repo = (path: string): string => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 /** the users' page, its whitespace collapsed, so a sentence is found across its line breaks */
-const PAGE = readFileSync(new URL("../../../docs/designiq-local.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+const PAGE = repo("docs/designiq-local.md").replace(/\s+/g, " ");
+/** the .mcpb's file, named as the extension is (release-please.yml attaches it under this name) */
+const FILE = "miragon-design.mcpb";
+/** its name in the releases that carried it before: 5.19.0 and 5.20.0 */
+const OLD_FILE = "design-iq-local.mcpb";
 
 test("the name the user sees is Miragon Design; the server's id stays designiq-local", () => {
   assert.equal(SERVER_TITLE, NAME);
@@ -99,5 +107,25 @@ test("the users' page names the extension as Claude Desktop shows it, where a us
     `its first line starts with \`${NAME}\` and the version`,
   ]) {
     assert.ok(PAGE.includes(sentence), `docs/designiq-local.md says: ${sentence}`);
+  }
+});
+
+test("the .mcpb is miragon-design.mcpb: the file the build writes, its .sha256's line, the one the pages name", () => {
+  assert.equal(basename(MCPB_BUNDLE), FILE, "the build's output");
+  const file = join(tempDir("designiq-names-"), basename(MCPB_BUNDLE));
+  const sha = writeChecksum(file, new Uint8Array([1, 2, 3]));
+  assert.equal(readFileSync(`${file}.sha256`, "utf8"), `${sha}  ${FILE}\n`, "shasum -c finds the file by this name");
+  for (const link of [`releases/latest/download/${FILE}`, `releases/latest/download/${FILE}.sha256`]) {
+    assert.ok(PAGE.includes(link), `docs/designiq-local.md links ${link}`);
+  }
+  // the releases up to 5.20.0 carry it under its old name, which their .sha256 names: the page says how to check one
+  assert.ok(PAGE.includes(`shasum -a 256 -c ${OLD_FILE}.sha256`), "the users' page checks an old download by its name");
+  for (const page of ["docs/designiq-local.md", "docs/mcp-integration.md", "apps/local/README.md"]) {
+    const text = repo(page);
+    const names = [...new Set(text.match(/[\w-]+\.mcpb\b/g))].filter((name) => name !== OLD_FILE);
+    assert.deepEqual(names, [FILE], `${page}: no other .mcpb file`);
+    for (const paragraph of text.split(/\n\s*\n/).filter((p) => p.includes(OLD_FILE))) {
+      assert.ok(paragraph.includes("5.20.0"), `${page}: the old name only for the releases up to 5.20.0: ${paragraph}`);
+    }
   }
 });

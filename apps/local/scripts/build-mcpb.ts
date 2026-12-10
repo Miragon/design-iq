@@ -15,8 +15,8 @@
  *   mcpb/server/change-worker.js  the change worker: the registered engines and their gate, its own entry
  *   mcpb/server/package.json      {"type": "commonjs"}, whatever package.json sits above
  *   mcpb/server/widgets/*.html    the seven MCP-App widgets, copied from apps/web/dist
- *   design-iq-local.mcpb          the staging folder, its manifest validated by @anthropic-ai/mcpb
- *   design-iq-local.mcpb.sha256   its hash, `<sha256>  design-iq-local.mcpb`
+ *   miragon-design.mcpb           the staging folder, its manifest validated by @anthropic-ai/mcpb
+ *   miragon-design.mcpb.sha256    its hash, `<sha256>  miragon-design.mcpb`
  *
  * The pack is reproducible (packStage in build-files.ts): sorted entries, mode 0644, one
  * time, SOURCE_DATE_EPOCH's (the release job sets the tag commit's) or 1980-01-01 00:00,

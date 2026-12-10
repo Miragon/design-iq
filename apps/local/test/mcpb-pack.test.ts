@@ -104,7 +104,7 @@ test("the entries are sorted, Unix regular files with mode 0644, and mcpb's unpa
     assert.equal(e.mode, 0o100644, `${e.name}: a regular file, mode 0644`);
   }
 
-  const file = join(tempDir("designiq-mcpb-pack-out-"), "design-iq-local.mcpb");
+  const file = join(tempDir("designiq-mcpb-pack-out-"), "miragon-design.mcpb");
   writeFileSync(file, zip);
   const out = tempDir("designiq-mcpb-unpacked-");
   const { unpackExtension } = await import("@anthropic-ai/mcpb");
