@@ -32,11 +32,13 @@
  * allowed values are read once, when an example first needs them: a list of
  * literals as a cell writes them (a number, a string without an escape, a
  * boolean) as it is, any other list whole as the engine reads a cell, once
- * one pass over its text found only the shapes the check reads in a cell
- * (mayReadAsCell). A text of any other shape is not read, and never reaches
- * the engine's parser, which takes a time that grows faster than its text
- * for one of many tokens without a comma (20,000 words `x` took 5 seconds,
- * 25,000 items `1.` ran out of heap). They apply only when the value is
+ * one pass over its text found only the shapes the check reads in a cell,
+ * with at most MAX_SPACE_RUN code units of space in a row (mayReadAsCell). A
+ * text of any other shape is not read, and never reaches the engine's
+ * parser, which takes a time that grows faster than its text for one of many
+ * tokens without a comma (20,000 words `x` took 5 seconds, 25,000 items `1.`
+ * ran out of heap) and with the square of a long run of some space (79,000
+ * U+1680 in a range took 34 seconds). They apply only when the value is
  * picked: a cell that excludes values takes one its column lists. A rule
  * with a cell in a column whose allowed values the check does not read makes
  * no claim. A cell the engine refuses a value in that the check read in it
@@ -376,11 +378,26 @@ function readCell(text: string): Cell | undefined {
   return broken ? undefined : cellOf(tree, text);
 }
 
-/** the code units feelin reads as space between two tokens */
+/**
+ * The code units feelin reads as space between two tokens somewhere. U+1680
+ * and U+FEFF it reads as space in some places only (after an item that ends
+ * in a number, for one), as in others it takes them for the start of a name:
+ * the pass lets them through where it lets space through, and feelin's parse
+ * decides.
+ */
 const SPACE: ReadonlySet<number> = new Set([
   0x09, 0x0a, 0x0b, 0x0d, 0x20, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008,
   0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
 ]);
+/**
+ * At most this many code units of space in a row in a text the check hands
+ * feelin's parser (mayReadAsCell), which takes a time that grows with the
+ * square of a run of some of them: U+1680 and U+FEFF where it takes them for
+ * a name, U+2028 and U+2029 after `not` (79,000 U+1680 in a range took 34
+ * seconds, 60,000 U+2028 after not 40). Runs this short keep its parse within
+ * what the text is charged (parseStepsOf).
+ */
+export const MAX_SPACE_RUN = 100;
 const isDigit = (unit: number): boolean => unit >= 0x30 && unit <= 0x39;
 const isSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdfff;
 const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
@@ -393,19 +410,24 @@ const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdf
  * (a number of the PLAIN_NUMBER shape, a string feelin reads as one, true or
  * false), a comparison (<, <=, >, >=, =, !=) with one, or a range of two
  * numbers between [, ( or ] and ], ) or [, with space as feelin reads it
- * between the tokens. Every text cellOf reads is of these shapes, but for one
- * with a comment (a range with one before its closing bracket), which this
- * refuses. feelin's parser takes a time that grows faster than its text for
- * one of many tokens and no comma (20,000 words `x` took 5 seconds, and
- * 25,000 items `1.` ran out of heap, which ends the process), which no text
- * of these shapes is: an item is a few tokens, so the parse takes what
- * parseStepsOf charges.
+ * between the tokens, at most MAX_SPACE_RUN code units of it in a row. Every
+ * text cellOf reads is of these shapes, but for one with a comment (a range
+ * with one before its closing bracket), which this refuses, and one with a
+ * longer run of space. feelin's parser takes a time that grows faster than
+ * its text for one of many tokens and no comma (20,000 words `x` took 5
+ * seconds, and 25,000 items `1.` ran out of heap, which ends the process),
+ * and with the square of a long run of some space (MAX_SPACE_RUN), which no
+ * text of these shapes holds: an item is a few tokens with short runs of
+ * space between them, so the parse takes what parseStepsOf charges.
  */
 export function mayReadAsCell(text: string): boolean {
   let at = 0;
   const unit = (offset = 0): number => text.charCodeAt(at + offset);
-  const skipSpace = (): void => {
+  /** space, false where it is a run of more than MAX_SPACE_RUN code units */
+  const space = (): boolean => {
+    const start = at;
     while (at < text.length && SPACE.has(unit())) at++;
+    return at - start <= MAX_SPACE_RUN;
   };
   const word = (w: string): boolean => {
     if (!text.startsWith(w, at)) return false;
@@ -449,19 +471,12 @@ export function mayReadAsCell(text: string): boolean {
   const literal = (): boolean => number() || word("true") || word("false") || string();
   const item = (): boolean => {
     if (word("<=") || word(">=") || word("!=") || word("<") || word(">") || word("=")) {
-      skipSpace();
-      return literal();
+      return space() && literal();
     }
     const open = text[at];
     if (open === "[" || open === "(" || open === "]") {
       at++;
-      skipSpace();
-      if (!number()) return false;
-      skipSpace();
-      if (!word("..")) return false;
-      skipSpace();
-      if (!number()) return false;
-      skipSpace();
+      if (!space() || !number() || !space() || !word("..") || !space() || !number() || !space()) return false;
       const close = text[at];
       at++;
       return close === "]" || close === ")" || close === "[";
@@ -471,30 +486,26 @@ export function mayReadAsCell(text: string): boolean {
   /** items, a comma between each two, and space at both ends */
   const list = (): boolean => {
     for (;;) {
-      skipSpace();
-      if (!item()) return false;
-      skipSpace();
+      if (!space() || !item() || !space()) return false;
       if (text[at] !== ",") return true;
       at++;
     }
   };
-  skipSpace();
+  if (!space()) return false;
   if (text[at] === "-") {
     at++;
-    skipSpace();
+    if (!space()) return false;
     if (at === text.length) return true;
     at = 0;
-    skipSpace();
+    space();
   }
   if (word("not")) {
-    skipSpace();
-    if (text[at] !== "(") return false;
+    if (!space() || text[at] !== "(") return false;
     at++;
     if (!list() || text[at] !== ")") return false;
     at++;
   } else if (!list()) return false;
-  skipSpace();
-  return at === text.length;
+  return space() && at === text.length;
 }
 
 /** a string literal as a cell writes it: no escape, no quote and no line break inside (feelin reads none in one) */

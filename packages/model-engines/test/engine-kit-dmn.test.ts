@@ -1873,6 +1873,35 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       { when: ["[1..3]"], then: ['"b"'] },
     ],
   );
+  // nor does a text with a run of space longer than the check reads: the engine's parser takes a time that grows with
+  // the square of a run of some of its space, though such a text was charged as a short one. 79,000 U+1680 in a range
+  // (about 238 KB) took 34 seconds, 60,000 U+2028 after not (about 180 KB) 40, and 4 tables of 19,000 16
+  const spacedAllowed = (text: string): DerivedDecision =>
+    tableView(
+      "UNIQUE",
+      [{ expression: "x", typeRef: "number", inputValues: [text] }],
+      [
+        { when: ["[0..2]"], then: ['"a"'] },
+        { when: ["[1..3]"], then: ['"b"'] },
+      ],
+    );
+  const oghamRange = spacedAllowed(`[1${"\u1680".repeat(79_000)}..2]`);
+  const lineSeparatedNot = spacedAllowed(`not${"\u2028".repeat(60_000)}(1)`);
+  const lineSeparatedTable = spacedAllowed(`not${"\u2028".repeat(19_000)}(1)`);
+  const lineSeparatedTables: DerivedDecision = {
+    ...lineSeparatedTable,
+    decisions: Array.from({ length: 4 }, (_, k) => ({
+      ...lineSeparatedTable.decisions[0]!,
+      id: `t${k}`,
+      variable: `t${k}`,
+    })),
+    stats: { decisions: 4, inputData: 0, rules: 8 },
+  };
+  // a text with runs no longer than that reaches the parser and takes what it is charged: 600 ranges with a run of
+  // 100 U+1680 each (about 64 KB) and 1,300 ranges with one U+1680 the parser takes for a name (about 10 KB), the
+  // most of either within the bound, took 0.3 and 0.6 seconds
+  const oghamRuns = spacedAllowed(Array.from({ length: 600 }, () => `[1${"\u1680".repeat(100)}..2]`).join(","));
+  const oghamNames = spacedAllowed(Array.from({ length: 1_300 }, () => "[1\u1680..2]").join(","));
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1984,6 +2013,23 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ["UNIQUE, 200 inputs with 4,000 allowed values each, 2 rules that overlap", wideListed, 4_000],
     ["UNIQUE, 1 input whose allowed values are 20,000 words, 2 rules that overlap", words, 4_000],
     ['UNIQUE, 1 input whose allowed values are 25,000 items "1.", 2 rules that overlap', dotted, 4_000],
+    ["UNIQUE, 1 input whose allowed values are a range with 79,000 U+1680, 2 rules that overlap", oghamRange, 4_000],
+    ["UNIQUE, 1 input whose allowed values are not with 60,000 U+2028, 2 rules that overlap", lineSeparatedNot, 4_000],
+    [
+      "UNIQUE, 4 tables of 1 input whose allowed values are not with 19,000 U+2028, each 2 rules that overlap",
+      lineSeparatedTables,
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input whose allowed values are 600 ranges with 100 U+1680 each, 2 rules that overlap",
+      oghamRuns,
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input whose allowed values are 1,300 ranges with one U+1680 each, 2 rules that overlap",
+      oghamNames,
+      4_000,
+    ],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

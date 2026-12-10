@@ -11,13 +11,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 import { parseUnaryTests, unaryTest } from "feelin";
 
 import { analyzeDecision, type DecisionFinding, numberText } from "../analyze.ts";
 import { checkDecision } from "../gate.ts";
-import { cellOf, ENGINE_CALL_STEPS, ENGINE_CHAR_STEPS, mayReadAsCell, OVERLAP_BUDGET } from "../overlap.ts";
+import {
+  cellOf,
+  ENGINE_CALL_STEPS,
+  ENGINE_CHAR_STEPS,
+  MAX_SPACE_RUN,
+  mayReadAsCell,
+  OVERLAP_BUDGET,
+} from "../overlap.ts";
 import { simulateDecision } from "../simulate.ts";
 import { view } from "./fixtures.ts";
 
@@ -363,6 +371,96 @@ test("allowed values of a shape the check does not read make no claim and cost n
   }
 });
 
+/** what the check read of a text of allowed values before the pass (mayReadAsCell): the engine's parse of it, as it reads a cell */
+function readWhole(text: string): boolean {
+  let broken = false;
+  const tree = parseUnaryTests(text, {}, undefined);
+  tree.iterate({
+    enter(node) {
+      if (node.type.isError) broken = true;
+    },
+  });
+  return !broken && cellOf(tree, text) !== undefined;
+}
+
+/**
+ * a text of allowed values with a run of space in each place a cell of the shapes the check reads may hold one, none
+ * of them a list of literals as a cell writes them (which the check reads as it is, without the engine's parser)
+ */
+const SPACED: Readonly<Record<string, (run: string) => string>> = {
+  "at the start": (s) => s + "1,2",
+  "at the end": (s) => "1,2" + s,
+  "after a comparison": (s) => "<" + s + "1",
+  "after a range's opening bracket": (s) => "[" + s + "1..2]",
+  "before a range's dots": (s) => "[1" + s + "..2]",
+  "after a range's dots": (s) => "[1.." + s + "2]",
+  "before a range's closing bracket": (s) => "[1..2" + s + "]",
+  "before a comma": (s) => "1" + s + ",2",
+  "after a comma": (s) => "1," + s + "2",
+  "after not": (s) => "not" + s + "(1)",
+  "after not's bracket": (s) => "not(" + s + "1)",
+  "before not's closing bracket": (s) => "not(1" + s + ")",
+  "around a dash": (s) => s + "-" + s,
+};
+
+/** every code unit the engine's tokenizer reads as space somewhere, line breaks and the byte order mark */
+const SPACE_UNITS = [
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
+  0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
+];
+
+test("allowed values with a long run of space make no claim and never reach the engine's parser: every code unit it reads as space, in every place a cell may hold one", () => {
+  // the engine's parser takes a time that grows with the square of a run of some of them: U+1680 and U+FEFF, which
+  // it reads as the start of a name in most places, and U+2028 and U+2029 after `not` (79,000 U+1680 in a range took
+  // 34 seconds, 60,000 U+2028 after not 40), so a text with a run of 20,000 is not read in any place: the rules with
+  // a cell in its column make no claim, and the check goes on to the pair of another column
+  const [slow, claimed]: [string[], string[]] = [[], []];
+  for (const unit of SPACE_UNITS) {
+    for (const [place, spaced] of Object.entries(SPACED)) {
+      const what = `U+${unit.toString(16).padStart(4, "0")} ${place}`;
+      const derived = table(
+        "UNIQUE",
+        [
+          { expression: "x", typeRef: "number", inputValues: [spaced(String.fromCharCode(unit).repeat(20_000))] },
+          { expression: "y", typeRef: "number" },
+        ],
+        [{ when: ["[0..2]", "-"] }, { when: ["[1..3]", "-"] }, { when: ["-", "[0..3]"] }, { when: ["-", "[1..5]"] }],
+      );
+      const started = performance.now();
+      const { findings } = analyzeDecision(derived);
+      const ms = Math.round(performance.now() - started);
+      if (ms >= 1_000) slow.push(`${what}: ${ms} ms`);
+      const named = findings.map((f) => [f.severity, f.code, f.rule, f.example]);
+      if (!isDeepStrictEqual(named, [["WARN", "rules-overlap", "Rule_3", { y: 1 }]])) {
+        claimed.push(`${what}: ${JSON.stringify(named)}`);
+      }
+    }
+  }
+  assert.deepEqual(slow, [], "every analysis within a second");
+  assert.deepEqual(claimed, [], "no claim from the column");
+});
+
+test("allowed values with runs of space no longer than MAX_SPACE_RUN are read as before: in every place, of every code unit, a text the engine's parser reads as a cell gets through the pass, and a longer run does not", () => {
+  let read = 0;
+  for (const unit of SPACE_UNITS) {
+    for (const [place, spaced] of Object.entries(SPACED)) {
+      const what = `U+${unit.toString(16).padStart(4, "0")} ${place}`;
+      const short = spaced(String.fromCharCode(unit).repeat(MAX_SPACE_RUN));
+      if (readWhole(short)) {
+        assert.ok(mayReadAsCell(short), `${what}: read as a cell, so the pass lets it through`);
+        read++;
+      }
+      assert.equal(mayReadAsCell(spaced(String.fromCharCode(unit).repeat(MAX_SPACE_RUN + 1))), false, what);
+    }
+  }
+  assert.ok(read >= 280, `${read} texts read as a cell`);
+  // a run of several code units counts whole, wherever its parts start
+  assert.equal(mayReadAsCell(`[1${" ".repeat(MAX_SPACE_RUN)}..2]`), true);
+  assert.equal(mayReadAsCell(`[1${" ".repeat(MAX_SPACE_RUN / 2)}\u2028${"\t".repeat(MAX_SPACE_RUN / 2)}..2]`), false);
+  // and a string holds no space of a run: the engine's parser reads a long one in a time its length bounds
+  assert.equal(mayReadAsCell(`"${"\u1680".repeat(5_000)}","b"`), true);
+});
+
 test("allowed values written as literals are read as the engine reads their list: random lists give the example that list read whole gives", () => {
   let seed = 41;
   const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
@@ -432,19 +530,27 @@ test("allowed values the check reads are read as before: every text the engine's
     (seed = (seed * 1103515245 + 12345) & 0x7fffffff),
     Math.floor((seed / 2 ** 31) * n)
   );
-  // what the check read of a text before that pass: the engine's parse of it, as it reads a cell
-  const readWhole = (text: string): boolean => {
-    let broken = false;
-    const tree = parseUnaryTests(text, {}, undefined);
-    tree.iterate({
-      enter(node) {
-        if (node.type.isError) broken = true;
-      },
-    });
-    return !broken && cellOf(tree, text) !== undefined;
-  };
-  // the code units the engine reads as space between tokens, and none
-  const spaces = ["", "", " ", "  ", "\t", "\n", "\r", "\v", "\u00a0", "\u2003", "\u2028", "\u3000", "\ufeff"];
+  // the code units the engine reads as space between tokens, none, and runs as long as the pass lets through
+  const spaces = [
+    "",
+    "",
+    " ",
+    "  ",
+    "\t",
+    "\n",
+    "\r",
+    "\v",
+    "\u00a0",
+    "\u1680",
+    "\u2003",
+    "\u2028",
+    "\u2029",
+    "\u3000",
+    "\ufeff",
+    " \u1680",
+    "\u2028".repeat(MAX_SPACE_RUN),
+    " ".repeat(MAX_SPACE_RUN - 1) + "\ufeff",
+  ];
   const space = (): string => spaces[next(spaces.length)]!;
   const pick = (of: readonly string[]): string => of[next(of.length)]!;
   /** mostly one of `read`, now and then one of `unread` */

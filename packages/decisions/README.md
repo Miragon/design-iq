@@ -107,10 +107,12 @@ and is never a blank string, which the simulator reads as missing. A column's al
 are read once an example needs them: a list of literals as a cell writes them (a number, a
 string without an escape, a boolean) as it is, any other list whole, as the engine reads a
 cell, once one pass over its text found only the shapes the check reads in a cell (no
-comment either). A text of any other shape is not read and never reaches the engine's
-parser, which takes a time that grows faster than its text for one of many tokens without a
-comma (allowed values of 20,000 words `x` took 5 seconds, of 25,000 items `1.` ran out of
-heap and ended the process). A rule with a cell in a column whose allowed values the check
+comment either), with at most 100 code units of space in a row (`MAX_SPACE_RUN`). A text of
+any other shape is not read and never reaches the engine's parser, which takes a time that
+grows faster than its text for one of many tokens without a comma (allowed values of 20,000
+words `x` took 5 seconds, of 25,000 items `1.` ran out of heap and ended the process) and
+with the square of a long run of some space (79,000 U+1680 in a range took 34 seconds,
+60,000 U+2028 after `not` 40). A rule with a cell in a column whose allowed values the check
 does not read makes no claim. Last, the engine's own unary tests are asked whether every
 cell of both rules accepts it. Under ANY a rule that writes a value no literal gives under `__proto__` or `toJSON` (a
 date, a duration, a context, a function such as `string`) makes no claim: the engine compares
