@@ -2046,6 +2046,18 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     [{ expression: "x", typeRef: "string" }],
     Array.from({ length: 2_000 }, (_, k) => ({ when: [`"${k}"`], then: [tabbed(3_885, "")] })),
   );
+  // a string the check reads is held once per analysis, so two cells or lists that hold it compare it as one: 240
+  // blank allowed values of 16,383 two-byte code units, which a rule lists too, were compared whole with the rule's
+  // for each pair of 400 rules that exclude a value, 9 to 14 seconds (main 0.22)
+  const blankAllowed = Array.from({ length: 240 }, (_, i) => `"${" ".repeat(i)}\u3000${" ".repeat(16_382 - i)}"`);
+  const blankLists = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string", inputValues: blankAllowed }],
+    [
+      { when: [blankAllowed.join(",")], then: ['"a"'] },
+      ...Array.from({ length: 400 }, (_, k) => ({ when: [`not("z${k}")`], then: [`"${k}"`] })),
+    ],
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2194,6 +2206,11 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ],
     ["ANY, 1,430 rules whose results of 5,460 tabs differ at their end", longResults, 4_000],
     ["ANY, 2,000 rules of one result of 3,885 tabs", sameLongResults, 4_000],
+    [
+      "UNIQUE, 240 blank allowed values of 16,383 code units a rule lists too, 400 rules that exclude one",
+      blankLists,
+      4_000,
+    ],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

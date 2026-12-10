@@ -117,6 +117,8 @@ export class Steps {
   stop: { readonly decision: string; readonly rule: string } | undefined;
   /** which strings are blank, told once per analysis (blank) */
   readonly #blank = new Map<string, boolean>();
+  /** the one copy of each string the analysis read (held) */
+  readonly #strings = new Map<string, string>();
 
   constructor(bound: number) {
     this.bound = bound;
@@ -138,6 +140,25 @@ export class Steps {
     let blank = this.#blank.get(value);
     if (blank === undefined) this.#blank.set(value, (blank = value.trim() === ""));
     return blank;
+  }
+
+  /**
+   * A cell as read, each string it holds the one copy the analysis keeps of
+   * it: two cells or lists that hold a string then hold one string, which a
+   * lookup tells equal at once, where two copies of it are compared whole (240
+   * blank allowed values of 16,383 code units that a rule listed too were
+   * compared with the rule's for each pair of 400 rules, 9 to 14 seconds).
+   * Each string read is looked up once, as it is read.
+   */
+  held<T extends Cell | null | undefined>(cell: T): T {
+    if (!cell || cell.kind !== "string") return cell;
+    const values = new Set<string>();
+    for (const value of cell.values) {
+      let one = this.#strings.get(value);
+      if (one === undefined) this.#strings.set(value, (one = value));
+      values.add(one);
+    }
+    return { ...cell, values };
   }
 }
 
@@ -1034,8 +1055,10 @@ export function overlapsOf(
   const allowedAt = (c: number): Cell | null | undefined | typeof STOP => {
     if (allowed.has(c)) return allowed.get(c);
     const values = allowedOf(view.inputs[c]!.inputValues, spend);
-    if (values !== STOP) allowed.set(c, values);
-    return values;
+    if (values === STOP) return STOP;
+    const held = steps.held(values);
+    allowed.set(c, held);
+    return held;
   };
 
   /** a rule as the check compares it, or undefined where one of its cells makes no claim */

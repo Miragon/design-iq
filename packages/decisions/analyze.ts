@@ -629,7 +629,11 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
       }
       // a cell with a long run of space is not read: the overlap check would ask the engine about it once per value
       // it tries, and the engine parses the cell each time, in a time that grows with the square of the run
-      when.push(overlapChecked && !literal && hasShortSpaceRuns(entry) ? cellOf(parse(), entry) : undefined);
+      when.push(
+        overlapChecked && !literal && hasShortSpaceRuns(entry)
+          ? bounds.overlap.held(cellOf(parse(), entry))
+          : undefined,
+      );
     });
     rule.then.forEach((entry, n) => {
       const output = view.outputs[n]?.name || `#${n + 1}`;
