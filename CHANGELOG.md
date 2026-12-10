@@ -1,5 +1,23 @@
 # Changelog
 
+## [5.21.0](https://github.com/Miragon/design-iq/compare/v5.20.0...v5.21.0) (2026-12-10)
+
+
+### Features
+
+* **decisions:** the analysis names rules a UNIQUE table lets match together ([#547](https://github.com/Miragon/design-iq/issues/547)) ([2bfc3cc](https://github.com/Miragon/design-iq/commit/2bfc3cc12527f35a5047dd129d4652ca82f8061e))
+* **local:** the desktop extension is called Miragon Design ([#545](https://github.com/Miragon/design-iq/issues/545)) ([7fae6ac](https://github.com/Miragon/design-iq/commit/7fae6ace0d65035b55e8604b710913e349f280ac))
+* **local:** the desktop extension's file is miragon-design.mcpb ([#552](https://github.com/Miragon/design-iq/issues/552)) ([d5f6df0](https://github.com/Miragon/design-iq/commit/d5f6df02f9b9c86abdd3f012eb44a4863e4022e1))
+* **local:** whereami names the build's commit ([#540](https://github.com/Miragon/design-iq/issues/540)) ([46b1627](https://github.com/Miragon/design-iq/commit/46b1627971d233749185fe6761b8f56995cd6f22))
+* **model-engines:** a Team Topology refusal offers the free side to send instead ([#543](https://github.com/Miragon/design-iq/issues/543)) ([ecd258b](https://github.com/Miragon/design-iq/commit/ecd258ba3c77d4d63c1ac1e0aa489e7d317bb303))
+
+
+### Bug Fixes
+
+* **deps:** raise the minimatch override to 11.0.10, past GHSA-3924-r96c-gp9w ([#548](https://github.com/Miragon/design-iq/issues/548)) ([b680b89](https://github.com/Miragon/design-iq/commit/b680b896a716b80d13432e5aa652243d31e197a1))
+* **local, model-engines:** small texts and errors the guide probes found ([#542](https://github.com/Miragon/design-iq/issues/542)) ([146639a](https://github.com/Miragon/design-iq/commit/146639a12c7b17f5bc4098f66725a87340ceb4f4))
+* **model-engines:** a Team Topology add and move leave the same gap ([#541](https://github.com/Miragon/design-iq/issues/541)) ([206288f](https://github.com/Miragon/design-iq/commit/206288f24fc62d16faabaa3631993b054e4acb50))
+
 ## [5.20.0](https://github.com/Miragon/design-iq/compare/v5.19.0...v5.20.0) (2026-12-09)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "@miragon/design-iq-local",
-  "version": "5.20.0",
+  "version": "5.21.0",
   "private": true,
   "description": "designIQ local: a stdio MCP server on the content repository you have open, for all nine notations, with the MCP-App modelers, outlines, semantic edits and validation, and without login, git or live sync (ADR 0010).",
   "type": "module",
