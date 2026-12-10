@@ -28,6 +28,7 @@ import {
   MAX_SPACE_RUN,
   mayReadAsCell,
   OVERLAP_BUDGET,
+  WRITE_STEPS,
 } from "../overlap.ts";
 import { simulateDecision } from "../simulate.ts";
 import { view } from "./fixtures.ts";
@@ -1116,10 +1117,12 @@ test("the digits that make an example's decimal short are worked out once the ex
 
 test("the bound counts what the check asks the engine: a table whose every rule overlaps the first stops long before its end", () => {
   // each overlap asks the engine about two cells of at most 4 characters, after five steps of its own and a step per
-  // character its finding writes: FINDING_CHARS, the decision's id, twice each rule's id and the variable's name, and
-  // its value as the message and the example write it
+  // byte its finding writes, WRITE_STEPS each: FINDING_CHARS, the decision's id, twice each rule's id and the
+  // variable's name, and its value as the message and the example write it
   const n = 2_500;
-  const held = FINDING_CHARS + "d".length + 2 * ("Rule_0".length + `Rule_${n}`.length + "x".length + `${n}`.length);
+  const held =
+    WRITE_STEPS *
+    (FINDING_CHARS + "d".length + 2 * ("Rule_0".length + `Rule_${n}`.length + "x".length + `${n}`.length));
   const rules = Array.from({ length: n }, (_, i) => ({ when: [i === 0 ? ">= 0" : `${i}`] }));
   const { findings } = analyzeDecision(table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules));
   const info = findings.at(-1)!;
@@ -1656,11 +1659,13 @@ test("a column whose expression the analysis reports as no valid FEEL makes no c
   assertCertain(spaced, found, "spaced");
 });
 
-test("what an overlap's findings write out stays within the bound: JSON's escapes of their ids, names and values, and a number's digits as the message writes them", () => {
+test("what an overlap's findings write out stays within an eighth of the bound, in UTF-8 bytes: JSON's escapes of their ids, names and values, and a number's digits as the message writes them", () => {
   // a finding was counted by the characters of its ids, names and values: a control character JSON writes as six and
   // a number of 309 digits the message writes whole, counted as the 23 of its shortest form, made the findings' JSON
   // six times the bound (23 MB for a file of 75 KB, past what designIQ local answers)
-  const controls = (n: number): DerivedDecision => {
+  // a host's answer holds the findings more than once, in UTF-8: designIQ local refused one of 11 to 22 MB for a file
+  // of 26 KB whose first rule's id was 16,000 backslashes or CJK characters
+  const longFirst = (id: string, n: number): DerivedDecision => {
     const derived = table(
       "UNIQUE",
       [
@@ -1670,7 +1675,7 @@ test("what an overlap's findings write out stays within the bound: JSON's escape
       [{ when: ["1", "-"] }, ...Array.from({ length: n }, (_, i) => ({ when: ["-", `${i + 1}`] }))],
     );
     const decision = derived.decisions[0]!;
-    const rules = decision.rules.map((r, i) => (i === 0 ? { ...r, id: "\u0001".repeat(4_000) } : r));
+    const rules = decision.rules.map((r, i) => (i === 0 ? { ...r, id } : r));
     return { ...derived, decisions: [{ ...decision, rules }] };
   };
   // 3,432 rules, each with 7 of 14 columns at 1 (none holds another), that all overlap a first rule of 6 numbers of
@@ -1692,12 +1697,14 @@ test("what an overlap's findings write out stays within the bound: JSON's escape
   );
   for (const [what, derived] of [
     ["6 numbers of 309 digits", digits],
-    ["an id of 4,000 control characters", controls(400)],
+    ["an id of 4,000 control characters", longFirst("\u0001".repeat(4_000), 400)],
+    ["an id of 16,000 backslashes", longFirst("\\".repeat(16_000), 70)],
+    ["an id of 16,000 CJK characters", longFirst("\u4e00".repeat(16_000), 70)],
   ] as const) {
     const found = overlaps(derived);
     assert.ok(found.length > 0, what);
-    const written = JSON.stringify(found).length;
-    assert.ok(written <= OVERLAP_BUDGET, `${what}: ${found.length} findings write ${written} characters`);
+    const written = Buffer.byteLength(JSON.stringify(found));
+    assert.ok(written <= OVERLAP_BUDGET / WRITE_STEPS, `${what}: ${found.length} findings write ${written} bytes`);
   }
 });
 

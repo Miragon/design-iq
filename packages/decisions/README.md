@@ -157,32 +157,36 @@ of a list's values and parses a cell again for each value it is asked about (4,4
 each followed by U+1680, asked about by 6 later rules, took 5.6 seconds). Rules no two of
 which overlap thus fill it at about 2,000 rules when one column tells them apart and 1,400
 when three must, and an overlap of two rules that test two columns each takes about 6,000
-steps. An overlap found costs a step per character its finding writes out as JSON: the ids
-of the decision and of both rules, and each variable's name and value as its message and its
-`example` write them, a number with all its digits and JSON's escapes included (counted by
-their characters alone, a control character JSON writes as six and a number of 309 digits
-counted as 23 made the findings six times the bound; names of 100,000 letters that 10,000
-rules overlapped with ran out of heap, and a listed value of 1,000,000 letters that 4,000
-rules overlapped with took 24 seconds). A string with an escape in a cell is read as the
-engine's parser reads it, without asking the engine (asking it once per such string took 5
-seconds for 3,000 rules of 100 of them). Reading a column's allowed values costs 20 steps
-per value, and for a list that is not one of literals and that the engine parses what that
-parse takes on top (the pass before it costs nothing on top). Only an example reads them, so
-a table of one rule, a pair its cells rule out and a table past the bound read none (they
-were once read for every column first, whole by the engine's parser: a table of one rule
-over 6,000 columns of 80 allowed ranges took 6 seconds, and one column of 40,000 allowed
-numbers ran out of heap). The engine is asked only once every variable has a value, so a
-pair one variable rules out costs no engine call, and never twice about one cell and value.
-Only such an example has its midpoints made short (`0.15` for `(0.1..0.2)`, at most 16
-rounds of digits each), and it ends in an overlap or in a rule the engine refuses it in,
-which the check compares no more: the rounds run at most twice per rule and variable, not
-once per pair. A cell that refuses a value the check read in it makes no claim from then on,
-nor does its rule. Once a step would pass the bound the check stops, and an INFO,
-`rules-overlap-unchecked`, names the rule it stopped at. It compares no pair of a later
-table either, and the INFO counts each later table where it would compare one, as the shadow
-check's does. The gate leaves INFOs out. On a table of 20,000 rules the whole analysis takes
-about as long as it did before the check: every cell is parsed once now, where its syntax
-and its exponent checks parsed it twice, and a list in a cell is read in one pass.
+steps. An overlap found costs eight steps per UTF-8 byte its finding writes out as JSON
+(`WRITE_STEPS`), so the findings of a file write at most 500,000 bytes: a host's answer
+holds them more than once (designIQ local's as its text and as structured content, the text
+escaped again), and at a step a character a file of 26 KB made an answer of 11 MB, which
+designIQ local refused. A finding writes the ids of the decision and of both rules, and each
+variable's name and value as its message and its `example` write them, a number with all its
+digits and JSON's escapes included (counted by their characters alone, a control character
+JSON writes as six and a number of 309 digits counted as 23 made the findings six times the
+bound; names of 100,000 letters that 10,000 rules overlapped with ran out of heap, and a
+listed value of 1,000,000 letters that 4,000 rules overlapped with took 24 seconds). A
+string with an escape in a cell is read as the engine's parser reads it, without asking the
+engine (asking it once per such string took 5 seconds for 3,000 rules of 100 of them).
+Reading a column's allowed values costs 20 steps per value, and for a list that is not one
+of literals and that the engine parses what that parse takes on top (the pass before it
+costs nothing on top). Only an example reads them, so a table of one rule, a pair its cells
+rule out and a table past the bound read none (they were once read for every column first,
+whole by the engine's parser: a table of one rule over 6,000 columns of 80 allowed ranges
+took 6 seconds, and one column of 40,000 allowed numbers ran out of heap). The engine is
+asked only once every variable has a value, so a pair one variable rules out costs no engine
+call, and never twice about one cell and value. Only such an example has its midpoints made
+short (`0.15` for `(0.1..0.2)`, at most 16 rounds of digits each), and it ends in an overlap
+or in a rule the engine refuses it in, which the check compares no more: the rounds run at
+most twice per rule and variable, not once per pair. A cell that refuses a value the check
+read in it makes no claim from then on, nor does its rule. Once a step would pass the bound
+the check stops, and an INFO, `rules-overlap-unchecked`, names the rule it stopped at. It
+compares no pair of a later table either, and the INFO counts each later table where it
+would compare one, as the shadow check's does. The gate leaves INFOs out. On a table of
+20,000 rules the whole analysis takes about as long as it did before the check: every cell
+is parsed once now, where its syntax and its exponent checks parsed it twice, and a list in
+a cell is read in one pass.
 
 ### The analysis on its own
 

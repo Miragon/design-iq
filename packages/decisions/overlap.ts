@@ -1332,21 +1332,27 @@ export function numberText(value: number): string {
 }
 
 /**
- * The characters JSON writes for a string, its quotes left out: a quote or a
+ * The UTF-8 bytes JSON writes for a string, its quotes left out: a quote or a
  * backslash as two, a control character as two or six, a lone surrogate as
- * six.
+ * six, any other character as UTF-8 does (one to three bytes, four for a pair
+ * of surrogates).
  */
-function writtenLength(text: string): number {
-  let n = text.length;
+function writtenBytes(text: string): number {
+  let n = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
-    if (c < 0x20) n += c === 0x08 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d ? 1 : 5;
-    else if (c === 0x22 || c === 0x5c) n += 1;
+    if (c < 0x20) n += c === 0x08 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d ? 2 : 6;
+    else if (c === 0x22 || c === 0x5c) n += 2;
+    else if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
     else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
       const next = text.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) i++;
-      else n += 5;
-    } else if (c >= 0xd800 && c <= 0xdfff) n += 5;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        n += 4;
+        i++;
+      } else n += 6;
+    } else if (c >= 0xd800 && c <= 0xdfff) n += 6;
+    else n += 3;
   }
   return n;
 }
@@ -1355,7 +1361,17 @@ function writtenLength(text: string): number {
 export const FINDING_CHARS = 200;
 
 /**
- * The characters the finding on an overlap writes out as JSON, a step each:
+ * The steps each byte an overlap's finding writes costs: the findings of a
+ * file write at most an eighth of the bound, 500,000 bytes. A host's answer
+ * holds them more than once (designIQ local's as its text and as structured
+ * content, the text escaped once more): at a step a character they wrote up
+ * to 4,000,000 characters, an answer of 11 to 22 MB for a file of 26 KB,
+ * which designIQ local refused where main answers.
+ */
+export const WRITE_STEPS = 8;
+
+/**
+ * The UTF-8 bytes the finding on an overlap writes out as JSON, WRITE_STEPS each:
  * the decision's id, twice each rule's id (in the message and as `rule` or
  * `earlier`) and each variable's name (in the message and the example), each
  * value as the message writes it and as the example does (a number's digits,
@@ -1371,15 +1387,15 @@ function heldBy(
   later: number,
   example: ReadonlyArray<readonly [string, ExampleValue]>,
 ): number {
-  const ids = writtenLength(view.rules[earlier]!.id) + writtenLength(view.rules[later]!.id);
-  let held = FINDING_CHARS + writtenLength(view.id) + 2 * ids;
+  const ids = writtenBytes(view.rules[earlier]!.id) + writtenBytes(view.rules[later]!.id);
+  let held = FINDING_CHARS + writtenBytes(view.id) + 2 * ids;
   for (const [name, value] of example) {
-    held += 2 * writtenLength(name);
+    held += 2 * writtenBytes(name);
     if (typeof value === "number") held += numberText(value).length + String(value).length;
-    else if (typeof value === "string") held += 3 * writtenLength(value) + 6;
+    else if (typeof value === "string") held += 3 * writtenBytes(value) + 6;
     else held += 10;
   }
-  return held;
+  return WRITE_STEPS * held;
 }
 
 /**

@@ -357,3 +357,44 @@ ${rules.join("\n")}
     1_000,
   );
 }
+
+/**
+ * A UNIQUE table of `rules` rules on one number column that all overlap the first, whose id is `firstId`: a small file
+ * whose overlap findings each name that id twice.
+ */
+export function overlappingLongIdDecision(firstId: string, rules = 70): string {
+  const rows = Array.from({ length: rules }, (_, i) =>
+    [
+      `      <rule id="${i === 0 ? firstId : `Rule_${i}`}">`,
+      `        <inputEntry id="UnaryTests_${i}">`,
+      `          <text>&gt;= ${i}</text>`,
+      "        </inputEntry>",
+      `        <outputEntry id="LiteralExpression_${i}">`,
+      `          <text>"r${i}"</text>`,
+      "        </outputEntry>",
+      "      </rule>",
+    ].join("\n"),
+  );
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" id="Definitions_overlaps" name="Overlaps" namespace="http://designiq.dev/dmn/overlaps">
+  <decision id="overlaps" name="Overlaps">
+    <decisionTable id="DecisionTable_overlaps" hitPolicy="UNIQUE">
+      <input id="Input_x" label="X">
+        <inputExpression id="InputExpression_x" typeRef="number">
+          <text>x</text>
+        </inputExpression>
+      </input>
+      <output id="Output_result" name="result" typeRef="string" />
+${rows.join("\n")}
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DMNDiagram_overlaps">
+      <dmndi:DMNShape id="DMNShape_overlaps" dmnElementRef="overlaps">
+        <dc:Bounds height="80" width="180" x="160" y="100" />
+      </dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>
+`;
+}
