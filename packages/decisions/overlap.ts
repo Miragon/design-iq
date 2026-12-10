@@ -889,6 +889,32 @@ interface Compared {
 }
 
 /**
+ * The variables a caller states, by name, and each one's type as the check
+ * reads it: worked out once per analysis (its list of variables), not once
+ * per table. 10,000 tables that each read a variable of their own took 12
+ * seconds, and 1,000 tables that read one variable whose type is 4,000,000
+ * characters long 14.
+ */
+const statedOf = new WeakMap<readonly DecisionVariable[], ReadonlyMap<string, DecisionVariable>>();
+const typeOf = new WeakMap<DecisionVariable, { readonly family: Family | "any" | null; readonly integer: boolean }>();
+function stated(variables: readonly DecisionVariable[]): ReadonlyMap<string, DecisionVariable> {
+  let byName = statedOf.get(variables);
+  if (byName === undefined) statedOf.set(variables, (byName = new Map(variables.map((v) => [v.name, v]))));
+  return byName;
+}
+function variableType(variable: DecisionVariable): {
+  readonly family: Family | "any" | null;
+  readonly integer: boolean;
+} {
+  let type = typeOf.get(variable);
+  if (type === undefined) {
+    type = { family: familyOf(variable.typeRef), integer: INTEGER_TYPES.has(variable.typeRef.trim().toLowerCase()) };
+    typeOf.set(variable, type);
+  }
+  return type;
+}
+
+/**
  * The overlaps of a decision table under UNIQUE or, with `differing`, ANY: for
  * each rule not in `skip`, the first earlier rule one input matches together
  * with it (under ANY, one whose result certainly differs), with that input.
@@ -907,21 +933,16 @@ export function overlapsOf(
   differing: boolean,
   steps: Steps,
 ): OverlapResult {
-  const stated = new Map(variables.map((v) => [v.name, v]));
+  const byName = stated(variables);
   const groups = new Map<string, Group>();
   const groupOf = view.inputs.map((input, c) => {
-    const name = readName(input.expression, stated);
-    const variable = name === undefined || produced.has(name) ? undefined : stated.get(name);
+    const name = readName(input.expression, byName);
+    const variable = name === undefined || produced.has(name) ? undefined : byName.get(name);
     if (variable === undefined) return undefined;
     let group = groups.get(variable.name);
     if (group === undefined) {
-      const type = variable.typeRef.trim().toLowerCase();
-      group = {
-        variable: variable.name,
-        columns: [],
-        family: familyOf(variable.typeRef),
-        integer: INTEGER_TYPES.has(type),
-      };
+      const { family, integer } = variableType(variable);
+      group = { variable: variable.name, columns: [], family, integer };
       groups.set(variable.name, group);
     }
     group.columns.push(c);

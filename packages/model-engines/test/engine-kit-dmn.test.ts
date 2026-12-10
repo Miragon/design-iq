@@ -1992,6 +1992,33 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       then: [`"r${k}"`],
     })),
   );
+  // a table's columns meet the file's variables, and a variable's type is read, once per file, not once per table:
+  // 10,000 tables that each read a variable of their own took 12 seconds (main 0.7), and 1,000 tables that read one
+  // variable whose type is 4,000,000 characters long 14 (main 0.2)
+  const lean = (k: number, expression: string, when: string[]): DecisionView => ({
+    ...tableView(
+      "UNIQUE",
+      [{ expression, typeRef: "string" }],
+      when.map((w) => ({ when: [w], then: ['"x"'] })),
+    ).decisions[0]!,
+    id: `t${k}`,
+    variable: `t${k}`,
+  });
+  const fileOf = (decisions: DecisionView[], inputData: DerivedDecision["inputData"] = []): DerivedDecision => ({
+    name: null,
+    decisions,
+    inputData,
+    stats: {
+      decisions: decisions.length,
+      inputData: inputData.length,
+      rules: decisions.reduce((n, d) => n + d.rules.length, 0),
+    },
+  });
+  const ownVariables = fileOf(Array.from({ length: 10_000 }, (_, k) => lean(k, `x${k}`, ['"a0"'])));
+  const longType = fileOf(
+    Array.from({ length: 1_000 }, (_, k) => lean(k, "x", ['"a"', '"b"'])),
+    [{ id: "ix", name: "x", variable: "x", typeRef: "N".repeat(4_000_000) }],
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2131,6 +2158,8 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       4_000,
     ],
     ['UNIQUE, 1 input, 3,000 rules of 100 strings "\\n" each', escaped, 4_000],
+    ["UNIQUE, 10,000 tables of 1 input, each reading a variable of its own", ownVariables, 4_000],
+    ["UNIQUE, 1,000 tables of 1 input, each reading a variable whose type is 4,000,000 characters", longType, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);
