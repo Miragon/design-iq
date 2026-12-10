@@ -29,6 +29,7 @@ import {
   hasShortSpaceRuns,
   hidingColumnsOf,
   NULL_RESULT,
+  numberDigits,
   numberText,
   OVERLAP_BUDGET,
   overlapsOf,
@@ -39,7 +40,7 @@ import {
   Steps,
 } from "./overlap.ts";
 
-export { numberText };
+export { numberDigits, numberText };
 
 export type Severity = "ERROR" | "WARN" | "INFO";
 

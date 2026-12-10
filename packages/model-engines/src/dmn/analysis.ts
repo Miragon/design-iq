@@ -14,7 +14,7 @@
  * (`rules-overlap`) it shows by the ids of the columns that read each of its
  * variables, each value cut at 40 characters. Pure.
  */
-import { analyzeDecision, type DecisionFinding, earlierRuleOf, numberText } from "@designiq/decisions/analyze";
+import { analyzeDecision, type DecisionFinding, earlierRuleOf, numberDigits } from "@designiq/decisions/analyze";
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
@@ -324,7 +324,8 @@ function exampleWords(example: DecisionFinding["example"], decision: DecisionVie
     const literal =
       typeof value === "string"
         ? stringWords(value)
-        : cut(typeof value === "number" ? numberText(value) : String(value), VALUE_CAP);
+        : // every number as digits, which the cut ends: FEEL reads "1e-121" as 1
+          cut(typeof value === "number" ? numberDigits(value) : String(value), VALUE_CAP);
     shown.push(`${ids[n]} ${literal}`);
   });
   if (shown.length === 0) return "";

@@ -1808,6 +1808,28 @@ test("a finding names a second element only by an id of the decision view, whate
     "rule Rule_1 of decision d and the earlier Rule_0 both match one input (Input_0 1000000000000000000000), so it " +
       "breaks FIRST (rules-overlap)",
   );
+  // a number of more than 100 fraction digits too, cut: FEEL reads "1e-121" as 1, an input the example is not
+  for (const [value, digits] of [
+    [1e-121, "0.".padEnd(39, "0")],
+    [-5e-324, "-0.".padEnd(39, "0")],
+  ] as const) {
+    const tiny = findingWords(
+      {
+        severity: "WARN",
+        code: "rules-overlap",
+        message: "rules 'Rule_0' and 'Rule_1' both match one input",
+        decision: "d",
+        rule: "Rule_1",
+        example: { c0: value },
+      },
+      view,
+    );
+    assert.equal(
+      tiny.line,
+      `rule Rule_1 of decision d and the earlier Rule_0 both match one input (Input_0 ${digits}…), so it ` +
+        "breaks FIRST (rules-overlap)",
+    );
+  }
 });
 
 /** an input column of tableView: its expression, type and allowed values */

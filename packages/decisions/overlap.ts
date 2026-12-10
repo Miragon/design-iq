@@ -1314,6 +1314,16 @@ const MAX_FRACTION_DIGITS = 100;
  * once, threw on Node 20 as the module loaded.
  */
 export function numberText(value: number): string {
+  return digitsOf(value, MAX_FRACTION_DIGITS);
+}
+
+/** a number as numberText writes it, but never with an exponent (5e-324 as its 324 fraction digits) */
+export function numberDigits(value: number): string {
+  return digitsOf(value, Infinity);
+}
+
+/** a number without an exponent where it needs at most `maxFraction` digits after the point */
+function digitsOf(value: number, maxFraction: number): string {
   if (Object.is(value, -0)) return "-0";
   const text = String(value);
   const e = text.indexOf("e");
@@ -1324,7 +1334,7 @@ export function numberText(value: number): string {
   const digits = dot < 0 ? mantissa : mantissa.slice(0, dot) + mantissa.slice(dot + 1);
   const point = (dot < 0 ? mantissa.length : dot) + Number(text.slice(e + 1));
   if (point <= 0) {
-    if (digits.length - point > MAX_FRACTION_DIGITS) return text;
+    if (digits.length - point > maxFraction) return text;
     return `${sign}0.${"0".repeat(-point)}${digits}`;
   }
   if (point >= digits.length) return sign + digits + "0".repeat(point - digits.length);
