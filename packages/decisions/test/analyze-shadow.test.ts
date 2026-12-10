@@ -633,3 +633,68 @@ test("an INFO of a check its bound stopped names the decision and the rule by th
   for (const info of infos) assert.ok(info.message.length < 600, `${info.code}: ${info.message.length} characters`);
   assert.ok(infos[0]!.message.includes("and the rules of 3 later tables"), infos[0]!.message.slice(-200));
 });
+
+test("each check's INFO counts the later tables it would have taken a step in: the shadow and the overlap bound spent in different tables, under every hit policy", () => {
+  const table = (id: string, hitPolicy: HitPolicy | undefined, rules: Array<[string, string]>): DecisionView => ({
+    id,
+    name: null,
+    variable: id,
+    typeRef: "string",
+    kind: "decisionTable",
+    ...(hitPolicy ? { hitPolicy } : {}),
+    inputs: [{ id: `${id}_in`, label: "x", expression: "x", typeRef: "number", inputValues: [] }],
+    outputs: [{ id: `${id}_out`, name: id, label: "", typeRef: "string", outputValues: [] }],
+    rules: rules.map(([when, then], i) => ({ id: `${id}_${i}`, when: [when], then: [then] })),
+    requires: { inputData: [], decisions: [] },
+  });
+  // every rule overlaps the first: the overlap check stops in this table, the shadow check having stopped before it
+  const overlapping = table(
+    "o",
+    "UNIQUE",
+    Array.from({ length: 2_500 }, (_, i): [string, string] => [i === 0 ? ">= 0" : `${i}`, '"a"']),
+  );
+  const later = [
+    table("pair", "UNIQUE", [
+      ["1", '"a"'],
+      ["2", '"b"'],
+    ]),
+    table("differing", "ANY", [
+      ["> 1", '"a"'],
+      ["< 5", '"b"'],
+    ]),
+    table("agreeing", "ANY", [
+      ["> 1", '"a"'],
+      ["< 5", '"a"'],
+    ]),
+    table("first", "FIRST", [
+      ["> 1", '"a"'],
+      ["< 5", '"b"'],
+    ]),
+    table("single", "UNIQUE", [["1", '"a"']]),
+    table("duplicate", "UNIQUE", [
+      ["1", '"a"'],
+      ["1", '"a"'],
+    ]),
+    table("unknown", undefined, [
+      ["1", '"a"'],
+      ["2", '"b"'],
+    ]),
+  ];
+  const { findings } = analyzeDecision(fileOf(bounded("FIRST"), overlapping, ...later));
+  const infos = findings.filter((f) => f.severity === "INFO");
+  assert.deepEqual(
+    infos.map((f) => [f.code, f.decision]),
+    [
+      ["rules-shadow-unchecked", "d"],
+      ["rules-overlap-unchecked", "o"],
+    ],
+  );
+  // the shadow check would search every later table of two rules, the overlapping one included; the overlap check
+  // would compare the pairs of the UNIQUE table, both ANY tables (results that agree are compared too) and the one
+  // without a hit policy (UNIQUE), not the FIRST table, the one of one rule nor the duplicate the shadow check names
+  assert.ok(
+    infos[0]!.message.endsWith("the rules of 7 later tables are named only as a duplicate of an earlier rule"),
+    infos[0]!.message,
+  );
+  assert.ok(infos[1]!.message.endsWith("the rules of 4 later tables are not checked for one"), infos[1]!.message);
+});
