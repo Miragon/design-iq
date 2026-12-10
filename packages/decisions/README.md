@@ -115,9 +115,10 @@ with the square of a long run of some space (79,000 U+1680 in a range took 34 se
 60,000 U+2028 after `not` 40). A rule with a cell in a column whose allowed values the check
 does not read makes no claim, and so does a rule with a cell that holds a longer run of space
 than that: the engine parses a cell again for each value it is asked about (`not`, 10,000
-U+2028 and `(0)`, overlapped by 30 later rules, took 8.8 seconds). Last, the engine's own unary tests are asked whether every
-cell of both rules accepts it. Under ANY a rule that writes a value no literal gives under `__proto__` or `toJSON` (a
-date, a duration, a context, a function such as `string`) makes no claim: the engine compares
+U+2028 and `(0)`, overlapped by 30 later rules, took 8.8 seconds). Last, the engine's own
+unary tests are asked whether every cell of both rules accepts it. Under ANY a rule that
+writes a value no literal gives under `__proto__` or `toJSON` (a date, a duration, a
+context, a function such as `string`) makes no claim: the engine compares
 results by their JSON, and such a value can write the whole object that holds the rule's
 results, which hides them. A rule already reported as a duplicate or as shadowed gets no
 second finding: whatever matches together with it matches the rule that subsumes it.
@@ -136,11 +137,11 @@ two rules that test two columns each takes about 6,000 steps. Reading a column's
 values costs 20 steps per value, and for a list that is not one of literals and that the
 engine parses what its parser takes on top: the steps of asking about a cell of its text and
 2 per square of its commas, as that parser takes a time that grows with the square of a
-list's values (the pass before it costs nothing on top). Only an example reads them, so a table of one rule, a pair its cells rule out and a table
-past the bound read none (they were once read for every column first, whole by the engine's
-parser: a table of one rule over 6,000 columns of 80 allowed ranges took 6 seconds, and one
-column of 40,000 allowed numbers ran out of heap). The engine is asked only once
-every variable has a value, so a pair one variable rules out costs no engine call, and
+list's values (the pass before it costs nothing on top). Only an example reads them, so a
+table of one rule, a pair its cells rule out and a table past the bound read none (they were
+once read for every column first, whole by the engine's parser: a table of one rule over
+6,000 columns of 80 allowed ranges took 6 seconds, and one column of 40,000 allowed numbers
+ran out of heap). The engine is asked only once every variable has a value, so a pair one variable rules out costs no engine call, and
 never twice about one cell and value. Only such an example has its midpoints made short
 (`0.15` for `(0.1..0.2)`, at most 16 rounds of digits each), and it ends in an overlap or
 in a rule the engine refuses it in, which the check compares no more: the rounds run at
