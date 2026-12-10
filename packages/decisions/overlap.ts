@@ -424,15 +424,25 @@ export const MAX_SPACE_RUN = 100;
 
 /**
  * Whether a text holds no run of more than MAX_SPACE_RUN code units of space
- * (SPACE), told in one pass: a rule's cell with a longer run is not read for
- * the overlap check, which would ask the engine about it once per value it
- * tries, and the engine parses the cell each time, in a time that grows with
- * the square of the run.
+ * (SPACE) between its tokens, told in one pass: a rule's cell with a longer
+ * run is not read for the overlap check, which would ask the engine about it
+ * once per value it tries, and the engine parses the cell each time, in a
+ * time that grows with the square of the run. The space in a string is no
+ * run, as mayReadAsCell reads it: the engine reads a string in a time its
+ * length bounds.
  */
 export function hasShortSpaceRuns(text: string): boolean {
   let run = 0;
+  let inString = false;
   for (let at = 0; at < text.length; at++) {
-    if (!SPACE.has(text.charCodeAt(at))) run = 0;
+    const unit = text.charCodeAt(at);
+    if (inString) {
+      if (unit === 0x5c) at++;
+      else if (unit === 0x22) inString = false;
+    } else if (unit === 0x22) {
+      inString = true;
+      run = 0;
+    } else if (!SPACE.has(unit)) run = 0;
     else if (++run > MAX_SPACE_RUN) return false;
   }
   return true;

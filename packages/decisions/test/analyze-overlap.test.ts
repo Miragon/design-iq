@@ -1132,6 +1132,16 @@ test("reading a string with an escape counts against the bound as asking the eng
   );
 });
 
+test("a string's own spaces are no run of space: a rule cell with a long string is compared as allowed values are read", () => {
+  const long = `"note${" ".repeat(MAX_SPACE_RUN + 1)}end"`;
+  assert.deepEqual(
+    overlaps(
+      table("UNIQUE", [{ expression: "x", typeRef: "string" }], [{ when: [long] }, { when: [`${long},"b"`] }]),
+    ).map((f) => [f.rule, f.example]),
+    [["Rule_1", { x: `note${" ".repeat(MAX_SPACE_RUN + 1)}end` }]],
+  );
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
