@@ -1335,7 +1335,8 @@ test("a string's own spaces are no run of space: a rule cell with a long string 
 
 test("a rule cell with a comment is kept from the overlap check: a quote in a comment starts no string that would hide a run of space", () => {
   // the engine parsed this cell, with its run of U+1680 outside any string, in 0.9 seconds, once for each of the
-  // values the later rules asked about (5.2 seconds in all, on main 1.5)
+  // values the later rules asked about (5.2 seconds in all, on main 1.5); the check takes about 0.75 seconds now,
+  // a Windows runner 1.03, so the bound lies between that and the 5.2
   const cell = `[1..50 /*"*/], 0${"\u1680".repeat(12_000)}, 99`;
   const derived = table(
     "UNIQUE",
@@ -1345,7 +1346,7 @@ test("a rule cell with a comment is kept from the overlap check: a quote in a co
   const started = performance.now();
   assert.deepEqual(overlaps(derived), []);
   const ms = Math.round(performance.now() - started);
-  assert.ok(ms < 1_000, `${ms} ms`);
+  assert.ok(ms < 2_500, `${ms} ms`);
   assert.equal(hasShortSpaceRuns("[1..2 /* c */]"), false);
   assert.equal(hasShortSpaceRuns("[1..2] // c"), false);
   assert.equal(hasShortSpaceRuns('"/* no comment */", "//"'), true);
