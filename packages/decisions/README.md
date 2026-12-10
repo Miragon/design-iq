@@ -106,9 +106,13 @@ columns' types (a whole number for an `integer` or `long`) and the column's allo
 and is never a blank string, which the simulator reads as missing. A column's allowed values
 are read once an example needs them: a list of literals as a cell writes them (a number, a
 string without an escape, a boolean) as it is, any other list whole, as the engine reads a
-cell; a rule with a cell in a column whose allowed values the check does not read makes no
-claim. Last, the engine's own unary tests are asked whether every cell of both rules accepts
-it. Under ANY a rule that writes a value no literal gives under `__proto__` or `toJSON` (a
+cell, once one pass over its text found only the shapes the check reads in a cell (no
+comment either). A text of any other shape is not read and never reaches the engine's
+parser, which takes a time that grows faster than its text for one of many tokens without a
+comma (allowed values of 20,000 words `x` took 5 seconds, of 25,000 items `1.` ran out of
+heap and ended the process). A rule with a cell in a column whose allowed values the check
+does not read makes no claim. Last, the engine's own unary tests are asked whether every
+cell of both rules accepts it. Under ANY a rule that writes a value no literal gives under `__proto__` or `toJSON` (a
 date, a duration, a context, a function such as `string`) makes no claim: the engine compares
 results by their JSON, and such a value can write the whole object that holds the rule's
 results, which hides them. A rule already reported as a duplicate or as shadowed gets no
@@ -125,10 +129,10 @@ its start or the midpoint of its ends), and asking the engine about one cell 1,0
 plus 50 per character of its text. Rules no two of which overlap thus fill it at about
 2,000 rules when one column tells them apart and 1,400 when three must, and an overlap of
 two rules that test two columns each takes about 6,000 steps. Reading a column's allowed
-values costs 20 steps per value, and for a list that is not one of literals what the
-engine's parser takes on top: the steps of asking about a cell of its text and 2 per square
-of its commas, as that parser takes a time that grows with the square of a list's values.
-Only an example reads them, so a table of one rule, a pair its cells rule out and a table
+values costs 20 steps per value, and for a list that is not one of literals and that the
+engine parses what its parser takes on top: the steps of asking about a cell of its text and
+2 per square of its commas, as that parser takes a time that grows with the square of a
+list's values (the pass before it costs nothing on top). Only an example reads them, so a table of one rule, a pair its cells rule out and a table
 past the bound read none (they were once read for every column first, whole by the engine's
 parser: a table of one rule over 6,000 columns of 80 allowed ranges took 6 seconds, and one
 column of 40,000 allowed numbers ran out of heap). The engine is asked only once

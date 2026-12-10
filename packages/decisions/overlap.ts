@@ -31,11 +31,16 @@
  * blank string (the simulator reads one as a missing value). A column's
  * allowed values are read once, when an example first needs them: a list of
  * literals as a cell writes them (a number, a string without an escape, a
- * boolean) as it is, any other list whole as the engine reads a cell. They
- * apply only when the value is picked: a cell that excludes values takes one
- * its column lists. A rule with a cell in a column whose allowed values the
- * check does not read makes no claim. A cell the engine refuses a value in
- * that the check read in it makes no claim from then on, nor does its rule.
+ * boolean) as it is, any other list whole as the engine reads a cell, once
+ * one pass over its text found only the shapes the check reads in a cell
+ * (mayReadAsCell). A text of any other shape is not read, and never reaches
+ * the engine's parser, which takes a time that grows faster than its text
+ * for one of many tokens without a comma (20,000 words `x` took 5 seconds,
+ * 25,000 items `1.` ran out of heap). They apply only when the value is
+ * picked: a cell that excludes values takes one its column lists. A rule
+ * with a cell in a column whose allowed values the check does not read makes
+ * no claim. A cell the engine refuses a value in that the check read in it
+ * makes no claim from then on, nor does its rule.
  *
  * Bounded, since an editing engine analyses a decision before and after each
  * edit, and the Checks panel on each change: at most OVERLAP_BUDGET steps in
@@ -50,25 +55,26 @@
  * cell ENGINE_CALL_STEPS plus ENGINE_CHAR_STEPS per character of its text; a
  * cell and value the engine was asked about before cost nothing. Reading a
  * column's allowed values costs ALLOWED_VALUE_STEPS per value, and for a list
- * that is not one of literals what the engine's parser takes on top: the
- * steps of asking about a cell of its text and ENGINE_LIST_STEPS per square
- * of its commas, as that parser takes a time that grows with the square of a
- * list's values. The check reads them only where an example needs them, so
- * a table of one rule, a pair its cells rule out and a table past the bound
- * read none (it once read every column's first, the whole list with the
- * engine's parser: a table of one rule over 6,000 columns of 80 allowed
- * ranges took 6 seconds, and one column of 40,000 allowed numbers ran out of
- * heap). The engine is asked only once every variable has a value, so a pair
- * one of them rules out costs no engine call, and only then are the rounds of
- * digits that make a midpoint short run (`0.15` for `(0.1..0.2)`, at most 16
- * per number): such an example ends in an overlap or in a rule the engine
- * refuses it in, which the check compares no more, so they run at most twice
- * per rule and variable, not once per pair. Once a step would pass the
- * bound the check stops at the rule it compares and compares no pair of a
- * later table: the analysis says where it stopped, in that table and in each
- * later one where it would have compared a pair. A rule the analysis already
- * named as a duplicate or as shadowed is not searched again: what overlaps it
- * overlaps the rule that subsumes it.
+ * that is not one of literals and that the engine parses what its parser
+ * takes on top: the steps of asking about a cell of its text and
+ * ENGINE_LIST_STEPS per square of its commas, as that parser takes a time
+ * that grows with the square of a list's values (the pass before it is linear
+ * in the text and costs nothing on top). The check reads them only where an
+ * example needs them, so a table of one rule, a pair its cells rule out and a
+ * table past the bound read none (it once read every column's first, the
+ * whole list with the engine's parser: a table of one rule over 6,000
+ * columns of 80 allowed ranges took 6 seconds, and one column of 40,000
+ * allowed numbers ran out of heap). The engine is asked only once every
+ * variable has a value, so a pair one of them rules out costs no engine call,
+ * and only then are the rounds of digits that make a midpoint short run
+ * (`0.15` for `(0.1..0.2)`, at most 16 per number): such an example ends in
+ * an overlap or in a rule the engine refuses it in, which the check compares
+ * no more, so they run at most twice per rule and variable, not once per
+ * pair. Once a step would pass the bound the check stops at the rule it
+ * compares and compares no pair of a later table: the analysis says where it
+ * stopped, in that table and in each later one where it would have compared
+ * a pair. A rule the analysis already named as a duplicate or as shadowed is
+ * not searched again: what overlaps it overlaps the rule that subsumes it.
  */
 import type { DecisionView } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
@@ -370,6 +376,127 @@ function readCell(text: string): Cell | undefined {
   return broken ? undefined : cellOf(tree, text);
 }
 
+/** the code units feelin reads as space between two tokens */
+const SPACE: ReadonlySet<number> = new Set([
+  0x09, 0x0a, 0x0b, 0x0d, 0x20, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008,
+  0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
+]);
+const isDigit = (unit: number): boolean => unit >= 0x30 && unit <= 0x39;
+const isSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdfff;
+const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
+const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
+
+/**
+ * Whether a text of unary tests may read as a cell (cellOf), told by one pass
+ * over it in a time its length bounds, without a regular expression: true
+ * only where it is "-", a list of items or not(...) of one, an item a literal
+ * (a number of the PLAIN_NUMBER shape, a string feelin reads as one, true or
+ * false), a comparison (<, <=, >, >=, =, !=) with one, or a range of two
+ * numbers between [, ( or ] and ], ) or [, with space as feelin reads it
+ * between the tokens. Every text cellOf reads is of these shapes, but for one
+ * with a comment (a range with one before its closing bracket), which this
+ * refuses. feelin's parser takes a time that grows faster than its text for
+ * one of many tokens and no comma (20,000 words `x` took 5 seconds, and
+ * 25,000 items `1.` ran out of heap, which ends the process), which no text
+ * of these shapes is: an item is a few tokens, so the parse takes what
+ * parseStepsOf charges.
+ */
+export function mayReadAsCell(text: string): boolean {
+  let at = 0;
+  const unit = (offset = 0): number => text.charCodeAt(at + offset);
+  const skipSpace = (): void => {
+    while (at < text.length && SPACE.has(unit())) at++;
+  };
+  const word = (w: string): boolean => {
+    if (!text.startsWith(w, at)) return false;
+    at += w.length;
+    return true;
+  };
+  /** a number of the PLAIN_NUMBER shape: an optional minus, digits, and a point with digits after them, or only those */
+  const number = (): boolean => {
+    const start = at;
+    if (unit() === 0x2d) at++;
+    const digits = at;
+    while (isDigit(unit())) at++;
+    if (unit() === 0x2e && isDigit(unit(1))) {
+      at++;
+      while (isDigit(unit())) at++;
+      return true;
+    }
+    if (at > digits) return true;
+    at = start;
+    return false;
+  };
+  /** a string feelin reads as one: no quote, line break (LF) or lone surrogate inside but after a backslash */
+  const string = (): boolean => {
+    if (unit() !== 0x22) return false;
+    for (let i = at + 1; i < text.length;) {
+      const c = text.charCodeAt(i);
+      if (c === 0x22) {
+        at = i + 1;
+        return true;
+      }
+      if (c === 0x5c) {
+        // feelin reads any character after a backslash as the string's
+        if (i + 1 >= text.length) return false;
+        i += isHighSurrogate(text.charCodeAt(i + 1)) && isLowSurrogate(text.charCodeAt(i + 2)) ? 3 : 2;
+      } else if (isHighSurrogate(c) && isLowSurrogate(text.charCodeAt(i + 1))) i += 2;
+      else if (c === 0x0a || isSurrogate(c)) return false;
+      else i++;
+    }
+    return false;
+  };
+  const literal = (): boolean => number() || word("true") || word("false") || string();
+  const item = (): boolean => {
+    if (word("<=") || word(">=") || word("!=") || word("<") || word(">") || word("=")) {
+      skipSpace();
+      return literal();
+    }
+    const open = text[at];
+    if (open === "[" || open === "(" || open === "]") {
+      at++;
+      skipSpace();
+      if (!number()) return false;
+      skipSpace();
+      if (!word("..")) return false;
+      skipSpace();
+      if (!number()) return false;
+      skipSpace();
+      const close = text[at];
+      at++;
+      return close === "]" || close === ")" || close === "[";
+    }
+    return literal();
+  };
+  /** items, a comma between each two, and space at both ends */
+  const list = (): boolean => {
+    for (;;) {
+      skipSpace();
+      if (!item()) return false;
+      skipSpace();
+      if (text[at] !== ",") return true;
+      at++;
+    }
+  };
+  skipSpace();
+  if (text[at] === "-") {
+    at++;
+    skipSpace();
+    if (at === text.length) return true;
+    at = 0;
+    skipSpace();
+  }
+  if (word("not")) {
+    skipSpace();
+    if (text[at] !== "(") return false;
+    at++;
+    if (!list() || text[at] !== ")") return false;
+    at++;
+  } else if (!list()) return false;
+  skipSpace();
+  return at === text.length;
+}
+
 /** a string literal as a cell writes it: no escape, no quote and no line break inside (feelin reads none in one) */
 const PLAIN_STRING = /^"[^"\\\n]*"$/;
 
@@ -400,7 +527,8 @@ function parseStepsOf(text: string): number {
  * would pass the bound. ALLOWED_VALUE_STEPS per item; a list of literals as a
  * cell writes them (plainLiteralOf) is read as it is, which is how the engine
  * reads it, any other the engine parses whole, as it reads a cell, for what
- * its parser takes on top (parseStepsOf).
+ * its parser takes on top (parseStepsOf), once one pass found only shapes the
+ * check reads in it (mayReadAsCell): a text of another shape is not read.
  */
 function allowedOf(
   inputValues: readonly string[],
@@ -418,6 +546,7 @@ function allowedOf(
   }
   if (literals.length === items.length) return joinedOf(literals) ?? null;
   const text = items.join(",");
+  if (!mayReadAsCell(text)) return null;
   if (!spend(parseStepsOf(text))) return STOP;
   return readCell(text) ?? null;
 }

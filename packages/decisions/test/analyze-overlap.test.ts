@@ -13,11 +13,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
-import { unaryTest } from "feelin";
+import { parseUnaryTests, unaryTest } from "feelin";
 
 import { analyzeDecision, type DecisionFinding, numberText } from "../analyze.ts";
 import { checkDecision } from "../gate.ts";
-import { ENGINE_CALL_STEPS, ENGINE_CHAR_STEPS, OVERLAP_BUDGET } from "../overlap.ts";
+import { cellOf, ENGINE_CALL_STEPS, ENGINE_CHAR_STEPS, mayReadAsCell, OVERLAP_BUDGET } from "../overlap.ts";
 import { simulateDecision } from "../simulate.ts";
 import { view } from "./fixtures.ts";
 
@@ -333,6 +333,36 @@ test("allowed values are read only where an example needs them: a table of one r
   );
 });
 
+test("allowed values of a shape the check does not read make no claim and cost no step: many words, or numbers it does not read, without a comma", () => {
+  // the engine's parser takes a time that grows faster than its text for many tokens without a comma (20,000 words
+  // took 5 seconds, 25,000 items "1." ran out of heap), so such a text never reaches it: 45,000 of them, which its
+  // parse would cost past the bound, leave the rules with a cell in their column unclaimed as 3 do, and the check
+  // goes on to the pair of another column
+  for (const [typeRef, word, cells] of [
+    ["string", "x", ['"v0","v1"', '"v1","v2"']],
+    ["number", "1.", ["[0..2]", "[1..3]"]],
+  ] as const) {
+    for (const n of [3, 45_000]) {
+      const inputValues = [Array.from({ length: n }, () => word).join(" ")];
+      const { findings } = analyzeDecision(
+        table(
+          "UNIQUE",
+          [
+            { expression: "x", typeRef, inputValues },
+            { expression: "y", typeRef: "number" },
+          ],
+          [{ when: [cells[0], "-"] }, { when: [cells[1], "-"] }, { when: ["-", "[0..3]"] }, { when: ["-", "[1..5]"] }],
+        ),
+      );
+      assert.deepEqual(
+        findings.map((f) => [f.severity, f.code, f.rule, f.example]),
+        [["WARN", "rules-overlap", "Rule_3", { y: 1 }]],
+        `${n} times ${word}`,
+      );
+    }
+  }
+});
+
 test("allowed values written as literals are read as the engine reads their list: random lists give the example that list read whole gives", () => {
   let seed = 41;
   const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
@@ -365,6 +395,11 @@ test("allowed values written as literals are read as the engine reads their list
     'not("a")',
     " 7 ",
     '"a" "b"',
+    ">= -2",
+    "]1..3[",
+    '!= "a"',
+    "x x x",
+    "1. 1. 1.",
   ];
   const cells: Record<string, string[]> = {
     number: ["> 0", "-", "[1..10]", "7", "not(7)", "< 0"],
@@ -387,6 +422,91 @@ test("allowed values written as literals are read as the engine reads their list
     if (example) named++;
   }
   assert.ok(named >= 80, `${named} overlaps named`);
+});
+
+test("allowed values the check reads are read as before: every text the engine's parser reads as a cell gets through the pass before it, random lists of every shape", () => {
+  // a text the pass lets through is parsed as it was before the pass, so where this holds the check reads what it read
+  let seed = 29;
+  // the high bits of the generator: its low ones repeat after a few draws
+  const next = (n: number): number => (
+    (seed = (seed * 1103515245 + 12345) & 0x7fffffff),
+    Math.floor((seed / 2 ** 31) * n)
+  );
+  // what the check read of a text before that pass: the engine's parse of it, as it reads a cell
+  const readWhole = (text: string): boolean => {
+    let broken = false;
+    const tree = parseUnaryTests(text, {}, undefined);
+    tree.iterate({
+      enter(node) {
+        if (node.type.isError) broken = true;
+      },
+    });
+    return !broken && cellOf(tree, text) !== undefined;
+  };
+  // the code units the engine reads as space between tokens, and none
+  const spaces = ["", "", " ", "  ", "\t", "\n", "\r", "\v", "\u00a0", "\u2003", "\u2028", "\u3000", "\ufeff"];
+  const space = (): string => spaces[next(spaces.length)]!;
+  const pick = (of: readonly string[]): string => of[next(of.length)]!;
+  /** mostly one of `read`, now and then one of `unread` */
+  const mostly = (read: readonly string[], unread: readonly string[]): string => pick(next(6) === 0 ? unread : read);
+  const numbers = ["1", "-3", "2.5", ".5", "-.5", "007", "-0", "10"];
+  const strings = [
+    '"a"',
+    '""',
+    '"a,b"',
+    '"x y"',
+    '"a\\"b"',
+    '"\\u0061"',
+    '"\\q"',
+    '"a\\\nb"',
+    '"a\rb"',
+    '"a\tb"',
+    '"\u00e4\u{1f600}"',
+  ];
+  const literalsOf: Record<string, [string[], string[]]> = {
+    number: [numbers, ["1e3", "5.", "- 4", "+1", "1.5.3", "-", "0x1", "1 1"]],
+    string: [strings, ['"a\nb"', '"a', "'a'", '"a" "b"', '"\ud800"']],
+    boolean: [
+      ["true", "false"],
+      ["True", "null"],
+    ],
+  };
+  const others = ["x", "?", 'date("2020-01-01")', "x x x", "1. 1. 1.", "<1 <1", "? ? ?", "(1)", "[1,2]", "not(1)", "-"];
+  /** an item of the kind, mostly of a shape the check reads */
+  const item = (kind: string): string => {
+    if (next(8) === 0) return pick(others);
+    const [read, unread] = literalsOf[kind]!;
+    const shape = next(3);
+    if (shape === 2 && kind === "number") {
+      const [lo, hi] = [mostly(numbers, unread), mostly(numbers, unread)];
+      const [open, close] = [mostly(["[", "(", "]"], ["{", "<"]), mostly(["]", ")", "["], ["}", "("])];
+      return open + space() + lo + space() + mostly([".."], [". .", "..."]) + space() + hi + space() + close;
+    }
+    const literal = mostly(read, unread);
+    return shape === 1
+      ? mostly(["<", "<=", ">", ">=", "=", "!="], ["! =", "==", "< =", "=<", "<>"]) + space() + literal
+      : literal;
+  };
+  const kinds = Object.keys(literalsOf);
+  let [read, refused] = [0, 0];
+  for (let t = 0; t < 10_000; t++) {
+    // a list of one kind, now and then of mixed kinds
+    const kind = pick(kinds);
+    const items = Array.from({ length: 1 + next(3) }, () => item(next(8) === 0 ? pick(kinds) : kind));
+    const list = items.map((i) => space() + i + space()).join(",");
+    const wrap = next(10);
+    const text = wrap < 3 ? `${space()}not${space()}(${list})${space()}` : wrap === 3 ? `${space()}-${space()}` : list;
+    if (readWhole(text)) {
+      assert.ok(mayReadAsCell(text), `${JSON.stringify(text)}: read as a cell, so the pass lets it through`);
+      read++;
+    } else if (!mayReadAsCell(text)) refused++;
+  }
+  assert.ok(read >= 1_200, `${read} texts read as a cell`);
+  assert.ok(refused >= 2_000, `${refused} texts refused before the engine's parser`);
+  // the texts the engine's parser takes a time for that grows faster than their length, and comments
+  for (const text of ["x x x", "1. 1. 1.", "<1 <1", "? ? ?", "1 1 1", "1 /* a */", "[1..2 /* a */]", "1 // a"]) {
+    assert.equal(mayReadAsCell(text), false, text);
+  }
 });
 
 test("a cell that excludes values stays an exclusion under a long list of allowed values: the check compares as far as without them", () => {

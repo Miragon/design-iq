@@ -1857,6 +1857,22 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     Array.from({ length: 200 }, (_, c) => ({ expression: `x${c}`, typeRef: "string", inputValues: listed4k })),
     pairIn(200),
   );
+  // allowed values of a shape the overlap check does not read never reach the engine's parser, which takes a time
+  // that grows faster than its text for many tokens without a comma: a single item of 20,000 words "x" (about 40 KB)
+  // took 5 seconds, one of 25,000 items "1." (about 76 KB) ran out of heap and ended the process
+  const words = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string", inputValues: [Array.from({ length: 20_000 }, () => "x").join(" ")] }],
+    pairIn(1),
+  );
+  const dotted = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number", inputValues: [Array.from({ length: 25_000 }, () => "1.").join(" ")] }],
+    [
+      { when: ["[0..2]"], then: ['"a"'] },
+      { when: ["[1..3]"], then: ['"b"'] },
+    ],
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1966,6 +1982,8 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ["UNIQUE, 6,000 inputs with 80 allowed ranges each, 1 rule", oneRuleWide, 4_000],
     ["UNIQUE, 1 input with 20,000 allowed ranges, 2 rules that overlap", longRanges, 4_000],
     ["UNIQUE, 200 inputs with 4,000 allowed values each, 2 rules that overlap", wideListed, 4_000],
+    ["UNIQUE, 1 input whose allowed values are 20,000 words, 2 rules that overlap", words, 4_000],
+    ['UNIQUE, 1 input whose allowed values are 25,000 items "1.", 2 rules that overlap', dotted, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);
