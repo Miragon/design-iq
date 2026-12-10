@@ -516,9 +516,9 @@ the engine (as long as the engine's parse takes, a long list too), the character
 findings hold and the allowed values it reads included (only
 those an example needs, and only of the shapes it reads in a cell, with no run of more than
 100 code units of space: a column's allowed values of another shape make no claim and never
-reach the engine's parser, nor does a rule whose cell holds a longer run), and says, as an
-INFO (`rules-overlap-unchecked`), where it stopped, in that table and in each later one it
-does not check (packages/decisions/README.md).
+reach the engine's parser, nor does a rule whose cell holds a longer run or a string longer
+than 16,383 code units), and says, as an INFO (`rules-overlap-unchecked`), where it stopped,
+in that table and in each later one it does not check (packages/decisions/README.md).
 
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.
