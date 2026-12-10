@@ -1682,7 +1682,8 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     then: [`"b${n}"`],
   }));
   const ruledOut = Array.from({ length: 1_500 }, (_, n) => ({ when: [`>= ${n}`, "< 5", "> 10"], then: ['"x"'] }));
-  const allowedValues = [Array.from({ length: 5_000 }, (_, n) => `"v${n}"`).join(",")];
+  // the items extract splits a list of allowed values into
+  const allowedValues = Array.from({ length: 5_000 }, (_, n) => `"v${n}"`);
   const listed = Array.from({ length: 1_000 }, (_, n) => ({ when: [`"v${n}","v${n + 1}"`], then: ['"x"'] }));
   const first = Array.from({ length: 20_000 }, (_, n) => ({ when: [n === 0 ? ">= 0" : `${n}`], then: ['"x"'] }));
   // a cell that lists many values is read in one pass: the list once took a pass per item (feelin parses one of
@@ -1814,6 +1815,48 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ),
     "a table of the file alone reaches the overlap check's bound",
   );
+  // the overlap check reads a column's allowed values where an example needs them, within its steps: it once read
+  // those of every column of every UNIQUE and ANY table first, each list whole with the engine's parser, which takes
+  // a time that grows with the square of the list's values (a column of 40,000 ran out of heap). 800 tables of a pair
+  // that overlaps in 1,000 allowed values (about 6.2 MB of XML) took 6 seconds, one rule over 6,000 columns of 80
+  // allowed ranges each (about 5 MB) seconds without a pair to compare, one column of 20,000 allowed ranges (0.3 MB)
+  // 14 seconds and a pair that overlaps in 200 columns of 4,000 allowed values (about 6.3 MB) 16 seconds
+  const allowedOf = (n: number, item: (i: number) => string): string[] => Array.from({ length: n }, (_, i) => item(i));
+  const pairIn = (columns: number): { when: string[]; then: string[] }[] => [
+    { when: Array.from({ length: columns }, () => '"v0","v1"'), then: ['"a"'] },
+    { when: Array.from({ length: columns }, () => '"v1","v2"'), then: ['"b"'] },
+  ];
+  const listed1k = allowedOf(1_000, (i) => `"v${i}"`);
+  const allowedTable = tableView("UNIQUE", [{ expression: "x", typeRef: "string", inputValues: listed1k }], pairIn(1));
+  const allowedTables: DerivedDecision = {
+    ...allowedTable,
+    decisions: Array.from({ length: 800 }, (_, k) => ({
+      ...allowedTable.decisions[0]!,
+      id: `t${k}`,
+      variable: `t${k}`,
+    })),
+    stats: { decisions: 800, inputData: 0, rules: 1_600 },
+  };
+  const ranges80 = allowedOf(80, (i) => `[${i}..${i + 1}]`);
+  const oneRuleWide = tableView(
+    "UNIQUE",
+    Array.from({ length: 6_000 }, (_, c) => ({ expression: `x${c}`, typeRef: "number", inputValues: ranges80 })),
+    [{ when: Array.from({ length: 6_000 }, () => "[0..1]"), then: ['"a"'] }],
+  );
+  const longRanges = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number", inputValues: allowedOf(20_000, (i) => `[${i}..${i + 1}]`) }],
+    [
+      { when: ["[0..2]"], then: ['"a"'] },
+      { when: ["[1..3]"], then: ['"b"'] },
+    ],
+  );
+  const listed4k = allowedOf(4_000, (i) => `"v${i}"`);
+  const wideListed = tableView(
+    "UNIQUE",
+    Array.from({ length: 200 }, (_, c) => ({ expression: `x${c}`, typeRef: "string", inputValues: listed4k })),
+    pairIn(200),
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -1919,6 +1962,10 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ["FIRST, 20,000 inputs, 2 rules, the first one more general", deep("FIRST"), 4_000],
     ["ANY, 20,000 inputs, 2 rules, the first one more general", deep("ANY"), 4_000],
     ["UNIQUE, 60 tables of 1 input, each a rule listing 1,000 numbers and 650 rules that overlap it", many, 4_000],
+    ["UNIQUE, 800 tables of 1 input with 1,000 allowed values, each 2 rules that overlap", allowedTables, 4_000],
+    ["UNIQUE, 6,000 inputs with 80 allowed ranges each, 1 rule", oneRuleWide, 4_000],
+    ["UNIQUE, 1 input with 20,000 allowed ranges, 2 rules that overlap", longRanges, 4_000],
+    ["UNIQUE, 200 inputs with 4,000 allowed values each, 2 rules that overlap", wideListed, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

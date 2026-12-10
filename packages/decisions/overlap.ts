@@ -27,12 +27,15 @@
  * computes, another decision's result, no expression) makes a claim only
  * where both rules leave it open, and the columns that read one variable
  * take one value: the example is per variable. Its value is one the
- * variable's type and the columns' types and allowed values admit (those read
- * as a cell is, once per column, and applied only when the value is picked: a
- * cell that excludes values takes one its column lists), never a blank string
- * (the simulator reads one as a missing value). A cell the engine refuses a
- * value in that the check read in it makes no claim from then on, nor does
- * its rule.
+ * variable's type and the columns' types and allowed values admit, never a
+ * blank string (the simulator reads one as a missing value). A column's
+ * allowed values are read once, when an example first needs them: a list of
+ * literals as a cell writes them (a number, a string without an escape, a
+ * boolean) as it is, any other list whole as the engine reads a cell. They
+ * apply only when the value is picked: a cell that excludes values takes one
+ * its column lists. A rule with a cell in a column whose allowed values the
+ * check does not read makes no claim. A cell the engine refuses a value in
+ * that the check read in it makes no claim from then on, nor does its rule.
  *
  * Bounded, since an editing engine analyses a decision before and after each
  * edit, and the Checks panel on each change: at most OVERLAP_BUDGET steps in
@@ -45,18 +48,27 @@
  * many again (a range costs that step: its number is an end, a whole number
  * near its start or the midpoint of its ends), and asking the engine about a
  * cell ENGINE_CALL_STEPS plus ENGINE_CHAR_STEPS per character of its text; a
- * cell and value the engine was asked about before cost nothing. The engine
- * is asked only once every variable has a value, so a pair one of them rules
- * out costs no engine call, and only then are the rounds of digits that make
- * a midpoint short run (`0.15` for `(0.1..0.2)`, at most 16 per number): such
- * an example ends in an overlap or in a rule the engine refuses it in, which
- * the check compares no more, so they run at most twice per rule and
- * variable, not once per pair. Once a step would pass the bound the check
- * stops at the rule it compares and compares no pair of a later table: the
- * analysis says where it stopped, in that table and in each later one where
- * it would have compared a pair. A rule the analysis already named as a
- * duplicate or as shadowed is not searched again: what overlaps it overlaps
- * the rule that subsumes it.
+ * cell and value the engine was asked about before cost nothing. Reading a
+ * column's allowed values costs ALLOWED_VALUE_STEPS per value, and for a list
+ * that is not one of literals what the engine's parser takes on top: the
+ * steps of asking about a cell of its text and ENGINE_LIST_STEPS per square
+ * of its commas, as that parser takes a time that grows with the square of a
+ * list's values. The check reads them only where an example needs them, so
+ * a table of one rule, a pair its cells rule out and a table past the bound
+ * read none (it once read every column's first, the whole list with the
+ * engine's parser: a table of one rule over 6,000 columns of 80 allowed
+ * ranges took 6 seconds, and one column of 40,000 allowed numbers ran out of
+ * heap). The engine is asked only once every variable has a value, so a pair
+ * one of them rules out costs no engine call, and only then are the rounds of
+ * digits that make a midpoint short run (`0.15` for `(0.1..0.2)`, at most 16
+ * per number): such an example ends in an overlap or in a rule the engine
+ * refuses it in, which the check compares no more, so they run at most twice
+ * per rule and variable, not once per pair. Once a step would pass the
+ * bound the check stops at the rule it compares and compares no pair of a
+ * later table: the analysis says where it stopped, in that table and in each
+ * later one where it would have compared a pair. A rule the analysis already
+ * named as a duplicate or as shadowed is not searched again: what overlaps it
+ * overlaps the rule that subsumes it.
  */
 import type { DecisionView } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
@@ -68,6 +80,10 @@ export const OVERLAP_BUDGET = 4_000_000;
 /** the steps of asking the engine about one cell: this many, and ENGINE_CHAR_STEPS per character of the cell */
 export const ENGINE_CALL_STEPS = 1_000;
 export const ENGINE_CHAR_STEPS = 50;
+/** the steps of reading one of a column's allowed values (allowedOf) */
+const ALLOWED_VALUE_STEPS = 20;
+/** the steps the engine's parser takes per square of a list's commas, besides those of asking about a cell of it */
+const ENGINE_LIST_STEPS = 2;
 
 /**
  * The steps one check takes in one analysis (analyzeDecision), which every
@@ -93,6 +109,9 @@ export class Steps {
     return this.#spent <= this.bound;
   }
 }
+
+/** what a step of the check returns when the bound stopped it */
+const STOP = Symbol("stop");
 
 /** a value of an example input: a number, a string or a boolean, as a scenario states it */
 export type ExampleValue = string | number | boolean;
@@ -255,7 +274,11 @@ function testOf(node: FeelTreeNode, text: string): Cell | undefined {
     return undefined;
   }
   const literal = literalOf(node, text);
-  if (!literal) return undefined;
+  return literal && literalCell(literal);
+}
+
+/** what a literal accepts: its value */
+function literalCell(literal: Literal): Cell {
   if (literal.kind === "number") return { kind: "number", ranges: [point(literal.value)] };
   if (literal.kind === "string") return { kind: "string", values: new Set([literal.value]), negated: false };
   return { kind: "boolean", values: new Set([literal.value]) };
@@ -263,8 +286,7 @@ function testOf(node: FeelTreeNode, text: string): Cell | undefined {
 
 /**
  * What a list of positive unary tests (a PositiveUnaryTests node) accepts:
- * the values any of them does, when they are of one kind and, in a list of
- * more than one, none is a != of a string. Gathered in one pass and joined
+ * the values any of them does (joinedOf). Gathered in one pass and joined
  * once, so a long list costs what its items do.
  */
 function listOf(node: FeelTreeNode, text: string): Cell | undefined {
@@ -272,11 +294,20 @@ function listOf(node: FeelTreeNode, text: string): Cell | undefined {
   for (const test of childrenOf(node)) {
     const parts = test.name === "PositiveUnaryTest" ? childrenOf(test) : [];
     const cell = parts.length === 1 ? testOf(parts[0]!, text) : undefined;
-    if (!cell || (tests.length > 0 && cell.kind !== tests[0]!.kind)) return undefined;
+    if (!cell) return undefined;
     tests.push(cell);
   }
+  return joinedOf(tests);
+}
+
+/**
+ * What a list of tests accepts: the values any of them does, when they are of
+ * one kind and, in a list of more than one, none is a != of a string.
+ */
+function joinedOf(tests: readonly Cell[]): Cell | undefined {
   if (tests.length <= 1) return tests[0];
   const kind = tests[0]!.kind;
+  if (tests.some((cell) => cell.kind !== kind)) return undefined;
   if (kind === "number") {
     const ranges: Range[] = [];
     for (const cell of tests) if (cell.kind === "number") ranges.push(...cell.ranges);
@@ -337,6 +368,58 @@ function readCell(text: string): Cell | undefined {
     return undefined;
   }
   return broken ? undefined : cellOf(tree, text);
+}
+
+/** a string literal as a cell writes it: no escape, no quote and no line break inside (feelin reads none in one) */
+const PLAIN_STRING = /^"[^"\\\n]*"$/;
+
+/** the value an item writes where it is a literal as a cell writes it: a number, a string without an escape, a boolean */
+function plainLiteralOf(item: string): Literal | undefined {
+  if (PLAIN_NUMBER.test(item)) return { kind: "number", value: Number(item) };
+  if (item === "true" || item === "false") return { kind: "boolean", value: item === "true" };
+  return PLAIN_STRING.test(item) ? { kind: "string", value: item.slice(1, -1) } : undefined;
+}
+
+/**
+ * The steps of the engine's parse of a text: those of asking about a cell of
+ * it, and ENGINE_LIST_STEPS per square of its commas, as the parser takes a
+ * time that grows with the square of a list's values (20,000 numbers took 2.5
+ * seconds, 20,000 ranges 14, and 40,000 numbers ran out of heap). Every comma
+ * counts, one in a string too: that costs more than it takes, never less.
+ */
+function parseStepsOf(text: string): number {
+  let commas = 0;
+  for (let at = text.indexOf(","); at !== -1; at = text.indexOf(",", at + 1)) commas++;
+  return ENGINE_CALL_STEPS + ENGINE_CHAR_STEPS * text.length + ENGINE_LIST_STEPS * commas * commas;
+}
+
+/**
+ * What a column's allowed values accept, the items extract split them into
+ * (`"a","b"` the items `"a"` and `"b"`): undefined where there are none (every
+ * value), null where the check does not read them, STOP where reading them
+ * would pass the bound. ALLOWED_VALUE_STEPS per item; a list of literals as a
+ * cell writes them (plainLiteralOf) is read as it is, which is how the engine
+ * reads it, any other the engine parses whole, as it reads a cell, for what
+ * its parser takes on top (parseStepsOf).
+ */
+function allowedOf(
+  inputValues: readonly string[],
+  spend: (n: number) => boolean,
+): Cell | null | undefined | typeof STOP {
+  if (inputValues.length === 0) return undefined;
+  if (!spend(ALLOWED_VALUE_STEPS * inputValues.length)) return STOP;
+  const items = inputValues.filter((v) => v.trim() !== "");
+  if (items.length === 0) return undefined;
+  const literals: Cell[] = [];
+  for (const item of items) {
+    const literal = plainLiteralOf(item.trim());
+    if (literal === undefined) break;
+    literals.push(literalCell(literal));
+  }
+  if (literals.length === items.length) return joinedOf(literals) ?? null;
+  const text = items.join(",");
+  if (!spend(parseStepsOf(text))) return STOP;
+  return readCell(text) ?? null;
 }
 
 /** whether `r`, which starts no later than `s` ends, ends before `s` does: the one a walk of two lists moves past */
@@ -585,12 +668,14 @@ interface Compared {
   readonly index: number;
   readonly cells: readonly Cell[];
   readonly then: readonly (string | undefined)[];
-  /** the engine accepted no value the check read in one of its cells: the check makes no claim on it from then on */
+  /**
+   * the check makes no claim on it from then on: one of its cells stands in a column whose allowed values it does not
+   * read, or the engine accepted no value the check read in one of its cells
+   */
   refused: boolean;
+  /** the check reads the allowed values of every column it has a cell in: known once an example first needed them */
+  admitted: boolean;
 }
-
-/** what a step of the check returns when the bound stopped it */
-const STOP = Symbol("stop");
 
 /**
  * The overlaps of a decision table under UNIQUE or, with `differing`, ANY: for
@@ -633,15 +718,19 @@ export function overlapsOf(
     group.integer ||= INTEGER_TYPES.has(input.typeRef.trim().toLowerCase());
     return group;
   });
-  // a column's allowed values: none (every value), what they accept, or null where the check does not read them
-  const allowed = view.inputs.map((input) => {
-    const items = input.inputValues.filter((v) => v.trim() !== "");
-    return items.length > 0 ? (readCell(items.join(",")) ?? null) : undefined;
-  });
   const read = view.inputs.map((_, c) => c).filter((c) => groupOf[c] !== undefined);
 
   /** whether the check may take `n` more steps: false once they pass the bound of the analysis */
   const spend = (n: number): boolean => steps.take(n);
+
+  // the columns' allowed values read so far (allowedOf), each the first time an example needed them
+  const allowed = new Map<number, Cell | null | undefined>();
+  const allowedAt = (c: number): Cell | null | undefined | typeof STOP => {
+    if (allowed.has(c)) return allowed.get(c);
+    const values = allowedOf(view.inputs[c]!.inputValues, spend);
+    if (values !== STOP) allowed.set(c, values);
+    return values;
+  };
 
   /** a rule as the check compares it, or undefined where one of its cells makes no claim */
   const compared = (index: number): Compared | undefined => {
@@ -656,13 +745,13 @@ export function overlapsOf(
       }
       const group = groupOf[c];
       const cell = of.when[c];
-      if (!group || !cell || cell.kind === "any" || group.family === null || allowed[c] === null) return undefined;
+      if (!group || !cell || cell.kind === "any" || group.family === null) return undefined;
       if (group.family !== "any" && cell.kind !== group.family) return undefined;
       // a cell no value of the variable's type passes (a blank string alone, no whole number) matches no input
       if (pickIn(cell, group.integer) === undefined) return undefined;
       out.push(cell);
     }
-    return { index, cells: out, then: of.then, refused: false };
+    return { index, cells: out, then: of.then, refused: false, admitted: false };
   };
 
   const results = resultColumnsOf(view);
@@ -695,7 +784,8 @@ export function overlapsOf(
       // the lists of strings allowed where the cell excludes strings: a value is picked from them, not their rest
       const lists: StringCell[] = [];
       for (const c of group.columns) {
-        const values = allowed[c];
+        const values = allowedAt(c);
+        if (values === STOP) return STOP;
         if (values === null) return undefined;
         if (values === undefined) continue;
         if (cell.kind === "string" && cell.negated && values.kind === "string" && !values.negated) {
@@ -734,6 +824,26 @@ export function overlapsOf(
       if (v.trim() !== "" && cell.values.has(v) !== cell.negated && rest.every((list) => list.values.has(v))) {
         return v;
       }
+    }
+    return undefined;
+  };
+
+  /**
+   * The rule of the two with a cell in a column whose allowed values the check
+   * does not read, undefined where neither has one: asked of a rule before an
+   * example of it is first worked out, so allowed values are read only where
+   * an example needs them.
+   */
+  const unread = (a: Compared, b: Compared): Compared | undefined | typeof STOP => {
+    for (const rule of [a, b]) {
+      if (rule.admitted) continue;
+      for (const c of read) {
+        if (rule.cells[c]!.kind === "any") continue;
+        const values = allowedAt(c);
+        if (values === STOP) return STOP;
+        if (values === null) return rule;
+      }
+      rule.admitted = true;
     }
     return undefined;
   };
@@ -794,6 +904,13 @@ export function overlapsOf(
           }
         }
         if (!all) continue;
+        const unclaimed = unread(before, rule);
+        if (unclaimed === STOP) return stopped;
+        if (unclaimed !== undefined) {
+          unclaimed.refused = true;
+          if (unclaimed === rule) break;
+          continue;
+        }
         const example = exampleOf(before, rule);
         if (example === STOP) return stopped;
         if (example === undefined) continue;

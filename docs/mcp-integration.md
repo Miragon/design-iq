@@ -512,8 +512,9 @@ violation. It names a pair only when that is certain from the model: ranges, com
 literal lists are compared, a cell of any other shape (a function, a reference, a date) makes
 no claim, and the engine's own unary tests accept the input in every cell of both rules. The
 check takes at most 4,000,000 steps for all decision tables of the file together, what it asks
-the engine included, and says, as an INFO (`rules-overlap-unchecked`), where it stopped, in
-that table and in each later one it does not check (packages/decisions/README.md).
+the engine and the allowed values it reads included (only those an example needs), and says,
+as an INFO (`rules-overlap-unchecked`), where it stopped, in that table and in each later one
+it does not check (packages/decisions/README.md).
 
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.

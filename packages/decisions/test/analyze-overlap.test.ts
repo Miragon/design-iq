@@ -269,11 +269,131 @@ test("allowed values bound the example: a value outside them is no input the mod
   assert.equal(pair("string", 'not("a")', 'not("b")', ['"a"', '"b"', '""']), undefined);
 });
 
+test("reading a column's allowed values counts against the bound: a list of literals by its values, one the engine parses by what its parser takes", () => {
+  // a pair that overlaps in the column, so its example needs the column's allowed values
+  const run = (inputValues: string[]): unknown[] =>
+    analyzeDecision(
+      table(
+        "UNIQUE",
+        [{ expression: "x", typeRef: "number", inputValues }],
+        [{ when: ["[0..3]"] }, { when: ["[1..5]"] }],
+      ),
+    ).findings.map((f) => [f.severity, f.code, f.rule, f.example]);
+  // 20,000 numbers are read as they are
+  const numbers = Array.from({ length: 20_000 }, (_, i) => `${i}`);
+  assert.deepEqual(run(numbers), [["WARN", "rules-overlap", "Rule_1", { x: 1 }]]);
+  // ranges the engine parses as one list, which takes a time that grows with the square of its values: 1,000 of them
+  // stay within the bound, 2,000 pass it
+  const ranges = (n: number): string[] => Array.from({ length: n }, (_, i) => `[${2 * i}..${2 * i + 1}]`);
+  assert.deepEqual(run(ranges(1_000)), [["WARN", "rules-overlap", "Rule_1", { x: 1 }]]);
+  assert.deepEqual(run(ranges(2_000)), [["INFO", "rules-overlap-unchecked", "Rule_1", undefined]]);
+});
+
+test("allowed values are read only where an example needs them: a table of one rule, a pair its cells rule out and a column both rules leave open cost no step", () => {
+  // 2,000 allowed ranges pass the bound once read (the test above)
+  const costly = Array.from({ length: 2_000 }, (_, i) => `[${2 * i}..${2 * i + 1}]`);
+  const decision = (id: string, rules: string[][], columns = 1): DecisionView => ({
+    ...table(
+      "UNIQUE",
+      [
+        { expression: "x", typeRef: "number", inputValues: costly },
+        { expression: "y", typeRef: "number" },
+      ].slice(0, columns),
+      rules.map((when) => ({ when })),
+    ).decisions[0]!,
+    id,
+    variable: id,
+  });
+  const decisions = [
+    decision("d", [["[0..1]"]]),
+    decision("e", [["[0..1]"], ["[5..6]"]]),
+    decision(
+      "f",
+      [
+        ["-", "[0..3]"],
+        ["-", "[1..5]"],
+      ],
+      2,
+    ),
+    decision("g", [["[0..3]"], ["[1..5]"]]),
+  ];
+  const { findings } = analyzeDecision({
+    name: null,
+    decisions,
+    inputData: [],
+    stats: { decisions: 4, inputData: 0, rules: 7 },
+  });
+  assert.deepEqual(
+    findings.map((f) => [f.severity, f.code, f.decision, f.example]),
+    [
+      ["WARN", "rules-overlap", "f", { y: 1 }],
+      ["INFO", "rules-overlap-unchecked", "g", undefined],
+    ],
+    "the steps are spent where an example first needs the allowed values, not before",
+  );
+});
+
+test("allowed values written as literals are read as the engine reads their list: random lists give the example that list read whole gives", () => {
+  let seed = 41;
+  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  // literals of each kind as a cell writes them, and items the engine reads otherwise or not at all
+  const items = [
+    "1",
+    "7",
+    "-3",
+    "2.5",
+    ".5",
+    "007",
+    "-0",
+    "1e3",
+    "5.",
+    "- 4",
+    '"a"',
+    '"b"',
+    '"a,b"',
+    '"x y"',
+    '""',
+    '" "',
+    '"a\\"b"',
+    '"a\nb"',
+    '"\\u0061"',
+    "true",
+    "false",
+    "[1..3]",
+    "> 5",
+    "-",
+    'not("a")',
+    " 7 ",
+    '"a" "b"',
+  ];
+  const cells: Record<string, string[]> = {
+    number: ["> 0", "-", "[1..10]", "7", "not(7)", "< 0"],
+    string: ['not("a")', '"b"', "-", '"a,b"', '"a\\"b"', 'not("x y")'],
+    boolean: ["true", "-", "false"],
+    "": ["-", "7", '"a"', "true"],
+  };
+  let named = 0;
+  for (let t = 0; t < 600; t++) {
+    const typeRef = Object.keys(cells)[next(4)]!;
+    const of = cells[typeRef]!;
+    const [a, b] = [of[next(of.length)]!, of[next(of.length)]!];
+    const list = Array.from({ length: 1 + next(4) }, () => items[next(items.length)]!);
+    const example = pair(typeRef, a, b, list);
+    assert.deepEqual(
+      example,
+      pair(typeRef, a, b, [list.join(",")]),
+      `${typeRef} ${a} / ${b} in ${JSON.stringify(list)}`,
+    );
+    if (example) named++;
+  }
+  assert.ok(named >= 80, `${named} overlaps named`);
+});
+
 test("a cell that excludes values stays an exclusion under a long list of allowed values: the check compares as far as without them", () => {
   // 3,000 rules of not("v<i>") and a value of another column no two of them share: no pair overlaps, every pair is
   // three steps with or without the 5,000 allowed values, so the check stops at the same rule
   const rules = Array.from({ length: 3_000 }, (_, i) => ({ when: [`not("v${i}")`, `"t${i}"`] }));
-  const allowedValues = [Array.from({ length: 5_000 }, (_, i) => `"v${i}"`).join(",")];
+  const allowedValues = Array.from({ length: 5_000 }, (_, i) => `"v${i}"`);
   const stops = [[], allowedValues].map((inputValues) => {
     const columns = [
       { expression: "s", typeRef: "string", inputValues },
