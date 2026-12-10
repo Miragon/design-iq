@@ -235,6 +235,32 @@ test("a number in a message is written as a cell writes it: no exponent", () => 
   assert.equal(numberText(5e-324), "5e-324", "too small for its digits: as JavaScript writes it");
 });
 
+test("a number in a message is written without a formatter of its own: 100,000 numbers in well under a second, as each was written before", () => {
+  // a formatter made for each number took 30 microseconds: 52,900 overlaps of number columns took 5.2 seconds, where
+  // main took 2.7
+  let seed = 5;
+  const next = (): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed / 0x7fffffff);
+  const values = Array.from({ length: 100_000 }, (_, i) =>
+    i % 4 === 0
+      ? Math.round(next() * 1e6)
+      : i % 4 === 1
+        ? next() * 10 ** Math.floor(next() * 40 - 20)
+        : i % 4 === 2
+          ? -next() * 1e25
+          : Number((next() * 100).toFixed(2)),
+  );
+  values.push(0, -0, 5e-324, 1e21, 1e-7, Number.MAX_VALUE, Number.MIN_SAFE_INTEGER, 0.1 + 0.2);
+  const started = performance.now();
+  const written = values.map((v) => numberText(v));
+  const ms = Math.round(performance.now() - started);
+  assert.ok(ms < 1_000, `${ms} ms`);
+  for (let i = 0; i < values.length; i += i < 100_000 ? 10 : 1) {
+    const v = values[i]!;
+    const text = v.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 100 });
+    assert.equal(written[i], Number(text) === v ? text : String(v), String(v));
+  }
+});
+
 test("strings and booleans: literal lists, not(...) of them, = and !=", () => {
   const strings: [string, string, unknown][] = [
     ['"a","b"', '"c"', undefined],

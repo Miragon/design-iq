@@ -373,11 +373,18 @@ class EarlierRules {
 const counted = (n: number): string => n.toLocaleString("en-US");
 
 /**
+ * The format of numberText, made once: toLocaleString makes one for each
+ * number it writes, 30 microseconds each, and 52,900 overlaps of number
+ * columns took 5.2 seconds.
+ */
+const PLAIN_DIGITS = new Intl.NumberFormat("en-US", { useGrouping: false, maximumFractionDigits: 100 });
+
+/**
  * A number as a cell writes it, without an exponent (1000000000000000000000,
  * 0.0000001); one too small for its digits (5e-324) as JavaScript writes it.
  */
 export function numberText(value: number): string {
-  const text = value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 100 });
+  const text = PLAIN_DIGITS.format(value);
   return Number(text) === value ? text : String(value);
 }
 
