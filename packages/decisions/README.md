@@ -141,28 +141,26 @@ steps. An overlap found costs a step per character its finding holds: the ids of
 decision and of both rules, and each variable's name and value, which its message and its
 `example` write out (names of 100,000 letters that 10,000 rules overlapped with ran out of
 heap, and a listed value of 1,000,000 letters that 4,000 rules overlapped with took 24
-seconds). Reading a string with an escape in a rule's cell, whose value the engine says,
-costs what asking the engine about a cell of that string does, before the table's first pair
-(3,000 rules of 100 such strings took 5 seconds): once the bound is spent, a cell that holds
-one makes no claim. Reading a column's allowed values costs 20 steps per value, and for a
-list that is not one of literals and that the engine parses what that parse takes on top
-(the pass before it costs nothing on top). Only an example reads them, so a table of one
-rule, a pair its cells rule out and a table past the bound read none (they were once read
-for every column first, whole by the engine's parser: a table of one rule over 6,000 columns
-of 80 allowed ranges took 6 seconds, and one column of 40,000 allowed numbers ran out of
-heap). The engine is asked only once every variable has a value, so a pair one variable
-rules out costs no engine call, and never twice about one cell and value. Only such an
-example has its midpoints made short (`0.15` for `(0.1..0.2)`, at most 16 rounds of digits
-each), and it ends in an overlap or in a rule the engine refuses it in, which the check
-compares no more: the rounds run at most twice per rule and variable, not once per pair. A
-cell that refuses a value the check read in it makes no claim from then on, nor does its
-rule. Once a step would pass the bound the check stops, and an INFO,
-`rules-overlap-unchecked`, names the rule it stopped at. It compares no pair of a later
-table either: each later table where it would compare one gets an INFO of its own, which
-names the table and the rule the check stopped at. The gate leaves INFOs out. On a table of
-20,000 rules the whole analysis takes about as long as it did before the check: every cell
-is parsed once now, where its syntax and its exponent checks parsed it twice, and a list in
-a cell is read in one pass.
+seconds). A string with an escape in a cell is read as the engine's parser reads it, without
+asking the engine (asking it once per such string took 5 seconds for 3,000 rules of 100 of
+them). Reading a column's allowed values costs 20 steps per value, and for a list that is
+not one of literals and that the engine parses what that parse takes on top (the pass before
+it costs nothing on top). Only an example reads them, so a table of one rule, a pair its
+cells rule out and a table past the bound read none (they were once read for every column
+first, whole by the engine's parser: a table of one rule over 6,000 columns of 80 allowed
+ranges took 6 seconds, and one column of 40,000 allowed numbers ran out of heap). The engine
+is asked only once every variable has a value, so a pair one variable rules out costs no
+engine call, and never twice about one cell and value. Only such an example has its
+midpoints made short (`0.15` for `(0.1..0.2)`, at most 16 rounds of digits each), and it
+ends in an overlap or in a rule the engine refuses it in, which the check compares no more:
+the rounds run at most twice per rule and variable, not once per pair. A cell that refuses a
+value the check read in it makes no claim from then on, nor does its rule. Once a step would
+pass the bound the check stops, and an INFO, `rules-overlap-unchecked`, names the rule it
+stopped at. It compares no pair of a later table either: each later table where it would
+compare one gets an INFO of its own, which names the table and the rule the check stopped
+at. The gate leaves INFOs out. On a table of 20,000 rules the whole analysis takes about as
+long as it did before the check: every cell is parsed once now, where its syntax and its
+exponent checks parsed it twice, and a list in a cell is read in one pass.
 
 ### The analysis on its own
 

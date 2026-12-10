@@ -64,36 +64,31 @@
  * list's values and parses the cell again for each value it is asked about
  * (4,400 numbers each followed by U+1680, asked about by 6 later rules, took
  * 5.6 seconds); a cell and value the engine was asked about before cost
- * nothing. Reading a string with an escape in a rule's cell, whose value the
- * engine says, costs ENGINE_CALL_STEPS and ENGINE_CHAR_STEPS per character of
- * it, a step the table's reading takes before its first pair (3,000 rules of
- * 100 such strings each took 5 seconds): once the bound is spent no more are
- * read, and a cell that holds one makes no claim. Reading a column's allowed
- * values costs ALLOWED_VALUE_STEPS per value, and for a list that is not one of
- * literals and that the engine parses what that parse takes on top (the pass
- * before it is linear in the text and costs nothing on top). The check reads
- * them only where an example needs them, so a table of one rule, a pair its
- * cells rule out and a table past the bound read none (it once read every
- * column's first, the whole list with the engine's parser: a table of one rule
- * over 6,000 columns of 80 allowed ranges took 6 seconds, and one column of
- * 40,000 allowed numbers ran out of heap). The engine is asked only once every
- * variable has a value, so a pair one of them rules out costs no engine call,
- * and only then are the rounds of digits that make a midpoint short run (`0.15`
- * for `(0.1..0.2)`, at most 16 per number): such an example ends in an overlap
- * or in a rule the engine refuses it in, which the check compares no more, so
- * they run at most twice per rule and variable, not once per pair. An overlap
- * found costs a step per character its finding holds: the ids of the decision
- * and of both rules, and each variable's name and value, which its message and
- * its example write out (heldBy: names of 100,000 letters that 10,000 rules
- * overlapped with ran out of heap). Once a step would pass the bound the check
- * stops at the rule it compares and compares no pair of a later table: the
- * analysis says where it stopped, in that table and in each later one where it
- * would have compared a pair. A rule the analysis already named as a duplicate
- * or as shadowed is not searched again: what overlaps it overlaps the rule that
- * subsumes it.
+ * nothing. Reading a column's allowed values costs ALLOWED_VALUE_STEPS per
+ * value, and for a list that is not one of literals and that the engine parses
+ * what that parse takes on top (the pass before it is linear in the text and
+ * costs nothing on top). The check reads them only where an example needs them,
+ * so a table of one rule, a pair its cells rule out and a table past the bound
+ * read none (it once read every column's first, the whole list with the
+ * engine's parser: a table of one rule over 6,000 columns of 80 allowed ranges
+ * took 6 seconds, and one column of 40,000 allowed numbers ran out of heap).
+ * The engine is asked only once every variable has a value, so a pair one of
+ * them rules out costs no engine call, and only then are the rounds of digits
+ * that make a midpoint short run (`0.15` for `(0.1..0.2)`, at most 16 per
+ * number): such an example ends in an overlap or in a rule the engine refuses
+ * it in, which the check compares no more, so they run at most twice per rule
+ * and variable, not once per pair. An overlap found costs a step per character
+ * its finding holds: the ids of the decision and of both rules, and each
+ * variable's name and value, which its message and its example write out
+ * (heldBy: names of 100,000 letters that 10,000 rules overlapped with ran out
+ * of heap). Once a step would pass the bound the check stops at the rule it
+ * compares and compares no pair of a later table: the analysis says where it
+ * stopped, in that table and in each later one where it would have compared a
+ * pair. A rule the analysis already named as a duplicate or as shadowed is not
+ * searched again: what overlaps it overlaps the rule that subsumes it.
  */
 import type { DecisionView } from "@designiq/notations/derive";
-import { evaluate, parseUnaryTests, unaryTest } from "feelin";
+import { parseUnaryTests, unaryTest } from "feelin";
 
 import { type DecisionVariable, freeVariablesOf, isUntyped, outputKeyOf, variableOf } from "./model.ts";
 
@@ -194,15 +189,46 @@ type Literal =
   | { readonly kind: "string"; readonly value: string }
   | { readonly kind: "boolean"; readonly value: boolean };
 
-/** a reading's steps: whether `n` more stay within its bound (Steps.take), or always true where none bounds it */
-type Spend = (n: number) => boolean;
-const UNBOUNDED: Spend = () => true;
+/**
+ * The escapes of a FEEL string as the engine's parser reads them (feelin's
+ * parseString): \", \\, \n, \r and \t, a code point of 5 or 6 hex digits
+ * after \u, and a run of \u with 1 to 4 hex digits each as UTF-16 code units,
+ * every one in either case; any other backslash stays as it is.
+ */
+const ESCAPE = /(\\")|(\\\\)|(\\n)|(\\r)|(\\t)|(\\u[a-f0-9]{5,6})|((?:\\u[a-f0-9]{1,4})+)/gi;
+/** at most this many code units in one run of \u escapes: the engine builds a run at once, and a long one fails */
+const MAX_ESCAPED_UNITS = 10_000;
 
 /**
- * the value a literal node writes, when it is a number, a string or a boolean the check reads: a string with an escape
- * the engine says the value of, for the steps of asking it, undefined once they pass the bound
+ * The value of a string literal's text between its quotes, as the engine reads
+ * it (ESCAPE), in one pass: undefined where its reading fails (a code point
+ * past U+10FFFF) or might (a run of more than MAX_ESCAPED_UNITS \u escapes).
+ * The engine was once asked for it, once per such string in every cell of a
+ * UNIQUE or ANY table: 3,000 rules of 100 strings "\n" took 5 seconds.
  */
-function literalOf(node: FeelTreeNode, text: string, spend: Spend): Literal | undefined {
+function escapedString(inner: string): string | undefined {
+  let failed = false;
+  const value = inner.replace(ESCAPE, (match: string, ...groups: (string | undefined)[]) => {
+    const [quote, backslash, newline, carriageReturn, tab, codePoint] = groups;
+    if (quote) return '"';
+    if (backslash) return "\\";
+    if (newline) return "\n";
+    if (carriageReturn) return "\r";
+    if (tab) return "\t";
+    if (codePoint) {
+      const point = parseInt(codePoint.slice(2), 16);
+      if (point > 0x10ffff) failed = true;
+      return failed ? "" : String.fromCodePoint(point);
+    }
+    const units = match.split(/\\u/i).slice(1);
+    if (units.length > MAX_ESCAPED_UNITS) failed = true;
+    return failed ? "" : units.map((unit) => String.fromCharCode(parseInt(unit, 16))).join("");
+  });
+  return failed ? undefined : value;
+}
+
+/** the value a literal node writes, when it is a number, a string or a boolean the check reads */
+function literalOf(node: FeelTreeNode, text: string): Literal | undefined {
   const written = text.slice(node.from, node.to);
   if (node.name === "NumericLiteral") {
     return PLAIN_NUMBER.test(written) ? { kind: "number", value: Number(written) } : undefined;
@@ -215,14 +241,8 @@ function literalOf(node: FeelTreeNode, text: string, spend: Spend): Literal | un
   }
   const inner = written.slice(1, -1);
   if (!inner.includes("\\")) return { kind: "string", value: inner };
-  // an escape: the engine says what the literal is
-  if (!spend(ENGINE_CALL_STEPS + ENGINE_CHAR_STEPS * written.length)) return undefined;
-  try {
-    const value: unknown = evaluate(written, {}).value;
-    return typeof value === "string" ? { kind: "string", value } : undefined;
-  } catch {
-    return undefined;
-  }
+  const value = escapedString(inner);
+  return value === undefined ? undefined : { kind: "string", value };
 }
 
 const point = (value: number): Range => ({ lo: value, loIn: true, hi: value, hiIn: true });
@@ -285,17 +305,17 @@ function comparison(op: string, literal: Literal): Cell | undefined {
 }
 
 /** what one positive unary test accepts (the only child of a PositiveUnaryTest) */
-function testOf(node: FeelTreeNode, text: string, spend: Spend): Cell | undefined {
+function testOf(node: FeelTreeNode, text: string): Cell | undefined {
   if (node.name === "SimplePositiveUnaryTest") {
     const parts = childrenOf(node);
     if (parts.length === 2 && parts[0]!.name === "CompareOp") {
-      const literal = literalOf(parts[1]!, text, spend);
+      const literal = literalOf(parts[1]!, text);
       return literal && comparison(text.slice(parts[0]!.from, parts[0]!.to), literal);
     }
     if (parts.length === 1 && parts[0]!.name === "Interval") {
       const [open, start, dots, end, close] = childrenOf(parts[0]!);
       if (!open || !start || dots?.name !== ".." || !end || !close) return undefined;
-      const [lo, hi] = [literalOf(start, text, spend), literalOf(end, text, spend)];
+      const [lo, hi] = [literalOf(start, text), literalOf(end, text)];
       // a range read backwards ([5..1]) the engine reads as it likes: no claim
       if (lo?.kind !== "number" || hi?.kind !== "number" || lo.value > hi.value) return undefined;
       const range = { lo: lo.value, loIn: open.name === "[", hi: hi.value, hiIn: close.name === "]" };
@@ -303,7 +323,7 @@ function testOf(node: FeelTreeNode, text: string, spend: Spend): Cell | undefine
     }
     return undefined;
   }
-  const literal = literalOf(node, text, spend);
+  const literal = literalOf(node, text);
   return literal && literalCell(literal);
 }
 
@@ -319,11 +339,11 @@ function literalCell(literal: Literal): Cell {
  * the values any of them does (joinedOf). Gathered in one pass and joined
  * once, so a long list costs what its items do.
  */
-function listOf(node: FeelTreeNode, text: string, spend: Spend): Cell | undefined {
+function listOf(node: FeelTreeNode, text: string): Cell | undefined {
   const tests: Cell[] = [];
   for (const test of childrenOf(node)) {
     const parts = test.name === "PositiveUnaryTest" ? childrenOf(test) : [];
-    const cell = parts.length === 1 ? testOf(parts[0]!, text, spend) : undefined;
+    const cell = parts.length === 1 ? testOf(parts[0]!, text) : undefined;
     if (!cell) return undefined;
     tests.push(cell);
   }
@@ -370,15 +390,14 @@ function negationOf(cell: Cell): Cell | undefined {
 
 /**
  * What a cell accepts, read from the parse of its text (which has no syntax
- * error), or undefined when it is of no shape the check reads. A string with
- * an escape in it costs `spend` the steps of asking the engine (literalOf).
+ * error), or undefined when it is of no shape the check reads.
  */
-export function cellOf(tree: FeelTree, text: string, spend: Spend = UNBOUNDED): Cell | undefined {
+export function cellOf(tree: FeelTree, text: string): Cell | undefined {
   const top = childrenOf(tree.topNode);
   if (top.length === 1 && top[0]!.name === "Wildcard") return ANY;
-  if (top.length === 1 && top[0]!.name === "PositiveUnaryTests") return listOf(top[0]!, text, spend);
+  if (top.length === 1 && top[0]!.name === "PositiveUnaryTests") return listOf(top[0]!, text);
   if (top.length === 4 && top[0]!.name === "not" && top[2]!.name === "PositiveUnaryTests") {
-    const list = listOf(top[2]!, text, spend);
+    const list = listOf(top[2]!, text);
     return list && negationOf(list);
   }
   return undefined;
@@ -1179,10 +1198,10 @@ export function hidingColumnsOf(view: DecisionView): boolean[] {
  * the parse of its text (which has no syntax error): a number, string or
  * boolean literal, or null; undefined where the cell computes its value.
  */
-export function resultOf(tree: FeelTree, text: string, spend: Spend = UNBOUNDED): string | undefined {
+export function resultOf(tree: FeelTree, text: string): string | undefined {
   const top = childrenOf(tree.topNode);
   if (top.length !== 1) return undefined;
   if (top[0]!.name === "null") return "null";
-  const literal = literalOf(top[0]!, text, spend);
+  const literal = literalOf(top[0]!, text);
   return literal && JSON.stringify(literal.value);
 }

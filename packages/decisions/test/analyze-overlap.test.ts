@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
-import { parseUnaryTests, unaryTest } from "feelin";
+import { evaluate, parseUnaryTests, unaryTest } from "feelin";
 
 import { analyzeDecision, type DecisionFinding, numberText } from "../analyze.ts";
 import { checkDecision } from "../gate.ts";
@@ -1114,22 +1114,106 @@ test("asking the engine about a list costs what its parser takes, the square of 
   );
 });
 
-test("reading a string with an escape counts against the bound as asking the engine does: a table of many reads no more of them once it is spent", () => {
-  // the engine says what a string with an escape is, which took longer than the parse of its cell: 3,000 rules of
-  // 100 strings "\n" each took 5 seconds, where a parse of every cell twice took 3.5
+test("a string with an escape is read as the engine's parser reads it, without asking the engine: a table of many is compared as one without them", () => {
+  // asking the engine what each such string is took longer than the parse of its cell (3,000 rules of 100 strings
+  // "\n" each took 5 seconds), and counting it against the overlap check's bound made a later table's claims, and an
+  // ANY table's shadowed rules, depend on what an earlier table spent
   const rules = Array.from({ length: 40 }, (_, k) => ({
     when: [Array.from({ length: 100 }, (_, i) => `"\\t${k}_${i}"`).join(",")],
   }));
   const derived = table(
     "UNIQUE",
     [{ expression: "x", typeRef: "string" }],
-    [...rules, { when: ['"z"'] }, { when: ['"z","w"'] }],
+    [...rules, { when: ['"z\\n"'] }, { when: ['"z\\n","w"'] }],
   );
-  const { findings } = analyzeDecision(derived);
   assert.deepEqual(
-    findings.filter((f) => f.code.startsWith("rules-overlap")).map((f) => f.code),
-    ["rules-overlap-unchecked"],
+    analyzeDecision(derived).findings.map((f) => [f.code, f.rule, f.example]),
+    [["rules-overlap", "Rule_41", { x: "z\n" }]],
   );
+});
+
+test("a string with an escape reads as the engine evaluates it: random strings of escapes, quotes and backslashes", () => {
+  let seed = 41;
+  const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
+  const PARTS = [
+    "\\",
+    '\\"',
+    "\\n",
+    "\\N",
+    "\\r",
+    "\\t",
+    "\\T",
+    "\\u",
+    "\\U",
+    "\\x",
+    "a",
+    "0",
+    "4",
+    "1F",
+    "fF",
+    "D83D",
+    "DE00",
+    "10FFFF",
+    "110000",
+    " ",
+    "\u00e9",
+    "\ud83d\ude00",
+  ];
+  let compared = 0;
+  for (let n = 0; n < 4_000; n++) {
+    const written = `"${Array.from({ length: 1 + next(8) }, () => PARTS[next(PARTS.length)]).join("")}"`;
+    let expected: unknown;
+    try {
+      expected = evaluate(written, {}).value;
+    } catch {
+      expected = undefined;
+    }
+    const tree = parseUnaryTests(written, {}, undefined);
+    let broken = false;
+    tree.iterate({
+      enter(node) {
+        if (node.type.isError) broken = true;
+      },
+    });
+    if (broken) continue;
+    const cell = cellOf(tree, written);
+    const read = cell?.kind === "string" && cell.values.size === 1 ? [...cell.values][0] : undefined;
+    assert.equal(read, typeof expected === "string" ? expected : undefined, written);
+    compared++;
+  }
+  assert.ok(compared > 2_000, `${compared} strings compared`);
+});
+
+test("under ANY a shadowed rule whose results hold an escape is named whatever an earlier table spent of the overlap check's bound", () => {
+  const big = table(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number" }],
+    Array.from({ length: 3_000 }, (_, k) => ({ when: [`[${k}..${k}]`] })),
+  ).decisions[0]!;
+  const any: DecisionView = {
+    ...table(
+      "ANY",
+      [{ expression: "s", typeRef: "string" }],
+      [
+        { when: ["-"], then: ['"r\\"0"'] },
+        { when: ['"a"'], then: ['"r\\"1"'] },
+        { when: ['"b"'], then: ['"r\\"2"'] },
+      ],
+    ).decisions[0]!,
+    id: "e",
+    variable: "e",
+  };
+  const shadowed = (decisions: DecisionView[]): (string | undefined)[] =>
+    analyzeDecision({
+      name: null,
+      decisions,
+      inputData: [],
+      stats: { decisions: decisions.length, inputData: 0, rules: 0 },
+    })
+      .findings.filter((f) => f.code === "rule-shadowed")
+      .map((f) => f.rule);
+  assert.deepEqual(shadowed([any]), ["Rule_1", "Rule_2"]);
+  assert.deepEqual(shadowed([big, any]), ["Rule_1", "Rule_2"]);
 });
 
 test("a string's own spaces are no run of space: a rule cell with a long string is compared as allowed values are read", () => {

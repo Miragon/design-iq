@@ -512,8 +512,8 @@ violation. It names a pair only when that is certain from the model: ranges, com
 literal lists are compared, a cell of any other shape (a function, a reference, a date) makes
 no claim, and the engine's own unary tests accept the input in every cell of both rules. The
 check takes at most 4,000,000 steps for all decision tables of the file together, what it asks
-the engine (as long as the engine's parse takes, a long list too), the strings with an escape
-it reads, the characters its findings hold and the allowed values it reads included (only
+the engine (as long as the engine's parse takes, a long list too), the characters its
+findings hold and the allowed values it reads included (only
 those an example needs, and only of the shapes it reads in a cell, with no run of more than
 100 code units of space: a column's allowed values of another shape make no claim and never
 reach the engine's parser, nor does a rule whose cell holds a longer run), and says, as an
