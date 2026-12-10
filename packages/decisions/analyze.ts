@@ -381,11 +381,14 @@ export function numberText(value: number): string {
   return Number(text) === value ? text : String(value);
 }
 
-/** a value of an example in a message: a number as a cell writes it, a string quoted as FEEL writes one, cut after 40 characters */
+/**
+ * a value of an example in a message: a number as a cell writes it, a string quoted as FEEL writes one, cut after 40
+ * characters, of which no more than its first 81 code units are read (40 characters are at most 80 of them)
+ */
 function exampleValue(value: ExampleValue): string {
   if (typeof value === "number") return numberText(value);
   if (typeof value !== "string") return String(value);
-  const points = Array.from(value);
+  const points = Array.from(value.slice(0, 81));
   return points.length <= 40
     ? JSON.stringify(value)
     : `${JSON.stringify(points.slice(0, 40).join("")).slice(0, -1)}..."`;

@@ -1916,6 +1916,37 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     );
   const lineSeparatedRule = spacedRule(`not${"\u2028".repeat(10_000)}(0)`);
   const oghamRule = spacedRule(`not(0${"\u1680".repeat(8_000)})`);
+  // what a finding holds counts against the bound, a step per character of it: 6 names of 100,000 letters that
+  // 10,000 rules overlap with ran out of heap, and a listed value of 1,000,000 letters that 4,000 rules overlap with
+  // took 24 seconds, and the engine's words for those findings as long again
+  const longNames = Array.from({ length: 6 }, (_, k) => `${"n".repeat(100_000)}${k}`);
+  // (each later rule tells itself apart by 4 digits, so the engine is asked about each of their cells once)
+  const digits = (k: number): string[] => Array.from({ length: 4 }, (_, i) => `"${Math.floor(k / 10 ** i) % 10}"`);
+  const longNamed = tableView(
+    "UNIQUE",
+    [
+      ...longNames.map((expression) => ({ expression, typeRef: "string" })),
+      ...Array.from({ length: 4 }, (_, i) => ({ expression: `y${i}`, typeRef: "string" })),
+    ],
+    [
+      { when: [...longNames.map(() => '"v"'), "-", "-", "-", "-"], then: ['"a"'] },
+      ...Array.from({ length: 10_000 }, (_, k) => ({
+        when: [...longNames.map(() => "-"), ...digits(k)],
+        then: ['"b"'],
+      })),
+    ],
+  );
+  const longValued = tableView(
+    "UNIQUE",
+    [
+      { expression: "x", typeRef: "string", inputValues: [`"${"v".repeat(1_000_000)}"`] },
+      { expression: "y", typeRef: "string" },
+    ],
+    [
+      { when: ['!= "a"', "-"], then: ['"a"'] },
+      ...Array.from({ length: 4_000 }, (_, k) => ({ when: ['!= "b"', `"k${k}"`], then: ['"b"'] })),
+    ],
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2046,6 +2077,8 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ],
     ["UNIQUE, 1 input, a rule cell not with 10,000 U+2028, 30 later rules that overlap it", lineSeparatedRule, 4_000],
     ["UNIQUE, 1 input, a rule cell not(0 with 8,000 U+1680, 30 later rules that overlap it", oghamRule, 4_000],
+    ["UNIQUE, 6 inputs with names of 100,000 letters, 10,000 rules that overlap the first", longNamed, 4_000],
+    ["UNIQUE, 1 input whose allowed value is 1,000,000 letters, 4,000 rules that overlap the first", longValued, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

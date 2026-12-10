@@ -1063,6 +1063,41 @@ test("the bound counts what the check asks the engine: a table whose every rule 
   assert.ok(stop - 1 >= Math.floor(least) - 1 && stop - 1 <= most, `${stop - 1} overlaps named`);
 });
 
+test("what an overlap's finding holds counts against the bound, a step per character of its rules' ids and its variables' names and values: long ones end in an INFO, not in a finding for every rule", () => {
+  // a finding writes its variables' names and values out, in its message and its example: names of 100,000 letters
+  // that 10,000 rules overlapped with ran out of heap, and a listed value of 1,000,000 letters that 3,000 rules
+  // overlapped with took 24 seconds
+  const held = (f: DecisionFinding): number => f.message.length + JSON.stringify(f.example ?? {}).length;
+  const long = Array.from({ length: 6 }, (_, k) => `${"n".repeat(20_000)}${k}`);
+  const named = table(
+    "UNIQUE",
+    [...long.map((expression) => ({ expression, typeRef: "string" })), { expression: "y", typeRef: "string" }],
+    [
+      { when: [...long.map(() => '"v"'), "-"] },
+      ...Array.from({ length: 200 }, (_, k) => ({ when: [...long.map(() => "-"), `"k${k}"`] })),
+    ],
+  );
+  const valued = table(
+    "UNIQUE",
+    [
+      { expression: "x", typeRef: "string", inputValues: [`"${"v".repeat(400_000)}"`] },
+      { expression: "y", typeRef: "string" },
+    ],
+    [{ when: ['!= "a"', "-"] }, ...Array.from({ length: 50 }, (_, k) => ({ when: ['!= "b"', `"k${k}"`] }))],
+  );
+  for (const [what, derived] of [
+    ["long names", named],
+    ["a long value", valued],
+  ] as const) {
+    const { findings } = analyzeDecision(derived);
+    const found = findings.filter((f) => f.code === "rules-overlap");
+    const total = found.reduce((sum, f) => sum + held(f), 0);
+    assert.ok(found.length > 0, `${what}: the first overlaps are named`);
+    assert.ok(total <= 2 * OVERLAP_BUDGET + 1_000 * found.length, `${what}: ${found.length} findings hold ${total}`);
+    assert.equal(findings.at(-1)?.code, "rules-overlap-unchecked", `${what}: the INFO says where the check stopped`);
+  }
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
