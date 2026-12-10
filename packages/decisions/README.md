@@ -66,13 +66,15 @@ earlier rule subsumes leaves nothing out: its search visits each earlier entry i
 entries match, so 8,192 rules over every mix of `-` and one test in 13 columns, then 4,300
 that none of them subsumes, took seconds. Each entry the search visits is a step, at most
 4,000,000 in one analysis (`SHADOW_BUDGET`), which every decision table of the file shares:
-the analysis checks each of them, so a bound per table would grow with the number of
-tables. Once a step would pass it the search stops, and an INFO, `rules-shadow-unchecked`,
-names the rule it stopped at: from that rule on, a rule is named only as a duplicate of an
-identical earlier one, and the others go to the overlap check below, which is bounded on
-its own. A later table is searched no more either: where its search would take a step, its
-own INFO names the table and the rule the check stopped at, and its rules too are named
-only as duplicates.
+the analysis checks each of them, so a bound per table would grow with the number of tables.
+Once a step would pass it the search stops, and an INFO, `rules-shadow-unchecked`, names the
+rule it stopped at: from that rule on, a rule is named only as a duplicate of an identical
+earlier one, and the others go to the overlap check below, which is bounded on its own. A
+later table is searched no more either: its rules too are named only as duplicates, and the
+INFO counts each later table whose search would take a step (`and the rules of 2 later
+tables`), which gets no INFO of its own: an INFO for each, which no step counts, made 16,000
+small tables after one that spent the bound twelve times main's analysis. The INFO's message
+cuts every id at 40 characters; its `decision` and `rule` hold them whole.
 
 ### Rules that match together
 
@@ -177,11 +179,10 @@ which the check compares no more: the rounds run at most twice per rule and vari
 once per pair. A cell that refuses a value the check read in it makes no claim from then on,
 nor does its rule. Once a step would pass the bound the check stops, and an INFO,
 `rules-overlap-unchecked`, names the rule it stopped at. It compares no pair of a later
-table either: each later table where it would compare one gets an INFO of its own, which
-names the table and the rule the check stopped at. The gate leaves INFOs out. On a table of
-20,000 rules the whole analysis takes about as long as it did before the check: every cell
-is parsed once now, where its syntax and its exponent checks parsed it twice, and a list in
-a cell is read in one pass.
+table either, and the INFO counts each later table where it would compare one, as the shadow
+check's does. The gate leaves INFOs out. On a table of 20,000 rules the whole analysis takes
+about as long as it did before the check: every cell is parsed once now, where its syntax
+and its exponent checks parsed it twice, and a list in a cell is read in one pass.
 
 ### The analysis on its own
 

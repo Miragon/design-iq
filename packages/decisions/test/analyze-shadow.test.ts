@@ -426,7 +426,7 @@ test("the shadow check is bounded by its steps, each node its search takes from 
   }
 });
 
-test("the shadow check's bound is the file's: once one table spends it, a later table names a rule only as a duplicate and says where the check stopped, as an INFO", () => {
+test("the shadow check's bound is the file's: once one table spends it, a later table names a rule only as a duplicate, which the INFO of the table it stopped in counts", () => {
   // a table of a rule that subsumes the next one and is identical to the third: on its own, a shadowed rule and a
   // duplicate; and a table of one rule, which has nothing to search
   const later = (id: string, when: string[]): DecisionView => ({
@@ -449,17 +449,16 @@ test("the shadow check's bound is the file's: once one table spends it, a later 
   const stop = stopOf(first[0]!);
   assert.deepEqual(
     findings.filter((f) => f.decision !== "d").map(named),
-    [
-      ["WARN", "duplicate-rule", "e", "Rule_2"],
-      ["INFO", "rules-shadow-unchecked", "e", ""],
-    ],
+    [["WARN", "duplicate-rule", "e", "Rule_2"]],
     "the later table names the duplicate, not the shadowed rule, and the table of one rule nothing",
   );
-  assert.equal(
-    findings.at(-1)!.message,
-    `decision 'e': the shadow check stopped at rule 'Rule_${stop}' of decision 'd', at its bound of ` +
-      `${SHADOW_BUDGET.toLocaleString("en-US")} steps, which the decision tables of the file share, so the rules ` +
-      "of this table are named only as a duplicate of an earlier rule",
+  assert.ok(first[0]!.message.includes(`stopped at rule 'Rule_${stop}'`), first[0]!.message);
+  assert.ok(
+    first[0]!.message.endsWith(
+      `steps, which the decision tables of the file share, so that rule, the ones after it and the rules of 1 later ` +
+        "table are named only as a duplicate of an earlier rule",
+    ),
+    first[0]!.message,
   );
 });
 
@@ -592,7 +591,7 @@ test("earlierRuleOf reads the earlier rule a rule finding names, whatever its id
   assert.equal(earlierRuleOf({ severity: "INFO", code: "variables", message: "rule 'r'", rule: "r" }), undefined);
 });
 
-test("an INFO of a check its bound stopped names the decision and the rule by their ids cut at 40 characters: the INFO of every later table holds a long id once", () => {
+test("an INFO of a check its bound stopped names the decision and the rule by their ids cut at 40 characters in its message: a long id is written out once, in its field", () => {
   // the INFO wrote each table's id whole in its message beside its decision field, which no step counts: 425 tables
   // with ids of 16,000 backslashes after a table that spent the bound made the analysis's JSON outgrow what a string
   // holds, where main's did not
@@ -609,11 +608,12 @@ test("an INFO of a check its bound stopped names the decision and the rule by th
     rules: rules.map((r) => ({ id: r.id, when: [r.when], then: ['"a"'] })),
     requires: { inputData: [], decisions: [] },
   });
-  // every rule overlaps the first: the overlap check stops in the first table, at a rule with a long id
+  // every rule overlaps the first: the overlap check stops in the first table, at a rule with a long id (each but the
+  // first has one)
   const first = decision(
     long("a"),
     Array.from({ length: 2_500 }, (_, i) => ({
-      id: i === 2_000 ? long("r") : `R${i}`,
+      id: i === 0 ? "R0" : `${long("r")}${i}`,
       when: i === 0 ? ">= 0" : `${i}`,
     })),
   );
@@ -625,6 +625,11 @@ test("an INFO of a check its bound stopped names the decision and the rule by th
   );
   const file: DerivedDecision = { ...fileOf(first), decisions: [first, ...later] };
   const infos = analyzeDecision(file).findings.filter((f) => f.code.endsWith("-unchecked"));
-  assert.ok(infos.length >= 4, JSON.stringify(infos.map((f) => [f.code, f.message.length])));
+  assert.deepEqual(
+    infos.map((f) => [f.code, f.decision === long("a"), f.rule?.startsWith(long("r"))]),
+    [["rules-overlap-unchecked", true, true]],
+    "one INFO for the file, its fields whole",
+  );
   for (const info of infos) assert.ok(info.message.length < 600, `${info.code}: ${info.message.length} characters`);
+  assert.ok(infos[0]!.message.includes("and the rules of 3 later tables"), infos[0]!.message.slice(-200));
 });

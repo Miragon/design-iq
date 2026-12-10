@@ -497,13 +497,14 @@ behaving like a rule that did not match.
 
 `analyze_decision` is the pass that needs **no** test data. It exists because every FEEL
 engine treats a broken expression as "did not match": a typo in a rule is otherwise
-indistinguishable from a rule that legitimately did not apply. It reports FEEL that does
-not parse, rules that can never fire (or that guarantee a UNIQUE violation), requirements
-whose result variable nothing reads, and cycles. The search for such rules takes at most
-4,000,000 steps for all decision tables of the file together and says, as an INFO
-(`rules-shadow-unchecked`), where it stopped, in that table and in each later one; past it
-only a rule identical to an earlier one is named. It also returns, per variable, the
-literals and numeric boundaries the rules use: the raw material for writing test cases.
+indistinguishable from a rule that legitimately did not apply. It reports FEEL that does not
+parse, rules that can never fire (or that guarantee a UNIQUE violation), requirements whose
+result variable nothing reads, and cycles. The search for such rules takes at most 4,000,000
+steps for all decision tables of the file together and says, as an INFO
+(`rules-shadow-unchecked`), where it stopped, once for the file, counting the later tables it
+leaves; past it only a rule identical to an earlier one is named. It also returns, per
+variable, the literals and numeric boundaries the rules use: the raw material for writing test
+cases.
 
 Under UNIQUE, and under ANY where two results certainly differ, it names two rules that one
 input matches together (`rules-overlap`, a WARN), with that input in the message and as the
@@ -518,8 +519,8 @@ and the allowed values it reads included (only those an example needs, and only 
 it reads in a cell, with no run of more than 100 code units of space: a column's allowed
 values of another shape make no claim and never reach the engine's parser, nor does a rule
 whose cell holds a longer run or a string longer than 16,383 code units), and says, as an INFO
-(`rules-overlap-unchecked`), where it stopped, in that table and in each later one it does not
-check (packages/decisions/README.md).
+(`rules-overlap-unchecked`), where it stopped, once for the file, counting the later tables it
+does not check (packages/decisions/README.md).
 
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.

@@ -113,8 +113,6 @@ const ENGINE_LIST_STEPS = 2;
 export class Steps {
   readonly bound: number;
   #spent = 0;
-  /** the decision and the rule the check stopped at, once it did */
-  stop: { readonly decision: string; readonly rule: string } | undefined;
   /** which strings are blank, told once per analysis (blank) */
   readonly #blank = new Map<string, boolean>();
   /** the one copy of each string the analysis read (held) */

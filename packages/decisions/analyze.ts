@@ -431,6 +431,11 @@ interface Inputs {
 interface Bounds {
   readonly shadow: Steps;
   readonly overlap: Steps;
+  /** the INFO of each check its bound stopped, how many later tables it leaves, and its message for that many */
+  readonly stops: Map<
+    Steps,
+    { readonly info: DecisionFinding; readonly words: (later: number) => string; later: number }
+  >;
 }
 
 /** an id of another table in a message, cut after 40 characters, of which no more than its first 81 code units are read */
@@ -441,44 +446,41 @@ function shortId(id: string): string {
 
 /**
  * The INFO of a check whose bound stopped it at the rule at `index` of a table: where it stopped, and what that
- * leaves of the check (`left`, what holds for the rules it did not check). The steps are the file's (Steps): where
- * an earlier table spent them, the INFO names the rule of that table the check stopped at and says what that leaves
- * of this table's rules; else the check stopped here, which the INFO of each later table names. Its message cuts
- * every id short (shortId), the decision's own too, which its `decision` field holds whole: written out whole, a rule
- * id of 1,000,000 characters in the INFOs of 18,000 later tables ran out of heap, and 425 tables with ids of 16,000
- * backslashes made the analysis's JSON outgrow what a string holds.
+ * leaves of the check (`left`, what holds for the rules it did not check). The steps are the file's (Steps), so the
+ * file gets one such INFO per check: where an earlier table spent them, that table's INFO counts this one among the
+ * later tables it leaves, and this one gets none of its own (an INFO for each later table, which no step counts,
+ * made 16,000 small tables after one that spent the bound twelve times main's analysis). Its message cuts every id
+ * short (shortId), which its fields hold whole: written out whole, a rule id of 1,000,000 characters in the INFOs of
+ * 18,000 later tables ran out of heap.
  */
-function stoppedInfo(
+function stopped(
   view: DecisionView,
   steps: Steps,
+  bounds: Bounds,
   index: number,
   code: string,
   check: string,
   left: string,
-): DecisionFinding {
-  const bound = `at its bound of ${counted(steps.bound)} steps, which the decision tables of the file share`;
-  const earlier = steps.stop;
+  findings: DecisionFinding[],
+): void {
+  const earlier = bounds.stops.get(steps);
   if (earlier !== undefined) {
-    return {
-      severity: "INFO",
-      code,
-      message:
-        `decision '${shortId(view.id)}': the ${check} check stopped at rule '${shortId(earlier.rule)}' of decision ` +
-        `'${shortId(earlier.decision)}', ${bound}, so the rules of this table ${left}`,
-      decision: view.id,
-    };
+    earlier.later++;
+    earlier.info.message = earlier.words(earlier.later);
+    return;
   }
   const rule = view.rules[index]!;
-  steps.stop = { decision: view.id, rule: rule.id };
-  return {
-    severity: "INFO",
-    code,
-    message:
-      `decision '${shortId(view.id)}': the ${check} check stopped at rule '${shortId(rule.id)}' (${counted(index + 1)} of ` +
-      `${counted(view.rules.length)}), ${bound}, so that rule and the ones after it ${left}`,
-    decision: view.id,
-    rule: rule.id,
-  };
+  const bound = `at its bound of ${counted(steps.bound)} steps, which the decision tables of the file share`;
+  const words = (later: number): string =>
+    `decision '${shortId(view.id)}': the ${check} check stopped at rule '${shortId(rule.id)}' ` +
+    `(${counted(index + 1)} of ${counted(view.rules.length)}), ${bound}, so ` +
+    (later === 0
+      ? "that rule and the ones after it"
+      : `that rule, the ones after it and the rules of ${counted(later)} later table${later === 1 ? "" : "s"}`) +
+    ` ${left}`;
+  const info: DecisionFinding = { severity: "INFO", code, message: words(0), decision: view.id, rule: rule.id };
+  bounds.stops.set(steps, { info, words, later: 0 });
+  findings.push(info);
 }
 
 function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findings: DecisionFinding[]): void {
@@ -785,7 +787,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
   }
   if (earlierRules.stoppedAt !== undefined) {
     const left = "are named only as a duplicate of an earlier rule";
-    findings.push(stoppedInfo(view, bounds.shadow, earlierRules.stoppedAt, "rules-shadow-unchecked", "shadow", left));
+    stopped(view, bounds.shadow, bounds, earlierRules.stoppedAt, "rules-shadow-unchecked", "shadow", left, findings);
   }
 
   if (!overlapChecked) return;
@@ -813,9 +815,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     });
   }
   if (stoppedAt !== undefined) {
-    findings.push(
-      stoppedInfo(view, bounds.overlap, stoppedAt, "rules-overlap-unchecked", "overlap", "are not checked for one"),
-    );
+    const left = "are not checked for one";
+    stopped(view, bounds.overlap, bounds, stoppedAt, "rules-overlap-unchecked", "overlap", left, findings);
   }
 }
 
@@ -1021,7 +1022,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   const inputs: Inputs = { variables, produced: new Set(view.decisions.map((d) => d.variable)) };
   // the checks' bounds hold for the file, not for each table: the analysis checks every table of it, and a bound per
   // table let a file of 60 small tables that each reached the overlap check's bound take 12 seconds
-  const bounds: Bounds = { shadow: new Steps(SHADOW_BUDGET), overlap: new Steps(OVERLAP_BUDGET) };
+  const bounds: Bounds = { shadow: new Steps(SHADOW_BUDGET), overlap: new Steps(OVERLAP_BUDGET), stops: new Map() };
   for (const decision of view.decisions) {
     if (decision.kind === "decisionTable") analyzeTable(decision, inputs, bounds, findings);
     else if (decision.kind === "literalExpression") {

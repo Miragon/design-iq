@@ -1018,7 +1018,7 @@ test("the check is bounded by its steps: a pair of rules, and each pair of cells
   }
 });
 
-test("the bound is the file's: once one table spends it, a later table the check would compare is not checked and says where it stopped, as an INFO", () => {
+test("the bound is the file's: once one table spends it, a later table the check would compare is not checked, which the INFO of the table it stopped in counts", () => {
   // the first table as in the test above (cells of one number), whose last rule overlaps rule 2 past the bound
   let stop = 1;
   while (stop * (stop + 1) * 2 <= 2 * OVERLAP_BUDGET) stop++;
@@ -1053,21 +1053,18 @@ test("the bound is the file's: once one table spends it, a later table the check
   assert.equal(ok, true);
   assert.deepEqual(
     findings.map((f) => [f.severity, f.code, f.decision, f.rule]),
-    [
-      ["INFO", "rules-overlap-unchecked", "d", `Rule_${stop}`],
-      ["INFO", "rules-overlap-unchecked", "e", undefined],
-    ],
-    "the table where the steps ran out, then the later table whose pair the check would compare, never its overlap",
+    [["INFO", "rules-overlap-unchecked", "d", `Rule_${stop}`]],
+    "the table where the steps ran out, never the later table's overlap",
   );
   const bound = `at its bound of ${OVERLAP_BUDGET.toLocaleString("en-US")} steps, which the decision tables of the file share`;
   assert.deepEqual(
     findings.map((f) => f.message),
     [
       `decision 'd': the overlap check stopped at rule 'Rule_${stop}' (${(stop + 1).toLocaleString("en-US")} of ` +
-        `${n.toLocaleString("en-US")}), ${bound}, so that rule and the ones after it are not checked for one`,
-      `decision 'e': the overlap check stopped at rule 'Rule_${stop}' of decision 'd', ${bound}, so the rules of ` +
-        "this table are not checked for one",
+        `${n.toLocaleString("en-US")}), ${bound}, so that rule, the ones after it and the rules of 1 later table ` +
+        "are not checked for one",
     ],
+    "it counts the later table whose pair the check would compare, not the one of one rule nor the one under FIRST",
   );
 });
 
@@ -1345,7 +1342,7 @@ test("a rule cell with a comment is kept from the overlap check: a quote in a co
   assert.equal(hasShortSpaceRuns("< 10, > 20"), true);
 });
 
-test("the INFO of each table after the one the check stopped in names where it stopped cut short: a long id is written out once, not once per table", () => {
+test("the INFO of the table the check stopped in names the rule whole in its field, cut short in its message, and counts the later tables: a long id is written out once, not once per table", () => {
   // 18,000 later tables whose INFOs each named a rule id of 1,000,000 characters ran out of heap when the analysis
   // was written out as JSON, as every host writes it
   const long = "r".repeat(100_000);
@@ -1368,9 +1365,13 @@ test("the INFO of each table after the one the check stopped in names where it s
     stats: { decisions: decisions.length, inputData: 0, rules: 2 + 2 * later.length },
   });
   const infos = findings.filter((f) => f.code === "rules-overlap-unchecked");
-  assert.equal(infos.length, 1 + later.length);
+  assert.equal(infos.length, 1, "one INFO for the file");
   assert.equal(infos[0]!.rule, long, "the table it stopped in names the rule whole");
-  assert.ok(infos[1]!.message.includes(`'${"r".repeat(40)}...'`), infos[1]!.message.slice(0, 200));
+  assert.ok(infos[0]!.message.includes(`'${"r".repeat(40)}...'`), infos[0]!.message.slice(0, 200));
+  assert.ok(
+    infos[0]!.message.endsWith("and the rules of 1,000 later tables are not checked for one"),
+    infos[0]!.message,
+  );
   const written = JSON.stringify(findings).length;
   assert.ok(written < 2 * long.length + 500 * later.length, `${written} characters`);
 });
@@ -1698,6 +1699,42 @@ test("what an overlap's findings write out stays within the bound: JSON's escape
     const written = JSON.stringify(found).length;
     assert.ok(written <= OVERLAP_BUDGET, `${what}: ${found.length} findings write ${written} characters`);
   }
+});
+
+test("a check its bound stopped writes one INFO for the file, which counts the later tables it leaves: none of them gets an INFO of its own", () => {
+  // each later table the check would compare got an INFO of its own, which no step counts: 16,000 small tables after
+  // one that spent the bound wrote 32,000, twelve times main's analysis and past what designIQ local answers
+  const tableOf = (id: string, when: string[]): DecisionView => ({
+    ...table(
+      "UNIQUE",
+      [{ expression: "x", typeRef: "number" }],
+      when.map((w) => ({ when: [w] })),
+    ).decisions[0]!,
+    id,
+    variable: id,
+  });
+  const first = tableOf(
+    "d",
+    Array.from({ length: 2_500 }, (_, i) => (i === 0 ? ">= 0" : `${i}`)),
+  );
+  const later = Array.from({ length: 2_000 }, (_, k) => tableOf(`t${k}`, ["1", "2"]));
+  const single = tableOf("one", ["1"]);
+  const decisions = [first, ...later, single];
+  const { findings } = analyzeDecision({
+    name: null,
+    decisions,
+    inputData: [],
+    stats: { decisions: decisions.length, inputData: 0, rules: decisions.reduce((n, d) => n + d.rules.length, 0) },
+  });
+  const infos = findings.filter((f) => f.severity === "INFO");
+  assert.deepEqual(
+    infos.map((f) => [f.code, f.decision]),
+    [["rules-overlap-unchecked", "d"]],
+  );
+  assert.match(
+    infos[0]!.message,
+    /, so that rule, the ones after it and the rules of 2,000 later tables are not checked for one$/,
+  );
 });
 
 // ── random tables: certain, and complete on the shapes the check reads ────────
