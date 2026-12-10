@@ -7,8 +7,9 @@ processes, decisions, Team Topologies, Context Maps, Value Chains, boards, Wardl
 Storming boards and documents, brings in a model file from elsewhere on your computer, and opens
 every notation but Markdown and boards in a designIQ modeler, where you edit the model yourself.
 
-It comes as a Claude Desktop extension, a file named `design-iq-local.mcpb` that every designIQ
-release carries. In Claude Desktop the extension is called **Miragon Design**: its install dialog
+It comes as a Claude Desktop extension, a file named `miragon-design.mcpb` that every designIQ
+release after 5.20.0 carries ([Download and check](#download-and-check) names the file of the
+releases before). In Claude Desktop the extension is called **Miragon Design**: its install dialog
 and Settings > Extensions show that name, and Claude knows the extension by it. It runs in the
 Node that Claude Desktop brings, so you install nothing else.
 
@@ -50,34 +51,39 @@ there.
 
 ## Download and check
 
-Every release carries the extension under the same names, so these two links always lead to the
-newest one:
+Every release after 5.20.0 carries the extension under the same names, so these two links always
+lead to the newest one:
 
-- [design-iq-local.mcpb](https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb)
-- [design-iq-local.mcpb.sha256](https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb.sha256),
+- [miragon-design.mcpb](https://github.com/Miragon/design-iq/releases/latest/download/miragon-design.mcpb)
+- [miragon-design.mcpb.sha256](https://github.com/Miragon/design-iq/releases/latest/download/miragon-design.mcpb.sha256),
   its checksum
+
+Releases 5.19.0 and 5.20.0 carry the same extension as `design-iq-local.mcpb`, with
+`design-iq-local.mcpb.sha256` ([5.20.0](https://github.com/Miragon/design-iq/releases/tag/v5.20.0)).
+If you download one of them, keep that name, since its checksum file names it, and check it with
+`shasum -a 256 -c design-iq-local.mcpb.sha256` (on Windows, the lines below with that name).
 
 Download both into one folder. To check that the file is the one the release built, run this in
 Terminal, in that folder:
 
 ```sh
-shasum -a 256 -c design-iq-local.mcpb.sha256
+shasum -a 256 -c miragon-design.mcpb.sha256
 ```
 
-It prints `design-iq-local.mcpb: OK`. If your browser renamed the file
-(`design-iq-local (1).mcpb`), rename it back first. On Windows, check it in PowerShell
+It prints `miragon-design.mcpb: OK`. If your browser renamed the file
+(`miragon-design (1).mcpb`), rename it back first. On Windows, check it in PowerShell
 ([Windows](#check-the-download-on-windows)). Or download and check in one go:
 
 ```sh
 cd ~/Downloads
-curl -fLO https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb
-curl -fLO https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb.sha256
-shasum -a 256 -c design-iq-local.mcpb.sha256
+curl -fLO https://github.com/Miragon/design-iq/releases/latest/download/miragon-design.mcpb
+curl -fLO https://github.com/Miragon/design-iq/releases/latest/download/miragon-design.mcpb.sha256
+shasum -a 256 -c miragon-design.mcpb.sha256
 ```
 
 ## Install
 
-1. Double-click `design-iq-local.mcpb`. Claude Desktop opens its install dialog. Or open
+1. Double-click `miragon-design.mcpb`. Claude Desktop opens its install dialog. Or open
    **Settings > Extensions** in Claude Desktop and drag the file onto that page.
 2. If Claude Desktop warns that the extension is not signed, that is expected: Miragon Design is
    not signed yet, because signed extensions do not work in Claude Desktop today
@@ -270,7 +276,7 @@ second to run.
 ## Update
 
 An installed extension does not update itself, and designIQ local makes no update check. To
-update, download the newest `design-iq-local.mcpb` (the same link as above) and open it. Every
+update, download the newest `miragon-design.mcpb` (the same link as above) and open it. Every
 version has the same extension id, so Claude Desktop is expected to install it in place of the
 older one. If **Settings > Extensions** still lists the older version afterwards (a version from
 before the extension was called Miragon Design shows up as **designIQ local**), uninstall it there
@@ -309,12 +315,12 @@ In PowerShell, in the folder you downloaded both files to:
 
 ```powershell
 cd "$env:USERPROFILE\Downloads"
-(Get-FileHash .\design-iq-local.mcpb -Algorithm SHA256).Hash.ToLower()
-(Get-Content .\design-iq-local.mcpb.sha256).Split(" ")[0]
+(Get-FileHash .\miragon-design.mcpb -Algorithm SHA256).Hash.ToLower()
+(Get-Content .\miragon-design.mcpb.sha256).Split(" ")[0]
 ```
 
 The two lines must be the same 64 characters. If your browser renamed the file
-(`design-iq-local (1).mcpb`), rename it back first.
+(`miragon-design (1).mcpb`), rename it back first.
 
 ### Name a folder
 
@@ -371,7 +377,7 @@ online is downloaded when designIQ reads it.
 ## For admins
 
 - **Roll it out to an organization.** On Team and Enterprise plans, an owner can upload
-  `design-iq-local.mcpb` as an extension for the organization. Members then get it, and its
+  `miragon-design.mcpb` as an extension for the organization. Members then get it, and its
   updates, from Claude Desktop instead of a file.
 - **The allowlist.** With the organization's extension allowlist on, extensions a member installs
   from a file are turned off; upload designIQ local for the organization instead.
@@ -379,11 +385,11 @@ online is downloaded when designIQ reads it.
   unsigned extension (today it refuses every extension that way:
   [mcpb#305](https://github.com/modelcontextprotocol/mcpb/issues/305)).
 - **Where the file comes from.** Every release attests the build provenance of
-  `design-iq-local.mcpb`: which workflow of `Miragon/design-iq` built it, from which commit. Check
+  `miragon-design.mcpb`: which workflow of `Miragon/design-iq` built it, from which commit. Check
   it with the GitHub CLI:
 
   ```sh
-  gh attestation verify design-iq-local.mcpb --repo Miragon/design-iq
+  gh attestation verify miragon-design.mcpb --repo Miragon/design-iq
   ```
 
 - **One tag, one file.** The release builds the extension twice from its tag and publishes it

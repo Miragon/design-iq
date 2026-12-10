@@ -9,7 +9,7 @@ name: Release Please
 #   - the VS Code extension, a Developer Preview, is attached to the GitHub release
 #     as design-iq-X.Y.Z.vsix (vsix jobs below); it goes to no marketplace
 #   - designIQ local's desktop extension is attached to every release as
-#     design-iq-local.mcpb with its .sha256 and a build provenance attestation (mcpb
+#     miragon-design.mcpb with its .sha256 and a build provenance attestation (mcpb
 #     jobs below); the names carry no version, so releases/latest/download/... is one link
 #   - the vX.Y.Z tag triggers release.yml to build the GHCR live-host image
 #
@@ -133,8 +133,8 @@ jobs:
         run: gh release upload "$TAG" vsix/*.vsix --repo "$GITHUB_REPOSITORY" --clobber
 
   # designIQ local's desktop extension of the release (decisions D1, D2 and D14 of 2026-12-05):
-  # every release carries design-iq-local.mcpb and design-iq-local.mcpb.sha256, names without a
-  # version, so https://github.com/Miragon/design-iq/releases/latest/download/design-iq-local.mcpb
+  # every release carries miragon-design.mcpb and miragon-design.mcpb.sha256, names without a
+  # version, so https://github.com/Miragon/design-iq/releases/latest/download/miragon-design.mcpb
   # stays the one link docs/designiq-local.md gives, and a build provenance attestation. It is
   # unsigned until mcpb's signing works in Claude Desktop (mcpb#278, #276). Built from the tag
   # like the .vsix, with no token that writes, twice: the pack is reproducible with
@@ -177,14 +177,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the seven widgets (apps/web)
         run: pnpm --filter @designiq/web build
-      - name: Build design-iq-local.mcpb twice at the tag commit's time; the two must be one sha256
+      - name: Build miragon-design.mcpb twice at the tag commit's time; the two must be one sha256
         run: |
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
           pnpm --filter @miragon/design-iq-local build:mcpb
-          first="$(cat apps/local/dist/design-iq-local.mcpb.sha256)"
+          first="$(cat apps/local/dist/miragon-design.mcpb.sha256)"
           pnpm --filter @miragon/design-iq-local build:mcpb
-          second="$(cat apps/local/dist/design-iq-local.mcpb.sha256)"
+          second="$(cat apps/local/dist/miragon-design.mcpb.sha256)"
           if [ "$first" != "$second" ]; then
             echo "::error::two builds of the tag differ: $first, then $second"
             exit 1
@@ -205,8 +205,8 @@ jobs:
         with:
           name: mcpb
           path: |
-            apps/local/dist/design-iq-local.mcpb
-            apps/local/dist/design-iq-local.mcpb.sha256
+            apps/local/dist/miragon-design.mcpb
+            apps/local/dist/miragon-design.mcpb.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -224,16 +224,16 @@ jobs:
           path: mcpb
       - name: The .sha256 names the file it came with
         working-directory: mcpb
-        run: sha256sum -c design-iq-local.mcpb.sha256
+        run: sha256sum -c miragon-design.mcpb.sha256
       - name: Attach both to the release, under names without a version
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag }}
         run: >-
-          gh release upload "$TAG" mcpb/design-iq-local.mcpb mcpb/design-iq-local.mcpb.sha256
+          gh release upload "$TAG" mcpb/miragon-design.mcpb mcpb/miragon-design.mcpb.sha256
           --repo "$GITHUB_REPOSITORY" --clobber
       # signed (Sigstore) build provenance of the .mcpb, stored with the repository:
-      # gh attestation verify design-iq-local.mcpb --repo Miragon/design-iq
+      # gh attestation verify miragon-design.mcpb --repo Miragon/design-iq
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: mcpb/design-iq-local.mcpb
+          subject-path: mcpb/miragon-design.mcpb

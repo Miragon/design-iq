@@ -19,7 +19,7 @@ export const DIST = join(APP, "dist");
 export const MCPB_STAGE = join(DIST, "mcpb");
 /** the bundled server in it, which the plugin zip ships too */
 export const MCPB_SERVER = join(MCPB_STAGE, "server");
-export const MCPB_BUNDLE = join(DIST, "design-iq-local.mcpb");
+export const MCPB_BUNDLE = join(DIST, "miragon-design.mcpb");
 /** the bundled server: the change worker (the registered engines' thread), the BPMN engine's worker thread,
  *  src/server.ts, the package.json that keeps the three CommonJS */
 export const SERVER_FILES = ["change-worker.js", "engine-worker.js", "index.js", "package.json"] as const;

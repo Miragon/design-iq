@@ -310,13 +310,13 @@ jobs:
       - name: Build the seven widgets (apps/web)
         if: steps.reach.outputs.run == 'true'
         run: pnpm --filter @designiq/web build
-      - name: Build design-iq-local.mcpb twice; the two must be one sha256
+      - name: Build miragon-design.mcpb twice; the two must be one sha256
         if: steps.reach.outputs.run == 'true'
         run: |
           pnpm --filter @miragon/design-iq-local build:mcpb
-          first="$(cat apps/local/dist/design-iq-local.mcpb.sha256)"
+          first="$(cat apps/local/dist/miragon-design.mcpb.sha256)"
           pnpm --filter @miragon/design-iq-local build:mcpb
-          second="$(cat apps/local/dist/design-iq-local.mcpb.sha256)"
+          second="$(cat apps/local/dist/miragon-design.mcpb.sha256)"
           if [ "$first" != "$second" ]; then
             echo "::error::two builds of one commit differ: $first, then $second"
             exit 1
@@ -338,10 +338,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.reach.outputs.run == 'true'
         with:
-          name: design-iq-local-mcpb
+          name: miragon-design-mcpb
           path: |
-            apps/local/dist/design-iq-local.mcpb
-            apps/local/dist/design-iq-local.mcpb.sha256
+            apps/local/dist/miragon-design.mcpb
+            apps/local/dist/miragon-design.mcpb.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -485,7 +485,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.reach.outputs.run == 'true'
         with:
-          name: design-iq-local-mcpb
+          name: miragon-design-mcpb
           path: apps/local/dist
       - name: designIQ local's portable suite, the smoke test on the .mcpb required
         if: steps.reach.outputs.run == 'true'

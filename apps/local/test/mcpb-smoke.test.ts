@@ -15,7 +15,7 @@
  * build) and validate. Then the sweep: no model-visible result carries a canary, the
  * key or file syntax, and stdout carried the protocol only.
  *
- * It runs when apps/local/dist/design-iq-local.mcpb exists and skips otherwise:
+ * It runs when apps/local/dist/miragon-design.mcpb exists and skips otherwise:
  *
  *   pnpm --filter @designiq/web build && pnpm --filter @miragon/design-iq-local build:mcpb
  *
@@ -48,10 +48,10 @@ import { APP_ONLY, exampleCopy, FILE_SYNTAX, leaks, OPEN_TOOLS, type Recorded, S
 import { tempDir } from "./temp-dir.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
-const BUNDLE = join(APP, "dist/design-iq-local.mcpb");
+const BUNDLE = join(APP, "dist/miragon-design.mcpb");
 const MISSING = existsSync(BUNDLE)
   ? undefined
-  : "no apps/local/dist/design-iq-local.mcpb: pnpm --filter @miragon/design-iq-local build:mcpb builds it";
+  : "no apps/local/dist/miragon-design.mcpb: pnpm --filter @miragon/design-iq-local build:mcpb builds it";
 /** CI and the release: a missing bundle fails the first test instead of skipping it */
 const REQUIRED = process.env.DESIGNIQ_SMOKE_REQUIRED?.trim() === "1";
 const SKIP = MISSING ?? false;
