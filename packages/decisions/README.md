@@ -74,7 +74,8 @@ later table is searched no more either: its rules too are named only as duplicat
 INFO counts each later table whose search would take a step (`and the rules of 2 later
 tables`), which gets no INFO of its own: an INFO for each, which no step counts, made 16,000
 small tables after one that spent the bound twelve times main's analysis. The INFO's message
-cuts every id at 40 characters; its `decision` and `rule` hold them whole.
+cuts every id at 40 characters; its `decision` and `rule` hold an id only where the message
+names it whole.
 
 ### Rules that match together
 
