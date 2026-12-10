@@ -22,7 +22,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { type LiveSession, openLiveSession, STORE_WINDOW_MS } from "@designiq/live-client";
@@ -50,8 +50,65 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** the real Live Host, LIVE_AUTH=none, serving `content` in place; resolves once it is ready */
-function liveHost(port: number, content: string, data: string): Promise<{ child: ChildProcess; log: string[] }> {
+/** a test's model folder and data directory, and the hosts and sessions it opens on them */
+interface Fixture {
+  content: string;
+  data: string;
+  hosts: ChildProcess[];
+  sessions: LiveSession[];
+}
+
+/**
+ * A model folder and a data directory, and the one after hook that closes what the test
+ * opens on them: the sessions first (one left open reconnects on a timer and holds the
+ * process), then every host, killed and its exit awaited, the directories last. A host told
+ * to stop goes on after its sockets ended: live.db and the instance lock close last, and
+ * instance.json is written into the data directory. node:test runs a test's after hooks in
+ * the order they were added and skips the rest once one throws, so a removal in a hook of
+ * its own, added first, could meet such a host (ENOTEMPTY) and skip the kills and the
+ * session's destroy: the session went on reconnecting until the exit guard ended the run.
+ */
+function fixture(t: TestContext): Fixture {
+  const open: Fixture = {
+    content: tempDir("designiq-restart-content-"),
+    data: tempDir("designiq-restart-data-"),
+    hosts: [],
+    sessions: [],
+  };
+  t.after(async () => {
+    for (const session of open.sessions) session.destroy();
+    for (const child of open.hosts) child.kill("SIGKILL");
+    await Promise.all(open.hosts.map(exitOf));
+    rmSync(open.content, { recursive: true, force: true });
+    rmSync(open.data, { recursive: true, force: true });
+  });
+  mkdirSync(join(open.content, "processes"));
+  writeFileSync(join(open.content, "designiq.yml"), "models: processes\n");
+  return open;
+}
+
+/** the child's exit code once it has exited (null: a signal ended it), also when it already has */
+function exitOf(child: ChildProcess): Promise<number | null> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.exitCode);
+  return new Promise((resolve) => child.once("exit", resolve));
+}
+
+/** a session on `room` of the host on `port`, destroyed by the fixture's after hook */
+function openRoom(open: Fixture, port: number, room: string): LiveSession {
+  const session = openLiveSession({
+    url: `ws://127.0.0.1:${port}`,
+    room,
+    token: "local",
+    WebSocketPolyfill: WebSocket,
+  });
+  open.sessions.push(session);
+  return session;
+}
+
+/** the real Live Host, LIVE_AUTH=none, serving the fixture's models in place; resolves once
+ *  it is ready, and the fixture's after hook kills it */
+function liveHost(open: Fixture, port: number): Promise<{ child: ChildProcess; log: string[] }> {
+  const { content, data } = open;
   const log: string[] = [];
   const child = spawn(process.execPath, [SERVER], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -74,6 +131,7 @@ function liveHost(port: number, content: string, data: string): Promise<{ child:
       LIVE_OIDC_CLIENT_ID: "",
     },
   });
+  open.hosts.push(child);
   return new Promise((resolve, reject) => {
     const take = (chunk: Buffer): void => {
       for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
@@ -86,26 +144,13 @@ function liveHost(port: number, content: string, data: string): Promise<{ child:
 }
 
 test("SIGTERM: the room closes, the socket ends right after the flush, the session rejoins the next host with its edit", async (t) => {
-  const content = tempDir("designiq-restart-content-");
-  const data = tempDir("designiq-restart-data-");
-  t.after(() => {
-    rmSync(content, { recursive: true, force: true });
-    rmSync(data, { recursive: true, force: true });
-  });
-  mkdirSync(join(content, "processes"));
-  writeFileSync(join(content, "designiq.yml"), "models: processes\n");
+  const open = fixture(t);
+  const { content } = open;
   writeFileSync(join(content, "processes", "restart.bpmn"), FILE);
   const port = await freePort();
 
-  const first = await liveHost(port, content, data);
-  t.after(() => first.child.kill("SIGKILL"));
-  const session = openLiveSession({
-    url: `ws://127.0.0.1:${port}`,
-    room: "acme/models/processes/restart.bpmn",
-    token: "local",
-    WebSocketPolyfill: WebSocket,
-  });
-  t.after(() => session.destroy());
+  const first = await liveHost(open, port);
+  const session = openRoom(open, port, "acme/models/processes/restart.bpmn");
   const events: { at: number; what: string }[] = [];
   const at = (what: string): void => void events.push({ at: Date.now(), what });
   let syncs = 0;
@@ -124,7 +169,7 @@ test("SIGTERM: the room closes, the socket ends right after the flush, the sessi
   await until("first sync", () => syncs === 1);
   assert.equal(session.content.toString(), FILE);
 
-  const exited = new Promise<number | null>((resolve) => first.child.once("exit", resolve));
+  const exited = exitOf(first.child);
   const sigterm = Date.now();
   first.child.kill("SIGTERM");
   await until("the socket ended", () => !online);
@@ -143,55 +188,39 @@ test("SIGTERM: the room closes, the socket ends right after the flush, the sessi
   updateText(session.content, '<definitions id="restart" v="during the restart" />\n');
   assert.ok(unsynced > 0, "an edit while the host is down is not confirmed");
 
-  const second = await liveHost(port, content, data);
-  t.after(() => second.child.kill("SIGKILL"));
+  const second = await liveHost(open, port);
   await until("rejoined on its own", () => syncs === 2 && unsynced === 0);
   assert.match(session.content.toString(), /during the restart/);
   // the next restart flushes it to the file
-  const secondExit = new Promise<number | null>((resolve) => second.child.once("exit", resolve));
+  const secondExit = exitOf(second.child);
   second.child.kill("SIGTERM");
   assert.equal(await secondExit, 0);
   assert.match(readFileSync(join(content, "processes", "restart.bpmn"), "utf8"), /during the restart/);
 });
 
 test("SIGTERM right after the last tabs closed: the host exits once their rooms are stored, every edit in its file", async (t) => {
-  const content = tempDir("designiq-restart-content-");
-  const data = tempDir("designiq-restart-data-");
-  t.after(() => {
-    rmSync(content, { recursive: true, force: true });
-    rmSync(data, { recursive: true, force: true });
-  });
-  mkdirSync(join(content, "processes"));
-  writeFileSync(join(content, "designiq.yml"), "models: processes\n");
+  const open = fixture(t);
+  const { content } = open;
   // big enough that storing them takes a moment
   const ROOMS = 20;
   const body = "x".repeat(200_000);
   const text = (i: number, v: string): string => `<definitions id="m${i}" v="${v}" a="${body}" />\n`;
   for (let i = 0; i < ROOMS; i++) writeFileSync(join(content, "processes", `m${i}.bpmn`), text(i, "first"));
   const port = await freePort();
-  const host = await liveHost(port, content, data);
-  t.after(() => host.child.kill("SIGKILL"));
+  const host = await liveHost(open, port);
   const tabs: { session: LiveSession; syncs: number; unsynced: number }[] = [];
   for (let i = 0; i < ROOMS; i++) {
-    const session = openLiveSession({
-      url: `ws://127.0.0.1:${port}`,
-      room: `acme/models/processes/m${i}.bpmn`,
-      token: "local",
-      WebSocketPolyfill: WebSocket,
-    });
+    const session = openRoom(open, port, `acme/models/processes/m${i}.bpmn`);
     const tab = { session, syncs: 0, unsynced: -1 };
     session.onSynced(() => tab.syncs++);
     session.onUnsynced((count) => (tab.unsynced = count));
     tabs.push(tab);
   }
-  t.after(() => {
-    for (const tab of tabs) tab.session.destroy();
-  });
   await until("every tab synced", () => tabs.every((tab) => tab.syncs >= 1));
   for (const [i, tab] of tabs.entries()) updateText(tab.session.content, text(i, "last edit"));
   await until("the host confirmed every edit", () => tabs.every((tab) => tab.unsynced === 0));
 
-  const exited = new Promise<number | null>((resolve) => host.child.once("exit", resolve));
+  const exited = exitOf(host.child);
   for (const tab of tabs) tab.session.destroy();
   host.child.kill("SIGTERM");
   assert.equal(await exited, 0);
@@ -208,40 +237,19 @@ test("SIGTERM right after the last tabs closed: the host exits once their rooms 
 });
 
 test("SIGKILL right after the host confirmed an edit: the session holds it until the rejoin brings it back", async (t) => {
-  const content = tempDir("designiq-restart-content-");
-  const data = tempDir("designiq-restart-data-");
-  t.after(() => {
-    rmSync(content, { recursive: true, force: true });
-    rmSync(data, { recursive: true, force: true });
-  });
-  mkdirSync(join(content, "processes"));
-  writeFileSync(join(content, "designiq.yml"), "models: processes\n");
+  const open = fixture(t);
+  const { content } = open;
   writeFileSync(join(content, "processes", "crash.bpmn"), '<definitions id="crash" />\n');
   const onDisk = (): string => readFileSync(join(content, "processes", "crash.bpmn"), "utf8");
   const port = await freePort();
-  const hosts: ChildProcess[] = [];
-  t.after(() => {
-    for (const child of hosts) child.kill("SIGKILL");
-  });
-  const start = async (): Promise<ChildProcess> => {
-    const { child } = await liveHost(port, content, data);
-    hosts.push(child);
-    return child;
-  };
+  const start = async (): Promise<ChildProcess> => (await liveHost(open, port)).child;
   const crash = async (child: ChildProcess): Promise<void> => {
-    const exited = new Promise((resolve) => child.once("exit", resolve));
     child.kill("SIGKILL");
-    await exited;
+    await exitOf(child);
   };
 
   let host = await start();
-  const session = openLiveSession({
-    url: `ws://127.0.0.1:${port}`,
-    room: "acme/models/processes/crash.bpmn",
-    token: "local",
-    WebSocketPolyfill: WebSocket,
-  });
-  t.after(() => session.destroy());
+  const session = openRoom(open, port, "acme/models/processes/crash.bpmn");
   let syncs = 0;
   let unsynced = -1;
   let online = false;
@@ -270,6 +278,7 @@ test("SIGKILL right after the host confirmed an edit: the session holds it until
   // typed long before the drop: the host had stored it, a dropped socket holds nothing
   updateText(session.content, '<definitions id="crash" v="stored long ago" />\n');
   await until("the host confirmed the second edit", () => unsynced === 0);
+  const exited = exitOf(host);
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + STORE_WINDOW_MS });
   try {
     host.kill("SIGTERM");
@@ -279,4 +288,7 @@ test("SIGKILL right after the host confirmed an edit: the session holds it until
   }
   assert.equal(unsynced, 0, "confirmed longer ago than the host takes to store it: nothing held");
   assert.match(onDisk(), /stored long ago/);
+  // the socket drops before the shutdown is done: live.db and the instance lock close after it,
+  // in the data directory, so the test ends once the host has exited
+  assert.equal(await exited, 0, "the host stopped with every document stored");
 });
