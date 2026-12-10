@@ -49,6 +49,12 @@ export interface DecisionFinding {
   decision?: string;
   /** the rule id, when the finding is about one row */
   rule?: string;
+  /**
+   * rules-overlap, rule-shadowed and duplicate-rule: the id of the earlier
+   * rule the finding names beside `rule` (its message quotes it, but an id
+   * may hold a quote)
+   */
+  earlier?: string;
   /** the column label, when the finding is about one cell */
   column?: string;
   /**
@@ -773,6 +779,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
           code: "duplicate-rule",
           message: `rule '${rule.id}' tests exactly the same inputs as '${before.id}'`,
           ...at(rule.id),
+          earlier: before.id,
         });
       } else if (shadowed) {
         findings.push({
@@ -783,6 +790,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
               ? `rule '${rule.id}' can only fire together with the more general '${before.id}' — every match violates ${policy}`
               : `rule '${rule.id}' is unreachable: the earlier '${before.id}' matches whenever it does`,
           ...at(rule.id),
+          earlier: before.id,
         });
       }
     }
@@ -812,6 +820,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         `rules '${a}' and '${b}' both match one input (${exampleWords(example)})` +
         `${policy === "ANY" ? " with different results" : ""}: it violates ${policy}`,
       ...at(b),
+      earlier: a,
       example: Object.fromEntries(example),
     });
   }

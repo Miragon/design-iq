@@ -898,6 +898,68 @@ test("a hit policy set to UNIQUE on rules that match together: each overlap in t
   assert.deepEqual(raised.report.warnings, []);
 });
 
+test("an overlap, a shadowed rule and a duplicate name the earlier rule the analysis found, whatever quotes the ids and the example hold", () => {
+  // the earlier rule was read from the quotes of the analysis's message: an apostrophe in an id, or a rule id quoted
+  // in an example's value, named another rule
+  const withIds = (policy: HitPolicy, typeRef: string, rules: [string, string][]): DerivedDecision => {
+    const derived = tableView(
+      policy,
+      [{ expression: "x", typeRef }],
+      rules.map(([, when]) => ({ when: [when], then: ['"r"'] })),
+    );
+    const decision = derived.decisions[0]!;
+    const named = decision.rules.map((r, n) => ({ ...r, id: rules[n]![0] }));
+    return { ...derived, decisions: [{ ...decision, rules: named }] };
+  };
+  for (const [what, view, code, earlier] of [
+    [
+      "an apostrophe in the earlier id",
+      withIds("UNIQUE", "number", [
+        ["A", "< 0"],
+        ["A'B", "[1..5]"],
+        ["C", "> 3"],
+      ]),
+      "rules-overlap",
+      "A'B",
+    ],
+    [
+      "a rule id quoted in the example",
+      withIds("UNIQUE", "string", [
+        ["R0", '"zz"'],
+        ["X'Y", '"it\'s \'R0\'","b"'],
+        ["C", "\"it's 'R0'\""],
+      ]),
+      "rules-overlap",
+      "X'Y",
+    ],
+    [
+      "an apostrophe in the later id",
+      withIds("FIRST", "number", [
+        ["C", "5"],
+        ["E", "1"],
+        ["C'D", "1"],
+      ]),
+      "duplicate-rule",
+      "E",
+    ],
+    [
+      "an apostrophe in the later id of a shadowed rule",
+      withIds("FIRST", "number", [
+        ["C", "5"],
+        ["E", "-"],
+        ["C'D", "1"],
+      ]),
+      "rule-shadowed",
+      "E",
+    ],
+  ] as const) {
+    const findings = analyzeDecision(view).findings.filter((f) => f.code === code);
+    assert.equal(findings.length, 1, `${what}: ${JSON.stringify(findings)}`);
+    const { line } = findingWords(findings[0]!, view);
+    assert.ok(line.includes(`the earlier ${earlier} `), `${what}: ${line}`);
+  }
+});
+
 test("a refusal names the op that caused it, not the last op that touched its table", async () => {
   const e = await refusal(CREDIT_CANON, [
     { op: "set", id: "Rule_small_order", set: { annotation: "Small orders" } },

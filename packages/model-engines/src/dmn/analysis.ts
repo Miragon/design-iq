@@ -176,6 +176,16 @@ function columnsOf(analysis: Analysis): (ColumnAt | undefined)[] {
   });
 }
 
+/**
+ * The earlier rule a rule finding names: the analysis's field where it has one
+ * (a message's quotes cannot tell an id that holds a quote apart), else the
+ * first rule id the message quotes other than the finding's own.
+ */
+function earlierOf(f: DecisionFinding, isRule: (id: string) => boolean): string | undefined {
+  if (f.earlier !== undefined) return isRule(f.earlier) ? f.earlier : undefined;
+  return quotedIds(f.message, isRule, f.rule)[0];
+}
+
 /** the ids a message quotes that `known` holds, in their order: an id the outline shows, never other text */
 function quotedIds(message: string, known: (id: string) => boolean, except?: string): string[] {
   const out: string[] = [];
@@ -321,12 +331,12 @@ export function findingWords(
       line = `${where} returns ${cut(cell)}, which is not one of the column's allowed values`;
       break;
     case "duplicate-rule": {
-      const [other] = quotedIds(f.message, isRule, f.rule);
+      const other = earlierOf(f, isRule);
       line = `rule ${r} of decision ${d} tests exactly the same inputs as ${other ? `the earlier ${cut(other)}` : "an earlier rule"}`;
       break;
     }
     case "rule-shadowed": {
-      const [other] = quotedIds(f.message, isRule, f.rule);
+      const other = earlierOf(f, isRule);
       const earlier = other ? `the earlier ${cut(other)}` : "an earlier rule";
       const policy = decision?.hitPolicy ?? "UNIQUE";
       line =
@@ -336,7 +346,7 @@ export function findingWords(
       break;
     }
     case "rules-overlap": {
-      const [other] = quotedIds(f.message, isRule, f.rule);
+      const other = earlierOf(f, isRule);
       const earlier = other ? `the earlier ${cut(other)}` : "an earlier rule";
       const policy = decision?.hitPolicy ?? "UNIQUE";
       const why = policy === "ANY" ? "and give different results, so they break ANY" : `so it breaks ${policy}`;
