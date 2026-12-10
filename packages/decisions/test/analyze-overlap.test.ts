@@ -1114,6 +1114,24 @@ test("asking the engine about a list costs what its parser takes, the square of 
   );
 });
 
+test("reading a string with an escape counts against the bound as asking the engine does: a table of many reads no more of them once it is spent", () => {
+  // the engine says what a string with an escape is, which took longer than the parse of its cell: 3,000 rules of
+  // 100 strings "\n" each took 5 seconds, where a parse of every cell twice took 3.5
+  const rules = Array.from({ length: 40 }, (_, k) => ({
+    when: [Array.from({ length: 100 }, (_, i) => `"\\t${k}_${i}"`).join(",")],
+  }));
+  const derived = table(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string" }],
+    [...rules, { when: ['"z"'] }, { when: ['"z","w"'] }],
+  );
+  const { findings } = analyzeDecision(derived);
+  assert.deepEqual(
+    findings.filter((f) => f.code.startsWith("rules-overlap")).map((f) => f.code),
+    ["rules-overlap-unchecked"],
+  );
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [

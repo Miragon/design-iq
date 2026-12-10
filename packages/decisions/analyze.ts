@@ -458,6 +458,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
   // UNIQUE and ANY forbid rules that match together (ANY where their results differ): the overlap check reads the cells
   const overlapChecked = policy === "UNIQUE" || policy === "ANY";
   const cells: RuleCells[] = [];
+  // reading the cells takes its steps from the overlap check's bound: a string with an escape asks the engine
+  const reading = (n: number): boolean => bounds.overlap.take(n);
   // under ANY, the output columns where a value an entry computes can hide a rule's other results
   const hiding = policy === "ANY" ? hidingColumnsOf(view) : [];
   const at = (rule?: string, column?: string): Pick<DecisionFinding, "decision" | "rule" | "column"> => ({
@@ -590,7 +592,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
       }
       // a cell with a long run of space is not read: the overlap check would ask the engine about it once per value
       // it tries, and the engine parses the cell each time, in a time that grows with the square of the run
-      when.push(overlapChecked && !literal && hasShortSpaceRuns(entry) ? cellOf(parse(), entry) : undefined);
+      when.push(overlapChecked && !literal && hasShortSpaceRuns(entry) ? cellOf(parse(), entry, reading) : undefined);
     });
     rule.then.forEach((entry, n) => {
       const output = view.outputs[n]?.name || `#${n + 1}`;
@@ -624,7 +626,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
           ...at(rule.id, output),
         });
       }
-      then.push(overlapChecked && !literal ? resultOf(parse(), entry) : undefined);
+      // only ANY compares results: a table of another policy reads none
+      then.push(policy === "ANY" && !literal ? resultOf(parse(), entry, reading) : undefined);
       const allowed = view.outputs[n]?.outputValues ?? [];
       if (allowed.length > 0 && !allowed.some((v) => v.trim() === entry.trim())) {
         findings.push({

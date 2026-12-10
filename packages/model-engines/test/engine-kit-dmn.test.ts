@@ -1982,6 +1982,16 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       ...Array.from({ length: 6 }, (_, k) => ({ when: [`${k + 1}`], then: [`"r${k}"`] })),
     ],
   );
+  // a string with an escape costs the steps of asking the engine, which says its value: 3,000 rules of 100 strings
+  // "\n" each took 5 seconds (main, which parses each cell twice and reads none of them, 3.5)
+  const escaped = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string" }],
+    Array.from({ length: 3_000 }, (_, k) => ({
+      when: [Array.from({ length: 100 }, () => '"\\n"').join(",")],
+      then: [`"r${k}"`],
+    })),
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2120,6 +2130,7 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       oghamList,
       4_000,
     ],
+    ['UNIQUE, 1 input, 3,000 rules of 100 strings "\\n" each', escaped, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);
