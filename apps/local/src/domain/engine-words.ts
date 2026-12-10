@@ -15,10 +15,13 @@
  *   message`, `- [rule] message`) gets the sanitizer's fixed message of its rule.
  *
  * A registered engine of @designiq/model-engines/engines words its texts in
- * local tool words and never quotes the file (docs/local-designiq-phase-2.md,
- * 3.6), so its lines get only the last of these (modelEngineText): a BPMN
- * rewrite would turn an engine's own "unknown type" into "content the engine
- * cannot read" and lose its "send instead".
+ * local tool words (it is handed them, LOCAL_TOOL_WORDS) and never quotes the
+ * file (docs/local-designiq-phase-2.md, 3.6), so its lines get only the last of
+ * these, and only on a line the gate wrote (modelEngineText): a BPMN rewrite
+ * would turn an engine's own "unknown type" into "content the engine cannot
+ * read" and lose its "send instead", and a tool word or a gate's prefix in a
+ * line of its own is the model's (a value "edit_process" in a decision's
+ * example, shown as "edit_model", was an input no rule matches).
  *
  * Pure: no I/O.
  */
@@ -76,6 +79,17 @@ function line(text: string, ids: ReadonlySet<string> | undefined): string {
   return findingLine(out.replace(IMPORT_WARNING, UNREADABLE_CONTENT), ids);
 }
 
+/** a platform finding the gate reports as a line of its own, as the gate writes it: `[design-iq] rule: message` */
+const GATE_FINDING = /^\[design-iq\] ([a-z0-9-]+\/[a-z0-9-]+): /;
+
+/** a line the gate wrote (`- [rule] message`, `[design-iq] rule: message`) with its rule's fixed message; any other as it is */
+function gateLine(out: string, ids: ReadonlySet<string> | undefined): string {
+  const listed = LISTED_FINDING.exec(out);
+  if (listed && RULE_ID.test(listed[2]!)) return `${listed[1]}[${listed[2]}] ${fixed(listed[2]!, listed[3]!, ids)}`;
+  const finding = GATE_FINDING.exec(out);
+  return finding ? `[design-iq] ${finding[1]}: ${fixed(finding[1]!, out, ids)}` : out;
+}
+
 /** a platform finding in a line (`- [rule] message`, `[design-iq] rule: message`) with its rule's fixed message */
 function findingLine(out: string, ids: ReadonlySet<string> | undefined): string {
   const listed = LISTED_FINDING.exec(out);
@@ -108,17 +122,17 @@ export function engineText(text: string, ids?: ReadonlySet<string>): string {
 }
 
 /**
- * Any text a registered engine or the gate around it produced, in local words:
- * its own fixed words pass unchanged (docs/local-designiq-phase-2.md, 3.6), and
- * a platform finding the gate lists gets its rule's fixed message. None of the
- * BPMN rewrites above: no bpmn-moddle warning or BPMN parser message reaches
- * here, and an engine's line that uses one of their phrases ("unknown type") is
- * its own.
+ * Any text a registered engine or the gate around it produced: its own fixed
+ * words pass unchanged (docs/local-designiq-phase-2.md, 3.6), and a platform
+ * finding the gate lists or reports, as a line of its own, gets its rule's
+ * fixed message. None of the BPMN rewrites above: no bpmn-moddle warning or BPMN
+ * parser message reaches here, an engine's line that uses one of their phrases
+ * ("unknown type") is its own, and so is a Live Host tool name in it.
  */
 export function modelEngineText(text: string, ids?: ReadonlySet<string>): string {
   return text
     .split("\n")
-    .map((l) => findingLine(localWords(l), ids))
+    .map((l) => gateLine(l, ids))
     .join("\n");
 }
 
