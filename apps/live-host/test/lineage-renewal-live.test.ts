@@ -116,14 +116,26 @@ test("a long editing run fills the limit; the next open renews the lineage and e
   // may refuse an edit on its estimate before that (domain/doc-size-guard.ts): the
   // editor says "reload", and a reload goes on
   const atLimit = (): boolean => log.some((line) => line.includes(`${ROOM} is at the size limit (LIVE_MAX_DOC_BYTES)`));
+  // the host logs "disconnect" for each connection it closed, after the line of the limit
+  const disconnects = (): number => log.filter((line) => line.endsWith(`disconnect: ${ROOM}`)).length;
   let first = open();
   await until("synced", () => first.state.synced);
   let edits = 0;
   let reloads = 0;
+  /** the sessions the host closed so far, one at a time */
+  let closes = 0;
   let lastTaken = moved(-1);
   for (; edits < 20_000 && !atLimit(); edits++) {
     if (first.state.closed !== "") {
       assert.equal(first.state.closed, DOC_TOO_LARGE, log.slice(-5).join("\n"));
+      // whether this close was the one at the limit only its log says, which reaches this
+      // process over a pipe while the close came over the socket, often first. Decided
+      // before the log has caught up with it, a close at the limit passed for a refusal on
+      // the estimate: the reload joined the renewed lineage, its edits were taken, and the
+      // run waited for a close that has no reason to come
+      closes++;
+      await until("the host logged the close", () => disconnects() >= closes);
+      if (atLimit()) break;
       first.session.destroy();
       reloads++;
       first = open();
@@ -156,8 +168,13 @@ test("a long editing run fills the limit; the next open renews the lineage and e
   await until("the room unloaded", () => log.slice(closedAt + 1).some((line) => line.includes(`unloaded: ${ROOM}`)));
 
   // the next open: renewed, the same text, a small history; edits are taken again
+  const unloadedAt = log.findIndex((line, i) => i > closedAt && line.includes(`unloaded: ${ROOM}`));
   const second = open();
   await until("synced again", () => second.state.synced);
+  // the load logs its renewal before the host answers the sync, on the pipe, not the socket
+  await until("the host logged the load", () =>
+    log.slice(unloadedAt + 1).some((line) => line.includes(`restored: ${ROOM}`)),
+  );
   assert.ok(
     log.some((line) =>
       /lineage renewed: acme\/models\/processes\/grown\.bpmn \(its history was \d+B, \d+% of LIVE_MAX_DOC_BYTES; now \d+B\)/.test(
