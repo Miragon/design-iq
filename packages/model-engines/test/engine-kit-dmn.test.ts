@@ -2120,6 +2120,31 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       ...Array.from({ length: 400 }, (_, k) => ({ when: [`not("z${k}")`], then: [`"${k}"`] })),
     ],
   );
+  // each meet of a variable's columns costs what its own two cells hold: the second was counted by the two rules'
+  // cells, not by the value the earlier columns carried, so 50 columns of one variable that carried an exclusion of
+  // 10,000 strings past an open cell took 5.7 seconds for 150 rules at 45,770 steps (main 1.5)
+  const carried = tableView(
+    "UNIQUE",
+    [
+      { expression: "y1", typeRef: "number" },
+      { expression: "x", typeRef: "string", inputValues: ['"y"'] },
+      ...Array.from({ length: 49 }, () => ({ expression: "x", typeRef: "string" })),
+    ],
+    [
+      {
+        when: [
+          "-",
+          `not("y",${Array.from({ length: 10_000 }, (_, i) => `"a${i}"`).join(",")})`,
+          ...Array(49).fill("-"),
+        ],
+        then: ['"a"'],
+      },
+      ...Array.from({ length: 150 }, (_, i) => ({
+        when: [`= ${i + 1}`, "-", ...Array(49).fill('not("z")')],
+        then: [`"${i}"`],
+      })),
+    ],
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2273,6 +2298,7 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       blankLists,
       4_000,
     ],
+    ["UNIQUE, 50 columns of one variable that carry an exclusion of 10,000 strings, 150 rules", carried, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

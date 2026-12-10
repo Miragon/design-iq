@@ -1125,10 +1125,14 @@ export function overlapsOf(
     for (const group of groups.values()) {
       let cell: Cell | undefined = ANY;
       for (const c of group.columns) {
-        if (!spend(stepsOf(cell, a.cells[c]!) + stepsOf(a.cells[c]!, b.cells[c]!))) return STOP;
-        cell = meet(cell, a.cells[c]!);
-        cell = cell && meet(cell, b.cells[c]!);
-        if (!cell) return undefined;
+        // each meet costs what its own two cells hold: the second meets what the earlier columns carried, which a
+        // count of the two rules' cells missed (50 columns that carried an exclusion of 10,000 strings past an open
+        // cell took 5.7 seconds for 150 rules at 45,770 steps)
+        for (const rule of [a, b]) {
+          if (!spend(stepsOf(cell, rule.cells[c]!))) return STOP;
+          cell = meet(cell, rule.cells[c]!);
+          if (!cell) return undefined;
+        }
       }
       if (cell.kind === "any") continue;
       // the lists of strings allowed where the cell excludes strings: a value is picked from them, not their rest
