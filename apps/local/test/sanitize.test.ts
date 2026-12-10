@@ -172,14 +172,42 @@ test("a decision's finding from its analysis or its tests names no place in the 
     const d = sanitizeFinding({ severity: "WARN", ruleId, file: "processes/o.dmn", message }, { text });
     assert.deepEqual([d.line, d.column], [undefined, undefined], `${ruleId}: ${message}`);
   }
-  // a parser's words are a place in the file
-  const yaml = sanitizeFinding({
-    severity: "ERROR",
-    ruleId: "decision/tests-invalid",
-    file: "processes/o.tests.yaml",
-    message: "Sequence item without - indicator at line 4, column 1:",
-  });
-  assert.deepEqual([yaml.line, yaml.column], [4, 1]);
+  // a test file's own words name a case, a key or the path, never a place in it: "line 10" of a three-line file
+  for (const message of [
+    "processes/o.tests.yaml: case #1 ('Number of lines 10'): 'given' must be a mapping of variable → value",
+    "processes/o.tests.yaml: case #2 ('a'): given.line 7 must be a string, number, boolean or null",
+    "processes/order lines 2.tests.yaml: expected a mapping with a 'cases' list",
+  ]) {
+    const d = sanitizeFinding({
+      severity: "ERROR",
+      ruleId: "decision/tests-invalid",
+      file: "processes/o.tests.yaml",
+      message,
+    });
+    assert.deepEqual([d.line, d.column], [undefined, undefined], message);
+  }
+  // the YAML reader's place ends the first line of its words, which may quote the file before it and after it
+  for (const [message, place] of [
+    [
+      "processes/o.tests.yaml: not valid YAML \u2014 Flow sequence in block collection must be sufficiently indented and " +
+        "end with a ] at line 2, column 30:\n\n line 9 at line 7, column 2: \n                             ^\n",
+      [2, 30],
+    ],
+    [
+      "processes/order lines 2.tests.yaml: not valid YAML \u2014 All mapping items must start at the same column at line " +
+        "5, column 1:\n\n      x: 1\n  bad: line 9\n^\n",
+      [5, 1],
+    ],
+    ["processes/o.tests.yaml: not valid YAML \u2014 Not a YAML token: line 9 at line 1, column 4", [1, 4]],
+  ] as const) {
+    const d = sanitizeFinding({
+      severity: "ERROR",
+      ruleId: "decision/tests-invalid",
+      file: "processes/o.tests.yaml",
+      message,
+    });
+    assert.deepEqual([d.line, d.column], place, message);
+  }
   const xml = sanitizeFinding({
     severity: "ERROR",
     ruleId: "decision/unreadable",
