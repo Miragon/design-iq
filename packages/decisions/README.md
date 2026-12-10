@@ -118,17 +118,22 @@ space than that between its tokens (the space in a string is none, as the engine
 string in a time its length bounds, and a cell with a comment is not read, as a quote in a
 comment starts no string): the engine parses a cell again for each value it is asked about
 (`not`, 10,000 U+2028 and `(0)`, overlapped by 30 later rules, took 8.8 seconds). A string
-longer than 16,383 code units is not read either, in a cell, an allowed value or a result
-(`MAX_STRING_UNITS`): V8 hashes a longer string by its length alone, so a set of many as
-long is one chain, and each lookup compares it with all of them (two columns of 200 allowed
-strings of 17,000 characters and 40 rules took 12 seconds); such a rule makes no claim, and
-a column that allows one is not read. Last, the engine's own unary tests are asked whether
-every cell of both rules accepts it. Under ANY a rule that writes a value no literal gives
-under `__proto__` or `toJSON` (a date, a duration, a context, a function such as `string`)
-makes no claim: the engine compares results by their JSON, and such a value can write the
-whole object that holds the rule's results, which hides them. A rule already reported as a
-duplicate or as shadowed gets no second finding: whatever matches together with it matches
-the rule that subsumes it.
+longer than 16,383 code units as written is not read either (`MAX_STRING_UNITS`): V8 hashes
+a longer string by its length alone, so a set of many as long is one chain, and each lookup
+compares it with all of them (two columns of 200 allowed strings of 17,000 characters and 40
+rules took 12 seconds); in a cell such a string makes no claim, a column that allows one is
+not read, and as a result it counts as computed. Last, the engine's own unary tests are
+asked whether every cell of both rules accepts it. Under ANY a rule that writes a value no
+literal gives under `__proto__` or `toJSON` (a date, a duration, a context, a function such
+as `string`) makes no claim: the engine compares results by their JSON, and such a value can
+write the whole object that holds the rule's results, which hides them. A result `true`,
+`false` or `null` counts as computed where an input column's label or expression holds that
+word: the engine evaluates a result in a context that binds each input's expression and
+label to its value, and reads those words from it. Each table numbers its results once, a
+literal by its value and a text that computes one by its text, and the checks compare the
+numbers (by their text, results of 16,400 code units that differ at their end took 11
+seconds for 1,430 rules). A rule already reported as a duplicate or as shadowed gets no
+second finding: whatever matches together with it matches the rule that subsumes it.
 
 The check is bounded, since an editing engine analyses a decision before and after each edit
 and the DMN editor's Checks panel on every change: at most 4,000,000 steps in one analysis
