@@ -451,8 +451,8 @@ function shortId(id: string): string {
  * file gets one such INFO per check: where an earlier table spent them, that table's INFO counts this one among the
  * later tables it leaves, and this one gets none of its own (an INFO for each later table, which no step counts,
  * made 16,000 small tables after one that spent the bound twelve times main's analysis). Its message cuts every id
- * short (shortId), which its fields hold whole: written out whole, a rule id of 1,000,000 characters in the INFOs of
- * 18,000 later tables ran out of heap.
+ * short (shortId): written out whole, a rule id of 1,000,000 characters in the INFOs of 18,000 later tables ran out of
+ * heap. Its fields hold the decision's and the rule's id only where the message names them whole.
  */
 function stopped(
   view: DecisionView,
@@ -479,7 +479,15 @@ function stopped(
       ? "that rule and the ones after it"
       : `that rule, the ones after it and the rules of ${counted(later)} later table${later === 1 ? "" : "s"}`) +
     ` ${left}`;
-  const info: DecisionFinding = { severity: "INFO", code, message: words(0), decision: view.id, rule: rule.id };
+  // no step counts the INFO: a long id in its field wrote it once more (a decision id of 400,000 control characters,
+  // 2.4 MB past main's analysis, which designIQ local refused to answer)
+  const info: DecisionFinding = {
+    severity: "INFO",
+    code,
+    message: words(0),
+    ...(shortId(view.id) === view.id ? { decision: view.id } : {}),
+    ...(shortId(rule.id) === rule.id ? { rule: rule.id } : {}),
+  };
   bounds.stops.set(steps, { info, words, later: 0 });
   findings.push(info);
 }

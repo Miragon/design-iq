@@ -183,10 +183,12 @@ the rounds run at most twice per rule and variable, not once per pair. A cell th
 value the check read in it makes no claim from then on, nor does its rule. Once a step would
 pass the bound the check stops, and an INFO, `rules-overlap-unchecked`, names the rule it
 stopped at. It compares no pair of a later table either, and the INFO counts each later
-table where it would compare one, as the shadow check's does. The gate leaves INFOs out. On
-a table of 20,000 rules the whole analysis takes about as long as it did before the check:
-every cell is parsed once now, where its syntax and its exponent checks parsed it twice, and
-a list in a cell is read in one pass.
+table where it would compare one, as the shadow check's does. Both INFOs cut an id after 40
+characters in their message and hold the decision's and the rule's id in their `decision`
+and `rule` fields only where the message names them whole: no step counts them. The gate
+leaves INFOs out. On a table of 20,000 rules the whole analysis takes about as long as it
+did before the check: every cell is parsed once now, where its syntax and its exponent
+checks parsed it twice, and a list in a cell is read in one pass.
 
 ### The analysis on its own
 

@@ -591,7 +591,7 @@ test("earlierRuleOf reads the earlier rule a rule finding names, whatever its id
   assert.equal(earlierRuleOf({ severity: "INFO", code: "variables", message: "rule 'r'", rule: "r" }), undefined);
 });
 
-test("an INFO of a check its bound stopped names the decision and the rule by their ids cut at 40 characters in its message: a long id is written out once, in its field", () => {
+test("an INFO of a check its bound stopped names the decision and the rule by their ids cut at 40 characters in its message: a long id is in no field", () => {
   // the INFO wrote each table's id whole in its message beside its decision field, which no step counts: 425 tables
   // with ids of 16,000 backslashes after a table that spent the bound made the analysis's JSON outgrow what a string
   // holds, where main's did not
@@ -626,9 +626,9 @@ test("an INFO of a check its bound stopped names the decision and the rule by th
   const file: DerivedDecision = { ...fileOf(first), decisions: [first, ...later] };
   const infos = analyzeDecision(file).findings.filter((f) => f.code.endsWith("-unchecked"));
   assert.deepEqual(
-    infos.map((f) => [f.code, f.decision === long("a"), f.rule?.startsWith(long("r"))]),
-    [["rules-overlap-unchecked", true, true]],
-    "one INFO for the file, its fields whole",
+    infos.map((f) => [f.code, f.decision, f.rule]),
+    [["rules-overlap-unchecked", undefined, undefined]],
+    "one INFO for the file, without fields",
   );
   for (const info of infos) assert.ok(info.message.length < 600, `${info.code}: ${info.message.length} characters`);
   assert.ok(infos[0]!.message.includes("and the rules of 3 later tables"), infos[0]!.message.slice(-200));

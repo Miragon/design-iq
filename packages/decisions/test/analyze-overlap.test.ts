@@ -1349,7 +1349,7 @@ test("a rule cell with a comment is kept from the overlap check: a quote in a co
   assert.equal(hasShortSpaceRuns("< 10, > 20"), true);
 });
 
-test("the INFO of the table the check stopped in names the rule whole in its field, cut short in its message, and counts the later tables: a long id is written out once, not once per table", () => {
+test("the INFO of the table the check stopped in names the rule cut short in its message, and counts the later tables: a long id is written out once, not once per table", () => {
   // 18,000 later tables whose INFOs each named a rule id of 1,000,000 characters ran out of heap when the analysis
   // was written out as JSON, as every host writes it
   const long = "r".repeat(100_000);
@@ -1373,14 +1373,15 @@ test("the INFO of the table the check stopped in names the rule whole in its fie
   });
   const infos = findings.filter((f) => f.code === "rules-overlap-unchecked");
   assert.equal(infos.length, 1, "one INFO for the file");
-  assert.equal(infos[0]!.rule, long, "the table it stopped in names the rule whole");
+  assert.equal(infos[0]!.rule, undefined, "a long id is in no field");
+  assert.equal(infos[0]!.decision, "d", "a short one is");
   assert.ok(infos[0]!.message.includes(`'${"r".repeat(40)}...'`), infos[0]!.message.slice(0, 200));
   assert.ok(
     infos[0]!.message.endsWith("and the rules of 1,000 later tables are not checked for one"),
     infos[0]!.message,
   );
   const written = JSON.stringify(findings).length;
-  assert.ok(written < 2 * long.length + 500 * later.length, `${written} characters`);
+  assert.ok(written < long.length + 500 * later.length, `${written} characters`);
 });
 
 test("a string longer than 16,383 code units as written is not read: in a cell or an allowed value its rule makes no claim, as a result it counts as computed, and no lookup compares it whole", () => {
@@ -1871,4 +1872,34 @@ test("random tables: every example matches both rules, and the earlier rule name
     named += found.length;
   }
   assert.ok(named > 200, `${named} overlaps named`);
+});
+
+test("the INFO of a stopped check names its decision and rule in fields only where its message names them whole: a long id is not written once more", () => {
+  // the INFO kept both ids whole in its fields, which no step counts: a decision id of 400,000 control characters,
+  // whose overlap findings the bound refuses, wrote 2.4 MB more than main's analysis, past what designIQ local answers,
+  // and one of 2,000,000 characters made JSON.stringify of an analysis throw that main's writes
+  const twoRules = (decisionId: string, laterId: string): DerivedDecision => {
+    const derived = table("UNIQUE", [{ expression: "x", typeRef: "number" }], [{ when: [">= 0"] }, { when: [">= 1"] }]);
+    const decision = derived.decisions[0]!;
+    const rules = decision.rules.map((r, i) => (i === 1 ? { ...r, id: laterId } : r));
+    return { ...derived, decisions: [{ ...decision, id: decisionId, rules }] };
+  };
+  for (const [what, derived, fields] of [
+    ["a decision id of 400,000 control characters", twoRules("\u0001".repeat(400_000), "Rule_1"), { rule: "Rule_1" }],
+    ["a rule id of 300,000 letters", twoRules("d", "x".repeat(300_000)), { decision: "d" }],
+    ["two ids of 41 letters", twoRules("d".repeat(41), "x".repeat(41)), {}],
+    ["two ids of 40 letters", twoRules("d".repeat(40), "y".repeat(500_000)), { decision: "d".repeat(40) }],
+  ] as const) {
+    const infos = analyzeDecision(derived).findings.filter((f) => f.code === "rules-overlap-unchecked");
+    if (what === "two ids of 41 letters") {
+      // short ids leave the bound room for the finding: no INFO
+      assert.equal(infos.length, 0, what);
+      continue;
+    }
+    assert.equal(infos.length, 1, what);
+    const { severity, code, message, ...rest } = infos[0]!;
+    assert.deepEqual(rest, fields, what);
+    assert.ok(Buffer.byteLength(JSON.stringify(infos[0])) < 1_000, `${what}: ${message.slice(0, 200)}`);
+    assert.ok(severity === "INFO" && code === "rules-overlap-unchecked", what);
+  }
 });
