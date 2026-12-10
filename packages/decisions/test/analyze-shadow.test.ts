@@ -559,8 +559,7 @@ test("earlierRuleOf reads the earlier rule a rule finding names, whatever its id
   ] as const) {
     for (const before of ids) {
       for (const later of ids) {
-        // a finding names no rule without an id (`at`): an empty id can only be the earlier one
-        if (later === before || later === "") continue;
+        if (later === before) continue;
         const decision: DecisionView = {
           id: "d",
           name: null,
@@ -580,7 +579,8 @@ test("earlierRuleOf reads the earlier rule a rule finding names, whatever its id
         const [found] = analyzeDecision(fileOf(decision)).findings.filter((f) => f.code === code);
         const what = `${hitPolicy} ${JSON.stringify([before, later])}`;
         assert.ok(found, what);
-        assert.equal(found.rule, later, what);
+        // a finding names no rule without an id (`at`), its message still does
+        assert.equal(found.rule, later === "" ? undefined : later, what);
         assert.equal(earlierRuleOf(found), before, what);
       }
     }

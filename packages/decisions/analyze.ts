@@ -876,8 +876,9 @@ function framesOf(rule: string): Array<readonly [string, string]> {
  */
 export function earlierRuleOf(f: DecisionFinding): string | undefined {
   if (f.code === "rules-overlap") return f.earlier;
-  if ((f.code !== "duplicate-rule" && f.code !== "rule-shadowed") || f.rule === undefined) return undefined;
-  for (const [head, tail] of framesOf(f.rule)) {
+  if (f.code !== "duplicate-rule" && f.code !== "rule-shadowed") return undefined;
+  // a rule with an empty id is named by its message alone (`at` leaves `rule` out)
+  for (const [head, tail] of framesOf(f.rule ?? "")) {
     const { message } = f;
     if (message.length >= head.length + tail.length && message.startsWith(head) && message.endsWith(tail)) {
       return message.slice(head.length, message.length - tail.length);

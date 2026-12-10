@@ -943,6 +943,16 @@ test("an overlap, a shadowed rule and a duplicate name the earlier rule the anal
       "E",
     ],
     [
+      "an empty later id",
+      withIds("FIRST", "number", [
+        ["C", "5"],
+        ["E", "1"],
+        ["", "1"],
+      ]),
+      "duplicate-rule",
+      "E",
+    ],
+    [
       "an apostrophe in the later id of a shadowed rule",
       withIds("FIRST", "number", [
         ["C", "5"],
