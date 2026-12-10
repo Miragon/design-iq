@@ -238,6 +238,20 @@ const columnWords = new WeakMap<
  * (a number without an exponent) cut at 40 characters; at most six columns,
  * then how many more.
  */
+/**
+ * A string value as a FEEL literal that cut leaves whole but for its length:
+ * JSON's escapes, and a space after a space, any other whitespace and the C1
+ * controls written as \u escapes. Cut folds a run of whitespace to one space
+ * and turns a control into one, which showed an input the example is not
+ * ("A  B" as "A B").
+ */
+function stringLiteral(value: string): string {
+  return JSON.stringify(value).replace(
+    /(?<= ) |[^\S ]|[\u007f-\u009f]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 function exampleWords(example: DecisionFinding["example"], decision: DecisionView | undefined): string {
   if (example === undefined || decision === undefined) return "";
   let words = columnWords.get(decision);
@@ -259,7 +273,7 @@ function exampleWords(example: DecisionFinding["example"], decision: DecisionVie
     if (shown.length === 6) return;
     const value = example[name]!;
     const literal =
-      typeof value === "string" ? JSON.stringify(value) : typeof value === "number" ? numberText(value) : String(value);
+      typeof value === "string" ? stringLiteral(value) : typeof value === "number" ? numberText(value) : String(value);
     shown.push(`${ids[n]} ${cut(literal, 40)}`);
   });
   if (shown.length === 0) return "";

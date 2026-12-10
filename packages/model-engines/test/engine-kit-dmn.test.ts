@@ -1007,6 +1007,56 @@ test("an overlap's words show a column only where the engine reads the example's
   }
 });
 
+test("an overlap's words show a string as the input the example is: a run of spaces, other whitespace and control characters escaped, not folded", () => {
+  // the words cut each value as a name, which folds a run of whitespace to one space and turns C1 controls into
+  // spaces: "A  B" was shown as "A B", an input neither rule matches
+  const view = tableView(
+    "UNIQUE",
+    [{ expression: "kind", typeRef: "string" }],
+    [
+      { when: ['"x"'], then: ['"a"'] },
+      { when: ['"y"'], then: ['"b"'] },
+    ],
+  );
+  const d = view.decisions[0]!.id;
+  for (const value of [
+    "A  B",
+    "A   B",
+    " lead",
+    "trail  ",
+    "A\u00a0B",
+    "A\u2028B",
+    "A\u2029B",
+    "A\u3000B",
+    "A\u0085B",
+    "A\u007fB",
+    "A\u009fB",
+    "A\u000bB",
+    "tab\tB",
+    "new\nline",
+    'q"uote',
+    "back\\slash",
+    "A\ufeffB",
+    "plain words",
+  ]) {
+    const { line } = findingWords(
+      {
+        severity: "WARN",
+        code: "rules-overlap",
+        message: "rules 'Rule_0' and 'Rule_1' both match one input",
+        decision: d,
+        rule: "Rule_1",
+        earlier: "Rule_0",
+        example: { kind: value },
+      },
+      view,
+    );
+    const literal = /\(Input_0 (.*)\), so it breaks/.exec(line)?.[1];
+    assert.ok(literal !== undefined, line);
+    assert.equal(JSON.parse(literal), value, `${JSON.stringify(value)}: ${line}`);
+  }
+});
+
 test("a refusal names the op that caused it, not the last op that touched its table", async () => {
   const e = await refusal(CREDIT_CANON, [
     { op: "set", id: "Rule_small_order", set: { annotation: "Small orders" } },
