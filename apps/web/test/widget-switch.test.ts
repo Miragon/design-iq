@@ -535,6 +535,21 @@ test("the hand-off's words: the repo-relative path quoted, or nothing when it ca
     detail: "The host bridge is gone. Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.",
     key: "hand-off",
   });
+  // the SDK's words end without a stop: "Request timed out Ask the assistant" ran two sentences into one
+  for (const [message, first] of [
+    ["Request timed out", "Request timed out."],
+    ["  Request timed out  ", "Request timed out."],
+    ["Is the host gone?", "Is the host gone?"],
+    ["Stopped…", "Stopped…"],
+    ["", undefined],
+    ["   ", undefined],
+  ] as const) {
+    assert.equal(
+      handOffFailed("processes/sales/discount.dmn", message).detail,
+      `${first ? `${first} ` : ""}Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.`,
+      JSON.stringify(message),
+    );
+  }
 });
 
 test("the hand-off's character rule: a joiner inside a word or an emoji sequence goes as it is, a character the approval prompt would not show never", () => {
