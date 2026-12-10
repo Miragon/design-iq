@@ -11,7 +11,7 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 
 import { roomName } from "@designiq/contracts/live";
 
@@ -45,6 +45,15 @@ const ROOT = "models@1a2b3c4d";
 const ONE = "maps/one.owm";
 const TWO = "maps/two.owm";
 
+/**
+ * The lifecycles a test made, stopped after it: a canvas a test leaves unsaved holds its autosave of 10 seconds,
+ * which kept the file's process open as long as its exit guard waits after the last test, and on Node 26 past it
+ */
+const made: Array<{ refuse(): void }> = [];
+afterEach(() => {
+  for (const lc of made.splice(0)) lc.refuse();
+});
+
 function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
   const f = fakeApp();
   const engine: FakeEngine = fakeEngine();
@@ -69,6 +78,7 @@ function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
     timing: { ...TIMING, autosaveMs: 10_000 }, // no autosave of its own: the switch's flush saves
   };
   const lc = createWidgetLifecycle(deps);
+  made.push(lc);
   const names = (): string[] => f.calls.map((c) => `${c.name} ${String(c.args.path ?? "")}`.trim());
   return { lc, f, engine, chrome, claim, names };
 }
