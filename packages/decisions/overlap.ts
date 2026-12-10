@@ -1371,6 +1371,14 @@ function writtenBytes(text: string): number {
 export const FINDING_CHARS = 200;
 
 /**
+ * what each variable of a finding's example writes besides its name and
+ * value: two quotes, a colon and a comma in the example, a space and a comma
+ * in the message (left out, 53 one-letter variables wrote 590,066 bytes where
+ * 500,000 were counted)
+ */
+export const VARIABLE_CHARS = 8;
+
+/**
  * The steps each byte an overlap's finding writes costs: the findings of a
  * file write at most an eighth of the bound, 500,000 bytes. A host's answer
  * holds them more than once (designIQ local's as its text and as structured
@@ -1386,10 +1394,11 @@ export const WRITE_STEPS = 8;
  * `earlier`) and each variable's name (in the message and the example), each
  * value as the message writes it and as the example does (a number's digits,
  * a string three times: escaped once more in the message), JSON's escapes
- * included, and FINDING_CHARS. A finding for every overlap of a rule with long
- * names or a long value held more than memory does, and counted by their
- * characters alone, a control character JSON writes as six and a number of
- * 309 digits counted as 23 made the findings six times the bound.
+ * included, VARIABLE_CHARS a variable and FINDING_CHARS. A finding for
+ * every overlap of a rule with long names or a long value held more than
+ * memory does, and counted by their characters alone, a control character
+ * JSON writes as six and a number of 309 digits counted as 23 made the
+ * findings six times the bound.
  */
 function heldBy(
   view: DecisionView,
@@ -1400,7 +1409,7 @@ function heldBy(
   const ids = writtenBytes(view.rules[earlier]!.id) + writtenBytes(view.rules[later]!.id);
   let held = FINDING_CHARS + writtenBytes(view.id) + 2 * ids;
   for (const [name, value] of example) {
-    held += 2 * writtenBytes(name);
+    held += VARIABLE_CHARS + 2 * writtenBytes(name);
     if (typeof value === "number") held += numberText(value).length + String(value).length;
     else if (typeof value === "string") held += 3 * writtenBytes(value) + 6;
     else held += 10;

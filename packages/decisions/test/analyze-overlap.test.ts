@@ -28,6 +28,7 @@ import {
   MAX_SPACE_RUN,
   mayReadAsCell,
   OVERLAP_BUDGET,
+  VARIABLE_CHARS,
   WRITE_STEPS,
 } from "../overlap.ts";
 import { simulateDecision } from "../simulate.ts";
@@ -1117,12 +1118,15 @@ test("the digits that make an example's decimal short are worked out once the ex
 
 test("the bound counts what the check asks the engine: a table whose every rule overlaps the first stops long before its end", () => {
   // each overlap asks the engine about two cells of at most 4 characters, after five steps of its own and a step per
-  // byte its finding writes, WRITE_STEPS each: FINDING_CHARS, the decision's id, twice each rule's id and the
-  // variable's name, and its value as the message and the example write it
+  // byte its finding writes, WRITE_STEPS each: FINDING_CHARS, VARIABLE_CHARS, the decision's id, twice each rule's
+  // id and the variable's name, and its value as the message and the example write it
   const n = 2_500;
   const held =
     WRITE_STEPS *
-    (FINDING_CHARS + "d".length + 2 * ("Rule_0".length + `Rule_${n}`.length + "x".length + `${n}`.length));
+    (FINDING_CHARS +
+      VARIABLE_CHARS +
+      "d".length +
+      2 * ("Rule_0".length + `Rule_${n}`.length + "x".length + `${n}`.length));
   const rules = Array.from({ length: n }, (_, i) => ({ when: [i === 0 ? ">= 0" : `${i}`] }));
   const { findings } = analyzeDecision(table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules));
   const info = findings.at(-1)!;
@@ -1659,7 +1663,7 @@ test("a column whose expression the analysis reports as no valid FEEL makes no c
   assertCertain(spaced, found, "spaced");
 });
 
-test("what an overlap's findings write out stays within an eighth of the bound, in UTF-8 bytes: JSON's escapes of their ids, names and values, and a number's digits as the message writes them", () => {
+test("what an overlap's findings write out stays within an eighth of the bound, in UTF-8 bytes: JSON's escapes and punctuation of their ids, names and values, and a number's digits as the message writes them", () => {
   // a finding was counted by the characters of its ids, names and values: a control character JSON writes as six and
   // a number of 309 digits the message writes whole, counted as the 23 of its shortest form, made the findings' JSON
   // six times the bound (23 MB for a file of 75 KB, past what designIQ local answers)
@@ -1695,8 +1699,23 @@ test("what an overlap's findings write out stays within an eighth of the bound, 
       ...halves.map((half) => ({ when: [...Array<string>(6).fill("-"), ...half] })),
     ],
   );
+  // 1,199 rules of 52 one-letter number columns (not d, the decision's own), told apart by 1 or 2 in the first 20,
+  // that all overlap a first rule of ">= 0": the quotes, colon and comma each variable writes in the example, and the
+  // space and comma in the message, wrote 590,066 bytes where 500,000 were counted
+  const letters = [..."abcefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"];
+  const many = table(
+    "UNIQUE",
+    letters.map((expression) => ({ expression, typeRef: "number" })),
+    [
+      { when: letters.map(() => ">= 0") },
+      ...Array.from({ length: 1_199 }, (_, r) => ({
+        when: letters.map((_, c) => (c < 20 && ((r + 1) >> c) & 1 ? "2" : "1")),
+      })),
+    ],
+  );
   for (const [what, derived] of [
     ["6 numbers of 309 digits", digits],
+    ["52 one-letter variables", many],
     ["an id of 4,000 control characters", longFirst("\u0001".repeat(4_000), 400)],
     ["an id of 16,000 backslashes", longFirst("\\".repeat(16_000), 70)],
     ["an id of 16,000 CJK characters", longFirst("\u4e00".repeat(16_000), 70)],
