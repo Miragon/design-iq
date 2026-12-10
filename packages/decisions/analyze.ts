@@ -202,6 +202,17 @@ interface EntryNode {
   other?: number;
 }
 
+/** the results true, false and null (as resultOf keys them) whose word an input column's label or expression holds */
+function boundLiterals(view: DecisionView): Set<string> {
+  const bound = new Set<string>();
+  for (const input of view.inputs) {
+    for (const word of ["true", "false", "null"]) {
+      if (input.label?.includes(word) || input.expression.includes(word)) bound.add(word);
+    }
+  }
+  return bound;
+}
+
 /** a rule's entries with "-" and "" alike: two rules subsume each other when these are the same */
 const identityOf = (when: readonly string[]): string => JSON.stringify(when.map((e) => (isAny(e) ? null : e.trim())));
 
@@ -558,6 +569,11 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     }
   });
 
+  // the literals an input column's label or expression can stand for in an output entry: the engine evaluates one in
+  // a context that binds each input's expression and label to its value, and feelin reads true, false and null from
+  // a context that holds them (an input labelled false makes the result `false` that input's value), so such a
+  // literal is read as computed. Any label or expression that holds the word counts, whatever space is around it.
+  const bound = policy === "ANY" ? boundLiterals(view) : new Set<string>();
   for (const rule of view.rules) {
     if (rule.when.length !== view.inputs.length) {
       findings.push({
@@ -642,7 +658,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         });
       }
       // only ANY compares results: a table of another policy reads none
-      then.push(policy === "ANY" && !literal ? resultOf(parse(), entry) : undefined);
+      const result = policy === "ANY" && !literal ? resultOf(parse(), entry) : undefined;
+      then.push(result !== undefined && bound.has(result) ? undefined : result);
       const allowed = view.outputs[n]?.outputValues ?? [];
       if (allowed.length > 0 && !allowed.some((v) => v.trim() === entry.trim())) {
         findings.push({

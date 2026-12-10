@@ -1363,6 +1363,64 @@ test("a blank string in a cell is told blank once per table, not once for each p
   assert.ok(ms < 1_000, `${ms} ms`);
 });
 
+test("under ANY a result true, false or null is read as computed where an input column's label or expression holds that word: the engine binds both", () => {
+  // the engine evaluates an output entry in a context that binds each input column's expression and label to its
+  // value, and feelin reads true, false and null from a context that holds them: an input labelled false makes the
+  // result `false` that input's value
+  const labelled = (
+    label: string,
+    expression: string,
+    typeRef: string,
+    rules: { when: string[]; then: string[] }[],
+  ) => {
+    const derived = table("ANY", [{ expression, typeRef }], rules);
+    const decision = derived.decisions[0]!;
+    return { ...derived, decisions: [{ ...decision, inputs: [{ ...decision.inputs[0]!, label }] }] };
+  };
+  const cases: [string, DerivedDecision, Record<string, unknown>][] = [
+    [
+      "label false",
+      labelled("false", "b", "boolean", [
+        { when: ["true"], then: ["true"] },
+        { when: ["not(false)"], then: ["false"] },
+      ]),
+      { b: true },
+    ],
+    [
+      "label null",
+      labelled("null", "n", "number", [
+        { when: ["< 5"], then: ["null"] },
+        { when: ["> 2"], then: ["3"] },
+      ]),
+      { n: 3 },
+    ],
+    [
+      "label false, the earlier rule general (main named it shadowed)",
+      labelled("false", "b", "boolean", [
+        { when: ["-"], then: ["true"] },
+        { when: ["true"], then: ["false"] },
+      ]),
+      { b: true },
+    ],
+  ];
+  for (const [what, derived, given] of cases) {
+    const named = analyzeDecision(derived).findings.filter((f) => ["rules-overlap", "rule-shadowed"].includes(f.code));
+    assert.deepEqual(named, [], what);
+    const outcome = simulateDecision(derived, given as never).decisions[0]!;
+    assert.equal(outcome.matchedRules.length, 2, `${what}: both rules match`);
+    assert.equal(outcome.violation, undefined, `${what}: the engine sees no violation`);
+  }
+  // a label that holds none of the words leaves the literals as they are
+  const plain = labelled("flag", "b", "boolean", [
+    { when: ["true"], then: ["true"] },
+    { when: ["not(false)"], then: ["false"] },
+  ]);
+  assert.deepEqual(
+    analyzeDecision(plain).findings.map((f) => [f.code, f.rule]),
+    [["rules-overlap", "Rule_1"]],
+  );
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
