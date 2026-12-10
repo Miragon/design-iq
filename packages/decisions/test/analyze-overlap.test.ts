@@ -1325,6 +1325,21 @@ test("a string longer than 16,383 code units is not read: its rule makes no clai
   assert.equal(pair("string", '"a"', '"a","b"', [at(16_384)]), undefined, "nor as an allowed value");
 });
 
+test("a blank string in a cell is told blank once per table, not once for each pair it is in", () => {
+  // the check picks no blank string for an example, and trimmed a cell's values again for each pair: 1,069 rules of a
+  // string of 7,400 spaces and one of their own took 3.4 seconds (main 0.3)
+  const blank = `"${" ".repeat(7_400)}"`;
+  const derived = table(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string" }],
+    Array.from({ length: 1_069 }, (_, k) => ({ when: [`${blank}, "v${k}"`] })),
+  );
+  const started = performance.now();
+  assert.deepEqual(overlaps(derived), []);
+  const ms = Math.round(performance.now() - started);
+  assert.ok(ms < 1_000, `${ms} ms`);
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [

@@ -115,6 +115,8 @@ export class Steps {
   #spent = 0;
   /** the decision and the rule the check stopped at, once it did */
   stop: { readonly decision: string; readonly rule: string } | undefined;
+  /** which strings are blank, told once per analysis (blank) */
+  readonly #blank = new Map<string, boolean>();
 
   constructor(bound: number) {
     this.bound = bound;
@@ -124,6 +126,18 @@ export class Steps {
   take(n: number): boolean {
     this.#spent += n;
     return this.#spent <= this.bound;
+  }
+
+  /**
+   * Whether a string is blank, which no example of the check is: told once per
+   * string in the analysis, not once for each pair of rules whose cells hold
+   * it (1,069 rules of a string of 7,400 spaces and one of their own took 3.4
+   * seconds, trimming it for each pair).
+   */
+  blank(value: string): boolean {
+    let blank = this.#blank.get(value);
+    if (blank === undefined) this.#blank.set(value, (blank = value.trim() === ""));
+    return blank;
   }
 }
 
@@ -783,8 +797,8 @@ function shortIn(r: Range, integer: boolean, mid: number): number {
   return fitsIn(r, integer, short) ? short : mid;
 }
 
-/** one value a cell accepts, never a blank string; undefined when it accepts none such */
-function pickIn(cell: Cell, integer: boolean): Pick | undefined {
+/** one value a cell accepts, never a blank string (as `steps` tells it); undefined when it accepts none such */
+function pickIn(cell: Cell, integer: boolean, steps: Steps): Pick | undefined {
   if (cell.kind === "number") {
     for (const r of cell.ranges) {
       const pick = numberIn(r, integer);
@@ -798,7 +812,7 @@ function pickIn(cell: Cell, integer: boolean): Pick | undefined {
   }
   if (cell.kind !== "string") return undefined;
   if (!cell.negated) {
-    for (const value of cell.values) if (value.trim() !== "") return { value };
+    for (const value of cell.values) if (!steps.blank(value)) return { value };
     return undefined;
   }
   for (let n = 1; ; n++) {
@@ -992,7 +1006,7 @@ export function overlapsOf(
       if (!group || !cell || cell.kind === "any" || group.family === null) return undefined;
       if (group.family !== "any" && cell.kind !== group.family) return undefined;
       // a cell no value of the variable's type passes (a blank string alone, no whole number) matches no input
-      if (pickIn(cell, group.integer) === undefined) return undefined;
+      if (pickIn(cell, group.integer, steps) === undefined) return undefined;
       out.push(cell);
     }
     return { index, cells: out, then: of.then, refused: false, admitted: false };
@@ -1047,7 +1061,7 @@ export function overlapsOf(
         continue;
       }
       if (!spend(sizeOf(cell))) return STOP;
-      const pick = pickIn(cell, group.integer);
+      const pick = pickIn(cell, group.integer, steps);
       if (pick === undefined) return undefined;
       if (pick.midpointOf) midpoints.push([example.length, pick.value, pick.midpointOf, group.integer]);
       example.push([group.variable, pick.value]);
@@ -1065,7 +1079,7 @@ export function overlapsOf(
     const [shortest, ...rest] = [...lists].sort((x, y) => x.values.size - y.values.size);
     for (const v of shortest!.values) {
       if (!spend(lists.length)) return STOP;
-      if (v.trim() !== "" && cell.values.has(v) !== cell.negated && rest.every((list) => list.values.has(v))) {
+      if (!steps.blank(v) && cell.values.has(v) !== cell.negated && rest.every((list) => list.values.has(v))) {
         return v;
       }
     }
