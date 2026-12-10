@@ -207,6 +207,14 @@ function indexOf(view: DerivedDecision): ViewIndex {
 }
 
 /**
+ * The ids of a decision's input columns as a line shows them, cut once per
+ * decision: the analysis's bound counts what a finding holds, but no column
+ * id, so 3,000 findings that each cut 7 ids of 200,000 letters again would
+ * take minutes.
+ */
+const cutIds = new WeakMap<DecisionView, readonly string[]>();
+
+/**
  * An overlap's example input in the engine's words: each value by the ids of
  * the columns of `decision` whose expression is its variable (the example
  * holds only variables such a column reads), in their order, as a FEEL literal
@@ -215,18 +223,23 @@ function indexOf(view: DerivedDecision): ViewIndex {
  */
 function exampleWords(example: DecisionFinding["example"], decision: DecisionView | undefined): string {
   if (example === undefined || decision === undefined) return "";
+  let ids = cutIds.get(decision);
+  if (ids === undefined) cutIds.set(decision, (ids = decision.inputs.map((input) => cut(input.id))));
   const shown: string[] = [];
-  for (const input of decision.inputs) {
+  let columns = 0;
+  decision.inputs.forEach((input, n) => {
     const name = input.expression.trim();
-    if (!Object.hasOwn(example, name)) continue;
+    if (!Object.hasOwn(example, name)) return;
+    columns++;
+    if (shown.length === 6) return;
     const value = example[name]!;
     const literal =
       typeof value === "string" ? JSON.stringify(value) : typeof value === "number" ? numberText(value) : String(value);
-    shown.push(`${cut(input.id)} ${cut(literal, 40)}`);
-  }
+    shown.push(`${ids[n]} ${cut(literal, 40)}`);
+  });
   if (shown.length === 0) return "";
-  const more = shown.length > 6 ? ` and ${shown.length - 6} more` : "";
-  return ` (${shown.slice(0, 6).join(", ")}${more})`;
+  const more = columns > 6 ? ` and ${columns - 6} more` : "";
+  return ` (${shown.join(", ")}${more})`;
 }
 
 /**

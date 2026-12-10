@@ -1947,6 +1947,31 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       ...Array.from({ length: 4_000 }, (_, k) => ({ when: ['!= "b"', `"k${k}"`], then: ['"b"'] })),
     ],
   );
+  // the engine's words name an input column by its id, which no step counts: 3,000 findings that each cut 7 ids of
+  // 200,000 letters again would take minutes, so each id is cut once per decision
+  const shortNamed = tableView(
+    "UNIQUE",
+    [
+      ...Array.from({ length: 6 }, (_, k) => ({ expression: `v${k}`, typeRef: "string" })),
+      { expression: "y", typeRef: "string" },
+    ],
+    [
+      { when: [...Array.from({ length: 6 }, () => '"v"'), "-"], then: ['"a"'] },
+      ...Array.from({ length: 3_000 }, (_, k) => ({
+        when: [...Array.from({ length: 6 }, () => "-"), `"k${k}"`],
+        then: ['"b"'],
+      })),
+    ],
+  );
+  const longIds: DerivedDecision = {
+    ...shortNamed,
+    decisions: [
+      {
+        ...shortNamed.decisions[0]!,
+        inputs: shortNamed.decisions[0]!.inputs.map((input, n) => ({ ...input, id: `${"i".repeat(200_000)}${n}` })),
+      },
+    ],
+  };
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2079,9 +2104,12 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ["UNIQUE, 1 input, a rule cell not(0 with 8,000 U+1680, 30 later rules that overlap it", oghamRule, 4_000],
     ["UNIQUE, 6 inputs with names of 100,000 letters, 10,000 rules that overlap the first", longNamed, 4_000],
     ["UNIQUE, 1 input whose allowed value is 1,000,000 letters, 4,000 rules that overlap the first", longValued, 4_000],
+    ["UNIQUE, 7 inputs with ids of 200,000 letters, 3,000 rules that overlap the first", longIds, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);
+    // the engine puts each finding in its words, of the analysis before an edit and after it
+    for (const f of findings) findingWords(f, view);
     const ms = Math.round(performance.now() - started);
     t.diagnostic(`K13 ${process.platform}: the analysis of ${what}: ${ms} ms, ${findings.length} findings`);
     const bound = kitBoundOn(boundMs);
