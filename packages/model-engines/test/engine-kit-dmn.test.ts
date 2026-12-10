@@ -1972,6 +1972,16 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       },
     ],
   };
+  // a list the engine is asked about costs what its parser takes, the square of its commas too: 4,400 numbers each
+  // followed by U+1680, asked about by 6 later rules (about 24 KB), took 5.6 seconds
+  const oghamList = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number" }],
+    [
+      { when: [Array.from({ length: 4_400 }, (_, i) => `${(i % 9) + 1}\u1680`).join(",")], then: ['"a"'] },
+      ...Array.from({ length: 6 }, (_, k) => ({ when: [`${k + 1}`], then: [`"r${k}"`] })),
+    ],
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2105,6 +2115,11 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ["UNIQUE, 6 inputs with names of 100,000 letters, 10,000 rules that overlap the first", longNamed, 4_000],
     ["UNIQUE, 1 input whose allowed value is 1,000,000 letters, 4,000 rules that overlap the first", longValued, 4_000],
     ["UNIQUE, 7 inputs with ids of 200,000 letters, 3,000 rules that overlap the first", longIds, 4_000],
+    [
+      "UNIQUE, 1 input, a rule listing 4,400 numbers each followed by U+1680, 6 later rules that overlap it",
+      oghamList,
+      4_000,
+    ],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

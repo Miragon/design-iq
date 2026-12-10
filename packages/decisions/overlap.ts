@@ -57,33 +57,35 @@
  * per value or range it walks (two lists of numbers side by side, a list of
  * strings looked up in the other), working out an example as many again (a
  * range costs that step: its number is an end, a whole number near its start or
- * the midpoint of its ends), and asking the engine about a cell
- * ENGINE_CALL_STEPS plus ENGINE_CHAR_STEPS per character of its text; a cell
- * and value the engine was asked about before cost nothing. Reading a column's
- * allowed values costs ALLOWED_VALUE_STEPS per value, and for a list that is
- * not one of literals and that the engine parses what its parser takes on top:
- * the steps of asking about a cell of its text and ENGINE_LIST_STEPS per square
+ * the midpoint of its ends), and asking the engine about a cell what the
+ * engine's parse of it takes (parseStepsOf): ENGINE_CALL_STEPS,
+ * ENGINE_CHAR_STEPS per character of its text and ENGINE_LIST_STEPS per square
  * of its commas, as that parser takes a time that grows with the square of a
- * list's values (the pass before it is linear in the text and costs nothing on
- * top). The check reads them only where an example needs them, so a table of
- * one rule, a pair its cells rule out and a table past the bound read none (it
- * once read every column's first, the whole list with the engine's parser: a
- * table of one rule over 6,000 columns of 80 allowed ranges took 6 seconds, and
- * one column of 40,000 allowed numbers ran out of heap). The engine is asked
- * only once every variable has a value, so a pair one of them rules out costs
- * no engine call, and only then are the rounds of digits that make a midpoint
- * short run (`0.15` for `(0.1..0.2)`, at most 16 per number): such an example
- * ends in an overlap or in a rule the engine refuses it in, which the check
- * compares no more, so they run at most twice per rule and variable, not once
- * per pair. An overlap found costs a step per character its finding holds: the
- * ids of the decision and of both rules, and each variable's name and value,
- * which its message and its example write out (heldBy: names of 100,000 letters
- * that 10,000 rules overlapped with ran out of heap). Once a step would pass
- * the bound the check stops at the rule it compares and compares no pair of a
- * later table: the analysis says where it stopped, in that table and in each
- * later one where it would have compared a pair. A rule the analysis already
- * named as a duplicate or as shadowed is not searched again: what overlaps it
- * overlaps the rule that subsumes it.
+ * list's values and parses the cell again for each value it is asked about
+ * (4,400 numbers each followed by U+1680, asked about by 6 later rules, took
+ * 5.6 seconds); a cell and value the engine was asked about before cost
+ * nothing. Reading a column's allowed values costs ALLOWED_VALUE_STEPS per
+ * value, and for a list that is not one of literals and that the engine parses
+ * what that parse takes on top (the pass before it is linear in the text and
+ * costs nothing on top). The check reads them only where an example needs them,
+ * so a table of one rule, a pair its cells rule out and a table past the bound
+ * read none (it once read every column's first, the whole list with the
+ * engine's parser: a table of one rule over 6,000 columns of 80 allowed ranges
+ * took 6 seconds, and one column of 40,000 allowed numbers ran out of heap).
+ * The engine is asked only once every variable has a value, so a pair one of
+ * them rules out costs no engine call, and only then are the rounds of digits
+ * that make a midpoint short run (`0.15` for `(0.1..0.2)`, at most 16 per
+ * number): such an example ends in an overlap or in a rule the engine refuses
+ * it in, which the check compares no more, so they run at most twice per rule
+ * and variable, not once per pair. An overlap found costs a step per character
+ * its finding holds: the ids of the decision and of both rules, and each
+ * variable's name and value, which its message and its example write out
+ * (heldBy: names of 100,000 letters that 10,000 rules overlapped with ran out
+ * of heap). Once a step would pass the bound the check stops at the rule it
+ * compares and compares no pair of a later table: the analysis says where it
+ * stopped, in that table and in each later one where it would have compared a
+ * pair. A rule the analysis already named as a duplicate or as shadowed is not
+ * searched again: what overlaps it overlaps the rule that subsumes it.
  */
 import type { DecisionView } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
@@ -1018,7 +1020,7 @@ export function overlapsOf(
     let known = verdicts.get(text);
     const verdict = known?.get(value);
     if (verdict !== undefined) return verdict;
-    if (!spend(ENGINE_CALL_STEPS + ENGINE_CHAR_STEPS * text.length)) return STOP;
+    if (!spend(parseStepsOf(text))) return STOP;
     if (known === undefined) verdicts.set(text, (known = new Map()));
     const accepted = accepts(text, value);
     known.set(value, accepted);

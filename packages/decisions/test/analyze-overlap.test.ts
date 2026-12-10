@@ -1098,6 +1098,22 @@ test("what an overlap's finding holds counts against the bound, a step per chara
   }
 });
 
+test("asking the engine about a list costs what its parser takes, the square of its commas too: a long list every later rule overlaps is not parsed again for each of them", () => {
+  // the engine parses a cell again for each value it is asked about, in a time that grows with the square of a
+  // list's values (4,400 numbers each followed by U+1680, asked about by 6 later rules, took 5.6 seconds)
+  const list = Array.from({ length: 1_500 }, (_, i) => `${i}`).join(",");
+  const derived = table(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number" }],
+    [{ when: [list] }, ...Array.from({ length: 20 }, (_, k) => ({ when: [`${k}`] }))],
+  );
+  const { findings } = analyzeDecision(derived);
+  assert.deepEqual(
+    findings.map((f) => [f.code, f.rule]),
+    [["rules-overlap-unchecked", "Rule_1"]],
+  );
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
