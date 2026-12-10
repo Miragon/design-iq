@@ -1558,6 +1558,27 @@ test("a variable whose id the engine cannot bind its value under makes no claim:
   }
 });
 
+test("a stated name of any script is read once per analysis, not again for each column that reads it", () => {
+  // each column whose expression is a name of non-ASCII words had the engine evaluate it again, which no step counts:
+  // 12 tables of 5,000 such columns took 6.3 seconds under UNIQUE, 4.1 on main; the check over them costs no more
+  // than the analysis without it (FIRST), at its best of three runs each
+  const columns = Array.from({ length: 2_000 }, () => ({ expression: "größe", typeRef: "number" }));
+  const rules = [0, 1].map(() => ({ when: columns.map(() => "-") }));
+  const best = (hitPolicy: HitPolicy): number => {
+    const derived = table(hitPolicy, columns, rules);
+    let fastest = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const start = performance.now();
+      analyzeDecision(derived);
+      fastest = Math.min(fastest, performance.now() - start);
+    }
+    return fastest;
+  };
+  best("UNIQUE");
+  const [first, unique] = [best("FIRST"), best("UNIQUE")];
+  assert.ok(unique < 1.35 * first, `UNIQUE ${unique.toFixed(0)} ms, FIRST ${first.toFixed(0)} ms`);
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
