@@ -497,10 +497,30 @@ behaving like a rule that did not match.
 
 `analyze_decision` is the pass that needs **no** test data. It exists because every FEEL
 engine treats a broken expression as "did not match": a typo in a rule is otherwise
-indistinguishable from a rule that legitimately did not apply. It reports FEEL that does
-not parse, rules that can never fire (or that guarantee a UNIQUE violation), requirements
-whose result variable nothing reads, and cycles. It also returns, per variable, the literals and
-numeric boundaries the rules use: the raw material for writing test cases.
+indistinguishable from a rule that legitimately did not apply. It reports FEEL that does not
+parse, rules that can never fire (or that guarantee a UNIQUE violation), requirements whose
+result variable nothing reads, and cycles. The search for such rules takes at most 4,000,000
+steps for all decision tables of the file together and says, as an INFO
+(`rules-shadow-unchecked`), where it stopped, once for the file, counting the later tables it
+leaves; past it only a rule identical to an earlier one is named. It also returns, per
+variable, the literals and numeric boundaries the rules use: the raw material for writing test
+cases.
+
+Under UNIQUE, and under ANY where two results certainly differ, it names two rules that one
+input matches together (`rules-overlap`, a WARN), with that input in the message and as the
+finding's `example`, keyed by variable: pass it to `simulate_decision` as `given` to see the
+violation. The finding's `rule` is the later rule and `earlier` the earlier one. It names a
+pair only when that is certain from the model: ranges, comparisons and literal lists are
+compared, a cell of any other shape (a function, a reference, a date) makes no claim, and the
+engine's own unary tests accept the input in every cell of both rules. The check takes at most
+4,000,000 steps for all decision tables of the file together, what it asks the engine (as long
+as the engine's parse takes, a long list too), eight per UTF-8 byte its findings write out as
+JSON (at most 500,000 bytes for the file) and the allowed values it reads included (only those
+an example needs, and only of the shapes it reads in a cell, with no run of more than 100 code
+units of space: a column's allowed values of another shape make no claim and never reach the
+engine's parser, nor does a rule whose cell holds a longer run or a string longer than 16,383
+code units), and says, as an INFO (`rules-overlap-unchecked`), where it stopped, once for the
+file, counting the later tables it does not check (packages/decisions/README.md).
 
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.
@@ -846,9 +866,10 @@ The **Checks** toggle (top-right, shield icon) carries the test verdict ("✓ 7/
 the web app's Decision-checks order:
 
 - **Findings**: `analyze_decision` on the stored decision (FEEL that does not parse,
-  rules that can never fire, …), shown as "Sound", "2 warnings" or "1 error", one row per finding
-  anchored to its rule and column. It re-runs after each landed save (at most every 5 s)
-  and is absent on a host without the tool.
+  rules that can never fire, …), shown as "Sound", "1 note", "2 warnings" or "1 error" (a
+  note, an INFO such as an overlap check that stopped at its bound, is no warning), one row
+  per finding anchored to its rule and column. It re-runs after each landed save (at most
+  every 5 s) and is absent on a host without the tool.
 - **Try a scenario**: a form built from the open table's inputs (a select where the
   column lists its values), driving the add-on's own simulation store. **Simulate** lights
   the matching rows in the table (the rule the hit policy actually reports differently

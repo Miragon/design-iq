@@ -10,9 +10,11 @@
  * each finding again from its code, its decision, rule and column, the cell cut
  * at 120 characters (the outline's slot) and, where the finding names a second
  * element, an id of the file the outline shows, checked against the decision
- * view, never taken from the message unchecked. Pure.
+ * view, never taken from the message unchecked. An overlap's example input
+ * (`rules-overlap`) it shows by the ids of the columns that read each of its
+ * variables, each value cut at 40 characters. Pure.
  */
-import { analyzeDecision, type DecisionFinding } from "@designiq/decisions/analyze";
+import { analyzeDecision, type DecisionFinding, earlierRuleOf, numberDigits } from "@designiq/decisions/analyze";
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
@@ -41,20 +43,22 @@ export interface AddedFinding {
  * The findings of `after` that `before` did not have, one for one, in the
  * engine's words. A finding is the same one when its words are: they name
  * columns by id and cells by their text, so a column's new label or name, which
- * the analysis's own messages quote, makes no finding new.
+ * the analysis's own messages quote, makes no finding new. An overlap is the
+ * same one when its two rules are: the input that shows it may change with a
+ * cell (`same`).
  */
 export function addedFindings(before: Analysis, after: Analysis): AddedFinding[] {
   const left = new Map<string, number>();
   const beforeColumns = columnsOf(before);
   before.findings.forEach((f, i) => {
-    const key = `${f.severity} ${findingWords(f, before.view, beforeColumns[i]).line}`;
+    const key = `${f.severity} ${findingWords(f, before.view, beforeColumns[i]).same}`;
     left.set(key, (left.get(key) ?? 0) + 1);
   });
   const added: AddedFinding[] = [];
   const afterColumns = columnsOf(after);
   after.findings.forEach((f, i) => {
-    const { line, place } = findingWords(f, after.view, afterColumns[i]);
-    const key = `${f.severity} ${line}`;
+    const { line, place, same } = findingWords(f, after.view, afterColumns[i]);
+    const key = `${f.severity} ${same}`;
     const n = left.get(key) ?? 0;
     if (n > 0) left.set(key, n - 1);
     else added.push({ finding: f, line, place });
@@ -172,6 +176,18 @@ function columnsOf(analysis: Analysis): (ColumnAt | undefined)[] {
   });
 }
 
+/**
+ * The earlier rule a rule finding names: as the analysis reads it
+ * (earlierRuleOf; a message's quotes cannot tell an id that holds a quote
+ * apart), else, for a message the analysis did not write so, the first rule id
+ * it quotes other than the finding's own.
+ */
+function earlierOf(f: DecisionFinding, isRule: (id: string) => boolean): string | undefined {
+  const earlier = earlierRuleOf(f);
+  if (earlier !== undefined && isRule(earlier)) return earlier;
+  return quotedIds(f.message, isRule, f.rule)[0];
+}
+
 /** the ids a message quotes that `known` holds, in their order: an id the outline shows, never other text */
 function quotedIds(message: string, known: (id: string) => boolean, except?: string): string[] {
   const out: string[] = [];
@@ -203,14 +219,130 @@ function indexOf(view: DerivedDecision): ViewIndex {
 }
 
 /**
+ * A decision's input columns as an overlap's words read them, worked out once
+ * per decision: each one's id as a line shows it and the variable its
+ * expression names. The analysis's bound counts what a finding holds, but no
+ * column's id or expression: 3,000 findings that each cut 7 ids of 200,000
+ * letters again took 35 seconds, and an expression that ends in 6,000,000
+ * spaces, trimmed again for each of 2,949 findings, 8.
+ */
+const columnWords = new WeakMap<
+  DecisionView,
+  { readonly ids: readonly string[]; readonly names: readonly (string | undefined)[] }
+>();
+
+/**
+ * An overlap's example input in the engine's words: each value by the ids of
+ * the columns of `decision` whose expression is its variable (the example
+ * holds only variables such a column reads), in their order, as a FEEL literal
+ * (a number without an exponent) cut at 40 characters; at most six columns,
+ * then how many more.
+ */
+/** a value's characters an overlap's words show, the rest cut with an ellipsis */
+const VALUE_CAP = 40;
+
+/** whitespace other than a space: cut folds it into one */
+const OTHER_SPACE = /[^\S ]/;
+
+/** a hex digit: FEEL reads one right after a \u escape as part of it */
+const HEX = /[0-9A-Fa-f]/;
+
+/**
+ * A string value as a literal that JSON and FEEL both read as the value and
+ * that cut changes only in length: a quote, a backslash, a newline, a return
+ * and a tab escaped as JSON and FEEL write them; as \u escapes every other
+ * control (FEEL knows no \b or \f), each C1 control, whitespace other than a
+ * space, a space after a space, a lone surrogate and a hex digit right after
+ * such an escape (FEEL reads \u and up to six hex digits as one code point).
+ * Cut folds a run of whitespace and turns a control into a space, which showed
+ * an input the example is not ("A  B" as "A B"). Only the first VALUE_CAP + 1
+ * code points are read: the words show no more (the whole of 16,382 no-break
+ * spaces, escaped and cut for each of six columns, took an edit 4.4 seconds).
+ */
+function stringWords(value: string): string {
+  const head = value.slice(0, 2 * VALUE_CAP + 2);
+  let literal = '"';
+  let afterEscape = false;
+  for (let i = 0; i < head.length; i++) {
+    const ch = head[i]!;
+    const c = head.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < head.length) {
+      const next = head.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        literal += head.slice(i, i + 2);
+        i++;
+        afterEscape = false;
+        continue;
+      }
+    }
+    const short =
+      ch === '"'
+        ? '\\"'
+        : ch === "\\"
+          ? "\\\\"
+          : ch === "\n"
+            ? "\\n"
+            : ch === "\r"
+              ? "\\r"
+              : ch === "\t"
+                ? "\\t"
+                : undefined;
+    const escaped: boolean =
+      short === undefined &&
+      (c < 0x20 ||
+        (c >= 0x7f && c <= 0x9f) ||
+        (c >= 0xd800 && c <= 0xdfff) ||
+        OTHER_SPACE.test(ch) ||
+        (ch === " " && head[i - 1] === " ") ||
+        (afterEscape && HEX.test(ch)));
+    literal += short ?? (escaped ? `\\u${c.toString(16).padStart(4, "0")}` : ch);
+    afterEscape = escaped;
+  }
+  return cut(`${literal}"`, VALUE_CAP);
+}
+
+function exampleWords(example: DecisionFinding["example"], decision: DecisionView | undefined): string {
+  if (example === undefined || decision === undefined) return "";
+  let words = columnWords.get(decision);
+  if (words === undefined) {
+    words = {
+      ids: decision.inputs.map((input) => cut(input.id)),
+      // a column reads the variable its expression names, trimmed; FEEL refuses a form feed there, the one character
+      // JavaScript's trim takes that it does, so such a column reads null (the analysis reports it as no valid FEEL)
+      names: decision.inputs.map((i) => (i.expression.includes("\f") ? undefined : i.expression.trim())),
+    };
+    columnWords.set(decision, words);
+  }
+  const { ids, names } = words;
+  const shown: string[] = [];
+  let columns = 0;
+  names.forEach((name, n) => {
+    if (name === undefined || !Object.hasOwn(example, name)) return;
+    columns++;
+    if (shown.length === 6) return;
+    const value = example[name]!;
+    const literal =
+      typeof value === "string"
+        ? stringWords(value)
+        : // every number as digits, which the cut ends: FEEL reads "1e-121" as 1
+          cut(typeof value === "number" ? numberDigits(value) : String(value), VALUE_CAP);
+    shown.push(`${ids[n]} ${literal}`);
+  });
+  if (shown.length === 0) return "";
+  const more = columns > 6 ? ` and ${columns - 6} more` : "";
+  return ` (${shown.join(", ")}${more})`;
+}
+
+/**
  * A finding in the engine's words, and where it sits; `column` is the column
- * it is about (columnsOf), when it names one.
+ * it is about (columnsOf), when it names one. `same` is what two findings are
+ * the same one by: the line, an overlap's without its example input.
  */
 export function findingWords(
   f: DecisionFinding,
   view: DerivedDecision,
   column?: ColumnAt,
-): { line: string; place: FindingPlace } {
+): { line: string; place: FindingPlace; same: string } {
   const index = indexOf(view);
   const decision = f.decision !== undefined ? index.decisions.get(f.decision) : undefined;
   const rules = f.decision !== undefined ? index.rules.get(f.decision) : undefined;
@@ -233,6 +365,7 @@ export function findingWords(
   const isRule = (id: string): boolean => rules?.has(id) ?? false;
   const isDrg = (id: string): boolean => index.decisions.has(id) || index.inputData.has(id);
   let line: string;
+  let same: string | undefined;
   switch (f.code) {
     case "no-decisions":
       line = "the file has no decision";
@@ -271,18 +404,29 @@ export function findingWords(
       line = `${where} returns ${cut(cell)}, which is not one of the column's allowed values`;
       break;
     case "duplicate-rule": {
-      const [other] = quotedIds(f.message, isRule, f.rule);
+      const other = earlierOf(f, isRule);
       line = `rule ${r} of decision ${d} tests exactly the same inputs as ${other ? `the earlier ${cut(other)}` : "an earlier rule"}`;
       break;
     }
     case "rule-shadowed": {
-      const [other] = quotedIds(f.message, isRule, f.rule);
+      const other = earlierOf(f, isRule);
       const earlier = other ? `the earlier ${cut(other)}` : "an earlier rule";
       const policy = decision?.hitPolicy ?? "UNIQUE";
       line =
         policy === "UNIQUE" || policy === "ANY"
           ? `rule ${r} of decision ${d} can only fire together with ${earlier}, which matches whenever it does, so every match breaks ${policy}`
           : `rule ${r} of decision ${d} can never fire: ${earlier} matches whenever it does`;
+      break;
+    }
+    case "rules-overlap": {
+      const other = earlierOf(f, isRule);
+      const earlier = other ? `the earlier ${cut(other)}` : "an earlier rule";
+      const policy = decision?.hitPolicy ?? "UNIQUE";
+      const why = policy === "ANY" ? "and give different results, so they break ANY" : `so it breaks ${policy}`;
+      const both = (input: string): string =>
+        `rule ${r} of decision ${d} and ${earlier} both match one input${input}, ${why}`;
+      line = both(exampleWords(f.example, decision));
+      same = both("");
       break;
     }
     case "requirement-dangling":
@@ -307,6 +451,7 @@ export function findingWords(
   }
   return {
     line: `${line} (${cut(f.code, 40)})`,
+    same: `${same ?? line} (${cut(f.code, 40)})`,
     place: {
       ...(f.decision !== undefined ? { decision: f.decision } : {}),
       ...(f.rule !== undefined ? { rule: f.rule } : {}),

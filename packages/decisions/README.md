@@ -53,6 +53,143 @@ hit policy, requirements whose result variable nothing reads, cycles.
 Findings are conservative by design. Rule shadowing, for instance, is only reported when
 one entry literally subsumes another (`-`, or an identical test) — never for ranges that
 would need interval arithmetic, because a false "unreachable" is worse than a missed one.
+Under ANY a subsumed rule counts only where its results and the earlier rule's certainly
+differ as the engine compares them: in some output both yield a literal, of other values
+(`10` and `10.0` agree, as do an empty entry, one the rule leaves out and `null`), under the
+keys the engine reports results by, and neither can hide its results under `__proto__` or
+`toJSON` ([below](#rules-that-match-together)). A result an entry computes may be the other
+rule's (`5 + 5` and `10`, `null + 1` and an empty entry), so it tells no two apart.
+
+The shadow check finds the first earlier rule that subsumes a rule by a search over the
+earlier rules' entries, column by column, and leaves out what cannot come first. A rule no
+earlier rule subsumes leaves nothing out: its search visits each earlier entry its own
+entries match, so 8,192 rules over every mix of `-` and one test in 13 columns, then 4,300
+that none of them subsumes, took seconds. Each entry the search visits is a step, at most
+4,000,000 in one analysis (`SHADOW_BUDGET`), which every decision table of the file shares:
+the analysis checks each of them, so a bound per table would grow with the number of tables.
+Once a step would pass it the search stops, and an INFO, `rules-shadow-unchecked`, names the
+rule it stopped at: from that rule on, a rule is named only as a duplicate of an identical
+earlier one, and the others go to the overlap check below, which is bounded on its own. A
+later table is searched no more either: its rules too are named only as duplicates, and the
+INFO counts each later table whose search would take a step (`and the rules of 2 later
+tables`), which gets no INFO of its own: an INFO for each, which no step counts, made 16,000
+small tables after one that spent the bound twelve times main's analysis. The INFO's message
+cuts every id at 40 characters; its `decision` and `rule` hold an id only where the message
+names it whole.
+
+### Rules that match together
+
+UNIQUE allows one rule per input, ANY several only when their results agree; the simulator
+reports a violation only for an input that hits it, and every case of a test file can pass
+while the table breaks its hit policy (UNIQUE reports the first rule that matched). So for a
+UNIQUE table, and for an ANY table where two results certainly differ (literals of other
+values under one key the engine reports a result by: an output's name, else its label, else
+`result`, and of columns that share one only the last counts, since its value is the one the
+engine keeps; never `__proto__`, under which the engine, setting a result by assignment,
+keeps no literal), `rules-overlap` (a WARN, `overlap.ts`) names each rule with the first
+earlier rule one input matches together with it, and that input: in the message, and as
+`example`, by variable, the `given` of a simulation. Its `rule` is the later rule, `earlier`
+the earlier one; `earlierRuleOf` reads the earlier rule of every rule finding, from the
+message of a duplicate or a shadowed rule, which quotes it once:
+
+```text
+rules 'Rule_key_account' and 'Rule_small_order' both match one input (customerSegment
+"key-account", orderValue 1000, overdueInvoices 0): it violates UNIQUE
+```
+
+The claim is certain or there is none. The check reads `-` and empty cells, number, string
+and boolean literals, comparisons with a number (`<`, `<=`, `>`, `>=`, `=`, `!=`), ranges of
+numbers (`[1..5]`, `(1..5)`, `]1..5[` and their mixes), `=` and `!=` with a string or a
+boolean, lists of one kind of these and `not(...)` of such a list. A cell of any other shape
+(a function, a name, a date, a range read backwards) makes no claim for its rule. A column
+reads a variable when its expression is the variable's name, of any script and of words too
+(`größe`, `Kunden Typ`). A column whose value nobody states as it is (an expression that
+computes, another decision's result, a variable named `__proto__` or whose id is empty,
+`__proto__` or another's too, which the engine binds no stated value to, as it keeps a
+scenario's values by variable id) counts only where both rules leave it open, and two
+columns that read one variable take one value. The value respects the variable's and the
+columns' types (a whole number for an `integer` or `long`) and the column's allowed values
+(a cell that excludes values takes one the column lists, and stays an exclusion until then),
+and is never a blank string, which the simulator reads as missing. A column's allowed values
+are read once an example needs them: a list of literals as a cell writes them (a number, a
+string without an escape, a boolean) as it is, any other list whole, as the engine reads a
+cell, once one pass over its text found only the shapes the check reads in a cell (no
+comment either), with at most 100 code units of space in a row (`MAX_SPACE_RUN`). A text of
+any other shape is not read and never reaches the engine's parser, which takes a time that
+grows faster than its text for one of many tokens without a comma (allowed values of 20,000
+words `x` took 5 seconds, of 25,000 items `1.` ran out of heap and ended the process) and
+with the square of a long run of some space (79,000 U+1680 in a range took 34 seconds,
+60,000 U+2028 after `not` 40). A rule with a cell in a column whose allowed values the check
+does not read makes no claim, and so does a rule with a cell that holds a longer run of
+space than that between its tokens (the space in a string is none, as the engine reads a
+string in a time its length bounds, and a cell with a comment is not read, as a quote in a
+comment starts no string): the engine parses a cell again for each value it is asked about
+(`not`, 10,000 U+2028 and `(0)`, overlapped by 30 later rules, took 8.8 seconds). A string
+longer than 16,383 code units as written is not read either (`MAX_STRING_UNITS`): V8 hashes
+a longer string by its length alone, so a set of many as long is one chain, and each lookup
+compares it with all of them (two columns of 200 allowed strings of 17,000 characters and 40
+rules took 12 seconds); in a cell such a string makes no claim, a column that allows one is
+not read, and as a result it counts as computed. Each string the check reads is kept as one
+copy per analysis, so a lookup tells two equal ones equal at once (240 blank allowed values
+of 16,383 code units that a rule listed too, compared with its copies for each pair of 400
+rules, took 9 to 14 seconds). Last, the engine's own unary tests are asked whether every
+cell of both rules accepts it. Under ANY a rule that writes a value no literal gives under
+`__proto__` or `toJSON` (a date, a duration, a context, a function such as `string`) makes
+no claim: the engine compares results by their JSON, and such a value can write the whole
+object that holds the rule's results, which hides them. A result `true`, `false` or `null`
+counts as computed where an input column's label or expression holds that word: the engine
+evaluates a result in a context that binds each input's expression and label to its value,
+and reads those words from it. Each table numbers its results once, a literal by its value
+and a text that computes one by its text, and the checks compare the numbers (by their text,
+results of 16,400 code units that differ at their end took 11 seconds for 1,430 rules). A
+rule already reported as a duplicate or as shadowed gets no second finding: whatever matches
+together with it matches the rule that subsumes it.
+
+The check is bounded, since an editing engine analyses a decision before and after each edit
+and the DMN editor's Checks panel on every change: at most 4,000,000 steps in one analysis
+(`OVERLAP_BUDGET`), which every decision table of the file shares (a bound per table let a
+file of 60 small tables that each reached it take 12 seconds). A pair of rules it looks at
+is a step (under ANY one more per output), each pair of cells it compares one per value or
+range it walks, working out an example as many again (a range costs that step: its number is
+an end, a whole number near its start or the midpoint of its ends), and asking the engine
+about one cell what the engine's parse of it takes: 1,000 steps, 50 per character of its
+text and 2 per square of its commas, as that parser takes a time that grows with the square
+of a list's values and parses a cell again for each value it is asked about (4,400 numbers
+each followed by U+1680, asked about by 6 later rules, took 5.6 seconds). Rules no two of
+which overlap thus fill it at about 2,000 rules when one column tells them apart and 1,400
+when three must, and an overlap of two rules that test two columns each takes about 6,000
+steps. An overlap found costs eight steps per UTF-8 byte its finding writes out as JSON
+(`WRITE_STEPS`), so the findings of a file write at most 500,000 bytes: a host's answer
+holds them more than once (designIQ local's as its text and as structured content, the text
+escaped again), and at a step a character a file of 26 KB made an answer of 11 MB, which
+designIQ local refused. A finding writes the ids of the decision and of both rules, and each
+variable's name and value as its message and its `example` write them, a number with all its
+digits and JSON's escapes and punctuation included (counted by their characters alone, a
+control character JSON writes as six and a number of 309 digits counted as 23 made the
+findings six times the bound; names of 100,000 letters that 10,000 rules overlapped with ran
+out of heap, and a listed value of 1,000,000 letters that 4,000 rules overlapped with took
+24 seconds). A string with an escape in a cell is read as the engine's parser reads it,
+without asking the engine (asking it once per such string took 5 seconds for 3,000 rules of
+100 of them). Reading a column's allowed values costs 20 steps per value, and for a list
+that is not one of literals and that the engine parses what that parse takes on top (the
+pass before it costs nothing on top). Only an example reads them, so a table of one rule, a
+pair its cells rule out and a table past the bound read none (they were once read for every
+column first, whole by the engine's parser: a table of one rule over 6,000 columns of 80
+allowed ranges took 6 seconds, and one column of 40,000 allowed numbers ran out of heap).
+The engine is asked only once every variable has a value, so a pair one variable rules out
+costs no engine call, and never twice about one cell and value. Only such an example has its
+midpoints made short (`0.15` for `(0.1..0.2)`, at most 16 rounds of digits each), and it
+ends in an overlap or in a rule the engine refuses it in, which the check compares no more:
+the rounds run at most twice per rule and variable, not once per pair. A cell that refuses a
+value the check read in it makes no claim from then on, nor does its rule. Once a step would
+pass the bound the check stops, and an INFO, `rules-overlap-unchecked`, names the rule it
+stopped at. It compares no pair of a later table either, and the INFO counts each later
+table where it would compare one, as the shadow check's does. Both INFOs cut an id after 40
+characters in their message and hold the decision's and the rule's id in their `decision`
+and `rule` fields only where the message names them whole: no step counts them. The gate
+leaves INFOs out. On a table of 20,000 rules the whole analysis takes about as long as it
+did before the check: every cell is parsed once now, where its syntax and its exponent
+checks parsed it twice, and a list in a cell is read in one pass.
 
 ### The analysis on its own
 

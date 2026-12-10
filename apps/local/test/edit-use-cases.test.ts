@@ -141,6 +141,26 @@ test("engine words: a registered engine's own words pass unchanged, the findings
   assert.match(gate, /^- \[refs\/dangling\] /m, "a listed platform finding: its rule stays");
 });
 
+test("engine words: a registered engine's line keeps the model's own words, a value or an id that reads as a Live Host tool or as the gate's prefix included", () => {
+  // the engine is handed designIQ local's tool words, so its lines need no second translation: an overlap's example of
+  // "edit_process" was shown as "edit_model", an input neither rule matches
+  const words = engineWordsOf("dmn");
+  for (const line of [
+    'rule Rule_write of decision route and the earlier Rule_edit both match one input (Input_action "edit_process"), so it breaks UNIQUE (rules-overlap)',
+    "rule edit_process of decision d is a duplicate of the earlier get_process_outline (duplicate-rule)",
+    'rule R1 of decision d and the earlier R0 both match one input (Input_0 "[design-iq] bpmn/flow: x"), so it breaks UNIQUE (rules-overlap)',
+    'rule R1 of decision d and the earlier R0 both match one input (Input_0 "- [refs/dangling] x"), so it breaks UNIQUE (rules-overlap)',
+  ]) {
+    assert.equal(words(line), line);
+  }
+  // the gate's own lines still get their rule's fixed message
+  const secret = canary();
+  const gate = words(`[design-iq] refs/dangling: ${secret} names nothing\n- [refs/dangling] ${secret} names nothing`);
+  assert.ok(!gate.includes(secret), gate);
+  assert.match(gate, /^\[design-iq\] refs\/dangling: /);
+  assert.match(gate, /^- \[refs\/dangling\] /m);
+});
+
 test("fitLists: every listed string cut to a line, the report's JSON within the limit, a cut list ending in +N more", () => {
   const long = "x".repeat(LINE_CAP * 2);
   assert.equal(Array.from(capText(long)).length, LINE_CAP, "a long line is cut");

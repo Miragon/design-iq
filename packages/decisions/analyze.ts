@@ -12,12 +12,35 @@
  * Deliberately conservative: a finding is only raised when it is certain from
  * the model alone. Shadowing, for instance, is reported only for entries that
  * literally subsume each other ("-" or an identical test), never for ranges
- * that would need interval arithmetic to compare.
+ * that would need interval arithmetic to compare. Two rules of a UNIQUE table
+ * (or of an ANY table, with results that differ) that one input matches
+ * together are named with that input (`rules-overlap`, overlap.ts): ranges,
+ * comparisons and literal lists are compared there, and only a pair whose
+ * input the engine's own unary tests accept in every cell of both is named.
  */
-import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
+import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
 import { type DecisionVariable, decisionVariables, variableOf } from "./model.ts";
+import {
+  cellOf,
+  type ExampleValue,
+  type FeelTree,
+  hasShortSpaceRuns,
+  hidingColumnsOf,
+  NULL_RESULT,
+  numberDigits,
+  numberText,
+  OVERLAP_BUDGET,
+  overlapsOf,
+  resultColumnsOf,
+  ResultNumbers,
+  resultOf,
+  type RuleCells,
+  Steps,
+} from "./overlap.ts";
+
+export { numberDigits, numberText };
 
 export type Severity = "ERROR" | "WARN" | "INFO";
 
@@ -30,8 +53,20 @@ export interface DecisionFinding {
   decision?: string;
   /** the rule id, when the finding is about one row */
   rule?: string;
+  /**
+   * rules-overlap: the id of the earlier rule the finding names beside `rule`
+   * (its message quotes it, but an id may hold a quote); earlierRuleOf reads
+   * it for every rule finding
+   */
+  earlier?: string;
   /** the column label, when the finding is about one cell */
   column?: string;
+  /**
+   * rules-overlap: one input both rules match, by variable name as a scenario
+   * states it (simulate_decision's `given`); a variable both rules leave open
+   * is not in it
+   */
+  example?: Record<string, ExampleValue>;
 }
 
 /** the raw material for writing test cases against one variable */
@@ -63,7 +98,27 @@ interface FeelNode {
   from: number;
   to: number;
 }
-type FeelParse = () => { iterate(spec: { enter(node: FeelNode): void }): void };
+type FeelParse = () => FeelTree & { iterate(spec: { enter(node: FeelNode): void }): void };
+
+/**
+ * `parse`, run once however often it is asked: its tree again, or its error
+ * thrown again. A cell is checked for its syntax, for an exponent and, under
+ * UNIQUE and ANY, read for the overlap check, all on one parse.
+ */
+function once(parse: FeelParse): FeelParse {
+  let done: { tree: ReturnType<FeelParse> } | { error: unknown } | undefined;
+  return () => {
+    if (done === undefined) {
+      try {
+        done = { tree: parse() };
+      } catch (error) {
+        done = { error };
+      }
+    }
+    if ("error" in done) throw done.error;
+    return done.tree;
+  };
+}
 
 /** does the lezer parse tree contain error nodes? feelin's parsers are
  *  error-tolerant and return a tree with ⚠ nodes rather than throwing */
@@ -81,8 +136,8 @@ function hasSyntaxError(parse: FeelParse) {
   return broken;
 }
 
-const unaryTestBroken = (text: string) => hasSyntaxError(() => parseUnaryTests(text, {}, undefined));
-const expressionBroken = (text: string) => hasSyntaxError(() => parseExpression(text, {}, undefined));
+const unaryTestOf = (text: string): FeelParse => once(() => parseUnaryTests(text, {}, undefined));
+const expressionOf = (text: string): FeelParse => once(() => parseExpression(text, {}, undefined));
 
 /**
  * The first number `text` writes with an exponent (`1e2`), which FEEL has no
@@ -106,9 +161,6 @@ function exponentIn(parse: FeelParse, text: string): string | undefined {
   }
   return found;
 }
-
-const unaryTestExponent = (text: string) => exponentIn(() => parseUnaryTests(text, {}, undefined), text);
-const expressionExponent = (text: string) => exponentIn(() => parseExpression(text, {}, undefined), text);
 
 /** what an exponent finding says: what the engine reads, and the number to write instead */
 function exponentMessage(literal: string): string {
@@ -140,18 +192,14 @@ function literalsOf(entry: string): string[] {
   return [...entry.matchAll(/"([^"]*)"/g)].map((m) => m[1] ?? "");
 }
 
-/** conservative subsumption: does `general` accept everything `specific` does?
- *  Only "any" and an identical test are compared — anything else is unknown. */
-function subsumes(general: string[], specific: string[]): boolean {
-  if (general.length !== specific.length) return false;
-  return general.every((entry, n) => {
-    const other = specific[n] ?? "";
-    return isAny(entry) || entry.trim() === other.trim();
-  });
-}
-
 /** hit policies where an earlier rule makes a subsumed later one unreachable */
 const FIRST_WINS = new Set(["FIRST", "UNIQUE", "ANY"]);
+
+/**
+ * at most this many steps for the shadow check in one analysis, for every table of the file: a node its search takes
+ * from its stack is one
+ */
+export const SHADOW_BUDGET = 4_000_000;
 
 /** a trie node of the rules' input entries: one level per column */
 interface EntryNode {
@@ -159,46 +207,121 @@ interface EntryNode {
   readonly tests: Map<string, EntryNode>;
   /** the entries that accept anything ("-" or "") */
   any?: EntryNode;
-  /** the first rule below this node (rules are added in their order), and its outputs */
+  /** the first rule below this node (rules are added in their order), and its results (their id, resultsKeyOf) */
   readonly first: number;
-  readonly firstOutputs: string;
-  /** the first rule below this node whose outputs differ from the first's */
+  readonly firstOutputs: number;
+  /** the first rule below this node whose results key differs from the first's */
   other?: number;
+}
+
+/** the results true, false and null whose word an input column's label or expression holds */
+function boundLiterals(view: DecisionView): Set<string> {
+  const bound = new Set<string>();
+  for (const input of view.inputs) {
+    for (const word of ["true", "false", "null"]) {
+      if (input.label?.includes(word) || input.expression.includes(word)) bound.add(word);
+    }
+  }
+  return bound;
 }
 
 /** a rule's entries with "-" and "" alike: two rules subsume each other when these are the same */
 const identityOf = (when: readonly string[]): string => JSON.stringify(when.map((e) => (isAny(e) ? null : e.trim())));
-/**
- * A rule's outputs: two rules that produce literally the same result have the
- * same, ANY's legality condition (unlike an input test, an output entry has no
- * "any", so they compare verbatim)
- */
-const outputsOf = (then: readonly string[]): string => JSON.stringify(then.map((e) => e.trim()));
 
 /**
- * Which earlier rule subsumes a later one first (subsumes), found without
- * comparing it to each of them: the earlier rules' input entries form a trie
- * per arity, and a later rule's search follows, column by column, the entries
+ * A rule's results as the engine compares them under ANY, whose legality
+ * condition is that they agree: per output column that tells results apart
+ * (`isResult`, from resultColumnsOf) and that the rule writes, the number of
+ * the literal it yields, else of the text that computes it (ResultNumbers),
+ * and per column where such a text can hide the others (`hiding`, from
+ * hidingColumnsOf) that text's number. A null is left out, as is a column the
+ * rule leaves out (it yields null too), so an empty entry, a missing one and
+ * `null` agree, and the key is as long as what the rule writes, not as the
+ * table's outputs (a key over every output once made a table of 20,000
+ * outputs and 60,000 rules without output entries take a minute or run out of
+ * heap), and holds numbers, never a result's text. Two rules with the same
+ * key agree; two with other keys may agree as well (`5 + 5` and `10`), which
+ * certainlyDiffer tells.
+ */
+function resultsKeyOf(
+  rule: DecisionView["rules"][number],
+  cells: RuleCells,
+  isResult: readonly boolean[],
+  hiding: readonly boolean[],
+  numbers: ResultNumbers,
+): string {
+  const written: number[] = [];
+  rule.then.forEach((entry, c) => {
+    if (!isResult[c] && !hiding[c]) return;
+    const literal = cells.then[c];
+    if (literal === NULL_RESULT) return;
+    // a literal counts in a column that tells results apart, a text that computes a value in either
+    if (literal !== undefined) {
+      if (isResult[c]) written.push(c, literal);
+    } else written.push(c, numbers.text(entry.trim()));
+  });
+  return written.join(",");
+}
+
+/**
+ * Which earlier rule subsumes a later one first, found without comparing it
+ * to each of them. Subsumption is conservative: an earlier rule subsumes a
+ * later one of as many entries where each of its entries accepts anything or
+ * is the later one's test (both trimmed); any other pair is unknown. Two
+ * rules that subsume each other are duplicates: their identities
+ * (identityOf) are one. The earlier rules' input entries form a trie per
+ * arity, and a later rule's search follows, column by column, the entries
  * that accept anything and the one that tests what it tests. Each node keeps
  * the first rule below it, so the search goes depth first towards the
  * smallest index and leaves a subtree whose first rule comes after the best
- * found so far. Under ANY an earlier rule counts only when it is identical
- * or has other outputs: the identical ones are a lookup of their own, and
- * each node also keeps the first rule below it whose outputs differ from its
- * first rule's, which bounds the search the same way. A table near the save
- * gate's 8 MB holds some 20,000 rules, whose pairs took seconds to compare (an
- * editing engine analyses a decision before and after each edit).
+ * found so far, on a stack of its own (a call per column overflowed the call
+ * stack at some 8,000 input columns). Under ANY an earlier rule counts only
+ * when it is identical or may have other results (another resultsKeyOf): the
+ * identical ones are a lookup of their own, and each node also keeps the
+ * first rule below it whose results key differs from its first rule's, which
+ * bounds the search the same way. The keys are compared by the number the
+ * table gives each distinct one, so a node of a rule's path compares two
+ * numbers, however long the texts a key holds (keys compared in full at each
+ * node once took 15 seconds for two rules of 23,000 columns). A table near
+ * the save gate's 8 MB holds some 20,000 rules, whose pairs took seconds to
+ * compare (an editing engine analyses a decision before and after each
+ * edit).
+ *
+ * Bounded all the same: a rule no earlier rule subsumes leaves no subtree
+ * out, and its search takes every node its entries match from its stack
+ * (8,192 rules over every mix of "-" and one test in 13 columns, then 4,300
+ * none of them subsumes, took 6 to 7 seconds). Each node taken from a stack
+ * is a step, of the steps every table of the file shares (`steps`, at most
+ * SHADOW_BUDGET in one analysis), and once a step would pass the bound the
+ * search stops at the rule it searches for (`stoppedAt`): from that rule on,
+ * only the identical earlier rule is looked up, a duplicate is named as
+ * before, and a rule the analysis leaves unnamed goes to the overlap check,
+ * which has a bound of its own. In a later table the first search that would
+ * take a step stops there, so its rules are named as duplicates alone too.
  */
 class EarlierRules {
   readonly #byArity = new Map<number, EntryNode>();
-  /** the first rule of each identity: the identical earlier rule ANY asks for */
+  /** the first rule of each identity (identityOf): the identical earlier rule, for ANY and past the bound */
   readonly #identical = new Map<string, number>();
+  /** the nodes the searches take from their stacks, counted for the whole analysis */
+  readonly #steps: Steps;
+  /** the index of the rule whose search passed the bound: it and the rules after it are searched no more */
+  stoppedAt: number | undefined;
 
-  /** adds the rule at `index`, after every rule before it */
-  add(when: readonly string[], then: readonly string[], index: number): void {
-    const outputs = outputsOf(then);
-    const identity = identityOf(when);
-    if (!this.#identical.has(identity)) this.#identical.set(identity, index);
+  constructor(steps: Steps) {
+    this.#steps = steps;
+  }
+
+  /**
+   * adds the rule at `index`, after every rule before it, with its identity (identityOf) and its results (the id of
+   * its resultsKeyOf); past the bound, its identity alone. `identical` is the first rule of its identity added before
+   * it (identical), which this rule's identity is kept as where there is none: an identity is looked up once and
+   * kept once, as a lookup of one longer than 16,383 code units compares it with every one as long (V8 hashes it by
+   * its length alone)
+   */
+  add(when: readonly string[], identity: string, identical: number | undefined, outputs: number, index: number): void {
+    if (identical === undefined) this.#identical.set(identity, index);
+    if (this.stoppedAt !== undefined) return;
     const nodeAt = (node: EntryNode | undefined): EntryNode => {
       if (node === undefined) return { tests: new Map(), first: index, firstOutputs: outputs };
       if (node.other === undefined && node.firstOutputs !== outputs) node.other = index;
@@ -218,41 +341,164 @@ class EarlierRules {
     }
   }
 
+  /** the first rule added so far of the identity given (identityOf) */
+  identical(identity: string): number | undefined {
+    return this.#identical.get(identity);
+  }
+
   /**
-   * The smallest index of a rule added so far that subsumes `when`; with
-   * `then` (ANY), of one that is identical to it or has other outputs.
+   * The smallest index of a rule added so far that subsumes `when`, the rule
+   * at `index`, whose first identical rule added so far is `identical`
+   * (identical); with `outputs`, the id of its results key (ANY), of one that
+   * is identical to it or has another key. Once the searches pass the bound,
+   * the first rule identical to it.
    */
-  first(when: readonly string[], then?: readonly string[]): number | undefined {
+  first(when: readonly string[], identical: number | undefined, index: number, outputs?: number): number | undefined {
+    if (this.stoppedAt !== undefined) return identical;
     const root = this.#byArity.get(when.length);
     if (!root) return undefined;
-    const outputs = then === undefined ? undefined : outputsOf(then);
     const bound = (node: EntryNode): number =>
       outputs === undefined || node.firstOutputs !== outputs ? node.first : (node.other ?? Infinity);
-    let best = outputs === undefined ? Infinity : (this.#identical.get(identityOf(when)) ?? Infinity);
+    let best = outputs === undefined ? Infinity : (identical ?? Infinity);
     const keys = when.map((e) => e.trim());
-    const search = (node: EntryNode, depth: number): void => {
-      if (bound(node) >= best) return;
+    // depth first, on a stack of its own rather than one call per column (a table of some 8,000 input columns
+    // overflowed the call stack): the nodes still to search and their depths, the last one next. A node is left
+    // out when it is taken from the stack, against the best found by then, as a call for it would have
+    const nodes: EntryNode[] = [root];
+    const depths: number[] = [0];
+    const push = (node: EntryNode | undefined, depth: number): void => {
+      if (node === undefined) return;
+      nodes.push(node);
+      depths.push(depth);
+    };
+    while (nodes.length > 0) {
+      if (!this.#steps.take(1)) {
+        this.stoppedAt = index;
+        return identical;
+      }
+      const node = nodes.pop()!;
+      const depth = depths.pop()!;
+      if (bound(node) >= best) continue;
       if (depth === keys.length) {
         best = bound(node);
-        return;
+        continue;
       }
       const any = node.any;
       const test = node.tests.get(keys[depth]!);
-      // the child whose first rule comes first, first: its search may leave the other one out
-      if (any && test && bound(test) < bound(any)) {
-        search(test, depth + 1);
-        search(any, depth + 1);
-        return;
+      // the child whose first rule comes first, first (pushed last): its search may leave the other one out
+      if (any !== undefined && test !== undefined && bound(test) < bound(any)) {
+        push(any, depth + 1);
+        push(test, depth + 1);
+      } else {
+        push(test, depth + 1);
+        push(any, depth + 1);
       }
-      if (any) search(any, depth + 1);
-      if (test) search(test, depth + 1);
-    };
-    search(root, 0);
+    }
     return best === Infinity ? undefined : best;
   }
 }
 
-function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
+/** a number as the analysis's messages write it: with thousands separated */
+const counted = (n: number): string => n.toLocaleString("en-US");
+
+/**
+ * a value of an example in a message: a number as a cell writes it, a string quoted as FEEL writes one, cut after 40
+ * characters, of which no more than its first 81 code units are read (40 characters are at most 80 of them)
+ */
+function exampleValue(value: ExampleValue): string {
+  if (typeof value === "number") return numberText(value);
+  if (typeof value !== "string") return String(value);
+  const points = Array.from(value.slice(0, 81));
+  return points.length <= 40
+    ? JSON.stringify(value)
+    : `${JSON.stringify(points.slice(0, 40).join("")).slice(0, -1)}..."`;
+}
+
+/** an example input in a message: at most six of its variables, then how many more */
+function exampleWords(example: ReadonlyArray<readonly [string, ExampleValue]>): string {
+  const shown = example.slice(0, 6).map(([name, value]) => `${name} ${exampleValue(value)}`);
+  return example.length > shown.length
+    ? `${shown.join(", ")} and ${example.length - shown.length} more`
+    : shown.join(", ");
+}
+
+/** the names a caller states, and the names the decisions of the file bind */
+interface Inputs {
+  readonly variables: readonly DecisionVariable[];
+  readonly produced: ReadonlySet<string>;
+}
+
+/** the steps of the shadow and the overlap check in one analysis, each shared by every table of the file */
+interface Bounds {
+  readonly shadow: Steps;
+  readonly overlap: Steps;
+  /** the INFO of each check its bound stopped, how many later tables it leaves, and its message for that many */
+  readonly stops: Map<
+    Steps,
+    { readonly info: DecisionFinding; readonly words: (later: number) => string; later: number }
+  >;
+}
+
+/** an id of another table in a message, cut after 40 characters, of which no more than its first 81 code units are read */
+function shortId(id: string): string {
+  const points = Array.from(id.slice(0, 81));
+  return points.length <= 40 ? id : `${points.slice(0, 40).join("")}...`;
+}
+
+/**
+ * The INFO of a check whose bound stopped it at the rule at `index` of a table: where it stopped, and what that
+ * leaves of the check (`left`, what holds for the rules it did not check). The steps are the file's (Steps), so the
+ * file gets one such INFO per check: where an earlier table spent them, that table's INFO counts this one among the
+ * later tables it leaves, and this one gets none of its own (an INFO for each later table, which no step counts,
+ * made 16,000 small tables after one that spent the bound twelve times main's analysis). Its message cuts every id
+ * short (shortId): written out whole, a rule id of 1,000,000 characters in the INFOs of 18,000 later tables ran out of
+ * heap. Its fields hold the decision's and the rule's id only where the message names them whole.
+ */
+function stopped(
+  view: DecisionView,
+  steps: Steps,
+  bounds: Bounds,
+  index: number,
+  code: string,
+  check: string,
+  left: string,
+  findings: DecisionFinding[],
+): void {
+  const earlier = bounds.stops.get(steps);
+  if (earlier !== undefined) {
+    earlier.later++;
+    earlier.info.message = earlier.words(earlier.later);
+    return;
+  }
+  const rule = view.rules[index]!;
+  const bound = `at its bound of ${counted(steps.bound)} steps, which the decision tables of the file share`;
+  const words = (later: number): string =>
+    `decision '${shortId(view.id)}': the ${check} check stopped at rule '${shortId(rule.id)}' ` +
+    `(${counted(index + 1)} of ${counted(view.rules.length)}), ${bound}, so ` +
+    (later === 0
+      ? "that rule and the ones after it"
+      : `that rule, the ones after it and the rules of ${counted(later)} later table${later === 1 ? "" : "s"}`) +
+    ` ${left}`;
+  // no step counts the INFO: a long id in its field wrote it once more (a decision id of 400,000 control characters,
+  // 2.4 MB past main's analysis, which designIQ local refused to answer)
+  const info: DecisionFinding = {
+    severity: "INFO",
+    code,
+    message: words(0),
+    ...(shortId(view.id) === view.id ? { decision: view.id } : {}),
+    ...(shortId(rule.id) === rule.id ? { rule: rule.id } : {}),
+  };
+  bounds.stops.set(steps, { info, words, later: 0 });
+  findings.push(info);
+}
+
+function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findings: DecisionFinding[]): void {
+  const policy = view.hitPolicy ?? "UNIQUE";
+  // UNIQUE and ANY forbid rules that match together (ANY where their results differ): the overlap check reads the cells
+  const overlapChecked = policy === "UNIQUE" || policy === "ANY";
+  const cells: RuleCells[] = [];
+  // under ANY, the output columns where a value an entry computes can hide a rule's other results
+  const hiding = policy === "ANY" ? hidingColumnsOf(view) : [];
   const at = (rule?: string, column?: string): Pick<DecisionFinding, "decision" | "rule" | "column"> => ({
     decision: view.id,
     ...(rule ? { rule } : {}),
@@ -300,6 +546,8 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
     });
   }
 
+  // the input columns whose expression is no valid FEEL: the engine reads null there, so they make no claim
+  const unparsed = new Set<number>();
   view.inputs.forEach((input, n) => {
     const column = input.label || `#${n + 1}`;
     if (input.expression.trim() === "") {
@@ -311,7 +559,11 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         message: `input column '${column}' has no expression — it reads nothing, so no rule can match on it`,
         ...at(undefined, column),
       });
-    } else if (expressionBroken(input.expression)) {
+      return;
+    }
+    const parse = expressionOf(input.expression);
+    if (hasSyntaxError(parse)) {
+      unparsed.add(n);
       findings.push({
         severity: "ERROR",
         code: "feel-syntax",
@@ -319,7 +571,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         ...at(undefined, column),
       });
     } else {
-      const literal = expressionExponent(input.expression);
+      const literal = exponentIn(parse, input.expression);
       if (literal) {
         findings.push({
           severity: "ERROR",
@@ -331,6 +583,12 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
     }
   });
 
+  // the literals an input column's label or expression can stand for in an output entry: the engine evaluates one in
+  // a context that binds each input's expression and label to its value, and feelin reads true, false and null from
+  // a context that holds them (an input labelled false makes the result `false` that input's value), so such a
+  // literal is read as computed. Any label or expression that holds the word counts, whatever space is around it.
+  const bound = policy === "ANY" ? boundLiterals(view) : new Set<string>();
+  const numbers = new ResultNumbers();
   for (const rule of view.rules) {
     if (rule.when.length !== view.inputs.length) {
       findings.push({
@@ -348,10 +606,19 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         ...at(rule.id),
       });
     }
+    const when: RuleCells["when"][number][] = [];
+    const then: RuleCells["then"][number][] = [];
+    const read: RuleCells = { when, then, hides: false };
+    if (overlapChecked) cells.push(read);
     rule.when.forEach((entry, n) => {
-      if (isAny(entry)) return;
+      if (isAny(entry)) {
+        when.push(undefined);
+        return;
+      }
       const column = view.inputs[n]?.label || `#${n + 1}`;
-      if (unaryTestBroken(entry)) {
+      const parse = unaryTestOf(entry);
+      if (hasSyntaxError(parse)) {
+        when.push(undefined);
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
@@ -360,7 +627,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         });
         return;
       }
-      const literal = unaryTestExponent(entry);
+      const literal = exponentIn(parse, entry);
       if (literal) {
         findings.push({
           severity: "ERROR",
@@ -369,6 +636,13 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           ...at(rule.id, view.inputs[n]?.label),
         });
       }
+      // a cell with a long run of space is not read: the overlap check would ask the engine about it once per value
+      // it tries, and the engine parses the cell each time, in a time that grows with the square of the run
+      when.push(
+        overlapChecked && !literal && hasShortSpaceRuns(entry)
+          ? bounds.overlap.held(cellOf(parse(), entry))
+          : undefined,
+      );
     });
     rule.then.forEach((entry, n) => {
       const output = view.outputs[n]?.name || `#${n + 1}`;
@@ -379,9 +653,12 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           message: `rule '${rule.id}' leaves output '${output}' empty — it yields null when this rule fires`,
           ...at(rule.id, output),
         });
+        then.push(NULL_RESULT);
         return;
       }
-      if (expressionBroken(entry)) {
+      const parse = expressionOf(entry);
+      if (hasSyntaxError(parse)) {
+        then.push(undefined);
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
@@ -390,7 +667,7 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         });
         return;
       }
-      const literal = expressionExponent(entry);
+      const literal = exponentIn(parse, entry);
       if (literal) {
         findings.push({
           severity: "ERROR",
@@ -399,6 +676,10 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
           ...at(rule.id, output),
         });
       }
+      // only ANY compares results: a table of another policy reads none
+      const result = policy === "ANY" && !literal ? resultOf(parse(), entry) : undefined;
+      const word = result === null ? "null" : result?.kind === "boolean" ? String(result.value) : undefined;
+      then.push(result === undefined || (word !== undefined && bound.has(word)) ? undefined : numbers.literal(result));
       const allowed = view.outputs[n]?.outputValues ?? [];
       if (allowed.length > 0 && !allowed.some((v) => v.trim() === entry.trim())) {
         findings.push({
@@ -409,41 +690,187 @@ function analyzeTable(view: DecisionView, findings: DecisionFinding[]): void {
         });
       }
     });
+    // a value no literal gives (then holds none for it) under a key that can hide the rule's other results
+    read.hides = policy === "ANY" && rule.then.some((_, n) => hiding[n] === true && then[n] === undefined);
   }
 
   // shadowing / duplicates — only where subsumption is certain
-  const policy = view.hitPolicy ?? "UNIQUE";
-  const earlierRules = new EarlierRules();
+  const named = new Set<number>();
+  const earlierRules = new EarlierRules(bounds.shadow);
+  const isResult: boolean[] = [];
+  if (policy === "ANY") for (const c of resultColumnsOf(view)) isResult[c] = true;
+  // each distinct results key once, as a number: the search compares those at every node of a rule's path
+  const resultIds = new Map<string, number>();
+  const resultIdOf = (key: string): number => {
+    let id = resultIds.get(key);
+    if (id === undefined) resultIds.set(key, (id = resultIds.size));
+    return id;
+  };
+  /**
+   * the number of the literal a rule's entry in an output column yields (ResultNumbers): NULL_RESULT for an empty or
+   * missing entry, undefined for one that computes. Read from the rule's cells, which hold one value per entry, read
+   * as the table was: never from its text again, which a later rule would pay for as long as that text is
+   */
+  const literalAt = (index: number, c: number): number | undefined => {
+    const then = cells[index]!.then;
+    return c < then.length ? then[c] : NULL_RESULT;
+  };
+  // per earlier rule a later one is compared with: its result columns that hold a literal other than null
+  const literalsOf = new Map<number, Map<number, number>>();
+  const literalsAt = (index: number): Map<number, number> => {
+    let literals = literalsOf.get(index);
+    if (literals === undefined) {
+      literals = new Map();
+      for (let c = 0; c < view.rules[index]!.then.length; c++) {
+        const value = isResult[c] ? literalAt(index, c) : undefined;
+        if (value !== undefined && value !== NULL_RESULT) literals.set(c, value);
+      }
+      literalsOf.set(index, literals);
+    }
+    return literals;
+  };
+  /**
+   * Under ANY: whether the results of two rules certainly differ as the engine compares them. In some result
+   * column both yield a literal (null for an empty or missing entry) and the two differ, and neither rule may hide
+   * its results (hidingColumnsOf); a result an entry computes may be anything. One pass over the later rule's
+   * results, with the earlier rule's literals gathered once for every later rule, both from the cells: no text is
+   * read again (an earlier entry of 4 MB of spaces, trimmed again for each of 29,800 later rules, took a minute).
+   */
+  const certainlyDiffer = (earlier: number, later: number): boolean => {
+    if (cells[earlier]!.hides || cells[later]!.hides) return false;
+    const literals = literalsAt(earlier);
+    // the columns where the earlier rule's literal meets a value of the later rule's other than null
+    let met = 0;
+    for (let c = 0; c < view.rules[later]!.then.length; c++) {
+      const value = isResult[c] ? literalAt(later, c) : NULL_RESULT;
+      if (value === NULL_RESULT) continue;
+      const literal = literals.get(c);
+      if (literal !== undefined) met++;
+      if (value === undefined) continue;
+      const other = literal ?? literalAt(earlier, c);
+      if (other !== undefined && other !== value) return true;
+    }
+    // a literal of the earlier rule's where the later rule yields null
+    return literals.size > met;
+  };
   for (let later = 0; later < view.rules.length; later++) {
     const rule = view.rules[later];
     if (!rule) continue;
     // the first earlier rule that subsumes this one: what a check of every earlier rule in order stops at.
     // ANY is the one policy that EXISTS to allow overlapping rules: it is violated only when the overlapping
-    // rules disagree on the result. An agreeing overlap is well-formed DMN, so the search skips it for a real one.
-    const earlier = earlierRules.first(rule.when, policy === "ANY" ? rule.then : undefined);
-    const before = earlier === undefined ? undefined : view.rules[earlier];
-    if (before) {
-      if (subsumes(rule.when, before.when)) {
+    // rules disagree on the result, as the engine compares results. An agreeing overlap is well-formed DMN, so
+    // the search skips a rule of the same results key for one of another, and names it only where their
+    // results certainly differ: a pair that may agree is no claim.
+    const outputs =
+      policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult, hiding, numbers)) : undefined;
+    const identity = identityOf(rule.when);
+    const identical = earlierRules.identical(identity);
+    const earlier = earlierRules.first(rule.when, identical, later, outputs);
+    if (earlier !== undefined) {
+      const before = view.rules[earlier]!;
+      // a duplicate where this rule subsumes the earlier one too, that is where the two are identical: then the
+      // earlier one is the first identical rule, which subsumes this one as well (and counts under ANY whatever its
+      // results). This rule's identity alone is read: comparing the earlier rule's entries again cost as long as they
+      // are for each later rule (an entry of 4 MB of spaces around its test took a minute under the 29,800 rules of
+      // that test after it)
+      const duplicate = earlier === identical;
+      const shadowed = !duplicate && FIRST_WINS.has(policy) && (policy !== "ANY" || certainlyDiffer(earlier, later));
+      if (duplicate || shadowed) named.add(later);
+      if (duplicate) {
         findings.push({
           severity: "WARN",
           code: "duplicate-rule",
-          message: `rule '${rule.id}' tests exactly the same inputs as '${before.id}'`,
+          message: duplicateMessage(rule.id, before.id),
           ...at(rule.id),
         });
-      } else if (FIRST_WINS.has(policy)) {
+      } else if (shadowed) {
         findings.push({
           severity: "WARN",
           code: "rule-shadowed",
-          message:
-            policy === "UNIQUE" || policy === "ANY"
-              ? `rule '${rule.id}' can only fire together with the more general '${before.id}' — every match violates ${policy}`
-              : `rule '${rule.id}' is unreachable: the earlier '${before.id}' matches whenever it does`,
+          message: shadowedMessage(rule.id, before.id, policy),
           ...at(rule.id),
         });
       }
     }
-    earlierRules.add(rule.when, rule.then, later);
+    earlierRules.add(rule.when, identity, identical, outputs ?? 0, later);
   }
+  if (earlierRules.stoppedAt !== undefined) {
+    const left = "are named only as a duplicate of an earlier rule";
+    stopped(view, bounds.shadow, bounds, earlierRules.stoppedAt, "rules-shadow-unchecked", "shadow", left, findings);
+  }
+
+  if (!overlapChecked) return;
+  const { overlaps, stoppedAt } = overlapsOf(
+    view,
+    cells,
+    inputs.variables,
+    inputs.produced,
+    unparsed,
+    named,
+    policy === "ANY",
+    bounds.overlap,
+  );
+  for (const { later, earlier, example } of overlaps) {
+    const [a, b] = [view.rules[earlier]!.id, view.rules[later]!.id];
+    findings.push({
+      severity: "WARN",
+      code: "rules-overlap",
+      message:
+        `rules '${a}' and '${b}' both match one input (${exampleWords(example)})` +
+        `${policy === "ANY" ? " with different results" : ""}: it violates ${policy}`,
+      ...at(b),
+      earlier: a,
+      example: Object.fromEntries(example),
+    });
+  }
+  if (stoppedAt !== undefined) {
+    const left = "are not checked for one";
+    stopped(view, bounds.overlap, bounds, stoppedAt, "rules-overlap-unchecked", "overlap", left, findings);
+  }
+}
+
+/** a duplicate's message: it quotes the earlier rule's id, last */
+const duplicateMessage = (rule: string, earlier: string): string =>
+  `rule '${rule}' tests exactly the same inputs as '${earlier}'`;
+
+/** a shadowed rule's message: it quotes the earlier rule's id, last */
+const shadowedMessage = (rule: string, earlier: string, policy: HitPolicy): string =>
+  policy === "UNIQUE" || policy === "ANY"
+    ? `rule '${rule}' can only fire together with the more general '${earlier}' — every match violates ${policy}`
+    : `rule '${rule}' is unreachable: the earlier '${earlier}' matches whenever it does`;
+
+/** what the message of a duplicate or a shadowed rule writes before and after the earlier rule's id */
+const SLOT = "\u0000";
+function framesOf(rule: string): Array<readonly [string, string]> {
+  return [
+    duplicateMessage(rule, SLOT),
+    shadowedMessage(rule, SLOT, "UNIQUE"),
+    shadowedMessage(rule, SLOT, "ANY"),
+    shadowedMessage(rule, SLOT, "FIRST"),
+  ].map((message) => {
+    const at = message.lastIndexOf(SLOT);
+    return [message.slice(0, at), message.slice(at + SLOT.length)] as const;
+  });
+}
+
+/**
+ * The earlier rule a rule finding names beside its `rule`: an overlap's
+ * `earlier`, or, for a duplicate or a shadowed rule, the id its message
+ * quotes after the finding's own (no field holds it again: where an id is long
+ * that doubled what the analysis writes out, past what a string holds);
+ * undefined for any other finding.
+ */
+export function earlierRuleOf(f: DecisionFinding): string | undefined {
+  if (f.code === "rules-overlap") return f.earlier;
+  if (f.code !== "duplicate-rule" && f.code !== "rule-shadowed") return undefined;
+  // a rule with an empty id is named by its message alone (`at` leaves `rule` out)
+  for (const [head, tail] of framesOf(f.rule ?? "")) {
+    const { message } = f;
+    if (message.length >= head.length + tail.length && message.startsWith(head) && message.endsWith(tail)) {
+      return message.slice(head.length, message.length - tail.length);
+    }
+  }
+  return undefined;
 }
 
 /** a letter, a digit or `_` of any script: a character a FEEL name runs on with */
@@ -598,11 +1025,19 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   if (view.decisions.length === 0) {
     findings.push({ severity: "ERROR", code: "no-decisions", message: "the file declares no decision" });
   }
+  // ONCE, not per decision nor per step: every call evaluates FEEL for every
+  // column of every decision, and `usedBy` already carries the per-decision answer
+  const variables = decisionVariables(view);
+  const inputs: Inputs = { variables, produced: new Set(view.decisions.map((d) => d.variable)) };
+  // the checks' bounds hold for the file, not for each table: the analysis checks every table of it, and a bound per
+  // table let a file of 60 small tables that each reached the overlap check's bound take 12 seconds
+  const bounds: Bounds = { shadow: new Steps(SHADOW_BUDGET), overlap: new Steps(OVERLAP_BUDGET), stops: new Map() };
   for (const decision of view.decisions) {
-    if (decision.kind === "decisionTable") analyzeTable(decision, findings);
+    if (decision.kind === "decisionTable") analyzeTable(decision, inputs, bounds, findings);
     else if (decision.kind === "literalExpression") {
       const expression = decision.expression ?? "";
-      if (expression.trim() === "" || expressionBroken(expression)) {
+      const parse = expressionOf(expression);
+      if (expression.trim() === "" || hasSyntaxError(parse)) {
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
@@ -610,7 +1045,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
           decision: decision.id,
         });
       } else {
-        const literal = expressionExponent(expression);
+        const literal = exponentIn(parse, expression);
         if (literal) {
           findings.push({
             severity: "ERROR",
@@ -629,9 +1064,6 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
       });
     }
   }
-  // ONCE, not per decision nor per step: every call evaluates FEEL for every
-  // column of every decision, and `usedBy` already carries the per-decision answer
-  const variables = decisionVariables(view);
   analyzeWiring(view, variables, findings);
 
   return {

@@ -47,7 +47,15 @@ import {
   twiceEscapedBytes,
 } from "../src/domain/content-parts.ts";
 import { exampleCopy, type Recorded, Session, type ToolAnswer } from "./mcp-session.ts";
-import { largeBoard, largeChain, largeDecision, longIdDecision, manyFindingsProcess, quotingName } from "./near-cap.ts";
+import {
+  largeBoard,
+  largeChain,
+  largeDecision,
+  longIdDecision,
+  manyFindingsProcess,
+  overlappingLongIdDecision,
+  quotingName,
+} from "./near-cap.ts";
 
 const BOARD = "processes/large.board";
 const QUOTING = "processes/quoting.vc.json";
@@ -458,6 +466,29 @@ test("the decision modeler's checks on a table whose answers would not fit one m
     assert.match(answer.text, /too large for one message of this connection/, `${tool}: says why`);
     assert.equal(answer.structured?.code, "answer/too-large", `${tool}: the code as data`);
     assert.ok(!answer.text.includes("xxxxxxxxxx"), `${tool}: no rule id`);
+  }
+});
+
+test("the decision modeler's checks on a small table whose overlaps name a long id: analyze_decision answers in one message", async (t) => {
+  // the overlap check let its findings write 4,000,000 characters of JSON, which this answer holds twice, once escaped
+  // again, in UTF-8: a file of 26 KB whose first rule's id is 16,000 backslashes was refused at 11.64 MB (main answers)
+  const path = "processes/overlaps.dmn";
+  for (const [what, id] of [
+    ["16,000 backslashes", "\\".repeat(16_000)],
+    ["16,000 CJK characters", "\u4e00".repeat(16_000)],
+  ] as const) {
+    writeFileSync(join(content, path), overlappingLongIdDecision(id));
+    const { loaded } = await load(path, "dmn");
+    const { answer, bytes } = await call("analyze_decision", { repo: loaded.repo, path });
+    t.diagnostic(`analyze_decision on a table whose first rule's id is ${what}: ${bytes} bytes`);
+    await stillOpen("analyze_decision");
+    assert.equal(answer.isError, false, `${what}: answered, ${answer.text.slice(0, 200)}`);
+    assert.ok(bytes <= APP_ANSWER_MAX_BYTES / 2, `${what}: ${bytes} bytes`);
+    const { findings } = JSON.parse(answer.text) as { findings: Array<{ code: string }> };
+    assert.ok(
+      findings.some((f) => f.code === "rules-overlap"),
+      `${what}: overlaps named`,
+    );
   }
 });
 

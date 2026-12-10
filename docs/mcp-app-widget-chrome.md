@@ -576,7 +576,7 @@ The card is the same in both widget kinds; only the canvas controller differs: b
 
 - **Head:** shield-check "Checks", [play **Run**] (secondary outline), [×].
 - **Section "Findings"** (collapsed by default):
-  - Summary chip: "Sound" (success) / "2 warnings" / "1 error".
+  - Summary chip: "Sound" (success) / "1 note" (muted, INFOs alone) / "2 warnings" / "1 error".
   - Expanded: one row per finding (SPA `Finding` copy).
   - Source: the existing `analyze_decision` server tool, called at load and after each landed save (debounced 5s). No bundle growth. The section is hidden if the tool is missing.
 - **Section "Try a scenario"** (collapsed by default unless a simulation is active):

@@ -22,7 +22,7 @@ import {
 } from "@designiq/decisions";
 import type { CaseOutcome, SuiteOutcome, TestCase } from "@designiq/decisions/tests";
 
-import { type CaseStatus, pendingActualLine } from "../../lib/decision-view.ts";
+import { type CaseStatus, findingsTally, pendingActualLine } from "../../lib/decision-view.ts";
 import type { IconName } from "../icons.ts";
 import type { ScenarioInput, ScenarioOutcome, ScenarioValue } from "./engine.ts";
 import type { PanelBadge } from "./feedback.ts";
@@ -141,13 +141,14 @@ const SEVERITY_ICON: Record<DecisionFinding["severity"], IconName> = {
   INFO: "info",
 };
 
-/** the SPA's badge: errors first, every other finding counts as a warning */
+/** the SPA's badge (findingsTally): the errors, else the warnings, else the notes */
 export function findingsChip(analysis: Pick<DecisionAnalysis, "findings">): Chip {
-  const errors = analysis.findings.filter((f) => f.severity === "ERROR").length;
-  if (errors > 0) return { text: plural(errors, "error"), tone: "bad", icon: "circle-x" };
-  const others = analysis.findings.length;
-  if (others > 0) return { text: plural(others, "warning"), tone: "warn", icon: "triangle-exclamation-point" };
-  return { text: "Sound", tone: "ok", icon: "check" };
+  const tally = findingsTally(analysis.findings);
+  if (tally === undefined) return { text: "Sound", tone: "ok", icon: "check" };
+  const { level, count } = tally;
+  if (level === "error") return { text: plural(count, "error"), tone: "bad", icon: "circle-x" };
+  if (level === "warning") return { text: plural(count, "warning"), tone: "warn", icon: "triangle-exclamation-point" };
+  return { text: plural(count, "note"), tone: "muted", icon: "info" };
 }
 
 /** the SPA's empty line, word for word */

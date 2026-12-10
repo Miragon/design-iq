@@ -132,6 +132,9 @@ A model file is a file with a registered extension in the models folder that the
   the top row and stays there. An element a decision's cells still read is not removed: remove or
   rewrite those cells first, in the same call.
 - DMN: `simulate_decision`, `analyze_decision` and `run_decision_tests` read and try a decision.
+  Two rules of a UNIQUE table (or of an ANY table, with results that differ) that one input
+  matches together are a warning (`rules-overlap`) of the edit that makes them and of
+  `analyze_decision`, whose `example` is that input: `simulate_decision` takes it as `given`.
   Try a DMN edit with `dryRun` first: a change that turns a stored test case red is refused, its
   dry run too, naming the cases and the `accept` op to send. Show the user those lines and send
   the `accept` op only after a dry run and the user's yes. The case then stays red, and `validate`

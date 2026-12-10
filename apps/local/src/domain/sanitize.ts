@@ -135,6 +135,7 @@ const FIXED: Table = {
   "decision/no-tests": "the decision has no test cases",
   "decision/tests-invalid": "the decision's test file does not read as a test suite",
   "decision/uncovered-rule": "a rule that no test case makes decide",
+  "decision/rules-overlap": "two rules match one input together, which the table's hit policy does not allow",
   "decision/unreadable": "the decision does not read as DMN",
   "content/duplicate-id": "two model files of one notation have the same file name",
   "content/models-folder-link": "the models folder leaves the repository through a symlink",
@@ -211,10 +212,33 @@ function namedIds(message: string, ids: ReadonlySet<string> | undefined): string
   return out;
 }
 
+/** the place the YAML reader names, which ends the first line of its words (the lines it quotes follow) */
+const YAML_PLACE = / at line (\d+), column (\d+):?$/;
+
+/**
+ * Where a decision's finding names a place in the file. Only a reader's words
+ * do: the DMN reader's (decision/unreadable), and the YAML reader's in a test
+ * file's (decision/tests-invalid: `<file>: not valid YAML`, a dash and its
+ * words), whose place ends the first line of its words. Every other word names
+ * rules, cells, variables, cases or the path, and is no place: an overlap's
+ * example of a variable "Number of lines" of 10 read as line 10, and so did a
+ * test case of that name in a file of 3 lines.
+ */
+function decisionPlace(f: RawFinding, text?: string): { line?: number; column?: number } {
+  if (f.ruleId === "decision/unreadable") return positionOf(f.message, text);
+  // the test suite's own words start with the file too, and quote a case's name, which may hold the YAML reader's
+  const yaml = `${f.file}: not valid YAML \u2014 `;
+  if (f.ruleId !== "decision/tests-invalid" || !f.message.startsWith(yaml)) return {};
+  const place = YAML_PLACE.exec(f.message.slice(yaml.length).split("\n", 1)[0]!);
+  return place ? { line: Number(place[1]), column: Number(place[2]) } : {};
+}
+
 /** one finding without its message */
 export function sanitizeFinding(f: RawFinding, ctx: SanitizeContext = {}): Diagnostic {
   const ruleId = RULE_ID.test(f.ruleId) ? f.ruleId : "unknown/rule";
-  const { line, column } = positionOf(f.message, ctx.text);
+  const { line, column } = ruleId.startsWith("decision/")
+    ? decisionPlace(f, ctx.text)
+    : positionOf(f.message, ctx.text);
   return {
     severity: f.severity === "ERROR" ? "ERROR" : "WARN",
     ruleId,

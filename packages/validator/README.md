@@ -200,8 +200,11 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
 - the analysis of the decision (`decision/<check>`): FEEL that does not parse
   (`decision/feel-syntax`, an ERROR, since an engine reads a broken rule as one that did not
   match), a number with an exponent (`decision/feel-exponent`, an ERROR: FEEL has none, and
-  the engine reads `1e2` as 1), a rule an earlier one shadows, a requirement whose result
-  nothing reads, a cycle;
+  the engine reads `1e2` as 1), a rule an earlier one shadows, two rules of a UNIQUE table (or
+  of an ANY table, with results that differ) that one input matches together, a WARN that
+  names that input (`decision/rules-overlap`: no save is refused for it), a requirement whose
+  result nothing reads, a cycle. Where the overlap check stops at its bound, `analyze_decision`
+  says so; the gate leaves that note out;
 - its test cases, `<decision>.tests.yaml` next to it: a failing case is an ERROR
   (`decision/test-failed`) that names the case and both values, a case without an expectation
   a WARN with the value it gives today (`decision/test-pending`), and so are a rule no case

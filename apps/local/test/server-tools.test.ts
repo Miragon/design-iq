@@ -1192,6 +1192,88 @@ test("edit_model on a DMN decision through the shipped engine: the example of 4.
   assert.match(redrawn.text, /redrew credit-limit-check in row 1/, "layout_model redraw: the format names it");
 });
 
+test("edit_model: a hit policy set to UNIQUE on rules that match together, its answer, analyze_decision and validate name each overlap", async () => {
+  // the probe of 5.20.0: saved, validate at 0 and 0, analyze_decision silent, and only simulate_decision saw it
+  const path = "processes/unique.dmn";
+  writeFileSync(join(content, path), disk(DMN));
+  writeFileSync(join(content, "processes/unique.tests.yaml"), disk("processes/credit-limit-check.tests.yaml"));
+  const set = await plugin.call("edit_model", {
+    path,
+    ops: [{ op: "set", id: "credit-limit-check", set: { hitPolicy: "UNIQUE" } }],
+  });
+  assert.equal(set.isError, false, "answered");
+  const out = set.structured as { written: boolean; warnings: string[]; tests: string[] };
+  assert.equal(out.written, true, "saved: an overlap is a warning, never a refusal");
+  const overlaps = [
+    ["Rule_too_many_overdue", "Rule_blocked_customer", 'Input_segment "blocked", Input_overdue 3'],
+    [
+      "Rule_key_account",
+      "Rule_too_many_overdue",
+      'Input_segment "key-account", Input_order_value 50000, Input_overdue 3',
+    ],
+    ["Rule_small_order", "Rule_blocked_customer", 'Input_segment "blocked", Input_order_value 1000, Input_overdue 0'],
+    ["Rule_manual_review", "Rule_blocked_customer", 'Input_segment "blocked"'],
+  ];
+  assert.deepEqual(
+    out.warnings,
+    overlaps.map(
+      ([rule, earlier, input]) =>
+        `rule ${rule} of decision credit-limit-check and the earlier ${earlier} both match one input (${input}), so ` +
+        "it breaks UNIQUE (rules-overlap)",
+    ),
+    "the warnings the change added",
+  );
+  assert.deepEqual(
+    out.tests,
+    ["7 stored test cases, run on the decision before and after the change: every verdict stays"],
+    "the cases stay green: UNIQUE reports the first rule that matched",
+  );
+
+  // the DMN tools' JSON is exempt from the sweep's bracket check: its number arrays ("boundaries") are no coordinates
+  const analyzed = await plugin.call("analyze_decision", { path });
+  boundedViews.add(analyzed.raw);
+  const analysis = analyzed.structured as {
+    findings: Array<{ code: string; rule?: string; example?: Record<string, unknown> }>;
+  };
+  assert.deepEqual(
+    analysis.findings.map((f) => [f.code, f.rule, f.example]),
+    [
+      ["rules-overlap", "Rule_too_many_overdue", { customerSegment: "blocked", overdueInvoices: 3 }],
+      ["rules-overlap", "Rule_key_account", { customerSegment: "key-account", orderValue: 50000, overdueInvoices: 3 }],
+      ["rules-overlap", "Rule_small_order", { customerSegment: "blocked", orderValue: 1000, overdueInvoices: 0 }],
+      ["rules-overlap", "Rule_manual_review", { customerSegment: "blocked" }],
+    ],
+    "analyze_decision: each overlap with an input both rules match",
+  );
+  const simulation = await plugin.call("simulate_decision", { path, given: analysis.findings[2]!.example! });
+  boundedViews.add(simulation.raw);
+  const simulated = simulation.structured as { decisions: Array<{ matchedRules: string[]; violation?: string }> };
+  assert.deepEqual(simulated.decisions[0]?.matchedRules, [
+    "Rule_blocked_customer",
+    "Rule_small_order",
+    "Rule_manual_review",
+  ]);
+  assert.match(simulated.decisions[0]?.violation ?? "", /^UNIQUE hit policy violated: 3 rules matched/);
+
+  const checked = (await plugin.call("validate", { path })).structured as {
+    errors: number;
+    warnings: number;
+    diagnostics: Array<{ ruleId: string; message: string; elements?: string[] }>;
+  };
+  assert.deepEqual([checked.errors, checked.warnings], [0, 4], "validate: four warnings, no error");
+  // validate names a decision's findings by the decision (the ids a DMN's outline graph holds); the answer and
+  // analyze_decision name the rules
+  assert.deepEqual(
+    checked.diagnostics.map((d) => [d.ruleId, d.message, d.elements]),
+    overlaps.map(() => [
+      "decision/rules-overlap",
+      "two rules match one input together, which the table's hit policy does not allow",
+      ["credit-limit-check"],
+    ]),
+    "validate: each overlap",
+  );
+});
+
 test("edit_model: the save gate's line agrees with validate, a decision's naming what validate adds, a Context Map's as it is", async () => {
   /** an answer's facts on findings, and validate's */
   type Answer = { written: boolean; warnings: string[]; save: { warnings: string[]; errors?: string[] } };

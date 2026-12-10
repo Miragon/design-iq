@@ -155,6 +155,71 @@ test("a JSON position becomes a line and column counted in the text", () => {
   assert.deepEqual(positionOf("Line: 7, Column: 2"), { line: 7, column: 2 });
 });
 
+test("a decision's finding from its analysis or its tests names no place in the file: words of a variable, a cell or a case that read as a line are none", () => {
+  // an overlap's example writes a variable's name before its value: validate named "line 10" for a variable
+  // "Number of lines" of 10, where line 10 of the file is an informationRequirement and the rules sit at 16 to 23
+  const text = "<definitions>\n".repeat(30);
+  for (const [ruleId, message] of [
+    [
+      "decision/rules-overlap",
+      "rules 'Rule_small' and 'Rule_large' both match one input (Number of lines 10): it violates UNIQUE",
+    ],
+    ["decision/feel-syntax", "rule 'R1', column 'x': 'line 5' is not a valid FEEL unary test"],
+    ["decision/feel-syntax", "rule 'R1', column 'x': 'position 12' is not a valid FEEL unary test"],
+    ["decision/test-failed", "case 'Line: 3 of the order' expects 'a', the decision answers 'b'"],
+    ["decision/uncovered-rule", "rule 'lines 7' is decided by no test case"],
+  ] as const) {
+    const d = sanitizeFinding({ severity: "WARN", ruleId, file: "processes/o.dmn", message }, { text });
+    assert.deepEqual([d.line, d.column], [undefined, undefined], `${ruleId}: ${message}`);
+  }
+  // a test file's own words name a case, a key or the path, never a place in it: "line 10" of a three-line file
+  for (const message of [
+    "processes/o.tests.yaml: case #1 ('Number of lines 10'): 'given' must be a mapping of variable → value",
+    "processes/o.tests.yaml: case #2 ('a'): given.line 7 must be a string, number, boolean or null",
+    "processes/o.tests.yaml: expected a mapping with a 'cases' list",
+    // a case named with the YAML reader's words, which read as its place
+    "processes/o.tests.yaml: case #1 ('x: not valid YAML \u2014 y at line 9, column 2:\nmore'): 'given' must be a " +
+      "mapping of variable → value",
+  ]) {
+    const d = sanitizeFinding({
+      severity: "ERROR",
+      ruleId: "decision/tests-invalid",
+      file: "processes/o.tests.yaml",
+      message,
+    });
+    assert.deepEqual([d.line, d.column], [undefined, undefined], message);
+  }
+  // the YAML reader's place ends the first line of its words, which may quote the file before it and after it
+  for (const [message, place] of [
+    [
+      "processes/o.tests.yaml: not valid YAML \u2014 Flow sequence in block collection must be sufficiently indented and " +
+        "end with a ] at line 2, column 30:\n\n line 9 at line 7, column 2: \n                             ^\n",
+      [2, 30],
+    ],
+    [
+      "processes/order lines 2.tests.yaml: not valid YAML \u2014 All mapping items must start at the same column at line " +
+        "5, column 1:\n\n      x: 1\n  bad: line 9\n^\n",
+      [5, 1],
+    ],
+    ["processes/o.tests.yaml: not valid YAML \u2014 Not a YAML token: line 9 at line 1, column 4", [1, 4]],
+  ] as const) {
+    const d = sanitizeFinding({
+      severity: "ERROR",
+      ruleId: "decision/tests-invalid",
+      file: message.slice(0, message.indexOf(": not valid YAML")),
+      message,
+    });
+    assert.deepEqual([d.line, d.column], place, message);
+  }
+  const xml = sanitizeFinding({
+    severity: "ERROR",
+    ruleId: "decision/unreadable",
+    file: "processes/o.dmn",
+    message: "could not be read as DMN: unclosed tag at line 3",
+  });
+  assert.equal(xml.line, 3);
+});
+
 test("ERRORs come first, and the list is capped with a +N more line", () => {
   const findings = Array.from({ length: 25 }, (_, i) => ({
     severity: i % 2 === 0 ? ("WARN" as const) : ("ERROR" as const),

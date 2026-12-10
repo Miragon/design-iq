@@ -29,13 +29,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { analyzeDecision } from "@designiq/decisions/analyze";
+import { analyzeDecision, type DecisionFinding } from "@designiq/decisions/analyze";
 import { AppError } from "@designiq/http-kit";
-import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
+import { type DecisionView, type DerivedDecision, deriveDecision, type HitPolicy } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
 import { DmnModdle } from "dmn-moddle";
+import { evaluate } from "feelin";
 
 import * as decisionFixtures from "../../decisions/test/fixtures.ts";
 import { addedFindings, analysisOf, findingWords } from "../src/dmn/analysis.ts";
@@ -358,6 +359,32 @@ async function large(): Promise<string> {
   return canonicalOf(largeRaw(n));
 }
 const LARGE = await large();
+
+/**
+ * K13's file of many small tables: 60 UNIQUE decision tables of one number column, each a first rule that lists the
+ * numbers 0 to 999 and 650 rules of one number each from 1 on, which each overlap the first, as written by hand
+ */
+function manyTablesRaw(): string {
+  const first = Array.from({ length: 1_000 }, (_, n) => `${n}`).join(",");
+  const decisions = Array.from({ length: 60 }, (_, k) => {
+    const rules = [first, ...Array.from({ length: 650 }, (_, i) => `${i + 1}`)].map(
+      (cell, i) =>
+        `<rule id="Rule_${k}_${i}"><inputEntry id="UnaryTests_${k}_${i}"><text>${cell}</text></inputEntry>` +
+        `<outputEntry id="LiteralExpression_${k}_${i}"><text>"r${i}"</text></outputEntry></rule>`,
+    );
+    return (
+      `<decision id="table_${k}" name="Table ${k}"><variable id="Variable_${k}" name="table_${k}" typeRef="string" />` +
+      `<decisionTable id="DecisionTable_${k}" hitPolicy="UNIQUE">` +
+      `<input id="Input_${k}" label="X"><inputExpression id="InputExpression_${k}" typeRef="number"><text>x</text>` +
+      `</inputExpression></input><output id="Output_${k}" name="result" typeRef="string" />\n` +
+      `${rules.join("\n")}\n</decisionTable></decision>`
+    );
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_many" name="Many" namespace="http://designiq.dev/dmn/many">
+${decisions.join("\n")}
+</definitions>`;
+}
 
 /** K13's batch: a rule added at the top of the table, a cell of the first rule set */
 const LARGE_OPS: Ops = [
@@ -846,6 +873,233 @@ test("still-tested: an input column a rule still tests goes only with dropCondit
     "rule Rule_manual_review of decision credit-limit-check tests exactly the same inputs as the earlier Rule_too_many_overdue (duplicate-rule)",
     "decision credit-limit-check requires InputData_overdue, whose variable no column reads (requirement-unused)",
   ]);
+});
+
+test("a hit policy set to UNIQUE on rules that match together: each overlap in the engine's words, with an input by column", async () => {
+  const unique = [{ op: "set", id: "credit-limit-check", set: { hitPolicy: "UNIQUE" } }];
+  const out = await applied(CREDIT_CANON, unique, "warn");
+  assert.deepEqual(out.report.changed, ["decision credit-limit-check: hit policy UNIQUE"]);
+  assert.deepEqual(out.report.warnings, [
+    "rule Rule_too_many_overdue of decision credit-limit-check and the earlier Rule_blocked_customer both match one " +
+      'input (Input_segment "blocked", Input_overdue 3), so it breaks UNIQUE (rules-overlap)',
+    "rule Rule_key_account of decision credit-limit-check and the earlier Rule_too_many_overdue both match one input " +
+      '(Input_segment "key-account", Input_order_value 50000, Input_overdue 3), so it breaks UNIQUE (rules-overlap)',
+    "rule Rule_small_order of decision credit-limit-check and the earlier Rule_blocked_customer both match one input " +
+      '(Input_segment "blocked", Input_order_value 1000, Input_overdue 0), so it breaks UNIQUE (rules-overlap)',
+    "rule Rule_manual_review of decision credit-limit-check and the earlier Rule_blocked_customer both match one " +
+      'input (Input_segment "blocked"), so it breaks UNIQUE (rules-overlap)',
+  ]);
+
+  // an overlap the text had is no warning the change added, though the input that shows it changes with a cell
+  const raised = await applied(
+    out.text,
+    [{ op: "set", id: "Rule_small_order", set: { when: { Input_order_value: "<= 2000" } } }],
+    "warn",
+  );
+  assert.deepEqual(raised.report.warnings, []);
+});
+
+test("an overlap, a shadowed rule and a duplicate name the earlier rule the analysis found, whatever quotes the ids and the example hold", () => {
+  // the earlier rule was read from the quotes of the analysis's message: an apostrophe in an id, or a rule id quoted
+  // in an example's value, named another rule
+  const withIds = (policy: HitPolicy, typeRef: string, rules: [string, string][]): DerivedDecision => {
+    const derived = tableView(
+      policy,
+      [{ expression: "x", typeRef }],
+      rules.map(([, when]) => ({ when: [when], then: ['"r"'] })),
+    );
+    const decision = derived.decisions[0]!;
+    const named = decision.rules.map((r, n) => ({ ...r, id: rules[n]![0] }));
+    return { ...derived, decisions: [{ ...decision, rules: named }] };
+  };
+  for (const [what, view, code, earlier] of [
+    [
+      "an apostrophe in the earlier id",
+      withIds("UNIQUE", "number", [
+        ["A", "< 0"],
+        ["A'B", "[1..5]"],
+        ["C", "> 3"],
+      ]),
+      "rules-overlap",
+      "A'B",
+    ],
+    [
+      "a rule id quoted in the example",
+      withIds("UNIQUE", "string", [
+        ["R0", '"zz"'],
+        ["X'Y", '"it\'s \'R0\'","b"'],
+        ["C", "\"it's 'R0'\""],
+      ]),
+      "rules-overlap",
+      "X'Y",
+    ],
+    [
+      "an apostrophe in the later id",
+      withIds("FIRST", "number", [
+        ["C", "5"],
+        ["E", "1"],
+        ["C'D", "1"],
+      ]),
+      "duplicate-rule",
+      "E",
+    ],
+    [
+      "an empty later id",
+      withIds("FIRST", "number", [
+        ["C", "5"],
+        ["E", "1"],
+        ["", "1"],
+      ]),
+      "duplicate-rule",
+      "E",
+    ],
+    [
+      "an apostrophe in the later id of a shadowed rule",
+      withIds("FIRST", "number", [
+        ["C", "5"],
+        ["E", "-"],
+        ["C'D", "1"],
+      ]),
+      "rule-shadowed",
+      "E",
+    ],
+  ] as const) {
+    const findings = analyzeDecision(view).findings.filter((f) => f.code === code);
+    assert.equal(findings.length, 1, `${what}: ${JSON.stringify(findings)}`);
+    const { line } = findingWords(findings[0]!, view);
+    assert.ok(line.includes(`the earlier ${earlier} `), `${what}: ${line}`);
+  }
+});
+
+test("an overlap's words show a column only where the engine reads the example's variable there: never one the analysis reports as no valid FEEL", () => {
+  // the words matched a column by its expression trimmed by JavaScript, which takes a form feed away; FEEL does not,
+  // so a column `amount\f` was shown with amount's value though the engine reads null there
+  for (let code = 0; code <= 0xffff; code++) {
+    const space = String.fromCharCode(code);
+    if (space.trim() !== "") continue;
+    const view = tableView(
+      "UNIQUE",
+      [
+        { expression: "amount", typeRef: "number" },
+        { expression: `${space}amount${space}`, typeRef: "number" },
+      ],
+      [
+        { when: ["> 3", "-"], then: ['"a"'] },
+        { when: ["< 5", "-"], then: ['"b"'] },
+      ],
+    );
+    const d = view.decisions[0]!.id;
+    const unparsed = analyzeDecision(view).findings.some((f) => f.code === "feel-syntax" && f.rule === undefined);
+    const { line } = findingWords(
+      {
+        severity: "WARN",
+        code: "rules-overlap",
+        message: "rules 'Rule_0' and 'Rule_1' both match one input",
+        decision: d,
+        rule: "Rule_1",
+        earlier: "Rule_0",
+        example: { amount: 4 },
+      },
+      view,
+    );
+    const what = `U+${code.toString(16).padStart(4, "0")}`;
+    assert.ok(line.includes("(Input_0 4"), `${what}: ${line}`);
+    assert.equal(line.includes("Input_1 4"), !unparsed, `${what}: ${line}`);
+  }
+});
+
+test("an overlap's words show a string as the input the example is, to JSON and to FEEL: a run of spaces, other whitespace and control characters escaped, not folded", () => {
+  // the words cut each value as a name, which folds a run of whitespace to one space and turns C1 controls into
+  // spaces: "A  B" was shown as "A B", an input neither rule matches
+  const view = tableView(
+    "UNIQUE",
+    [{ expression: "kind", typeRef: "string" }],
+    [
+      { when: ['"x"'], then: ['"a"'] },
+      { when: ['"y"'], then: ['"b"'] },
+    ],
+  );
+  const d = view.decisions[0]!.id;
+  for (const value of [
+    "A  B",
+    "A   B",
+    " lead",
+    "trail  ",
+    "A\u00a0B",
+    "A\u2028B",
+    "A\u2029B",
+    "A\u3000B",
+    "A\u0085B",
+    "A\u007fB",
+    "A\u009fB",
+    "A\u000bB",
+    "tab\tB",
+    "new\nline",
+    'q"uote',
+    "back\\slash",
+    "A\ufeffB",
+    "plain words",
+    // FEEL reads \u and up to six hex digits as one code point, and knows no \b or \f: a hex digit after an escape
+    // is escaped too, and every control as \u
+    "Item  1",
+    "a\u3000b",
+    "Kunde\u00a0A",
+    "\u009fA",
+    "b ab   ",
+    "Aab\f",
+    "x\by",
+    "\u0001f",
+    "\ud800abc",
+    "\udc00",
+    "\ud83d\ude00 ok",
+  ]) {
+    const { line } = findingWords(
+      {
+        severity: "WARN",
+        code: "rules-overlap",
+        message: "rules 'Rule_0' and 'Rule_1' both match one input",
+        decision: d,
+        rule: "Rule_1",
+        earlier: "Rule_0",
+        example: { kind: value },
+      },
+      view,
+    );
+    const literal = /\(Input_0 (.*)\), so it breaks/.exec(line)?.[1];
+    assert.ok(literal !== undefined, line);
+    assert.equal(JSON.parse(literal), value, `${JSON.stringify(value)}: ${line}`);
+    assert.equal(evaluate(literal).value, value, `FEEL ${JSON.stringify(value)}: ${line}`);
+  }
+});
+
+test("an overlap's words read no more of a long string than they show: 200 findings of six columns of a value of 16,382 no-break spaces in well under a second", () => {
+  // the words escaped and cut the whole value, up to 16,383 code units, once for each of up to six columns that read
+  // the variable, though they show 40 characters: an edit took 4.4 seconds on Node 20 where main took 1.7
+  const view = tableView(
+    "UNIQUE",
+    Array.from({ length: 6 }, () => ({ expression: "s", typeRef: "string" })),
+    [
+      { when: Array<string>(6).fill('"x"'), then: ['"a"'] },
+      { when: Array<string>(6).fill('"y"'), then: ['"b"'] },
+    ],
+  );
+  const d = view.decisions[0]!.id;
+  const value = `${"\u00a0".repeat(16_382)}x`;
+  const finding: DecisionFinding = {
+    severity: "WARN",
+    code: "rules-overlap",
+    message: "rules 'Rule_0' and 'Rule_1' both match one input",
+    decision: d,
+    rule: "Rule_1",
+    earlier: "Rule_0",
+    example: { s: value },
+  };
+  const started = performance.now();
+  for (let k = 0; k < 200; k++) findingWords(finding, view);
+  const ms = Math.round(performance.now() - started);
+  assert.ok(ms < 1_000, `${ms} ms`);
+  const { line } = findingWords(finding, view);
+  assert.ok(line.includes(`(Input_0 "${"\\u00a0".repeat(6)}`) && line.includes("…"), line.slice(0, 200));
 });
 
 test("a refusal names the op that caused it, not the last op that touched its table", async () => {
@@ -1509,14 +1763,95 @@ test("a finding names a second element only by an id of the decision view, whate
       `rule 'Rule_1' tests exactly the same inputs as '${stray}'`,
       "rule Rule_1 of decision d tests exactly the same inputs as an earlier rule (duplicate-rule)",
     ],
+    [
+      "rules-overlap",
+      `rules '${stray}' and 'Rule_1' both match one input (c0 "a"): it violates FIRST`,
+      'rule Rule_1 of decision d and an earlier rule both match one input (Input_0 "a"), so it breaks FIRST ' +
+        "(rules-overlap)",
+    ],
   ] as const) {
-    const words = findingWords({ severity: "WARN", code, message, decision: "d", rule: "Rule_1" }, view);
+    const example = code === "rules-overlap" ? { example: { c0: "a", [stray]: 1 } } : {};
+    const words = findingWords({ severity: "WARN", code, message, decision: "d", rule: "Rule_1", ...example }, view);
     assert.equal(words.line, line, message);
+  }
+  // an example names a column only by its id, its value as a FEEL literal cut at 40 characters
+  const long = findingWords(
+    {
+      severity: "WARN",
+      code: "rules-overlap",
+      message: "rules 'Rule_0' and 'Rule_1' both match one input",
+      decision: "d",
+      rule: "Rule_1",
+      example: { c0: `${"x".repeat(60)}\n${stray}` },
+    },
+    view,
+  );
+  assert.equal(
+    long.line,
+    `rule Rule_1 of decision d and the earlier Rule_0 both match one input (Input_0 "${"x".repeat(38)}…), so it ` +
+      "breaks FIRST (rules-overlap)",
+  );
+  // a number as a cell writes it, without an exponent
+  const large = findingWords(
+    {
+      severity: "WARN",
+      code: "rules-overlap",
+      message: "rules 'Rule_0' and 'Rule_1' both match one input",
+      decision: "d",
+      rule: "Rule_1",
+      example: { c0: 1e21 },
+    },
+    view,
+  );
+  assert.equal(
+    large.line,
+    "rule Rule_1 of decision d and the earlier Rule_0 both match one input (Input_0 1000000000000000000000), so it " +
+      "breaks FIRST (rules-overlap)",
+  );
+  // a number of more than 100 fraction digits too, cut: FEEL reads "1e-121" as 1, an input the example is not
+  for (const [value, digits] of [
+    [1e-121, "0.".padEnd(39, "0")],
+    [-5e-324, "-0.".padEnd(39, "0")],
+  ] as const) {
+    const tiny = findingWords(
+      {
+        severity: "WARN",
+        code: "rules-overlap",
+        message: "rules 'Rule_0' and 'Rule_1' both match one input",
+        decision: "d",
+        rule: "Rule_1",
+        example: { c0: value },
+      },
+      view,
+    );
+    assert.equal(
+      tiny.line,
+      `rule Rule_1 of decision d and the earlier Rule_0 both match one input (Input_0 ${digits}…), so it ` +
+        "breaks FIRST (rules-overlap)",
+    );
   }
 });
 
-/** a decision view of one table: `inputs` input columns, one output, the rules given */
-function tableView(hitPolicy: HitPolicy, inputs: number, rules: { when: string[]; then: string[] }[]): DerivedDecision {
+/** an input column of tableView: its expression, type and allowed values */
+interface ColumnOf {
+  readonly expression: string;
+  readonly typeRef: string;
+  readonly inputValues?: string[];
+}
+
+/**
+ * a decision view of one table: `inputs` input columns (string columns `c0`, `c1`, ... or the columns given), one
+ * output, the rules given
+ */
+function tableView(
+  hitPolicy: HitPolicy,
+  inputs: number | readonly ColumnOf[],
+  rules: { when: string[]; then: string[] }[],
+): DerivedDecision {
+  const columns: readonly ColumnOf[] =
+    typeof inputs === "number"
+      ? Array.from({ length: inputs }, (_, n) => ({ expression: `c${n}`, typeRef: "string" }))
+      : inputs;
   const decision: DecisionView = {
     id: "d",
     name: "D",
@@ -1524,12 +1859,12 @@ function tableView(hitPolicy: HitPolicy, inputs: number, rules: { when: string[]
     typeRef: "string",
     kind: "decisionTable",
     hitPolicy,
-    inputs: Array.from({ length: inputs }, (_, n) => ({
+    inputs: columns.map((column, n) => ({
       id: `Input_${n}`,
       label: `c${n}`,
-      expression: `c${n}`,
-      typeRef: "string",
-      inputValues: [],
+      expression: column.expression,
+      typeRef: column.typeRef,
+      inputValues: column.inputValues ?? [],
     })),
     outputs: [{ id: "Output_x", name: "x", label: "", typeRef: "string", outputValues: [] }],
     rules: rules.map((r, n) => ({ id: `Rule_${n}`, ...r })),
@@ -1543,7 +1878,7 @@ function tableView(hitPolicy: HitPolicy, inputs: number, rules: { when: string[]
   };
 }
 
-test("K13: the analysis of a table whose first rules are general, and of an ANY table whose overlapping rules agree, stays within its bound", (t) => {
+test("K13: the analysis of a table whose first rules are general, of an ANY table whose overlapping rules agree, and of UNIQUE tables the overlap check compares up to its bound (the engine's work included), stays within its bound", (t) => {
   // the engine analyses a decision before and after each edit; its shadow check once walked every earlier rule
   // that subsumes a later one (FIRST: the first half general, the second half specific; ANY: every overlap agrees)
   let seed = 7;
@@ -1556,12 +1891,583 @@ test("K13: the analysis of a table whose first rules are general, and of an ANY 
     when: [n < 7_000 ? "-" : '"b"', '"a"'],
     then: ['"same"'],
   }));
+  // UNIQUE (the columns read strings): rules no two of which match together, and rules of which each matches one
+  // value together with the rule before it, compared pair by pair until the check's bound stops it, each overlap
+  // named with an input the engine is asked about
+  const disjoint = Array.from({ length: 20_000 }, (_, n) => ({ when: [`"s${n}"`, "-", "-"], then: ['"x"'] }));
+  const neighbours = Array.from({ length: 20_000 }, (_, n) => ({
+    when: ['"v"', `"a${n}","a${n + 1}"`, n % 3 === 0 ? "-" : `not("w${n % 7}")`],
+    then: [n % 2 === 0 ? '"approve"' : '"reject"'],
+  }));
+  // the steps the overlap check is bounded by include what it asks the engine, and a pair one variable rules out
+  // costs no engine call: a variable read in two columns (an age band from, to), a variable no two rules share a
+  // value of after one they all share, a long list of allowed values, and every rule overlapping the first
+  const age = { expression: "age", typeRef: "number" };
+  const bands = Array.from({ length: 1_500 }, (_, n) => ({
+    when: [`"s${n % 3}"`, `>= ${10 * n}`, `< ${10 * (n + 1)}`],
+    then: [`"b${n}"`],
+  }));
+  const ruledOut = Array.from({ length: 1_500 }, (_, n) => ({ when: [`>= ${n}`, "< 5", "> 10"], then: ['"x"'] }));
+  // the items extract splits a list of allowed values into
+  const allowedValues = Array.from({ length: 5_000 }, (_, n) => `"v${n}"`);
+  const listed = Array.from({ length: 1_000 }, (_, n) => ({ when: [`"v${n}","v${n + 1}"`], then: ['"x"'] }));
+  const first = Array.from({ length: 20_000 }, (_, n) => ({ when: [n === 0 ? ">= 0" : `${n}`], then: ['"x"'] }));
+  // a cell that lists many values is read in one pass: the list once took a pass per item (feelin parses one of
+  // 10,000 values in about half a second, and one of 20,000 in seconds)
+  const long = (from: number): string => Array.from({ length: 10_000 }, (_, n) => `"w${from + n}"`).join(",");
+  const lists = [0, 10_000].map((from) => ({ when: [long(from)], then: ['"x"'] }));
+  // a cell that excludes values stays an exclusion within allowed values: it once became the list of the rest
+  const excluding = Array.from({ length: 20_000 }, (_, n) => ({ when: [`not("v${n}")`, `"t${n}"`], then: ['"x"'] }));
+  // working out an example counts one step per range it looks at, so a range must cost about that whatever it holds:
+  // one with no number between its ends (one ulp wide), or with decimals there but no whole number in an integer
+  // column (two ulps wide), once took 16 rounds of digits before it gave up. These rules meet in 20 such ranges (and
+  // differ in a number of their own), so each pair looks at all 20, up to the bound
+  const ulp = (x: number): number => Number.EPSILON * 2 ** Math.floor(Math.log2(x));
+  const tight = (width: (k: number) => number): { when: string[]; then: string[] }[] => {
+    const ranges = Array.from({ length: 20 }, (_, k) => `(${k + 0.5}..${k + 0.5 + width(k) * ulp(k + 0.5)})`);
+    return Array.from({ length: 1_200 }, (_, n) => ({
+      when: [[`-${10 * (n + 1)}`, ...ranges].join(", ")],
+      then: ['"x"'],
+    }));
+  };
+  const oneUlp = tight(() => 1);
+  const noWhole = tight((k) => 1 + (k % 2));
+  // under ANY a pair's results are compared by every output of the table, so a pair costs a step per output: rules
+  // without output entries (an entry-arity ERROR, still analysed) once cost one step a pair, however many outputs
+  const unwritten = tableView(
+    "ANY",
+    1,
+    Array.from({ length: 3_000 }, (_, n) => ({ when: [`"s${n}"`], then: [] })),
+  );
+  const outputs = Array.from({ length: 2_000 }, (_, n) => ({
+    id: `Output_${n}`,
+    name: `o${n}`,
+    label: "",
+    typeRef: "string",
+    outputValues: [],
+  }));
+  const manyOutputs: DerivedDecision = { ...unwritten, decisions: [{ ...unwritten.decisions[0]!, outputs }] };
+  // the shadow check compares an ANY table's rules by their results as well, by a key that follows what a rule writes:
+  // one over every output of the table once made these tables (some 6 MB of XML each) take a minute or run out of heap
+  const unwrittenOf = (when: (n: number) => string): DerivedDecision => {
+    const view = tableView(
+      "ANY",
+      1,
+      Array.from({ length: 60_000 }, (_, n) => ({ when: [when(n)], then: [] })),
+    );
+    const outputs = Array.from({ length: 20_000 }, (_, n) => ({
+      id: `Output_${n}`,
+      name: `o${n}`,
+      label: "",
+      typeRef: "string",
+      outputValues: [],
+    }));
+    return { ...view, decisions: [{ ...view.decisions[0]!, outputs }] };
+  };
+  // the rounds of digits that make an example's decimal short run once the example is complete, not for each pair:
+  // these rules meet in 100 ranges that hold no shorter decimal (16 rounds each) and share no whole number of the
+  // integer column, so no example is complete, and once each pair worked out the 100 short decimals it threw away
+  const shortless = [
+    ...Array.from({ length: 100 }, (_, c) => ({ expression: `x${c}`, typeRef: "number" })),
+    { expression: "y", typeRef: "integer" },
+  ];
+  const noExample = Array.from({ length: 950 }, (_, n) => ({
+    when: [...Array.from({ length: 100 }, () => "(0.5..0.5000000000000004)"), `${10 * (n + 1)}, (0.5..0.6)`],
+    then: ['"x"'],
+  }));
+  // under ANY the shadow check compares two rules' results at each node of a rule's path through the earlier rules'
+  // entries, one node per input column: it once compared their keys, which hold the text a result computes (escaped
+  // twice), in full at every node, so two such rules of 23,000 columns (about 8 MB of XML) took 15 seconds
+  const quotes = `"" + "${'\\"'.repeat(990_000)}"`;
+  const computing = Array.from({ length: 2 }, () => ({
+    when: Array.from({ length: 23_000 }, () => "-"),
+    then: [quotes],
+  }));
+  // under ANY a later rule's results are compared with those of the earlier rule that subsumes it, whose entries are
+  // read once: each later rule once trimmed them again, so an entry of 4 MB of spaces before a text that computes
+  // (a CDATA section keeps them) took a minute under the 29,800 rules after it (about 7.4 MB of XML)
+  const padded = [
+    { when: ["-"], then: [`${" ".repeat(3_990_000)}"" + "x"`] },
+    ...Array.from({ length: 29_800 }, (_, n) => ({ when: [`"s${n}"`], then: ['"y"'] })),
+  ];
+  // a rule an earlier one subsumes is a duplicate where it is identical to it: each one once compared its entries with
+  // the earlier rule's, trimmed again, so an entry of 4 MB of spaces around its test took a minute under the 29,800
+  // rules of that test after it (about 7.4 MB of XML)
+  const spaced = [
+    { when: [`${" ".repeat(1_995_000)}"a"${" ".repeat(1_995_000)}`], then: ['"x"'] },
+    ...Array.from({ length: 29_800 }, () => ({ when: ['"a"'], then: ['"x"'] })),
+  ];
+  // the overlap check asks the engine about the cells of two rules once their example is complete, and a cell of "-"
+  // accepts the example without it: it once told so from the cell's text, trimmed again for each rule the earlier one
+  // overlaps, so a "-" within 4 MB of spaces took 13 seconds over the 3,353 rules it overlapped up to the bound
+  // (about 4.5 MB of XML)
+  const spacedAny = [
+    { when: [`${" ".repeat(1_995_000)}-${" ".repeat(1_995_000)}`, "> 0"], then: ['"x"'] },
+    ...Array.from({ length: 3_400 }, (_, n) => ({ when: [`${n}`, "-"], then: ['"y"'] })),
+  ];
+  // the shadow check's search for a rule no earlier rule subsumes takes every node of the earlier rules' entries that
+  // its own entries match from its stack: rules over every mix of "-" and "v" in 13 columns that close with "q", then
+  // 4,300 of "v" throughout that close with a value of their own, each search taking some 16,000 nodes, once took 6
+  // to 7 seconds (about 7.9 MB of XML) before the steps of the search were bounded
+  const mixed = [
+    ...Array.from({ length: 2 ** 13 }, (_, i) => ({
+      when: [...Array.from({ length: 13 }, (_, k) => ((i >> k) & 1 ? '"v"' : "-")), '"q"'],
+      then: ['"x"'],
+    })),
+    ...Array.from({ length: 4_300 }, (_, j) => ({
+      when: [...Array.from({ length: 13 }, () => '"v"'), `"r${j}"`],
+      then: ['"x"'],
+    })),
+  ];
+  // the shadow check's search goes one level down per input column: it once did so by recursion, and a table of
+  // some 8,000 input columns overflowed the stack (a RangeError out of the analysis and the gate)
+  const deep = (policy: HitPolicy): DerivedDecision =>
+    tableView(policy, 20_000, [
+      { when: Array.from({ length: 20_000 }, () => "-"), then: ['"a"'] },
+      { when: Array.from({ length: 20_000 }, (_, n) => (n === 19_999 ? '"v"' : "-")), then: ['"b"'] },
+    ]);
+  // the overlap check's steps are the file's, not each table's, as the analysis checks every table of a file: 60
+  // small tables that each reach the bound alone (each rule after the first overlaps it, which asks the engine about
+  // the first rule's list of 1,000 numbers with a value of its own; about 7 MB of XML) took 12 seconds while each
+  // table had a bound of its own
+  const manyText = manyTablesRaw();
+  const manyBytes = Buffer.byteLength(manyText, "utf8");
+  assert.ok(manyBytes > 6_500_000 && manyBytes < KIT_MAX_DOC_BYTES, `the file of many tables: ${manyBytes} bytes`);
+  const many = deriveDecision(extractModelGraph("dmn", manyText)!);
+  assert.equal(many.decisions.length, 60);
+  assert.ok(
+    analyzeDecision({ ...many, decisions: [many.decisions[0]!] }).findings.some(
+      (f) => f.code === "rules-overlap-unchecked",
+    ),
+    "a table of the file alone reaches the overlap check's bound",
+  );
+  // the overlap check reads a column's allowed values where an example needs them, within its steps: it once read
+  // those of every column of every UNIQUE and ANY table first, each list whole with the engine's parser, which takes
+  // a time that grows with the square of the list's values (a column of 40,000 ran out of heap). 800 tables of a pair
+  // that overlaps in 1,000 allowed values (about 6.2 MB of XML) took 6 seconds, one rule over 6,000 columns of 80
+  // allowed ranges each (about 5 MB) seconds without a pair to compare, one column of 20,000 allowed ranges (0.3 MB)
+  // 14 seconds and a pair that overlaps in 200 columns of 4,000 allowed values (about 6.3 MB) 16 seconds
+  const allowedOf = (n: number, item: (i: number) => string): string[] => Array.from({ length: n }, (_, i) => item(i));
+  const pairIn = (columns: number): { when: string[]; then: string[] }[] => [
+    { when: Array.from({ length: columns }, () => '"v0","v1"'), then: ['"a"'] },
+    { when: Array.from({ length: columns }, () => '"v1","v2"'), then: ['"b"'] },
+  ];
+  const listed1k = allowedOf(1_000, (i) => `"v${i}"`);
+  const allowedTable = tableView("UNIQUE", [{ expression: "x", typeRef: "string", inputValues: listed1k }], pairIn(1));
+  const allowedTables: DerivedDecision = {
+    ...allowedTable,
+    decisions: Array.from({ length: 800 }, (_, k) => ({
+      ...allowedTable.decisions[0]!,
+      id: `t${k}`,
+      variable: `t${k}`,
+    })),
+    stats: { decisions: 800, inputData: 0, rules: 1_600 },
+  };
+  const ranges80 = allowedOf(80, (i) => `[${i}..${i + 1}]`);
+  const oneRuleWide = tableView(
+    "UNIQUE",
+    Array.from({ length: 6_000 }, (_, c) => ({ expression: `x${c}`, typeRef: "number", inputValues: ranges80 })),
+    [{ when: Array.from({ length: 6_000 }, () => "[0..1]"), then: ['"a"'] }],
+  );
+  const longRanges = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number", inputValues: allowedOf(20_000, (i) => `[${i}..${i + 1}]`) }],
+    [
+      { when: ["[0..2]"], then: ['"a"'] },
+      { when: ["[1..3]"], then: ['"b"'] },
+    ],
+  );
+  const listed4k = allowedOf(4_000, (i) => `"v${i}"`);
+  const wideListed = tableView(
+    "UNIQUE",
+    Array.from({ length: 200 }, (_, c) => ({ expression: `x${c}`, typeRef: "string", inputValues: listed4k })),
+    pairIn(200),
+  );
+  // allowed values of a shape the overlap check does not read never reach the engine's parser, which takes a time
+  // that grows faster than its text for many tokens without a comma: a single item of 20,000 words "x" (about 40 KB)
+  // took 5 seconds, one of 25,000 items "1." (about 76 KB) ran out of heap and ended the process
+  const words = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string", inputValues: [Array.from({ length: 20_000 }, () => "x").join(" ")] }],
+    pairIn(1),
+  );
+  const dotted = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number", inputValues: [Array.from({ length: 25_000 }, () => "1.").join(" ")] }],
+    [
+      { when: ["[0..2]"], then: ['"a"'] },
+      { when: ["[1..3]"], then: ['"b"'] },
+    ],
+  );
+  // nor does a text with a run of space longer than the check reads: the engine's parser takes a time that grows with
+  // the square of a run of some of its space, though such a text was charged as a short one. 79,000 U+1680 in a range
+  // (about 238 KB) took 34 seconds, 60,000 U+2028 after not (about 180 KB) 40, and 4 tables of 19,000 16
+  const spacedAllowed = (text: string): DerivedDecision =>
+    tableView(
+      "UNIQUE",
+      [{ expression: "x", typeRef: "number", inputValues: [text] }],
+      [
+        { when: ["[0..2]"], then: ['"a"'] },
+        { when: ["[1..3]"], then: ['"b"'] },
+      ],
+    );
+  const oghamRange = spacedAllowed(`[1${"\u1680".repeat(79_000)}..2]`);
+  const lineSeparatedNot = spacedAllowed(`not${"\u2028".repeat(60_000)}(1)`);
+  const lineSeparatedTable = spacedAllowed(`not${"\u2028".repeat(19_000)}(1)`);
+  const lineSeparatedTables: DerivedDecision = {
+    ...lineSeparatedTable,
+    decisions: Array.from({ length: 4 }, (_, k) => ({
+      ...lineSeparatedTable.decisions[0]!,
+      id: `t${k}`,
+      variable: `t${k}`,
+    })),
+    stats: { decisions: 4, inputData: 0, rules: 8 },
+  };
+  // a text with runs no longer than that reaches the parser and takes what it is charged: 600 ranges with a run of
+  // 100 U+1680 each (about 64 KB) and 1,300 ranges with one U+1680 the parser takes for a name (about 10 KB), the
+  // most of either within the bound, took 0.3 and 0.6 seconds
+  const oghamRuns = spacedAllowed(Array.from({ length: 600 }, () => `[1${"\u1680".repeat(100)}..2]`).join(","));
+  const oghamNames = spacedAllowed(Array.from({ length: 1_300 }, () => "[1\u1680..2]").join(","));
+  // nor does a rule cell with such a run: the check asks the engine about a cell once per value it tries, and the
+  // engine parses the cell each time (not, 10,000 U+2028 and (0), overlapped by 30 later rules, about 30 KB, took 8.8
+  // seconds, and not(0 with 8,000 U+1680 and ) 7.3)
+  const spacedRule = (cell: string): DerivedDecision =>
+    tableView(
+      "UNIQUE",
+      [{ expression: "x", typeRef: "number" }],
+      [
+        { when: [cell], then: ['"a"'] },
+        ...Array.from({ length: 30 }, (_, k) => ({ when: [`${k}`], then: [`"r${k}"`] })),
+      ],
+    );
+  const lineSeparatedRule = spacedRule(`not${"\u2028".repeat(10_000)}(0)`);
+  const oghamRule = spacedRule(`not(0${"\u1680".repeat(8_000)})`);
+  // what a finding holds counts against the bound, a step per character of it: 6 names of 100,000 letters that
+  // 10,000 rules overlap with ran out of heap, and a listed value of 1,000,000 letters that 4,000 rules overlap with
+  // took 24 seconds, and the engine's words for those findings as long again
+  const longNames = Array.from({ length: 6 }, (_, k) => `${"n".repeat(100_000)}${k}`);
+  // (each later rule tells itself apart by 4 digits, so the engine is asked about each of their cells once)
+  const digits = (k: number): string[] => Array.from({ length: 4 }, (_, i) => `"${Math.floor(k / 10 ** i) % 10}"`);
+  const longNamed = tableView(
+    "UNIQUE",
+    [
+      ...longNames.map((expression) => ({ expression, typeRef: "string" })),
+      ...Array.from({ length: 4 }, (_, i) => ({ expression: `y${i}`, typeRef: "string" })),
+    ],
+    [
+      { when: [...longNames.map(() => '"v"'), "-", "-", "-", "-"], then: ['"a"'] },
+      ...Array.from({ length: 10_000 }, (_, k) => ({
+        when: [...longNames.map(() => "-"), ...digits(k)],
+        then: ['"b"'],
+      })),
+    ],
+  );
+  const longValued = tableView(
+    "UNIQUE",
+    [
+      { expression: "x", typeRef: "string", inputValues: [`"${"v".repeat(1_000_000)}"`] },
+      { expression: "y", typeRef: "string" },
+    ],
+    [
+      { when: ['!= "a"', "-"], then: ['"a"'] },
+      ...Array.from({ length: 4_000 }, (_, k) => ({ when: ['!= "b"', `"k${k}"`], then: ['"b"'] })),
+    ],
+  );
+  // the engine's words name an input column by its id, which no step counts: 3,000 findings that each cut 7 ids of
+  // 200,000 letters again would take minutes, so each id is cut once per decision
+  const shortNamed = tableView(
+    "UNIQUE",
+    [
+      ...Array.from({ length: 6 }, (_, k) => ({ expression: `v${k}`, typeRef: "string" })),
+      { expression: "y", typeRef: "string" },
+    ],
+    [
+      { when: [...Array.from({ length: 6 }, () => '"v"'), "-"], then: ['"a"'] },
+      ...Array.from({ length: 3_000 }, (_, k) => ({
+        when: [...Array.from({ length: 6 }, () => "-"), `"k${k}"`],
+        then: ['"b"'],
+      })),
+    ],
+  );
+  const longIds: DerivedDecision = {
+    ...shortNamed,
+    decisions: [
+      {
+        ...shortNamed.decisions[0]!,
+        inputs: shortNamed.decisions[0]!.inputs.map((input, n) => ({ ...input, id: `${"i".repeat(200_000)}${n}` })),
+      },
+    ],
+  };
+  // a list the engine is asked about costs what its parser takes, the square of its commas too: 4,400 numbers each
+  // followed by U+1680, asked about by 6 later rules (about 24 KB), took 5.6 seconds
+  const oghamList = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number" }],
+    [
+      { when: [Array.from({ length: 4_400 }, (_, i) => `${(i % 9) + 1}\u1680`).join(",")], then: ['"a"'] },
+      ...Array.from({ length: 6 }, (_, k) => ({ when: [`${k + 1}`], then: [`"r${k}"`] })),
+    ],
+  );
+  // a string with an escape costs the steps of asking the engine, which says its value: 3,000 rules of 100 strings
+  // "\n" each took 5 seconds (main, which parses each cell twice and reads none of them, 3.5)
+  const escaped = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string" }],
+    Array.from({ length: 3_000 }, (_, k) => ({
+      when: [Array.from({ length: 100 }, () => '"\\n"').join(",")],
+      then: [`"r${k}"`],
+    })),
+  );
+  // a table's columns meet the file's variables, and a variable's type is read, once per file, not once per table:
+  // 10,000 tables that each read a variable of their own took 12 seconds (main 0.7), and 1,000 tables that read one
+  // variable whose type is 4,000,000 characters long 14 (main 0.2)
+  const lean = (k: number, expression: string, when: string[]): DecisionView => ({
+    ...tableView(
+      "UNIQUE",
+      [{ expression, typeRef: "string" }],
+      when.map((w) => ({ when: [w], then: ['"x"'] })),
+    ).decisions[0]!,
+    id: `t${k}`,
+    variable: `t${k}`,
+  });
+  const fileOf = (decisions: DecisionView[], inputData: DerivedDecision["inputData"] = []): DerivedDecision => ({
+    name: null,
+    decisions,
+    inputData,
+    stats: {
+      decisions: decisions.length,
+      inputData: inputData.length,
+      rules: decisions.reduce((n, d) => n + d.rules.length, 0),
+    },
+  });
+  const ownVariables = fileOf(Array.from({ length: 10_000 }, (_, k) => lean(k, `x${k}`, ['"a0"'])));
+  const longType = fileOf(
+    Array.from({ length: 1_000 }, (_, k) => lean(k, "x", ['"a"', '"b"'])),
+    [{ id: "ix", name: "x", variable: "x", typeRef: "N".repeat(4_000_000) }],
+  );
+  // the engine's words read each column's expression once per decision too: one that ends in 6,000,000 spaces, which
+  // a CDATA section keeps, trimmed again for each of 2,949 findings took 8 seconds
+  const spacedExpression = tableView(
+    "UNIQUE",
+    [
+      { expression: `x${" ".repeat(6_000_000)}`, typeRef: "string" },
+      { expression: "y", typeRef: "string" },
+    ],
+    [
+      { when: ['"a","b"', "-"], then: ['"a"'] },
+      ...Array.from({ length: 3_000 }, (_, k) => ({ when: ['"a"', `"k${k}"`], then: ['"b"'] })),
+    ],
+  );
+  // under ANY each result is compared by a number the table gives it, never by its text: keys of 16,400 two-byte code
+  // units that differ at their end were one hash chain (V8 hashes a longer string by its length alone), 1,430 rules
+  // took 11 seconds (main 0.48), and 2,000 rules of one result of 3,885 tabs compared it for every pair, 3.5 (main 0.5)
+  const tabbed = (tabs: number, tail: string): string => `"\u3042${"\t".repeat(tabs)}${tail}"`;
+  const longResults = tableView(
+    "ANY",
+    [{ expression: "x", typeRef: "string" }],
+    Array.from({ length: 1_430 }, (_, k) => ({ when: [`"${k}"`], then: [tabbed(5_460, String(k).padStart(4, "0"))] })),
+  );
+  const sameLongResults = tableView(
+    "ANY",
+    [{ expression: "x", typeRef: "string" }],
+    Array.from({ length: 2_000 }, (_, k) => ({ when: [`"${k}"`], then: [tabbed(3_885, "")] })),
+  );
+  // a string the check reads is held once per analysis, so two cells or lists that hold it compare it as one: 240
+  // blank allowed values of 16,383 two-byte code units, which a rule lists too, were compared whole with the rule's
+  // for each pair of 400 rules that exclude a value, 9 to 14 seconds (main 0.22)
+  const blankAllowed = Array.from({ length: 240 }, (_, i) => `"${" ".repeat(i)}\u3000${" ".repeat(16_382 - i)}"`);
+  const blankLists = tableView(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "string", inputValues: blankAllowed }],
+    [
+      { when: [blankAllowed.join(",")], then: ['"a"'] },
+      ...Array.from({ length: 400 }, (_, k) => ({ when: [`not("z${k}")`], then: [`"${k}"`] })),
+    ],
+  );
+  // each meet of a variable's columns costs what its own two cells hold: the second was counted by the two rules'
+  // cells, not by the value the earlier columns carried, so 50 columns of one variable that carried an exclusion of
+  // 10,000 strings past an open cell took 5.7 seconds for 150 rules at 45,770 steps (main 1.5)
+  const carried = tableView(
+    "UNIQUE",
+    [
+      { expression: "y1", typeRef: "number" },
+      { expression: "x", typeRef: "string", inputValues: ['"y"'] },
+      ...Array.from({ length: 49 }, () => ({ expression: "x", typeRef: "string" })),
+    ],
+    [
+      {
+        when: [
+          "-",
+          `not("y",${Array.from({ length: 10_000 }, (_, i) => `"a${i}"`).join(",")})`,
+          ...Array(49).fill("-"),
+        ],
+        then: ['"a"'],
+      },
+      ...Array.from({ length: 150 }, (_, i) => ({
+        when: [`= ${i + 1}`, "-", ...Array(49).fill('not("z")')],
+        then: [`"${i}"`],
+      })),
+    ],
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
+    ["UNIQUE, 3 inputs, 20,000 rules, none overlapping", tableView("UNIQUE", 3, disjoint), 4_000],
+    ["UNIQUE, 3 inputs, 20,000 rules, each overlapping the one before", tableView("UNIQUE", 3, neighbours), 4_000],
+    [
+      "UNIQUE, 3 inputs, 1,500 rules in age bands, the age read in two columns",
+      tableView("UNIQUE", [{ expression: "segment", typeRef: "string" }, age, age], bands),
+      4_000,
+    ],
+    [
+      "UNIQUE, 3 inputs, 1,500 rules no two of which share a value of the variable read in two columns",
+      tableView("UNIQUE", [{ expression: "x", typeRef: "number" }, age, age], ruledOut),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input with 5,000 allowed values, 1,000 rules each overlapping the one before",
+      tableView("UNIQUE", [{ expression: "code", typeRef: "string", inputValues: allowedValues }], listed),
+      4_000,
+    ],
+    [
+      "UNIQUE, 2 inputs, one with 5,000 allowed values, 20,000 rules that each exclude one of them",
+      tableView(
+        "UNIQUE",
+        [
+          { expression: "code", typeRef: "string", inputValues: allowedValues },
+          { expression: "tag", typeRef: "string" },
+        ],
+        excluding,
+      ),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input, 2 rules each listing 10,000 values",
+      tableView("UNIQUE", [{ expression: "code", typeRef: "string" }], lists),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input, 20,000 rules each overlapping the first",
+      tableView("UNIQUE", [{ expression: "x", typeRef: "number" }], first),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input, 1,200 rules that meet in 20 ranges one ulp wide",
+      tableView("UNIQUE", [{ expression: "x", typeRef: "number" }], oneUlp),
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 integer input, 1,200 rules that meet in 20 ranges one or two ulps wide",
+      tableView("UNIQUE", [{ expression: "x", typeRef: "integer" }], noWhole),
+      4_000,
+    ],
+    ["ANY, 1 input, 2,000 outputs, 3,000 rules without output entries", manyOutputs, 4_000],
+    ["ANY, 1 input, 20,000 outputs, 60,000 rules without output entries", unwrittenOf((n) => `"s${n}"`), 4_000],
+    [
+      "ANY, 1 input, 20,000 outputs, 60,000 rules without output entries, all with one input entry",
+      unwrittenOf(() => '"s"'),
+      4_000,
+    ],
+    [
+      "UNIQUE, 101 inputs, 950 rules that meet in 100 ranges without a short decimal but share no whole number",
+      tableView("UNIQUE", shortless, noExample),
+      4_000,
+    ],
+    [
+      "ANY, 23,000 inputs, 2 rules whose one output computes a text of 2 MB of escaped quotes",
+      tableView("ANY", 23_000, computing),
+      4_000,
+    ],
+    [
+      "ANY, 1 input, a first rule whose output computes after 4 MB of spaces, then 29,800 rules",
+      tableView("ANY", 1, padded),
+      4_000,
+    ],
+    [
+      "FIRST, 1 input, a first rule whose input entry tests within 4 MB of spaces, then 29,800 rules of that test",
+      tableView("FIRST", 1, spaced),
+      4_000,
+    ],
+    [
+      'UNIQUE, 2 inputs, a first rule with a "-" within 4 MB of spaces, then 3,400 rules that overlap it',
+      tableView(
+        "UNIQUE",
+        [
+          { expression: "x", typeRef: "number" },
+          { expression: "y", typeRef: "number" },
+        ],
+        spacedAny,
+      ),
+      4_000,
+    ],
+    [
+      'FIRST, 14 inputs, 8,192 rules over every mix of "-" and a test, then 4,300 that none of them subsumes',
+      tableView("FIRST", 14, mixed),
+      4_000,
+    ],
+    [
+      'UNIQUE, 14 inputs, 8,192 rules over every mix of "-" and a test, then 4,300 that none of them subsumes',
+      tableView("UNIQUE", 14, mixed),
+      4_000,
+    ],
+    ["UNIQUE, 20,000 inputs, 2 rules, the first one more general", deep("UNIQUE"), 4_000],
+    ["FIRST, 20,000 inputs, 2 rules, the first one more general", deep("FIRST"), 4_000],
+    ["ANY, 20,000 inputs, 2 rules, the first one more general", deep("ANY"), 4_000],
+    ["UNIQUE, 60 tables of 1 input, each a rule listing 1,000 numbers and 650 rules that overlap it", many, 4_000],
+    ["UNIQUE, 800 tables of 1 input with 1,000 allowed values, each 2 rules that overlap", allowedTables, 4_000],
+    ["UNIQUE, 6,000 inputs with 80 allowed ranges each, 1 rule", oneRuleWide, 4_000],
+    ["UNIQUE, 1 input with 20,000 allowed ranges, 2 rules that overlap", longRanges, 4_000],
+    ["UNIQUE, 200 inputs with 4,000 allowed values each, 2 rules that overlap", wideListed, 4_000],
+    ["UNIQUE, 1 input whose allowed values are 20,000 words, 2 rules that overlap", words, 4_000],
+    ['UNIQUE, 1 input whose allowed values are 25,000 items "1.", 2 rules that overlap', dotted, 4_000],
+    ["UNIQUE, 1 input whose allowed values are a range with 79,000 U+1680, 2 rules that overlap", oghamRange, 4_000],
+    ["UNIQUE, 1 input whose allowed values are not with 60,000 U+2028, 2 rules that overlap", lineSeparatedNot, 4_000],
+    [
+      "UNIQUE, 4 tables of 1 input whose allowed values are not with 19,000 U+2028, each 2 rules that overlap",
+      lineSeparatedTables,
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input whose allowed values are 600 ranges with 100 U+1680 each, 2 rules that overlap",
+      oghamRuns,
+      4_000,
+    ],
+    [
+      "UNIQUE, 1 input whose allowed values are 1,300 ranges with one U+1680 each, 2 rules that overlap",
+      oghamNames,
+      4_000,
+    ],
+    ["UNIQUE, 1 input, a rule cell not with 10,000 U+2028, 30 later rules that overlap it", lineSeparatedRule, 4_000],
+    ["UNIQUE, 1 input, a rule cell not(0 with 8,000 U+1680, 30 later rules that overlap it", oghamRule, 4_000],
+    ["UNIQUE, 6 inputs with names of 100,000 letters, 10,000 rules that overlap the first", longNamed, 4_000],
+    ["UNIQUE, 1 input whose allowed value is 1,000,000 letters, 4,000 rules that overlap the first", longValued, 4_000],
+    ["UNIQUE, 7 inputs with ids of 200,000 letters, 3,000 rules that overlap the first", longIds, 4_000],
+    [
+      "UNIQUE, 1 input, a rule listing 4,400 numbers each followed by U+1680, 6 later rules that overlap it",
+      oghamList,
+      4_000,
+    ],
+    ['UNIQUE, 1 input, 3,000 rules of 100 strings "\\n" each', escaped, 4_000],
+    ["UNIQUE, 10,000 tables of 1 input, each reading a variable of its own", ownVariables, 4_000],
+    ["UNIQUE, 1,000 tables of 1 input, each reading a variable whose type is 4,000,000 characters", longType, 4_000],
+    [
+      "UNIQUE, an input whose expression ends in 6,000,000 spaces, 3,000 rules that overlap the first",
+      spacedExpression,
+      4_000,
+    ],
+    ["ANY, 1,430 rules whose results of 5,460 tabs differ at their end", longResults, 4_000],
+    ["ANY, 2,000 rules of one result of 3,885 tabs", sameLongResults, 4_000],
+    [
+      "UNIQUE, 240 blank allowed values of 16,383 code units a rule lists too, 400 rules that exclude one",
+      blankLists,
+      4_000,
+    ],
+    ["UNIQUE, 50 columns of one variable that carry an exclusion of 10,000 strings, 150 rules", carried, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);
+    // the engine puts each finding in its words, of the analysis before an edit and after it
+    for (const f of findings) findingWords(f, view);
     const ms = Math.round(performance.now() - started);
     t.diagnostic(`K13 ${process.platform}: the analysis of ${what}: ${ms} ms, ${findings.length} findings`);
     const bound = kitBoundOn(boundMs);
