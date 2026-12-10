@@ -1,9 +1,9 @@
 # designIQ local, Teil 6: Open… über alle Notationen, der neue Name und ChatGPT Desktop
 
-Sechster Test von designIQ local auf deinem Mac, mit dem aktuellen Claude Desktop und am Ende mit ChatGPT Desktop. Stand: 10. Dezember 2026, Build 60c40f9: main mit allen drei Änderungen unten. Die Version heißt 5.20.0, wie das Release. Dauer etwa 60 bis 90 Minuten, davon etwa 20 für ChatGPT Desktop.
+Sechster Test von designIQ local auf deinem Mac, mit dem aktuellen Claude Desktop und am Ende mit ChatGPT Desktop. Stand: 10. Dezember 2026, Build 8aa6c5e: main mit allen Änderungen unten. Die Version heißt 5.20.0, wie das Release. Dauer etwa 60 bis 90 Minuten, davon etwa 20 für ChatGPT Desktop.
 
 Neu gegenüber dem Release 5.20.0 und noch auf keinem echten Mac geprüft:
-- **Die Erweiterung heißt Miragon Design** ([#545 feat(local): the desktop extension is called Miragon Design](https://github.com/Miragon/design-iq/pull/545), gemergt). So steht sie in Einstellungen > Erweiterungen, so nennt Claude ihre Tools. Die Kennung bleibt design-iq-local, darum sollte die neue Datei die alte Erweiterung "designIQ local" ersetzen und nicht neben sie treten (I1).
+- **Die Erweiterung heißt Miragon Design** ([#545 feat(local): the desktop extension is called Miragon Design](https://github.com/Miragon/design-iq/pull/545), gemergt), ihre Datei miragon-design.mcpb ([#552 feat(local): the desktop extension's file is miragon-design.mcpb](https://github.com/Miragon/design-iq/pull/552), gemergt). So steht sie in Einstellungen > Erweiterungen, so nennt Claude ihre Tools. Die Kennung bleibt design-iq-local, darum sollte die neue Datei die alte Erweiterung "designIQ local" ersetzen und nicht neben sie treten (I1).
 - **Open… zeigt die Modelle aller Notationen** ([#546 feat(local): Open… lists the models of every notation as a folder tree](https://github.com/Miragon/design-iq/pull/546), Entwurf). Bisher listete "Open…" im Menü eines Modelers nur die Modelle seiner eigenen Notation. Jetzt zeigt es alle Modelle des Ordners als Baum: Ordner mit der Zahl ihrer Modelle, jedes Modell mit dem Symbol seiner Notation und seinem Namen. Ein Modell derselben Notation öffnet sich an Ort und Stelle wie bisher. Bei einer anderen Notation speichert der Modeler und bittet dann Claude mit einer Nachricht in deinem Namen, das Modell in seinem eigenen Modeler zu öffnen. Ob Claude Desktop eine solche Nachricht von einer lokalen Erweiterung annimmt, hat noch niemand gesehen. Das prüfen O4 bis O7.
 - **Die Prüfung einer UNIQUE-Tabelle nennt Regeln, die zusammen greifen** ([#547 feat(decisions): the analysis names rules a UNIQUE table lets match together](https://github.com/Miragon/design-iq/pull/547), gemergt). Nach einer Änderung nennt die Antwort jedes Paar solcher Regeln mit einer Eingabe, bei der beide greifen (U1); validate warnt einmal je Paar, ohne Regeln und Eingabe (U2).
 - **ChatGPT Desktop** (Abschnitt G): ein erster Versuch, dieselbe Erweiterung als lokalen Server in ChatGPT Desktop einzutragen. Dafür gibt es keinen eigenen Code. Der Abschnitt klärt, was dort heute schon geht.
@@ -26,23 +26,23 @@ Nicht in diesem Teil: das Plugin und Claude Code; was dieser Build gegenüber Te
 
 ## 1. Dateien holen
 
-Nur die Erweiterung und ihre Prüfsumme, vom Branch spike/local-plugin, Ordner p3: design-iq-local.mcpb, 5.353.383 Bytes, SHA-256 1c93b4d31c0196da954a5ce327b0c4a9b4ad351cc9546bfb4ef3107572a381b9. Der Dateiname bleibt design-iq-local.mcpb, nur der Name in Claude Desktop ist neu. Lade die Datei mit dem Terminal, nicht mit Safari, in einen eigenen Ordner.
+Nur die Erweiterung und ihre Prüfsumme, vom Branch spike/local-plugin, Ordner p3: miragon-design.mcpb, 5.353.383 Bytes, SHA-256 7be7768b9a781d88b09b36573ba16544cae8c167258121eae0f543341445f1c6. Die Datei heißt jetzt wie die Erweiterung in Claude Desktop, bisher design-iq-local.mcpb. Lade die Datei mit dem Terminal, nicht mit Safari, in einen eigenen Ordner.
 
 **Terminal**
 
     mkdir -p ~/Downloads/designiq-teil-6 && cd ~/Downloads/designiq-teil-6
     u=https://github.com/Miragon/design-iq/raw/refs/heads/spike/local-plugin/p3
-    curl -fsSL -o design-iq-local.mcpb $u/design-iq-local.mcpb
-    curl -fsSL -o design-iq-local.mcpb.sha256 $u/design-iq-local.mcpb.sha256
-    shasum -a 256 -c design-iq-local.mcpb.sha256
-    shasum -a 256 design-iq-local.mcpb
-    ls -l design-iq-local.mcpb
+    curl -fsSL -o miragon-design.mcpb $u/miragon-design.mcpb
+    curl -fsSL -o miragon-design.mcpb.sha256 $u/miragon-design.mcpb.sha256
+    shasum -a 256 -c miragon-design.mcpb.sha256
+    shasum -a 256 miragon-design.mcpb
+    ls -l miragon-design.mcpb
 
 Erwartet:
 
-    design-iq-local.mcpb: OK
-    1c93b4d31c0196da954a5ce327b0c4a9b4ad351cc9546bfb4ef3107572a381b9  design-iq-local.mcpb
-    -rw-r--r-- 1 dev dev 5353383 Dec 10 11:31 design-iq-local.mcpb
+    miragon-design.mcpb: OK
+    7be7768b9a781d88b09b36573ba16544cae8c167258121eae0f543341445f1c6  miragon-design.mcpb
+    -rw-r--r-- 1 dev dev 5353383 Dec 10 14:04 miragon-design.mcpb
 
 Die Prüfsumme in der zweiten Zeile muss genau die von oben sein. Steht dort etwas anderes, installiere nichts und sag mir Bescheid.
 
@@ -54,7 +54,7 @@ Du öffnest die neue Datei, während die alte installiert ist. Deinstalliere vor
 
 I1. Installieren.
 1. Öffne Einstellungen > Erweiterungen (Settings > Extensions) und notiere, was dort steht: bei "designIQ local" Version und an oder aus, und ob es schon einen Eintrag "Miragon Design" gibt. Filesystem, Desktop Commander und alles andere, was lokale Dateien lesen kann, bleiben aus.
-2. Terminal: `open ~/Downloads/designiq-teil-6` öffnet den Ordner im Finder. Doppelklicke dort design-iq-local.mcpb.
+2. Terminal: `open ~/Downloads/designiq-teil-6` öffnet den Ordner im Finder. Doppelklicke dort miragon-design.mcpb.
 3. Notiere den Dialog: welcher Name dort steht und was Desktop mit der vorhandenen Erweiterung macht (ersetzen, Update, eine zweite daneben oder "schon installiert"). Bestätige.
 4. Notiere, was danach in der Liste steht.
 5. Beende Claude Desktop ganz (Cmd+Q) und starte es neu.
@@ -63,7 +63,7 @@ Erwartet: genau ein Eintrag, "Miragon Design", eingeschaltet, Version 5.20.0; "d
 
 **Entscheidend:** Stehen danach beide da, "designIQ local" und "Miragon Design", laufen zwei Server derselben Kennung nebeneinander. Mach dann einen Screenshot der Liste, schalte "designIQ local" aus und notiere es.
 
-Meldet Desktop "schon installiert" oder ändert sich nichts, hat es den Build vielleicht wegen der gleichen Versionsnummer 5.20.0 übergangen. Dann: "designIQ local" deinstallieren, design-iq-local.mcpb erneut öffnen, Desktop mit Cmd+Q beenden und neu starten, und notieren, dass das nötig war.
+Meldet Desktop "schon installiert" oder ändert sich nichts, hat es den Build vielleicht wegen der gleichen Versionsnummer 5.20.0 übergangen. Dann: "designIQ local" deinstallieren, miragon-design.mcpb erneut öffnen, Desktop mit Cmd+Q beenden und neu starten, und notieren, dass das nötig war.
 
 ### 2.2 Welcher Build läuft
 
@@ -75,8 +75,8 @@ I2. **Prompt (wörtlich in Claude)**
 
 Erwartet:
 
-    Miragon Design 5.20.0, kind mcpb (--kind mcpb), pid 2314040, node v24.23.0, linux x64, started 2026-12-10T11:32:00.261Z
-    build: commit 60c40f9
+    Miragon Design 5.20.0, kind mcpb (--kind mcpb), pid 2595644, node v24.23.0, linux x64, started 2026-12-10T14:04:31.691Z
+    build: commit 8aa6c5e
 
 Bei dir stehen dort deine Prozessnummer, deine Node-Version, "darwin arm64" (auf einem Intel-Mac "darwin x64") und deine Startzeit. Die Zeile mit "build: commit" muss genau so lauten.
 
@@ -275,7 +275,7 @@ und Claude ruft open_context_map_modeler auf, mit dem Ergebnis
 
 Der neue Context-Map-Modeler zeigt eine leere Context Map.
 
-**Entscheidend:** Diese Nachricht geht erst nach dem Anlegen der Datei hinaus: In der VM kam der Hinweis 211 Millisekunden nach dem Klick, in O4 nach 29. Zählt Desktop sie trotzdem als deine Aktion und nimmt sie an? Notiere, ob sie ankam und ob Desktop anders fragte als in O4.
+**Entscheidend:** Diese Nachricht geht erst nach dem Anlegen der Datei hinaus: In der VM kam der Hinweis 209 Millisekunden nach dem Klick, in O4 nach 56. Zählt Desktop sie trotzdem als deine Aktion und nimmt sie an? Notiere, ob sie ankam und ob Desktop anders fragte als in O4.
 
 O6. Eine abgelehnte Nachricht. Klick im zuletzt erschienenen Modeler auf das Menü und dort auf "Open…" (welcher es ist, ist egal: Open… zeigt in jedem dieselben Modelle). Öffne teams, falls es zu ist, und klick auf "Online shop — team topology". Fragt Desktop, ob die Nachricht gesendet werden darf: Lehne nur diese eine Nachricht ab, nicht für immer.
 
@@ -405,7 +405,7 @@ Erwartet: edit_model mit dem Ergebnis
 Erwartet:
 
      M processes/credit-limit-check.dmn
-    b808958 U
+    183daf7 U
 
 ## G ChatGPT Desktop (ein erster Versuch)
 
@@ -418,7 +418,7 @@ G1. Die Erweiterung als Ordner. ChatGPT kann die .mcpb nicht installieren; es st
 **Terminal**
 
     mkdir -p ~/designiq-local-p3 && cd ~/designiq-local-p3
-    unzip -q -o ~/Downloads/designiq-teil-6/design-iq-local.mcpb
+    unzip -q -o ~/Downloads/designiq-teil-6/miragon-design.mcpb
     ls -1
     node -p process.execPath
     node --version
@@ -465,7 +465,7 @@ G4. **Prompt (wörtlich in ChatGPT)**
 
     Rufe das Tool whereami von miragon-design auf und zeig mir die ersten fünf Zeilen der Ausgabe unverändert.
 
-Erwartet: Die erste Zeile beginnt mit "Miragon Design 5.20.0, kind mcpb (--kind mcpb)", die zweite lautet "build: commit 60c40f9". Die dritte nennt den Namen und die Version, mit denen sich ChatGPT beim Server meldet: notiere sie. Die fünfte ist eine von zwei:
+Erwartet: Die erste Zeile beginnt mit "Miragon Design 5.20.0, kind mcpb (--kind mcpb)", die zweite lautet "build: commit 8aa6c5e". Die dritte nennt den Namen und die Version, mit denen sich ChatGPT beim Server meldet: notiere sie. Die fünfte ist eine von zwei:
 
     MCP Apps: the client declares io.modelcontextprotocol/ui, so a modeler can show where the app renders MCP Apps
 
