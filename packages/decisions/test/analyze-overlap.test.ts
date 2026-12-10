@@ -1486,6 +1486,40 @@ test("a column that reads a variable named __proto__ makes no claim: the engine 
   );
 });
 
+test("under ANY results equal as the engine compares them make no claim however they are written, and a bound word counts with space around it", () => {
+  const anyOf = (first: string, second: string, label = "c0"): DerivedDecision => {
+    const derived = table(
+      "ANY",
+      [{ expression: "x", typeRef: "number" }],
+      [
+        { when: ["< 5"], then: [first] },
+        { when: ["> 2"], then: [second] },
+      ],
+    );
+    const decision = derived.decisions[0]!;
+    return { ...derived, decisions: [{ ...decision, inputs: [{ ...decision.inputs[0]!, label }] }] };
+  };
+  const huge = `1${"0".repeat(400)}`;
+  for (const [first, second, label] of [
+    ['"a"', '"\\u0061"'],
+    ['"a"', '"\\U0061"'],
+    ["-0", "0"],
+    ["1", "1.0"],
+    [".5", "0.50"],
+    [huge, "null"],
+    [huge, ""],
+    // x is 3 in the scenario below: a label " false " binds false to it
+    ["3", "false", " false "],
+    ["null", "3", "  null"],
+  ] as const) {
+    const derived = anyOf(first, second, label);
+    assert.deepEqual(overlaps(derived), [], `${first} / ${second}`);
+    const outcome = simulateDecision(derived, { x: 3 }).decisions[0]!;
+    assert.equal(outcome.matchedRules.length, 2, `${first} / ${second}: both match`);
+    assert.equal(outcome.violation, undefined, `${first} / ${second}: the engine sees them agree`);
+  }
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
