@@ -23,6 +23,7 @@ import {
   cellOf,
   ENGINE_CALL_STEPS,
   ENGINE_CHAR_STEPS,
+  FINDING_CHARS,
   hasShortSpaceRuns,
   MAX_SPACE_RUN,
   mayReadAsCell,
@@ -1118,9 +1119,10 @@ test("the digits that make an example's decimal short are worked out once the ex
 
 test("the bound counts what the check asks the engine: a table whose every rule overlaps the first stops long before its end", () => {
   // each overlap asks the engine about two cells of at most 4 characters, after five steps of its own and a step per
-  // character its finding holds: the decision's id, twice each rule's id and the variable's name and value
+  // character its finding writes: FINDING_CHARS, the decision's id, twice each rule's id and the variable's name, and
+  // its value as the message and the example write it
   const n = 2_500;
-  const held = "d".length + 2 * ("Rule_0".length + `Rule_${n}`.length) + 2 * ("x".length + `${n}`.length);
+  const held = FINDING_CHARS + "d".length + 2 * ("Rule_0".length + `Rule_${n}`.length + "x".length + `${n}`.length);
   const rules = Array.from({ length: n }, (_, i) => ({ when: [i === 0 ? ">= 0" : `${i}`] }));
   const { findings } = analyzeDecision(table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules));
   const info = findings.at(-1)!;
@@ -1651,6 +1653,51 @@ test("a column whose expression the analysis reports as no valid FEEL makes no c
     [{ amount: 5 }],
   );
   assertCertain(spaced, found, "spaced");
+});
+
+test("what an overlap's findings write out stays within the bound: JSON's escapes of their ids, names and values, and a number's digits as the message writes them", () => {
+  // a finding was counted by the characters of its ids, names and values: a control character JSON writes as six and
+  // a number of 309 digits the message writes whole, counted as the 23 of its shortest form, made the findings' JSON
+  // six times the bound (23 MB for a file of 75 KB, past what designIQ local answers)
+  const controls = (n: number): DerivedDecision => {
+    const derived = table(
+      "UNIQUE",
+      [
+        { expression: "x", typeRef: "number" },
+        { expression: "y", typeRef: "number" },
+      ],
+      [{ when: ["1", "-"] }, ...Array.from({ length: n }, (_, i) => ({ when: ["-", `${i + 1}`] }))],
+    );
+    const decision = derived.decisions[0]!;
+    const rules = decision.rules.map((r, i) => (i === 0 ? { ...r, id: "\u0001".repeat(4_000) } : r));
+    return { ...derived, decisions: [{ ...decision, rules }] };
+  };
+  // 3,432 rules, each with 7 of 14 columns at 1 (none holds another), that all overlap a first rule of 6 numbers of
+  // 309 digits each, which the message of each writes
+  const big = numberText(Number.MAX_VALUE);
+  const halves: string[][] = [];
+  for (let mask = 0; mask < 1 << 14; mask++) {
+    let ones = 0;
+    for (let bit = 0; bit < 14; bit++) ones += (mask >> bit) & 1;
+    if (ones === 7) halves.push(Array.from({ length: 14 }, (_, bit) => ((mask >> bit) & 1 ? "1" : "-")));
+  }
+  const digits = table(
+    "UNIQUE",
+    Array.from({ length: 20 }, (_, c) => ({ expression: `n${c}`, typeRef: "number" })),
+    [
+      { when: [...Array<string>(6).fill(big), ...Array<string>(14).fill("-")] },
+      ...halves.map((half) => ({ when: [...Array<string>(6).fill("-"), ...half] })),
+    ],
+  );
+  for (const [what, derived] of [
+    ["6 numbers of 309 digits", digits],
+    ["an id of 4,000 control characters", controls(400)],
+  ] as const) {
+    const found = overlaps(derived);
+    assert.ok(found.length > 0, what);
+    const written = JSON.stringify(found).length;
+    assert.ok(written <= OVERLAP_BUDGET, `${what}: ${found.length} findings write ${written} characters`);
+  }
 });
 
 // ── random tables: certain, and complete on the shapes the check reads ────────

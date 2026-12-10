@@ -29,6 +29,7 @@ import {
   hasShortSpaceRuns,
   hidingColumnsOf,
   NULL_RESULT,
+  numberText,
   OVERLAP_BUDGET,
   overlapsOf,
   resultColumnsOf,
@@ -37,6 +38,8 @@ import {
   type RuleCells,
   Steps,
 } from "./overlap.ts";
+
+export { numberText };
 
 export type Severity = "ERROR" | "WARN" | "INFO";
 
@@ -396,35 +399,6 @@ class EarlierRules {
 
 /** a number as the analysis's messages write it: with thousands separated */
 const counted = (n: number): string => n.toLocaleString("en-US");
-
-/** the most digits numberText writes after the point; a number that needs more is written as JavaScript writes it */
-const MAX_FRACTION_DIGITS = 100;
-
-/**
- * A number as a cell writes it, without an exponent (1000000000000000000000,
- * 0.0000001); one too small for its digits (5e-324) as JavaScript writes it.
- * Its digits are JavaScript's own, the point moved by the exponent: no Intl
- * format, which took 30 microseconds a number made for each (52,900 overlaps
- * of number columns took 5.2 seconds), and one of 100 fraction digits, made
- * once, threw on Node 20 as the module loaded.
- */
-export function numberText(value: number): string {
-  if (Object.is(value, -0)) return "-0";
-  const text = String(value);
-  const e = text.indexOf("e");
-  if (e < 0) return text;
-  const sign = text.startsWith("-") ? "-" : "";
-  const mantissa = text.slice(sign.length, e);
-  const dot = mantissa.indexOf(".");
-  const digits = dot < 0 ? mantissa : mantissa.slice(0, dot) + mantissa.slice(dot + 1);
-  const point = (dot < 0 ? mantissa.length : dot) + Number(text.slice(e + 1));
-  if (point <= 0) {
-    if (digits.length - point > MAX_FRACTION_DIGITS) return text;
-    return `${sign}0.${"0".repeat(-point)}${digits}`;
-  }
-  if (point >= digits.length) return sign + digits + "0".repeat(point - digits.length);
-  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
-}
 
 /**
  * a value of an example in a message: a number as a cell writes it, a string quoted as FEEL writes one, cut after 40

@@ -1304,12 +1304,68 @@ export function overlapsOf(
   return { overlaps };
 }
 
+/** the most digits numberText writes after the point; a number that needs more is written as JavaScript writes it */
+const MAX_FRACTION_DIGITS = 100;
+
 /**
- * The characters the finding on an overlap holds, a step each: the decision's
- * id, and twice each rule's id (in the message and as `rule` or `earlier`) and
- * each variable's name and value (in the message and the example). A finding
- * for every overlap of a rule with long names or a long value held more than
- * memory does.
+ * A number as a cell writes it, without an exponent (1000000000000000000000,
+ * 0.0000001); one too small for its digits (5e-324) as JavaScript writes it.
+ * Its digits are JavaScript's own, the point moved by the exponent: no Intl
+ * format, which took 30 microseconds a number made for each (52,900 overlaps
+ * of number columns took 5.2 seconds), and one of 100 fraction digits, made
+ * once, threw on Node 20 as the module loaded.
+ */
+export function numberText(value: number): string {
+  if (Object.is(value, -0)) return "-0";
+  const text = String(value);
+  const e = text.indexOf("e");
+  if (e < 0) return text;
+  const sign = text.startsWith("-") ? "-" : "";
+  const mantissa = text.slice(sign.length, e);
+  const dot = mantissa.indexOf(".");
+  const digits = dot < 0 ? mantissa : mantissa.slice(0, dot) + mantissa.slice(dot + 1);
+  const point = (dot < 0 ? mantissa.length : dot) + Number(text.slice(e + 1));
+  if (point <= 0) {
+    if (digits.length - point > MAX_FRACTION_DIGITS) return text;
+    return `${sign}0.${"0".repeat(-point)}${digits}`;
+  }
+  if (point >= digits.length) return sign + digits + "0".repeat(point - digits.length);
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+/**
+ * The characters JSON writes for a string, its quotes left out: a quote or a
+ * backslash as two, a control character as two or six, a lone surrogate as
+ * six.
+ */
+function writtenLength(text: string): number {
+  let n = text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x20) n += c === 0x08 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d ? 1 : 5;
+    else if (c === 0x22 || c === 0x5c) n += 1;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i++;
+      else n += 5;
+    } else if (c >= 0xd800 && c <= 0xdfff) n += 5;
+  }
+  return n;
+}
+
+/** what a finding on an overlap writes besides its ids, names and values: its keys, its code and its message's words */
+export const FINDING_CHARS = 200;
+
+/**
+ * The characters the finding on an overlap writes out as JSON, a step each:
+ * the decision's id, twice each rule's id (in the message and as `rule` or
+ * `earlier`) and each variable's name (in the message and the example), each
+ * value as the message writes it and as the example does (a number's digits,
+ * a string three times: escaped once more in the message), JSON's escapes
+ * included, and FINDING_CHARS. A finding for every overlap of a rule with long
+ * names or a long value held more than memory does, and counted by their
+ * characters alone, a control character JSON writes as six and a number of
+ * 309 digits counted as 23 made the findings six times the bound.
  */
 function heldBy(
   view: DecisionView,
@@ -1317,8 +1373,14 @@ function heldBy(
   later: number,
   example: ReadonlyArray<readonly [string, ExampleValue]>,
 ): number {
-  let held = view.id.length + 2 * (view.rules[earlier]!.id.length + view.rules[later]!.id.length);
-  for (const [name, value] of example) held += 2 * (name.length + String(value).length);
+  const ids = writtenLength(view.rules[earlier]!.id) + writtenLength(view.rules[later]!.id);
+  let held = FINDING_CHARS + writtenLength(view.id) + 2 * ids;
+  for (const [name, value] of example) {
+    held += 2 * writtenLength(name);
+    if (typeof value === "number") held += numberText(value).length + String(value).length;
+    else if (typeof value === "string") held += 3 * writtenLength(value) + 6;
+    else held += 10;
+  }
   return held;
 }
 
