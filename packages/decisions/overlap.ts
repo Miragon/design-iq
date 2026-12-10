@@ -1032,7 +1032,8 @@ export function overlapsOf(
   const groups = new Map<string, Group>();
   const groupOf = view.inputs.map((input, c) => {
     const name = readName(input.expression, byName);
-    const variable = name === undefined || produced.has(name) ? undefined : byName.get(name);
+    // a variable named __proto__ the engine never binds (it binds each on a plain object), so its column sees null
+    const variable = name === undefined || produced.has(name) || name === "__proto__" ? undefined : byName.get(name);
     if (variable === undefined) return undefined;
     let group = groups.get(variable.name);
     if (group === undefined) {

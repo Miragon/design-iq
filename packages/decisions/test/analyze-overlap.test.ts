@@ -1457,6 +1457,35 @@ test("under ANY a result true, false or null is read as computed where an input 
   );
 });
 
+test("a column that reads a variable named __proto__ makes no claim: the engine can never bind it, so the column sees null", () => {
+  // the engine binds each variable on a plain object, where a value given to __proto__ binds nothing
+  for (const policy of ["UNIQUE", "ANY"] as const) {
+    const rules = [
+      { when: ["> 1"], then: ['"low"'] },
+      { when: ["< 5"], then: ['"high"'] },
+    ];
+    const free = table(policy, [{ expression: "__proto__", typeRef: "number" }], rules);
+    const modelled = table(policy, [{ expression: "__proto__", typeRef: "number" }], rules, {
+      inputData: [{ id: "i", name: "__proto__", variable: "__proto__", typeRef: "number" }],
+    });
+    for (const [what, derived] of [
+      ["free", free],
+      ["InputData", modelled],
+    ] as const) {
+      assert.deepEqual(overlaps(derived), [], `${policy}, ${what}`);
+      // as a key of its own, as a scenario read from JSON holds it (an object literal would set the prototype)
+      const outcome = simulateDecision(derived, JSON.parse('{"__proto__": 2}') as never).decisions[0]!;
+      assert.deepEqual(outcome.matchedRules, [], `${policy}, ${what}: the engine matches no rule`);
+    }
+  }
+  // a name that is only like it reads as any other
+  const like = table("UNIQUE", [{ expression: "proto", typeRef: "number" }], [{ when: ["> 1"] }, { when: ["< 5"] }]);
+  assert.deepEqual(
+    overlaps(like).map((f) => f.example),
+    [{ proto: 2 }],
+  );
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
