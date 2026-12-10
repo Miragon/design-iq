@@ -155,6 +155,40 @@ test("a JSON position becomes a line and column counted in the text", () => {
   assert.deepEqual(positionOf("Line: 7, Column: 2"), { line: 7, column: 2 });
 });
 
+test("a decision's finding from its analysis or its tests names no place in the file: words of a variable, a cell or a case that read as a line are none", () => {
+  // an overlap's example writes a variable's name before its value: validate named "line 10" for a variable
+  // "Number of lines" of 10, where line 10 of the file is an informationRequirement and the rules sit at 16 to 23
+  const text = "<definitions>\n".repeat(30);
+  for (const [ruleId, message] of [
+    [
+      "decision/rules-overlap",
+      "rules 'Rule_small' and 'Rule_large' both match one input (Number of lines 10): it violates UNIQUE",
+    ],
+    ["decision/feel-syntax", "rule 'R1', column 'x': 'line 5' is not a valid FEEL unary test"],
+    ["decision/feel-syntax", "rule 'R1', column 'x': 'position 12' is not a valid FEEL unary test"],
+    ["decision/test-failed", "case 'Line: 3 of the order' expects 'a', the decision answers 'b'"],
+    ["decision/uncovered-rule", "rule 'lines 7' is decided by no test case"],
+  ] as const) {
+    const d = sanitizeFinding({ severity: "WARN", ruleId, file: "processes/o.dmn", message }, { text });
+    assert.deepEqual([d.line, d.column], [undefined, undefined], `${ruleId}: ${message}`);
+  }
+  // a parser's words are a place in the file
+  const yaml = sanitizeFinding({
+    severity: "ERROR",
+    ruleId: "decision/tests-invalid",
+    file: "processes/o.tests.yaml",
+    message: "Sequence item without - indicator at line 4, column 1:",
+  });
+  assert.deepEqual([yaml.line, yaml.column], [4, 1]);
+  const xml = sanitizeFinding({
+    severity: "ERROR",
+    ruleId: "decision/unreadable",
+    file: "processes/o.dmn",
+    message: "could not be read as DMN: unclosed tag at line 3",
+  });
+  assert.equal(xml.line, 3);
+});
+
 test("ERRORs come first, and the list is capped with a +N more line", () => {
   const findings = Array.from({ length: 25 }, (_, i) => ({
     severity: i % 2 === 0 ? ("WARN" as const) : ("ERROR" as const),

@@ -212,10 +212,21 @@ function namedIds(message: string, ids: ReadonlySet<string> | undefined): string
   return out;
 }
 
+/**
+ * The decision findings a parser words, whose "line 3" or "position 19" is a
+ * place in the file. The others come from the analysis and the test cases and
+ * name rules, cells, variables and cases, whose words are no place: an
+ * overlap's example of a variable "Number of lines" of 10 read as line 10.
+ */
+const PLACED_DECISION_RULES: ReadonlySet<string> = new Set(["decision/unreadable", "decision/tests-invalid"]);
+
+/** whether a finding's message may name a place in the file */
+const placed = (ruleId: string): boolean => !ruleId.startsWith("decision/") || PLACED_DECISION_RULES.has(ruleId);
+
 /** one finding without its message */
 export function sanitizeFinding(f: RawFinding, ctx: SanitizeContext = {}): Diagnostic {
   const ruleId = RULE_ID.test(f.ruleId) ? f.ruleId : "unknown/rule";
-  const { line, column } = positionOf(f.message, ctx.text);
+  const { line, column }: { line?: number; column?: number } = placed(ruleId) ? positionOf(f.message, ctx.text) : {};
   return {
     severity: f.severity === "ERROR" ? "ERROR" : "WARN",
     ruleId,
