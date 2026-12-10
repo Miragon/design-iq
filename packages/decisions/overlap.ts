@@ -997,6 +997,26 @@ function stated(variables: readonly DecisionVariable[]): ReadonlyMap<string, Dec
   if (byName === undefined) statedOf.set(variables, (byName = new Map(variables.map((v) => [v.name, v]))));
   return byName;
 }
+
+/**
+ * The variables the engine binds a stated value to, worked out once per
+ * analysis: it keeps a scenario's values by variable id on a plain object, so
+ * a variable whose id is empty, __proto__ (a value under it binds nothing) or
+ * another's too (two InputData without an id share "", an InputData's id can
+ * be a free variable's "free:<name>") may be bound to nothing or to another
+ * value, and its column makes no claim.
+ */
+const bindableOf = new WeakMap<readonly DecisionVariable[], ReadonlySet<DecisionVariable>>();
+function bindable(variables: readonly DecisionVariable[]): ReadonlySet<DecisionVariable> {
+  let bound = bindableOf.get(variables);
+  if (bound === undefined) {
+    const ids = new Map<string, number>();
+    for (const v of variables) ids.set(v.id, (ids.get(v.id) ?? 0) + 1);
+    bound = new Set(variables.filter((v) => v.id !== "" && v.id !== "__proto__" && ids.get(v.id) === 1));
+    bindableOf.set(variables, bound);
+  }
+  return bound;
+}
 function variableType(variable: DecisionVariable): {
   readonly family: Family | "any" | null;
   readonly integer: boolean;
@@ -1034,7 +1054,7 @@ export function overlapsOf(
     const name = readName(input.expression, byName);
     // a variable named __proto__ the engine never binds (it binds each on a plain object), so its column sees null
     const variable = name === undefined || produced.has(name) || name === "__proto__" ? undefined : byName.get(name);
-    if (variable === undefined) return undefined;
+    if (variable === undefined || !bindable(variables).has(variable)) return undefined;
     let group = groups.get(variable.name);
     if (group === undefined) {
       const { family, integer } = variableType(variable);

@@ -1520,6 +1520,42 @@ test("under ANY results equal as the engine compares them make no claim however 
   }
 });
 
+test("a variable whose id the engine cannot bind its value under makes no claim: an empty id, one shared, __proto__", () => {
+  // the engine keeps a scenario's values by variable id, on a plain object: two InputData without an id share "", a
+  // value under __proto__ binds nothing, and an InputData whose id is a free variable's ("free:b") shares it
+  type InputData = DerivedDecision["inputData"][number];
+  const rules = [{ when: ["[1..5]", '"gold"'] }, { when: ["> 3", '"gold","silver"'] }];
+  const columns = [
+    { expression: "amount", typeRef: "number" },
+    { expression: "segment", typeRef: "string" },
+  ];
+  const file = (inputData: InputData[]): DerivedDecision => table("UNIQUE", columns, rules, { inputData });
+  const amount = (id: string): InputData => ({ id, name: "Amount", variable: "amount", typeRef: "number" });
+  const segment = (id: string): InputData => ({ id, name: "Segment", variable: "segment", typeRef: "string" });
+  for (const [what, inputData] of [
+    ["two without an id", [amount(""), segment("")]],
+    ["one id shared", [amount("i"), segment("i")]],
+    ["__proto__", [amount("__proto__")]],
+    ["a free variable's", [amount("free:segment")]],
+  ] as const) {
+    const derived = file([...inputData]);
+    assert.deepEqual(overlaps(derived), [], what);
+    const outcome = simulateDecision(derived, { amount: 5, segment: "gold" }).decisions[0]!;
+    assert.equal(outcome.violation, undefined, `${what}: the engine sees no violation`);
+  }
+  // an id of its own, even one an object has a member of, binds
+  for (const id of ["i", "constructor", "toString"]) {
+    const derived = file([amount(id), segment("s")]);
+    const found = overlaps(derived);
+    assert.deepEqual(
+      found.map((f) => f.example),
+      [{ amount: 5, segment: "gold" }],
+      id,
+    );
+    assertCertain(derived, found, id);
+  }
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
