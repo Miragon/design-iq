@@ -113,7 +113,9 @@ grows faster than its text for one of many tokens without a comma (allowed value
 words `x` took 5 seconds, of 25,000 items `1.` ran out of heap and ended the process) and
 with the square of a long run of some space (79,000 U+1680 in a range took 34 seconds,
 60,000 U+2028 after `not` 40). A rule with a cell in a column whose allowed values the check
-does not read makes no claim. Last, the engine's own unary tests are asked whether every
+does not read makes no claim, and so does a rule with a cell that holds a longer run of space
+than that: the engine parses a cell again for each value it is asked about (`not`, 10,000
+U+2028 and `(0)`, overlapped by 30 later rules, took 8.8 seconds). Last, the engine's own unary tests are asked whether every
 cell of both rules accepts it. Under ANY a rule that writes a value no literal gives under `__proto__` or `toJSON` (a
 date, a duration, a context, a function such as `string`) makes no claim: the engine compares
 results by their JSON, and such a value can write the whole object that holds the rule's

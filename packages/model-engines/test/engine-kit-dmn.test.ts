@@ -1902,6 +1902,20 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
   // most of either within the bound, took 0.3 and 0.6 seconds
   const oghamRuns = spacedAllowed(Array.from({ length: 600 }, () => `[1${"\u1680".repeat(100)}..2]`).join(","));
   const oghamNames = spacedAllowed(Array.from({ length: 1_300 }, () => "[1\u1680..2]").join(","));
+  // nor does a rule cell with such a run: the check asks the engine about a cell once per value it tries, and the
+  // engine parses the cell each time (not, 10,000 U+2028 and (0), overlapped by 30 later rules, about 30 KB, took 8.8
+  // seconds, and not(0 with 8,000 U+1680 and ) 7.3)
+  const spacedRule = (cell: string): DerivedDecision =>
+    tableView(
+      "UNIQUE",
+      [{ expression: "x", typeRef: "number" }],
+      [
+        { when: [cell], then: ['"a"'] },
+        ...Array.from({ length: 30 }, (_, k) => ({ when: [`${k}`], then: [`"r${k}"`] })),
+      ],
+    );
+  const lineSeparatedRule = spacedRule(`not${"\u2028".repeat(10_000)}(0)`);
+  const oghamRule = spacedRule(`not(0${"\u1680".repeat(8_000)})`);
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2030,6 +2044,8 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
       oghamNames,
       4_000,
     ],
+    ["UNIQUE, 1 input, a rule cell not with 10,000 U+2028, 30 later rules that overlap it", lineSeparatedRule, 4_000],
+    ["UNIQUE, 1 input, a rule cell not(0 with 8,000 U+1680, 30 later rules that overlap it", oghamRule, 4_000],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

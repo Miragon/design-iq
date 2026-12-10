@@ -26,6 +26,7 @@ import {
   cellOf,
   type ExampleValue,
   type FeelTree,
+  hasShortSpaceRuns,
   hidingColumnsOf,
   OVERLAP_BUDGET,
   overlapsOf,
@@ -584,7 +585,9 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
           ...at(rule.id, view.inputs[n]?.label),
         });
       }
-      when.push(overlapChecked && !literal ? cellOf(parse(), entry) : undefined);
+      // a cell with a long run of space is not read: the overlap check would ask the engine about it once per value
+      // it tries, and the engine parses the cell each time, in a time that grows with the square of the run
+      when.push(overlapChecked && !literal && hasShortSpaceRuns(entry) ? cellOf(parse(), entry) : undefined);
     });
     rule.then.forEach((entry, n) => {
       const output = view.outputs[n]?.name || `#${n + 1}`;

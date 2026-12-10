@@ -41,8 +41,12 @@
  * U+1680 in a range took 34 seconds). They apply only when the value is
  * picked: a cell that excludes values takes one its column lists. A rule
  * with a cell in a column whose allowed values the check does not read makes
- * no claim. A cell the engine refuses a value in that the check read in it
- * makes no claim from then on, nor does its rule.
+ * no claim, and so does a rule with a cell that holds a run of more than
+ * MAX_SPACE_RUN code units of space (hasShortSpaceRuns): the engine parses a
+ * cell again for each value it is asked about, in a time that grows with the
+ * square of such a run (not, 10,000 U+2028 and (0), overlapped by 30 later
+ * rules, took 8.8 seconds). A cell the engine refuses a value in that the
+ * check read in it makes no claim from then on, nor does its rule.
  *
  * Bounded, since an editing engine analyses a decision before and after each
  * edit, and the Checks panel on each change: at most OVERLAP_BUDGET steps in
@@ -398,6 +402,22 @@ const SPACE: ReadonlySet<number> = new Set([
  * what the text is charged (parseStepsOf).
  */
 export const MAX_SPACE_RUN = 100;
+
+/**
+ * Whether a text holds no run of more than MAX_SPACE_RUN code units of space
+ * (SPACE), told in one pass: a rule's cell with a longer run is not read for
+ * the overlap check, which would ask the engine about it once per value it
+ * tries, and the engine parses the cell each time, in a time that grows with
+ * the square of the run.
+ */
+export function hasShortSpaceRuns(text: string): boolean {
+  let run = 0;
+  for (let at = 0; at < text.length; at++) {
+    if (!SPACE.has(text.charCodeAt(at))) run = 0;
+    else if (++run > MAX_SPACE_RUN) return false;
+  }
+  return true;
+}
 const isDigit = (unit: number): boolean => unit >= 0x30 && unit <= 0x39;
 const isSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdfff;
 const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;

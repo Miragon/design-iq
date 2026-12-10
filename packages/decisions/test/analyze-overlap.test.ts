@@ -440,6 +440,43 @@ test("allowed values with a long run of space make no claim and never reach the 
   assert.deepEqual(claimed, [], "no claim from the column");
 });
 
+test("a rule cell with a long run of space makes no claim and is never asked of the engine: every code unit its parser reads as space, in every place a cell may hold one", () => {
+  // the check asks the engine about a cell once per value it tries, and the engine parses the cell each time, in a
+  // time that grows with the square of a run of some space (not, 5,000 U+2028 and (0), overlapped by 30 later rules,
+  // took 4.6 seconds in a 20 KB file): such a rule makes no claim, and the rules after it are compared among themselves
+  const [slow, claimed]: [string[], string[]] = [[], []];
+  for (const unit of SPACE_UNITS) {
+    for (const [place, spaced] of Object.entries(SPACED)) {
+      const what = `U+${unit.toString(16).padStart(4, "0")} ${place}`;
+      const later = Array.from({ length: 10 }, (_, k) => ({ when: [`${k}`] }));
+      const derived = table(
+        "UNIQUE",
+        [{ expression: "x", typeRef: "number" }],
+        [{ when: [spaced(String.fromCharCode(unit).repeat(5_000))] }, ...later],
+      );
+      const started = performance.now();
+      const { findings } = analyzeDecision(derived);
+      const ms = Math.round(performance.now() - started);
+      if (ms >= 500) slow.push(`${what}: ${ms} ms`);
+      const named = findings.filter((f) => f.code === "rules-overlap" && f.message.includes("'Rule_0'"));
+      if (named.length > 0) claimed.push(`${what}: ${named.map((f) => f.message).join(" | ")}`);
+    }
+  }
+  assert.deepEqual(slow, [], "every analysis within half a second");
+  assert.deepEqual(claimed, [], "no claim with the rule of the long run");
+});
+
+test("a rule cell with runs of space no longer than MAX_SPACE_RUN is compared as before, and one longer run is not", () => {
+  const ruled = (cell: string): (string | undefined)[] =>
+    overlaps(table("UNIQUE", [{ expression: "x", typeRef: "number" }], [{ when: [cell] }, { when: ["[1..3]"] }])).map(
+      (f) => f.rule,
+    );
+  assert.deepEqual(ruled(`[0${" ".repeat(MAX_SPACE_RUN)}..2]`), ["Rule_1"]);
+  assert.deepEqual(ruled(`not${"\u2028".repeat(MAX_SPACE_RUN)}(0)`), ["Rule_1"]);
+  assert.deepEqual(ruled(`[0${" ".repeat(MAX_SPACE_RUN + 1)}..2]`), []);
+  assert.deepEqual(ruled(`not${"\u2028".repeat(MAX_SPACE_RUN + 1)}(0)`), []);
+});
+
 test("allowed values with runs of space no longer than MAX_SPACE_RUN are read as before: in every place, of every code unit, a text the engine's parser reads as a cell gets through the pass, and a longer run does not", () => {
   let read = 0;
   for (const unit of SPACE_UNITS) {
