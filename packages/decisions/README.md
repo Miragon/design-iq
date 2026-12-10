@@ -99,45 +99,46 @@ boolean, lists of one kind of these and `not(...)` of such a list. A cell of any
 (a function, a name, a date, a range read backwards) makes no claim for its rule. A column
 reads a variable when its expression is the variable's name, of any script and of words too
 (`größe`, `Kunden Typ`). A column whose value nobody states as it is (an expression that
-computes, another decision's result, a variable named `__proto__`, which the engine never
-binds) counts only where both rules leave it open, and two columns that read one variable
-take one value. The value respects the variable's and the columns' types (a whole number for
-an `integer` or `long`) and the column's allowed values (a cell that excludes values takes
-one the column lists, and stays an exclusion until then), and is never a blank string, which
-the simulator reads as missing. A column's allowed values are read once an example needs
-them: a list of literals as a cell writes them (a number, a string without an escape, a
-boolean) as it is, any other list whole, as the engine reads a cell, once one pass over its
-text found only the shapes the check reads in a cell (no comment either), with at most 100
-code units of space in a row (`MAX_SPACE_RUN`). A text of any other shape is not read and
-never reaches the engine's parser, which takes a time that grows faster than its text for
-one of many tokens without a comma (allowed values of 20,000 words `x` took 5 seconds, of
-25,000 items `1.` ran out of heap and ended the process) and with the square of a long run
-of some space (79,000 U+1680 in a range took 34 seconds, 60,000 U+2028 after `not` 40). A
-rule with a cell in a column whose allowed values the check does not read makes no claim,
-and so does a rule with a cell that holds a longer run of space than that between its tokens
-(the space in a string is none, as the engine reads a string in a time its length bounds,
-and a cell with a comment is not read, as a quote in a comment starts no string): the engine
-parses a cell again for each value it is asked about (`not`, 10,000 U+2028 and `(0)`,
-overlapped by 30 later rules, took 8.8 seconds). A string longer than 16,383 code units as
-written is not read either (`MAX_STRING_UNITS`): V8 hashes a longer string by its length
-alone, so a set of many as long is one chain, and each lookup compares it with all of them
-(two columns of 200 allowed strings of 17,000 characters and 40 rules took 12 seconds); in a
-cell such a string makes no claim, a column that allows one is not read, and as a result it
-counts as computed. Each string the check reads is kept as one copy per analysis, so a
-lookup tells two equal ones equal at once (240 blank allowed values of 16,383 code units
-that a rule listed too, compared with its copies for each pair of 400 rules, took 9 to 14
-seconds). Last, the engine's own unary tests are asked whether every cell of both rules
-accepts it. Under ANY a rule that writes a value no literal gives under `__proto__` or
-`toJSON` (a date, a duration, a context, a function such as `string`) makes no claim: the
-engine compares results by their JSON, and such a value can write the whole object that
-holds the rule's results, which hides them. A result `true`, `false` or `null` counts as
-computed where an input column's label or expression holds that word: the engine evaluates a
-result in a context that binds each input's expression and label to its value, and reads
-those words from it. Each table numbers its results once, a literal by its value and a text
-that computes one by its text, and the checks compare the numbers (by their text, results of
-16,400 code units that differ at their end took 11 seconds for 1,430 rules). A rule already
-reported as a duplicate or as shadowed gets no second finding: whatever matches together
-with it matches the rule that subsumes it.
+computes, another decision's result, a variable named `__proto__` or whose id is empty,
+`__proto__` or another's too, which the engine binds no stated value to, as it keeps a
+scenario's values by variable id) counts only where both rules leave it open, and two
+columns that read one variable take one value. The value respects the variable's and the
+columns' types (a whole number for an `integer` or `long`) and the column's allowed values
+(a cell that excludes values takes one the column lists, and stays an exclusion until then),
+and is never a blank string, which the simulator reads as missing. A column's allowed values
+are read once an example needs them: a list of literals as a cell writes them (a number, a
+string without an escape, a boolean) as it is, any other list whole, as the engine reads a
+cell, once one pass over its text found only the shapes the check reads in a cell (no
+comment either), with at most 100 code units of space in a row (`MAX_SPACE_RUN`). A text of
+any other shape is not read and never reaches the engine's parser, which takes a time that
+grows faster than its text for one of many tokens without a comma (allowed values of 20,000
+words `x` took 5 seconds, of 25,000 items `1.` ran out of heap and ended the process) and
+with the square of a long run of some space (79,000 U+1680 in a range took 34 seconds,
+60,000 U+2028 after `not` 40). A rule with a cell in a column whose allowed values the check
+does not read makes no claim, and so does a rule with a cell that holds a longer run of
+space than that between its tokens (the space in a string is none, as the engine reads a
+string in a time its length bounds, and a cell with a comment is not read, as a quote in a
+comment starts no string): the engine parses a cell again for each value it is asked about
+(`not`, 10,000 U+2028 and `(0)`, overlapped by 30 later rules, took 8.8 seconds). A string
+longer than 16,383 code units as written is not read either (`MAX_STRING_UNITS`): V8 hashes
+a longer string by its length alone, so a set of many as long is one chain, and each lookup
+compares it with all of them (two columns of 200 allowed strings of 17,000 characters and 40
+rules took 12 seconds); in a cell such a string makes no claim, a column that allows one is
+not read, and as a result it counts as computed. Each string the check reads is kept as one
+copy per analysis, so a lookup tells two equal ones equal at once (240 blank allowed values
+of 16,383 code units that a rule listed too, compared with its copies for each pair of 400
+rules, took 9 to 14 seconds). Last, the engine's own unary tests are asked whether every
+cell of both rules accepts it. Under ANY a rule that writes a value no literal gives under
+`__proto__` or `toJSON` (a date, a duration, a context, a function such as `string`) makes
+no claim: the engine compares results by their JSON, and such a value can write the whole
+object that holds the rule's results, which hides them. A result `true`, `false` or `null`
+counts as computed where an input column's label or expression holds that word: the engine
+evaluates a result in a context that binds each input's expression and label to its value,
+and reads those words from it. Each table numbers its results once, a literal by its value
+and a text that computes one by its text, and the checks compare the numbers (by their text,
+results of 16,400 code units that differ at their end took 11 seconds for 1,430 rules). A
+rule already reported as a duplicate or as shadowed gets no second finding: whatever matches
+together with it matches the rule that subsumes it.
 
 The check is bounded, since an editing engine analyses a decision before and after each edit
 and the DMN editor's Checks panel on every change: at most 4,000,000 steps in one analysis
