@@ -516,26 +516,29 @@ test("allowed values with a long run of space make no claim and never reach the 
 test("a rule cell with a long run of space makes no claim and is never asked of the engine: every code unit its parser reads as space, in every place a cell may hold one", () => {
   // the check asks the engine about a cell once per value it tries, and the engine parses the cell each time, in a
   // time that grows with the square of a run of some space (not, 5,000 U+2028 and (0), overlapped by 30 later rules,
-  // took 4.6 seconds in a 20 KB file): such a rule makes no claim, and the rules after it are compared among themselves
+  // took 4.6 seconds in a 20 KB file): such a rule makes no claim, and the rules after it are compared among themselves.
+  // The analysis without the check (FIRST) parses such a cell too, as main does, in up to 0.7 seconds on a CI runner:
+  // the check is measured against it, right before it
   const [slow, claimed]: [string[], string[]] = [[], []];
+  const timed = (derived: DerivedDecision): { ms: number; findings: DecisionFinding[] } => {
+    const started = performance.now();
+    const { findings } = analyzeDecision(derived);
+    return { ms: performance.now() - started, findings };
+  };
   for (const unit of SPACE_UNITS) {
     for (const [place, spaced] of Object.entries(SPACED)) {
       const what = `U+${unit.toString(16).padStart(4, "0")} ${place}`;
       const later = Array.from({ length: 10 }, (_, k) => ({ when: [`${k}`] }));
-      const derived = table(
-        "UNIQUE",
-        [{ expression: "x", typeRef: "number" }],
-        [{ when: [spaced(String.fromCharCode(unit).repeat(5_000))] }, ...later],
-      );
-      const started = performance.now();
-      const { findings } = analyzeDecision(derived);
-      const ms = Math.round(performance.now() - started);
-      if (ms >= 500) slow.push(`${what}: ${ms} ms`);
+      const rules = [{ when: [spaced(String.fromCharCode(unit).repeat(5_000))] }, ...later];
+      const without = timed(table("FIRST", [{ expression: "x", typeRef: "number" }], rules));
+      const { ms, findings } = timed(table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules));
+      if (ms > 1.5 * without.ms + 100)
+        slow.push(`${what}: ${Math.round(ms)} ms, without the check ${Math.round(without.ms)}`);
       const named = findings.filter((f) => f.code === "rules-overlap" && f.message.includes("'Rule_0'"));
       if (named.length > 0) claimed.push(`${what}: ${named.map((f) => f.message).join(" | ")}`);
     }
   }
-  assert.deepEqual(slow, [], "every analysis within half a second");
+  assert.deepEqual(slow, [], "the check adds no parse of the cell");
   assert.deepEqual(claimed, [], "no claim with the rule of the long run");
 });
 
