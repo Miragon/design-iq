@@ -1159,6 +1159,23 @@ test("a string with an escape is read as the engine's parser reads it, without a
   );
 });
 
+test("strings of escapes are read in one pass over their code units: 478 cells of 5,460 escapes each in well under a quarter of a second", () => {
+  // a callback for each escape took 0.6 seconds for these 2,600,000 escapes, of a file the engine's parse and the
+  // rest of the analysis read in 0.8 on main
+  const texts = Array.from({ length: 478 }, (_, k) => `"${"a\\t".repeat(5_460)}${k}"`);
+  const trees = texts.map((text) => parseUnaryTests(text, {}, undefined));
+  let best = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const started = performance.now();
+    trees.forEach((tree, n) => {
+      const cell = cellOf(tree, texts[n]!);
+      assert.ok(cell?.kind === "string" && [...cell.values][0] === `${"a\t".repeat(5_460)}${n}`);
+    });
+    best = Math.min(best, performance.now() - started);
+  }
+  assert.ok(best < 250, `${Math.round(best)} ms`);
+});
+
 test("a string with an escape reads as the engine evaluates it: random strings of escapes, quotes and backslashes", () => {
   let seed = 41;
   const next = (n: number): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff), seed % n);
@@ -1173,6 +1190,12 @@ test("a string with an escape reads as the engine evaluates it: random strings o
     "\\u",
     "\\U",
     "\\x",
+    "\\R",
+    "\\\\",
+    "\\u0041",
+    "\\u12345",
+    "\\U123456",
+    "\\uD83D\\uDE00",
     "a",
     "0",
     "4",

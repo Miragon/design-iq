@@ -203,42 +203,90 @@ type Literal =
   | { readonly kind: "string"; readonly value: string }
   | { readonly kind: "boolean"; readonly value: boolean };
 
-/**
- * The escapes of a FEEL string as the engine's parser reads them (feelin's
- * parseString): \", \\, \n, \r and \t, a code point of 5 or 6 hex digits
- * after \u, and a run of \u with 1 to 4 hex digits each as UTF-16 code units,
- * every one in either case; any other backslash stays as it is.
- */
-const ESCAPE = /(\\")|(\\\\)|(\\n)|(\\r)|(\\t)|(\\u[a-f0-9]{5,6})|((?:\\u[a-f0-9]{1,4})+)/gi;
-/** at most this many code units in one run of \u escapes: the engine builds a run at once, and a long one fails */
-const MAX_ESCAPED_UNITS = 10_000;
+/** the value of a hex digit's code unit, -1 for any other */
+function hexDigit(unit: number): number {
+  if (unit >= 0x30 && unit <= 0x39) return unit - 0x30;
+  const lower = unit | 0x20;
+  return lower >= 0x61 && lower <= 0x66 ? lower - 0x57 : -1;
+}
 
 /**
- * The value of a string literal's text between its quotes, as the engine reads
- * it (ESCAPE), in one pass: undefined where its reading fails (a code point
- * past U+10FFFF) or might (a run of more than MAX_ESCAPED_UNITS \u escapes).
- * The engine was once asked for it, once per such string in every cell of a
- * UNIQUE or ANY table: 3,000 rules of 100 strings "\n" took 5 seconds.
+ * The code units escapedString writes a string's value into: as many as the
+ * longest string the check reads (MAX_STRING_UNITS), since an escape writes
+ * no more code units than its text holds.
+ */
+const UNITS = new Uint16Array(16_384);
+
+/**
+ * The value of a string literal's text between its quotes, as the engine's
+ * parser reads it (feelin's parseString, a regular expression): \", \\, \n,
+ * \r and \t, a code point of 5 or 6 hex digits after \u, and a run of \u with
+ * 1 to 4 hex digits each as UTF-16 code units, each letter in either case;
+ * any other backslash stays as it is. Undefined where its reading fails (a
+ * code point past U+10FFFF), or where the text is longer than a string the
+ * check reads (UNITS). Read in one pass over its code units: the engine was
+ * once asked for it (3,000 rules of 100 strings "\n" took 5 seconds), and a
+ * callback for each escape took 0.6 seconds for a file of 2,600,000 of them,
+ * where main took none. No run of \u escapes in a text this short is longer
+ * than the engine builds.
  */
 function escapedString(inner: string): string | undefined {
-  let failed = false;
-  const value = inner.replace(ESCAPE, (match: string, ...groups: (string | undefined)[]) => {
-    const [quote, backslash, newline, carriageReturn, tab, codePoint] = groups;
-    if (quote) return '"';
-    if (backslash) return "\\";
-    if (newline) return "\n";
-    if (carriageReturn) return "\r";
-    if (tab) return "\t";
-    if (codePoint) {
-      const point = parseInt(codePoint.slice(2), 16);
-      if (point > 0x10ffff) failed = true;
-      return failed ? "" : String.fromCodePoint(point);
+  if (inner.length > UNITS.length) return undefined;
+  let length = 0;
+  for (let at = 0; at < inner.length;) {
+    const unit = inner.charCodeAt(at);
+    if (unit !== 0x5c) {
+      UNITS[length++] = unit;
+      at++;
+      continue;
     }
-    const units = match.split(/\\u/i).slice(1);
-    if (units.length > MAX_ESCAPED_UNITS) failed = true;
-    return failed ? "" : units.map((unit) => String.fromCharCode(parseInt(unit, 16))).join("");
-  });
-  return failed ? undefined : value;
+    const next = inner.charCodeAt(at + 1);
+    const lower = next | 0x20;
+    if (next === 0x22 || next === 0x5c) UNITS[length++] = next;
+    else if (lower === 0x6e) UNITS[length++] = 0x0a;
+    else if (lower === 0x72) UNITS[length++] = 0x0d;
+    else if (lower === 0x74) UNITS[length++] = 0x09;
+    else if (lower !== 0x75 || hexDigit(inner.charCodeAt(at + 2)) === -1) {
+      // any other backslash stays, and the text after it is read on
+      UNITS[length++] = 0x5c;
+      at++;
+      continue;
+    } else {
+      let point = 0;
+      let digits = 0;
+      for (let d; digits < 6 && (d = hexDigit(inner.charCodeAt(at + 2 + digits))) !== -1; digits++) {
+        point = point * 16 + d;
+      }
+      if (digits >= 5) {
+        if (point > 0x10ffff) return undefined;
+        if (point > 0xffff) {
+          UNITS[length++] = 0xd800 + ((point - 0x10000) >> 10);
+          UNITS[length++] = 0xdc00 + ((point - 0x10000) & 0x3ff);
+        } else UNITS[length++] = point;
+        at += 2 + digits;
+        continue;
+      }
+      // a run of \u with 1 to 4 hex digits each, each one code unit
+      while (inner.charCodeAt(at) === 0x5c && (inner.charCodeAt(at + 1) | 0x20) === 0x75) {
+        let code = 0;
+        let n = 0;
+        for (let d; n < 4 && (d = hexDigit(inner.charCodeAt(at + 2 + n))) !== -1; n++) code = code * 16 + d;
+        if (n === 0) break;
+        UNITS[length++] = code;
+        at += 2 + n;
+      }
+      continue;
+    }
+    at += 2;
+  }
+  const chunks: string[] = [];
+  for (let from = 0; from < length; from += 4_096) {
+    // apply, not a spread: a spread of a typed array goes through its iterator, three times as slow
+    chunks.push(
+      String.fromCharCode.apply(null, UNITS.subarray(from, Math.min(length, from + 4_096)) as unknown as number[]),
+    );
+  }
+  return chunks.join("");
 }
 
 /**
