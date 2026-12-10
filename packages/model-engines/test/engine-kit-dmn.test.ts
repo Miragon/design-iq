@@ -2019,6 +2019,19 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     Array.from({ length: 1_000 }, (_, k) => lean(k, "x", ['"a"', '"b"'])),
     [{ id: "ix", name: "x", variable: "x", typeRef: "N".repeat(4_000_000) }],
   );
+  // the engine's words read each column's expression once per decision too: one that ends in 6,000,000 spaces, which
+  // a CDATA section keeps, trimmed again for each of 2,949 findings took 8 seconds
+  const spacedExpression = tableView(
+    "UNIQUE",
+    [
+      { expression: `x${" ".repeat(6_000_000)}`, typeRef: "string" },
+      { expression: "y", typeRef: "string" },
+    ],
+    [
+      { when: ['"a","b"', "-"], then: ['"a"'] },
+      ...Array.from({ length: 3_000 }, (_, k) => ({ when: ['"a"', `"k${k}"`], then: ['"b"'] })),
+    ],
+  );
   for (const [what, view, boundMs] of [
     ["FIRST, 20 inputs, 6,000 rules, the first half general", tableView("FIRST", 20, generalFirst), 4_000],
     ["ANY, 2 inputs, 14,000 rules, every overlap agreeing", tableView("ANY", 2, agreeing), 2_500],
@@ -2160,6 +2173,11 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ['UNIQUE, 1 input, 3,000 rules of 100 strings "\\n" each', escaped, 4_000],
     ["UNIQUE, 10,000 tables of 1 input, each reading a variable of its own", ownVariables, 4_000],
     ["UNIQUE, 1,000 tables of 1 input, each reading a variable whose type is 4,000,000 characters", longType, 4_000],
+    [
+      "UNIQUE, an input whose expression ends in 6,000,000 spaces, 3,000 rules that overlap the first",
+      spacedExpression,
+      4_000,
+    ],
   ] as const) {
     const started = performance.now();
     const { findings } = analyzeDecision(view);

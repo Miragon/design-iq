@@ -207,12 +207,14 @@ function indexOf(view: DerivedDecision): ViewIndex {
 }
 
 /**
- * The ids of a decision's input columns as a line shows them, cut once per
- * decision: the analysis's bound counts what a finding holds, but no column
- * id, so 3,000 findings that each cut 7 ids of 200,000 letters again would
- * take minutes.
+ * A decision's input columns as an overlap's words read them, worked out once
+ * per decision: each one's id as a line shows it and the variable its
+ * expression names. The analysis's bound counts what a finding holds, but no
+ * column's id or expression: 3,000 findings that each cut 7 ids of 200,000
+ * letters again took 35 seconds, and an expression that ends in 6,000,000
+ * spaces, trimmed again for each of 2,949 findings, 8.
  */
-const cutIds = new WeakMap<DecisionView, readonly string[]>();
+const columnWords = new WeakMap<DecisionView, { readonly ids: readonly string[]; readonly names: readonly string[] }>();
 
 /**
  * An overlap's example input in the engine's words: each value by the ids of
@@ -223,12 +225,18 @@ const cutIds = new WeakMap<DecisionView, readonly string[]>();
  */
 function exampleWords(example: DecisionFinding["example"], decision: DecisionView | undefined): string {
   if (example === undefined || decision === undefined) return "";
-  let ids = cutIds.get(decision);
-  if (ids === undefined) cutIds.set(decision, (ids = decision.inputs.map((input) => cut(input.id))));
+  let words = columnWords.get(decision);
+  if (words === undefined) {
+    words = {
+      ids: decision.inputs.map((input) => cut(input.id)),
+      names: decision.inputs.map((i) => i.expression.trim()),
+    };
+    columnWords.set(decision, words);
+  }
+  const { ids, names } = words;
   const shown: string[] = [];
   let columns = 0;
-  decision.inputs.forEach((input, n) => {
-    const name = input.expression.trim();
+  names.forEach((name, n) => {
     if (!Object.hasOwn(example, name)) return;
     columns++;
     if (shown.length === 6) return;
