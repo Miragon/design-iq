@@ -1196,6 +1196,9 @@ test("a string with an escape reads as the engine evaluates it: random strings o
     "\\u12345",
     "\\U123456",
     "\\uD83D\\uDE00",
+    "\\u1234567",
+    "\\u12\\u3456789",
+    "\\U0041\\u",
     "a",
     "0",
     "4",
@@ -1325,7 +1328,7 @@ test("the INFO of each table after the one the check stopped in names where it s
   assert.ok(written < 2 * long.length + 500 * later.length, `${written} characters`);
 });
 
-test("a string longer than 16,383 code units is not read: its rule makes no claim, and no lookup compares it whole", () => {
+test("a string longer than 16,383 code units as written is not read: in a cell or an allowed value its rule makes no claim, as a result it counts as computed, and no lookup compares it whole", () => {
   // V8 hashes a longer string by its length alone, so a set of many such strings of one length is one chain, and each
   // lookup compared it with all of them: 2 columns of 200 allowed strings of 17,000 characters and 40 rules took 12
   // seconds (main 0.06)
@@ -1346,6 +1349,39 @@ test("a string longer than 16,383 code units is not read: its rule makes no clai
   assert.deepEqual(pair("string", at(16_383), `${at(16_383)},"b"`), { x: "a".repeat(16_383) });
   assert.equal(pair("string", at(16_384), `${at(16_384)},"b"`), undefined);
   assert.equal(pair("string", '"a"', '"a","b"', [at(16_384)]), undefined, "nor as an allowed value");
+  // the text as written counts, escapes and all, not the value it reads as
+  const tabs = (n: number): string => `"${"\\t".repeat(n)}a"`;
+  assert.deepEqual(pair("string", tabs(8_191), `${tabs(8_191)},"b"`), { x: `${"\t".repeat(8_191)}a` });
+  assert.equal(pair("string", tabs(8_192), `${tabs(8_192)},"b"`), undefined);
+  // as a result under ANY, such a string counts as computed: it tells no difference, another column still does
+  const results = (then: [string, string][]) => {
+    const derived = table(
+      "ANY",
+      [{ expression: "x", typeRef: "number" }],
+      [
+        { when: ["< 5"], then: then[0] },
+        { when: ["> 2"], then: then[1] },
+      ],
+    );
+    const decision = derived.decisions[0]!;
+    const outputs = ["o", "p"].map((name, n) => ({ ...decision.outputs[0]!, id: `Output_${n}`, name, label: name }));
+    return analyzeDecision({ ...derived, decisions: [{ ...decision, outputs }] }).findings.map((f) => [f.code, f.rule]);
+  };
+  const longResult = (end: string): string => `"${"p".repeat(17_000)}${end}"`;
+  assert.deepEqual(
+    results([
+      [longResult("a"), '"same"'],
+      [longResult("b"), '"same"'],
+    ]).filter(([code]) => code === "rules-overlap"),
+    [],
+  );
+  assert.deepEqual(
+    results([
+      [longResult("a"), '"one"'],
+      [longResult("b"), '"two"'],
+    ]).filter(([code]) => code === "rules-overlap"),
+    [["rules-overlap", "Rule_1"]],
+  );
 });
 
 test("a blank string in a cell is told blank once per table, not once for each pair it is in", () => {
