@@ -238,18 +238,67 @@ const columnWords = new WeakMap<
  * (a number without an exponent) cut at 40 characters; at most six columns,
  * then how many more.
  */
+/** a value's characters an overlap's words show, the rest cut with an ellipsis */
+const VALUE_CAP = 40;
+
+/** whitespace other than a space: cut folds it into one */
+const OTHER_SPACE = /[^\S ]/;
+
+/** a hex digit: FEEL reads one right after a \u escape as part of it */
+const HEX = /[0-9A-Fa-f]/;
+
 /**
- * A string value as a FEEL literal that cut leaves whole but for its length:
- * JSON's escapes, and a space after a space, any other whitespace and the C1
- * controls written as \u escapes. Cut folds a run of whitespace to one space
- * and turns a control into one, which showed an input the example is not
- * ("A  B" as "A B").
+ * A string value as a literal that JSON and FEEL both read as the value and
+ * that cut changes only in length: a quote, a backslash, a newline, a return
+ * and a tab escaped as JSON and FEEL write them; as \u escapes every other
+ * control (FEEL knows no \b or \f), each C1 control, whitespace other than a
+ * space, a space after a space, a lone surrogate and a hex digit right after
+ * such an escape (FEEL reads \u and up to six hex digits as one code point).
+ * Cut folds a run of whitespace and turns a control into a space, which showed
+ * an input the example is not ("A  B" as "A B"). Only the first VALUE_CAP + 1
+ * code points are read: the words show no more (the whole of 16,382 no-break
+ * spaces, escaped and cut for each of six columns, took an edit 4.4 seconds).
  */
-function stringLiteral(value: string): string {
-  return JSON.stringify(value).replace(
-    /(?<= ) |[^\S ]|[\u007f-\u009f]/g,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
+function stringWords(value: string): string {
+  const head = value.slice(0, 2 * VALUE_CAP + 2);
+  let literal = '"';
+  let afterEscape = false;
+  for (let i = 0; i < head.length; i++) {
+    const ch = head[i]!;
+    const c = head.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < head.length) {
+      const next = head.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        literal += head.slice(i, i + 2);
+        i++;
+        afterEscape = false;
+        continue;
+      }
+    }
+    const short =
+      ch === '"'
+        ? '\\"'
+        : ch === "\\"
+          ? "\\\\"
+          : ch === "\n"
+            ? "\\n"
+            : ch === "\r"
+              ? "\\r"
+              : ch === "\t"
+                ? "\\t"
+                : undefined;
+    const escaped: boolean =
+      short === undefined &&
+      (c < 0x20 ||
+        (c >= 0x7f && c <= 0x9f) ||
+        (c >= 0xd800 && c <= 0xdfff) ||
+        OTHER_SPACE.test(ch) ||
+        (ch === " " && head[i - 1] === " ") ||
+        (afterEscape && HEX.test(ch)));
+    literal += short ?? (escaped ? `\\u${c.toString(16).padStart(4, "0")}` : ch);
+    afterEscape = escaped;
+  }
+  return cut(`${literal}"`, VALUE_CAP);
 }
 
 function exampleWords(example: DecisionFinding["example"], decision: DecisionView | undefined): string {
@@ -273,8 +322,10 @@ function exampleWords(example: DecisionFinding["example"], decision: DecisionVie
     if (shown.length === 6) return;
     const value = example[name]!;
     const literal =
-      typeof value === "string" ? stringLiteral(value) : typeof value === "number" ? numberText(value) : String(value);
-    shown.push(`${ids[n]} ${cut(literal, 40)}`);
+      typeof value === "string"
+        ? stringWords(value)
+        : cut(typeof value === "number" ? numberText(value) : String(value), VALUE_CAP);
+    shown.push(`${ids[n]} ${literal}`);
   });
   if (shown.length === 0) return "";
   const more = columns > 6 ? ` and ${columns - 6} more` : "";

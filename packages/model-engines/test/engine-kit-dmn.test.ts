@@ -29,13 +29,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { analyzeDecision } from "@designiq/decisions/analyze";
+import { analyzeDecision, type DecisionFinding } from "@designiq/decisions/analyze";
 import { AppError } from "@designiq/http-kit";
 import { type DecisionView, type DerivedDecision, deriveDecision, type HitPolicy } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
 import { DmnModdle } from "dmn-moddle";
+import { evaluate } from "feelin";
 
 import * as decisionFixtures from "../../decisions/test/fixtures.ts";
 import { addedFindings, analysisOf, findingWords } from "../src/dmn/analysis.ts";
@@ -1007,7 +1008,7 @@ test("an overlap's words show a column only where the engine reads the example's
   }
 });
 
-test("an overlap's words show a string as the input the example is: a run of spaces, other whitespace and control characters escaped, not folded", () => {
+test("an overlap's words show a string as the input the example is, to JSON and to FEEL: a run of spaces, other whitespace and control characters escaped, not folded", () => {
   // the words cut each value as a name, which folds a run of whitespace to one space and turns C1 controls into
   // spaces: "A  B" was shown as "A B", an input neither rule matches
   const view = tableView(
@@ -1038,6 +1039,19 @@ test("an overlap's words show a string as the input the example is: a run of spa
     "back\\slash",
     "A\ufeffB",
     "plain words",
+    // FEEL reads \u and up to six hex digits as one code point, and knows no \b or \f: a hex digit after an escape
+    // is escaped too, and every control as \u
+    "Item  1",
+    "a\u3000b",
+    "Kunde\u00a0A",
+    "\u009fA",
+    "b ab   ",
+    "Aab\f",
+    "x\by",
+    "\u0001f",
+    "\ud800abc",
+    "\udc00",
+    "\ud83d\ude00 ok",
   ]) {
     const { line } = findingWords(
       {
@@ -1054,7 +1068,38 @@ test("an overlap's words show a string as the input the example is: a run of spa
     const literal = /\(Input_0 (.*)\), so it breaks/.exec(line)?.[1];
     assert.ok(literal !== undefined, line);
     assert.equal(JSON.parse(literal), value, `${JSON.stringify(value)}: ${line}`);
+    assert.equal(evaluate(literal).value, value, `FEEL ${JSON.stringify(value)}: ${line}`);
   }
+});
+
+test("an overlap's words read no more of a long string than they show: 200 findings of six columns of a value of 16,382 no-break spaces in well under a second", () => {
+  // the words escaped and cut the whole value, up to 16,383 code units, once for each of up to six columns that read
+  // the variable, though they show 40 characters: an edit took 4.4 seconds on Node 20 where main took 1.7
+  const view = tableView(
+    "UNIQUE",
+    Array.from({ length: 6 }, () => ({ expression: "s", typeRef: "string" })),
+    [
+      { when: Array<string>(6).fill('"x"'), then: ['"a"'] },
+      { when: Array<string>(6).fill('"y"'), then: ['"b"'] },
+    ],
+  );
+  const d = view.decisions[0]!.id;
+  const value = `${"\u00a0".repeat(16_382)}x`;
+  const finding: DecisionFinding = {
+    severity: "WARN",
+    code: "rules-overlap",
+    message: "rules 'Rule_0' and 'Rule_1' both match one input",
+    decision: d,
+    rule: "Rule_1",
+    earlier: "Rule_0",
+    example: { s: value },
+  };
+  const started = performance.now();
+  for (let k = 0; k < 200; k++) findingWords(finding, view);
+  const ms = Math.round(performance.now() - started);
+  assert.ok(ms < 1_000, `${ms} ms`);
+  const { line } = findingWords(finding, view);
+  assert.ok(line.includes(`(Input_0 "${"\\u00a0".repeat(6)}`) && line.includes("…"), line.slice(0, 200));
 });
 
 test("a refusal names the op that caused it, not the last op that touched its table", async () => {
