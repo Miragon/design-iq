@@ -22,6 +22,7 @@ import {
   cellOf,
   ENGINE_CALL_STEPS,
   ENGINE_CHAR_STEPS,
+  hasShortSpaceRuns,
   MAX_SPACE_RUN,
   mayReadAsCell,
   OVERLAP_BUDGET,
@@ -1224,6 +1225,25 @@ test("a string's own spaces are no run of space: a rule cell with a long string 
     ).map((f) => [f.rule, f.example]),
     [["Rule_1", { x: `note${" ".repeat(MAX_SPACE_RUN + 1)}end` }]],
   );
+});
+
+test("a rule cell with a comment is kept from the overlap check: a quote in a comment starts no string that would hide a run of space", () => {
+  // the engine parsed this cell, with its run of U+1680 outside any string, in 0.9 seconds, once for each of the
+  // values the later rules asked about (5.2 seconds in all, on main 1.5)
+  const cell = `[1..50 /*"*/], 0${"\u1680".repeat(12_000)}, 99`;
+  const derived = table(
+    "UNIQUE",
+    [{ expression: "x", typeRef: "number" }],
+    [{ when: [cell] }, ...Array.from({ length: 40 }, (_, k) => ({ when: [`${k + 1}`] }))],
+  );
+  const started = performance.now();
+  assert.deepEqual(overlaps(derived), []);
+  const ms = Math.round(performance.now() - started);
+  assert.ok(ms < 1_000, `${ms} ms`);
+  assert.equal(hasShortSpaceRuns("[1..2 /* c */]"), false);
+  assert.equal(hasShortSpaceRuns("[1..2] // c"), false);
+  assert.equal(hasShortSpaceRuns('"/* no comment */", "//"'), true);
+  assert.equal(hasShortSpaceRuns("< 10, > 20"), true);
 });
 
 // ── random tables: certain, and complete on the shapes the check reads ────────

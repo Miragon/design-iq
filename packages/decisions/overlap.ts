@@ -448,7 +448,8 @@ export const MAX_SPACE_RUN = 100;
  * once per value it tries, and the engine parses the cell each time, in a
  * time that grows with the square of the run. The space in a string is no
  * run, as mayReadAsCell reads it: the engine reads a string in a time its
- * length bounds.
+ * length bounds. A text with a comment is refused, as mayReadAsCell refuses
+ * one: a quote in it would start no string, and the space after it is a run.
  */
 export function hasShortSpaceRuns(text: string): boolean {
   let run = 0;
@@ -461,6 +462,8 @@ export function hasShortSpaceRuns(text: string): boolean {
     } else if (unit === 0x22) {
       inString = true;
       run = 0;
+    } else if (unit === 0x2f && (text.charCodeAt(at + 1) === 0x2a || text.charCodeAt(at + 1) === 0x2f)) {
+      return false;
     } else if (!SPACE.has(unit)) run = 0;
     else if (++run > MAX_SPACE_RUN) return false;
   }
