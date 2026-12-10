@@ -14,7 +14,7 @@
  * (`rules-overlap`) it shows by the ids of the columns that read each of its
  * variables, each value cut at 40 characters. Pure.
  */
-import { analyzeDecision, type DecisionFinding, numberText } from "@designiq/decisions/analyze";
+import { analyzeDecision, type DecisionFinding, earlierRuleOf, numberText } from "@designiq/decisions/analyze";
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
@@ -177,12 +177,14 @@ function columnsOf(analysis: Analysis): (ColumnAt | undefined)[] {
 }
 
 /**
- * The earlier rule a rule finding names: the analysis's field where it has one
- * (a message's quotes cannot tell an id that holds a quote apart), else the
- * first rule id the message quotes other than the finding's own.
+ * The earlier rule a rule finding names: as the analysis reads it
+ * (earlierRuleOf; a message's quotes cannot tell an id that holds a quote
+ * apart), else, for a message the analysis did not write so, the first rule id
+ * it quotes other than the finding's own.
  */
 function earlierOf(f: DecisionFinding, isRule: (id: string) => boolean): string | undefined {
-  if (f.earlier !== undefined) return isRule(f.earlier) ? f.earlier : undefined;
+  const earlier = earlierRuleOf(f);
+  if (earlier !== undefined && isRule(earlier)) return earlier;
   return quotedIds(f.message, isRule, f.rule)[0];
 }
 

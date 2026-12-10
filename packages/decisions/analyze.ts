@@ -18,7 +18,7 @@
  * comparisons and literal lists are compared there, and only a pair whose
  * input the engine's own unary tests accept in every cell of both is named.
  */
-import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
+import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
 import { type DecisionVariable, decisionVariables, variableOf } from "./model.ts";
@@ -50,9 +50,9 @@ export interface DecisionFinding {
   /** the rule id, when the finding is about one row */
   rule?: string;
   /**
-   * rules-overlap, rule-shadowed and duplicate-rule: the id of the earlier
-   * rule the finding names beside `rule` (its message quotes it, but an id
-   * may hold a quote)
+   * rules-overlap: the id of the earlier rule the finding names beside `rule`
+   * (its message quotes it, but an id may hold a quote); earlierRuleOf reads
+   * it for every rule finding
    */
   earlier?: string;
   /** the column label, when the finding is about one cell */
@@ -777,20 +777,15 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         findings.push({
           severity: "WARN",
           code: "duplicate-rule",
-          message: `rule '${rule.id}' tests exactly the same inputs as '${before.id}'`,
+          message: duplicateMessage(rule.id, before.id),
           ...at(rule.id),
-          earlier: before.id,
         });
       } else if (shadowed) {
         findings.push({
           severity: "WARN",
           code: "rule-shadowed",
-          message:
-            policy === "UNIQUE" || policy === "ANY"
-              ? `rule '${rule.id}' can only fire together with the more general '${before.id}' — every match violates ${policy}`
-              : `rule '${rule.id}' is unreachable: the earlier '${before.id}' matches whenever it does`,
+          message: shadowedMessage(rule.id, before.id, policy),
           ...at(rule.id),
-          earlier: before.id,
         });
       }
     }
@@ -829,6 +824,49 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
       stoppedInfo(view, bounds.overlap, stoppedAt, "rules-overlap-unchecked", "overlap", "are not checked for one"),
     );
   }
+}
+
+/** a duplicate's message: it quotes the earlier rule's id, last */
+const duplicateMessage = (rule: string, earlier: string): string =>
+  `rule '${rule}' tests exactly the same inputs as '${earlier}'`;
+
+/** a shadowed rule's message: it quotes the earlier rule's id, last */
+const shadowedMessage = (rule: string, earlier: string, policy: HitPolicy): string =>
+  policy === "UNIQUE" || policy === "ANY"
+    ? `rule '${rule}' can only fire together with the more general '${earlier}' — every match violates ${policy}`
+    : `rule '${rule}' is unreachable: the earlier '${earlier}' matches whenever it does`;
+
+/** what the message of a duplicate or a shadowed rule writes before and after the earlier rule's id */
+const SLOT = "\u0000";
+function framesOf(rule: string): Array<readonly [string, string]> {
+  return [
+    duplicateMessage(rule, SLOT),
+    shadowedMessage(rule, SLOT, "UNIQUE"),
+    shadowedMessage(rule, SLOT, "ANY"),
+    shadowedMessage(rule, SLOT, "FIRST"),
+  ].map((message) => {
+    const at = message.lastIndexOf(SLOT);
+    return [message.slice(0, at), message.slice(at + SLOT.length)] as const;
+  });
+}
+
+/**
+ * The earlier rule a rule finding names beside its `rule`: an overlap's
+ * `earlier`, or, for a duplicate or a shadowed rule, the id its message
+ * quotes after the finding's own (no field holds it again: where an id is long
+ * that doubled what the analysis writes out, past what a string holds);
+ * undefined for any other finding.
+ */
+export function earlierRuleOf(f: DecisionFinding): string | undefined {
+  if (f.code === "rules-overlap") return f.earlier;
+  if ((f.code !== "duplicate-rule" && f.code !== "rule-shadowed") || f.rule === undefined) return undefined;
+  for (const [head, tail] of framesOf(f.rule)) {
+    const { message } = f;
+    if (message.length >= head.length + tail.length && message.startsWith(head) && message.endsWith(tail)) {
+      return message.slice(head.length, message.length - tail.length);
+    }
+  }
+  return undefined;
 }
 
 /** a letter, a digit or `_` of any script: a character a FEEL name runs on with */

@@ -1287,10 +1287,11 @@ export function overlapsOf(
 }
 
 /**
- * The characters the finding on an overlap holds, a step each: the ids of the
- * decision and of both rules, and each variable's name and value, which its
- * message and its example write out. A finding for every overlap of a rule
- * with long names or a long value held more than memory does.
+ * The characters the finding on an overlap holds, a step each: the decision's
+ * id, and twice each rule's id (in the message and as `rule` or `earlier`) and
+ * each variable's name and value (in the message and the example). A finding
+ * for every overlap of a rule with long names or a long value held more than
+ * memory does.
  */
 function heldBy(
   view: DecisionView,
@@ -1298,8 +1299,8 @@ function heldBy(
   later: number,
   example: ReadonlyArray<readonly [string, ExampleValue]>,
 ): number {
-  let held = view.id.length + view.rules[earlier]!.id.length + view.rules[later]!.id.length;
-  for (const [name, value] of example) held += name.length + String(value).length;
+  let held = view.id.length + 2 * (view.rules[earlier]!.id.length + view.rules[later]!.id.length);
+  for (const [name, value] of example) held += 2 * (name.length + String(value).length);
   return held;
 }
 

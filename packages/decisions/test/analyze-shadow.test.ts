@@ -15,7 +15,7 @@ import { test } from "node:test";
 
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 
-import { analyzeDecision, type DecisionFinding, SHADOW_BUDGET } from "../analyze.ts";
+import { analyzeDecision, type DecisionFinding, earlierRuleOf, SHADOW_BUDGET } from "../analyze.ts";
 import { simulateDecision } from "../simulate.ts";
 
 const isAny = (entry: string): boolean => entry.trim() === "" || entry.trim() === "-";
@@ -509,4 +509,85 @@ test("a rule's identity is looked up once and kept once: an identity longer than
     }
     assert.deepEqual(Object.fromEntries(asked), { get: 60, set: 60 }, hitPolicy);
   }
+});
+
+test("a duplicate's and a shadowed rule's finding holds the earlier rule's id once, in its message: the analysis is written out no longer than before", () => {
+  // a field that held it again doubled the analysis's JSON where the earlier id is long: 3,000 duplicates of a rule
+  // whose id is 100,000 characters wrote out 600,000,000 characters, past what a string holds, where main wrote 300
+  const long = "r".repeat(10_000);
+  for (const [hitPolicy, first, later, code] of [
+    ["UNIQUE", '"v"', '"v"', "duplicate-rule"],
+    ["FIRST", "-", '"v"', "rule-shadowed"],
+  ] as const) {
+    const rules = [
+      { id: long, when: [first], then: ['"a"'] },
+      ...Array.from({ length: 1_000 }, (_, k) => ({ id: `R${k}`, when: [later], then: ['"a"'] })),
+    ];
+    const decision: DecisionView = {
+      id: "d",
+      name: null,
+      variable: "d",
+      typeRef: "string",
+      kind: "decisionTable",
+      hitPolicy,
+      inputs: [{ id: "Input_0", label: "x", expression: "x", typeRef: "string", inputValues: [] }],
+      outputs: [{ id: "Output_0", name: "d", label: "", typeRef: "string", outputValues: [] }],
+      rules,
+      requires: { inputData: [], decisions: [] },
+    };
+    const named = analyzeDecision(fileOf(decision)).findings.filter((f) => f.code === code);
+    assert.equal(named.length, 1_000, hitPolicy);
+    const written = JSON.stringify(named).length;
+    assert.ok(written < 1_000 * (long.length + 300), `${hitPolicy}: ${written} characters`);
+  }
+});
+
+test("earlierRuleOf reads the earlier rule a rule finding names, whatever its ids quote of the message around them", () => {
+  const ids = [
+    "A'B",
+    "x' tests exactly the same inputs as 'y",
+    "' matches whenever it does",
+    "' — every match violates UNIQUE",
+    "\u0000",
+    "",
+  ];
+  for (const [hitPolicy, first, code] of [
+    ["UNIQUE", '"v"', "duplicate-rule"],
+    ["UNIQUE", "-", "rule-shadowed"],
+    ["ANY", "-", "rule-shadowed"],
+    ["FIRST", "-", "rule-shadowed"],
+  ] as const) {
+    for (const before of ids) {
+      for (const later of ids) {
+        // a finding names no rule without an id (`at`): an empty id can only be the earlier one
+        if (later === before || later === "") continue;
+        const decision: DecisionView = {
+          id: "d",
+          name: null,
+          variable: "d",
+          typeRef: "string",
+          kind: "decisionTable",
+          hitPolicy,
+          inputs: [{ id: "Input_0", label: "x", expression: "x", typeRef: "string", inputValues: [] }],
+          outputs: [{ id: "Output_0", name: "d", label: "", typeRef: "string", outputValues: [] }],
+          rules: [
+            { id: before, when: [first], then: ['"a"'] },
+            // a different result: under ANY a rule is shadowed only where the results certainly differ
+            { id: later, when: ['"v"'], then: ['"b"'] },
+          ],
+          requires: { inputData: [], decisions: [] },
+        };
+        const [found] = analyzeDecision(fileOf(decision)).findings.filter((f) => f.code === code);
+        const what = `${hitPolicy} ${JSON.stringify([before, later])}`;
+        assert.ok(found, what);
+        assert.equal(found.rule, later, what);
+        assert.equal(earlierRuleOf(found), before, what);
+      }
+    }
+  }
+  assert.equal(
+    earlierRuleOf({ severity: "WARN", code: "rule-shadowed", message: "an earlier rule", rule: "r" }),
+    undefined,
+  );
+  assert.equal(earlierRuleOf({ severity: "INFO", code: "variables", message: "rule 'r'", rule: "r" }), undefined);
 });

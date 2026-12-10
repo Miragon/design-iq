@@ -1074,8 +1074,10 @@ test("the digits that make an example's decimal short are worked out once the ex
 });
 
 test("the bound counts what the check asks the engine: a table whose every rule overlaps the first stops long before its end", () => {
-  // each overlap asks the engine about two cells of at most 4 characters, after five steps of its own
+  // each overlap asks the engine about two cells of at most 4 characters, after five steps of its own and a step per
+  // character its finding holds: the decision's id, twice each rule's id and the variable's name and value
   const n = 2_500;
+  const held = "d".length + 2 * ("Rule_0".length + `Rule_${n}`.length) + 2 * ("x".length + `${n}`.length);
   const rules = Array.from({ length: n }, (_, i) => ({ when: [i === 0 ? ">= 0" : `${i}`] }));
   const { findings } = analyzeDecision(table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules));
   const info = findings.at(-1)!;
@@ -1086,7 +1088,7 @@ test("the bound counts what the check asks the engine: a table whose every rule 
     Array.from({ length: stop - 1 }, (_, i) => ["rules-overlap", `Rule_${i + 1}`, { x: i + 1 }]),
   );
   const most = OVERLAP_BUDGET / (2 * ENGINE_CALL_STEPS);
-  const least = OVERLAP_BUDGET / (2 * (ENGINE_CALL_STEPS + 4 * ENGINE_CHAR_STEPS) + 5);
+  const least = OVERLAP_BUDGET / (2 * (ENGINE_CALL_STEPS + 4 * ENGINE_CHAR_STEPS) + 5 + held);
   assert.ok(stop - 1 >= Math.floor(least) - 1 && stop - 1 <= most, `${stop - 1} overlaps named`);
 });
 

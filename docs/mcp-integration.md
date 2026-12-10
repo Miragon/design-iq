@@ -508,18 +508,18 @@ literals and numeric boundaries the rules use: the raw material for writing test
 Under UNIQUE, and under ANY where two results certainly differ, it names two rules that one
 input matches together (`rules-overlap`, a WARN), with that input in the message and as the
 finding's `example`, keyed by variable: pass it to `simulate_decision` as `given` to see the
-violation. The finding's `rule` is the later rule and `earlier` the earlier one, as for
-`rule-shadowed` and `duplicate-rule`. It names a pair only when that is certain from the
-model: ranges, comparisons and literal lists are compared, a cell of any other shape (a
-function, a reference, a date) makes no claim, and the engine's own unary tests accept the
-input in every cell of both rules. The check takes at most 4,000,000 steps for all decision
-tables of the file together, what it asks the engine (as long as the engine's parse takes, a
-long list too), the characters its findings hold and the allowed values it reads included
-(only those an example needs, and only of the shapes it reads in a cell, with no run of more
-than 100 code units of space: a column's allowed values of another shape make no claim and
-never reach the engine's parser, nor does a rule whose cell holds a longer run or a string
-longer than 16,383 code units), and says, as an INFO (`rules-overlap-unchecked`), where it
-stopped, in that table and in each later one it does not check (packages/decisions/README.md).
+violation. The finding's `rule` is the later rule and `earlier` the earlier one. It names a
+pair only when that is certain from the model: ranges, comparisons and literal lists are
+compared, a cell of any other shape (a function, a reference, a date) makes no claim, and the
+engine's own unary tests accept the input in every cell of both rules. The check takes at most
+4,000,000 steps for all decision tables of the file together, what it asks the engine (as long
+as the engine's parse takes, a long list too), the characters its findings hold and the
+allowed values it reads included (only those an example needs, and only of the shapes it reads
+in a cell, with no run of more than 100 code units of space: a column's allowed values of
+another shape make no claim and never reach the engine's parser, nor does a rule whose cell
+holds a longer run or a string longer than 16,383 code units), and says, as an INFO
+(`rules-overlap-unchecked`), where it stopped, in that table and in each later one it does not
+check (packages/decisions/README.md).
 
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.
