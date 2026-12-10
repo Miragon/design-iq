@@ -226,7 +226,10 @@ function indexOf(view: DerivedDecision): ViewIndex {
  * letters again took 35 seconds, and an expression that ends in 6,000,000
  * spaces, trimmed again for each of 2,949 findings, 8.
  */
-const columnWords = new WeakMap<DecisionView, { readonly ids: readonly string[]; readonly names: readonly string[] }>();
+const columnWords = new WeakMap<
+  DecisionView,
+  { readonly ids: readonly string[]; readonly names: readonly (string | undefined)[] }
+>();
 
 /**
  * An overlap's example input in the engine's words: each value by the ids of
@@ -241,7 +244,9 @@ function exampleWords(example: DecisionFinding["example"], decision: DecisionVie
   if (words === undefined) {
     words = {
       ids: decision.inputs.map((input) => cut(input.id)),
-      names: decision.inputs.map((i) => i.expression.trim()),
+      // a column reads the variable its expression names, trimmed; FEEL refuses a form feed there, the one character
+      // JavaScript's trim takes that it does, so such a column reads null (the analysis reports it as no valid FEEL)
+      names: decision.inputs.map((i) => (i.expression.includes("\f") ? undefined : i.expression.trim())),
     };
     columnWords.set(decision, words);
   }
@@ -249,7 +254,7 @@ function exampleWords(example: DecisionFinding["example"], decision: DecisionVie
   const shown: string[] = [];
   let columns = 0;
   names.forEach((name, n) => {
-    if (!Object.hasOwn(example, name)) return;
+    if (name === undefined || !Object.hasOwn(example, name)) return;
     columns++;
     if (shown.length === 6) return;
     const value = example[name]!;

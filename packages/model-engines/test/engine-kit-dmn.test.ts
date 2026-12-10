@@ -970,6 +970,43 @@ test("an overlap, a shadowed rule and a duplicate name the earlier rule the anal
   }
 });
 
+test("an overlap's words show a column only where the engine reads the example's variable there: never one the analysis reports as no valid FEEL", () => {
+  // the words matched a column by its expression trimmed by JavaScript, which takes a form feed away; FEEL does not,
+  // so a column `amount\f` was shown with amount's value though the engine reads null there
+  for (let code = 0; code <= 0xffff; code++) {
+    const space = String.fromCharCode(code);
+    if (space.trim() !== "") continue;
+    const view = tableView(
+      "UNIQUE",
+      [
+        { expression: "amount", typeRef: "number" },
+        { expression: `${space}amount${space}`, typeRef: "number" },
+      ],
+      [
+        { when: ["> 3", "-"], then: ['"a"'] },
+        { when: ["< 5", "-"], then: ['"b"'] },
+      ],
+    );
+    const d = view.decisions[0]!.id;
+    const unparsed = analyzeDecision(view).findings.some((f) => f.code === "feel-syntax" && f.rule === undefined);
+    const { line } = findingWords(
+      {
+        severity: "WARN",
+        code: "rules-overlap",
+        message: "rules 'Rule_0' and 'Rule_1' both match one input",
+        decision: d,
+        rule: "Rule_1",
+        earlier: "Rule_0",
+        example: { amount: 4 },
+      },
+      view,
+    );
+    const what = `U+${code.toString(16).padStart(4, "0")}`;
+    assert.ok(line.includes("(Input_0 4"), `${what}: ${line}`);
+    assert.equal(line.includes("Input_1 4"), !unparsed, `${what}: ${line}`);
+  }
+});
+
 test("a refusal names the op that caused it, not the last op that touched its table", async () => {
   const e = await refusal(CREDIT_CANON, [
     { op: "set", id: "Rule_small_order", set: { annotation: "Small orders" } },
