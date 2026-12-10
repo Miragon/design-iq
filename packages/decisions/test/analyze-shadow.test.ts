@@ -462,3 +462,51 @@ test("the shadow check's bound is the file's: once one table spends it, a later 
       "of this table are named only as a duplicate of an earlier rule",
   );
 });
+
+test("a rule's identity is looked up once and kept once: an identity longer than 16,383 code units costs a comparison with every one as long", () => {
+  // V8 hashes a longer string by its length alone, so the identities of 960 rules of a string of 4,100 backslash
+  // pairs, each twice as long once written as JSON, are one hash chain: looked up four times for each rule they took
+  // 2.9 seconds, where main looks each up once and keeps it once (1.8)
+  const rules = Array.from({ length: 60 }, (_, k) => ({
+    id: `Rule_${k}`,
+    when: [`"${"\\\\".repeat(4_100)}${k}"`],
+    then: [`"x${k}"`],
+  }));
+  for (const hitPolicy of ["UNIQUE", "FIRST", "ANY"] as const) {
+    const decision: DecisionView = {
+      id: "d",
+      name: null,
+      variable: "d",
+      typeRef: "string",
+      kind: "decisionTable",
+      hitPolicy,
+      inputs: [{ id: "Input_0", label: "x", expression: "x", typeRef: "string", inputValues: [] }],
+      outputs: [{ id: "Output_0", name: "d", label: "", typeRef: "string", outputValues: [] }],
+      rules,
+      requires: { inputData: [], decisions: [] },
+    };
+    const asked = new Map<string, number>();
+    const { get, has, set } = Map.prototype;
+    const count = (name: string, key: unknown): void => {
+      if (typeof key === "string" && key.length > 16_383) asked.set(name, (asked.get(name) ?? 0) + 1);
+    };
+    Map.prototype.get = function (this: Map<unknown, unknown>, key: unknown) {
+      count("get", key);
+      return get.call(this, key);
+    };
+    Map.prototype.has = function (this: Map<unknown, unknown>, key: unknown) {
+      count("has", key);
+      return has.call(this, key);
+    };
+    Map.prototype.set = function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
+      count("set", key);
+      return set.call(this, key, value);
+    };
+    try {
+      analyzeDecision(fileOf(decision));
+    } finally {
+      Object.assign(Map.prototype, { get, has, set });
+    }
+    assert.deepEqual(Object.fromEntries(asked), { get: 60, set: 60 }, hitPolicy);
+  }
+});

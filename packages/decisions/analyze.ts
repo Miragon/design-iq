@@ -288,10 +288,13 @@ class EarlierRules {
 
   /**
    * adds the rule at `index`, after every rule before it, with its identity (identityOf) and its results (the id of
-   * its resultsKeyOf); past the bound, its identity alone
+   * its resultsKeyOf); past the bound, its identity alone. `identical` is the first rule of its identity added before
+   * it (identical), which this rule's identity is kept as where there is none: an identity is looked up once and
+   * kept once, as a lookup of one longer than 16,383 code units compares it with every one as long (V8 hashes it by
+   * its length alone)
    */
-  add(when: readonly string[], identity: string, outputs: number, index: number): void {
-    if (!this.#identical.has(identity)) this.#identical.set(identity, index);
+  add(when: readonly string[], identity: string, identical: number | undefined, outputs: number, index: number): void {
+    if (identical === undefined) this.#identical.set(identity, index);
     if (this.stoppedAt !== undefined) return;
     const nodeAt = (node: EntryNode | undefined): EntryNode => {
       if (node === undefined) return { tests: new Map(), first: index, firstOutputs: outputs };
@@ -319,12 +322,12 @@ class EarlierRules {
 
   /**
    * The smallest index of a rule added so far that subsumes `when`, the rule
-   * at `index` of the identity given; with `outputs`, the id of its results
-   * key (ANY), of one that is identical to it or has another key. Once the
-   * searches pass the bound, the first rule identical to it.
+   * at `index`, whose first identical rule added so far is `identical`
+   * (identical); with `outputs`, the id of its results key (ANY), of one that
+   * is identical to it or has another key. Once the searches pass the bound,
+   * the first rule identical to it.
    */
-  first(when: readonly string[], identity: string, index: number, outputs?: number): number | undefined {
-    const identical = this.#identical.get(identity);
+  first(when: readonly string[], identical: number | undefined, index: number, outputs?: number): number | undefined {
     if (this.stoppedAt !== undefined) return identical;
     const root = this.#byArity.get(when.length);
     if (!root) return undefined;
@@ -724,7 +727,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     const outputs = policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult, hiding)) : undefined;
     const identity = identityOf(rule.when);
     const identical = earlierRules.identical(identity);
-    const earlier = earlierRules.first(rule.when, identity, later, outputs);
+    const earlier = earlierRules.first(rule.when, identical, later, outputs);
     if (earlier !== undefined) {
       const before = view.rules[earlier]!;
       // a duplicate where this rule subsumes the earlier one too, that is where the two are identical: then the
@@ -754,7 +757,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         });
       }
     }
-    earlierRules.add(rule.when, identity, outputs ?? 0, later);
+    earlierRules.add(rule.when, identity, identical, outputs ?? 0, later);
   }
   if (earlierRules.stoppedAt !== undefined) {
     const left = "are named only as a duplicate of an earlier rule";
