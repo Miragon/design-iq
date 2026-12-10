@@ -559,6 +559,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     });
   }
 
+  // the input columns whose expression is no valid FEEL: the engine reads null there, so they make no claim
+  const unparsed = new Set<number>();
   view.inputs.forEach((input, n) => {
     const column = input.label || `#${n + 1}`;
     if (input.expression.trim() === "") {
@@ -574,6 +576,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     }
     const parse = expressionOf(input.expression);
     if (hasSyntaxError(parse)) {
+      unparsed.add(n);
       findings.push({
         severity: "ERROR",
         code: "feel-syntax",
@@ -815,6 +818,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     cells,
     inputs.variables,
     inputs.produced,
+    unparsed,
     named,
     policy === "ANY",
     bounds.overlap,

@@ -1048,6 +1048,9 @@ function variableType(variable: DecisionVariable): {
  * with it (under ANY, one whose result certainly differs), with that input.
  * `cells` is the analysis's reading of each rule; `variables` what a caller
  * states, and `produced` the names decisions bind, which no caller states.
+ * `unparsed` are the input columns whose expression the analysis reports as
+ * no valid FEEL: the engine reads null there, so they make no claim (a form
+ * feed around a name, which JavaScript's trim takes away and FEEL does not).
  * `steps` are the check's in the analysis, which the tables before this one
  * took from too: once they are spent, the first pair the check would compare
  * is where it stops.
@@ -1057,6 +1060,7 @@ export function overlapsOf(
   cells: readonly RuleCells[],
   variables: readonly DecisionVariable[],
   produced: ReadonlySet<string>,
+  unparsed: ReadonlySet<number>,
   skip: ReadonlySet<number>,
   differing: boolean,
   steps: Steps,
@@ -1064,6 +1068,7 @@ export function overlapsOf(
   const byName = stated(variables);
   const groups = new Map<string, Group>();
   const groupOf = view.inputs.map((input, c) => {
+    if (unparsed.has(c)) return undefined;
     const name = readName(input.expression, byName);
     // a variable named __proto__ the engine never binds (it binds each on a plain object), so its column sees null
     const variable = name === undefined || produced.has(name) || name === "__proto__" ? undefined : byName.get(name);

@@ -1622,6 +1622,37 @@ test("a stated name of any script is read once per analysis, not again for each 
   assert.ok(unique < 1.35 * first, `UNIQUE ${unique.toFixed(0)} ms, FIRST ${first.toFixed(0)} ms`);
 });
 
+test("a column whose expression the analysis reports as no valid FEEL makes no claim: a form feed around a name", () => {
+  // JavaScript's trim takes a form feed away, FEEL does not: the engine evaluates `amount\f` to null, so neither rule
+  // matched the example of the overlap the check named beside the feel-syntax ERROR (main names none)
+  type InputData = DerivedDecision["inputData"][number];
+  const rules = [{ when: [">= 0"] }, { when: ["5"] }];
+  const amount: InputData = { id: "i", name: "Amount", variable: "amount", typeRef: "number" };
+  const größe: InputData = { id: "g", name: "Größe", variable: "größe", typeRef: "number" };
+  for (const [expression, inputData] of [
+    ["amount\f", []],
+    ["\famount", []],
+    ["amount\f", [amount]],
+    ["größe\f", [größe]],
+  ] as const) {
+    const derived = table("UNIQUE", [{ expression, typeRef: "number" }], rules, { inputData: [...inputData] });
+    const { findings } = analyzeDecision(derived);
+    assert.deepEqual(
+      findings.filter((f) => f.code === "feel-syntax" || f.code === "rules-overlap").map((f) => f.code),
+      ["feel-syntax"],
+      JSON.stringify(expression),
+    );
+  }
+  // a space around it is FEEL's own: the column still claims
+  const spaced = table("UNIQUE", [{ expression: " amount ", typeRef: "number" }], rules);
+  const found = overlaps(spaced);
+  assert.deepEqual(
+    found.map((f) => f.example),
+    [{ amount: 5 }],
+  );
+  assertCertain(spaced, found, "spaced");
+});
+
 // ── random tables: certain, and complete on the shapes the check reads ────────
 
 const NUMBER_ENTRIES = [
