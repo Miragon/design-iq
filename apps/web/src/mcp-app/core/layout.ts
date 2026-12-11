@@ -20,6 +20,13 @@
  * Steps 7–9 drop only what the menu offers too: a phone-width chat column
  * (360–430px) keeps every control reachable and the clusters apart.
  *
+ * designIQ local's origin line (chrome/origin.ts) sits under the TL cluster
+ * while it shows, ORIGIN_GAP below the corner row: everything under the row
+ * (the left palette, a tier-2 palette, the panels, the fit) starts
+ * ORIGIN_H + ORIGIN_GAP lower, and the steps above do not change for it. The
+ * menu keeps its place under its button (menuTop) and covers the line while
+ * it is open.
+ *
  * The lane (toasts, decision cards) never overlaps an open panel (WCAG
  * 2.4.11: no focused control in a panel sits under a toast). Beside an open
  * card it is centred in the canvas column the card leaves; a card is never
@@ -49,6 +56,9 @@ export const INSET_FULLSCREEN = 16;
 export const CORNER_H = 36;
 /** bottom-row control height (pill, zoom group) */
 export const BOTTOM_H = 32;
+/** designIQ local's origin line: one 28px `.pb` button (chrome.css), ORIGIN_GAP under the corner row */
+export const ORIGIN_H = 28;
+export const ORIGIN_GAP = 4;
 /** the minimum gap between the TL and TR clusters — the degrade trigger */
 export const MIN_GAP = 16;
 export const MAX_STEP = 9;
@@ -124,6 +134,8 @@ export interface LayoutInput {
   panelOpen: boolean;
   /** hostContext.containerDimensions — decides the inline height */
   container?: { height?: number; maxHeight?: number };
+  /** designIQ local: the origin line shows under the TL cluster */
+  origin?: boolean;
 }
 
 export interface Layout {
@@ -151,8 +163,15 @@ export interface Layout {
    * is open (feedback.ts planLane).
    */
   lane: { left: number; width: number; max: number; room: number };
-  /** top of everything under the corner row: the left palette, panels, the Miragon tier-2 palette */
+  /** top of everything under the corner row: the left palette, panels, the Miragon tier-2 palette (and under the
+   *  origin line while it shows) */
   underRow: number;
+  /** the origin line's top, ORIGIN_GAP under the corner row */
+  originTop: number;
+  /** the origin line's widest: between the insets, or up to a tier-1 palette it would run into */
+  originMax: number;
+  /** the menu's top, under its button whether the origin line shows or not */
+  menuTop: number;
   /** a panel's top: under the row, or under a tier-2 palette it would cover */
   panelTop: number;
   /** bottom of the lane (toasts, decision cards) and of the panels */
@@ -268,7 +287,10 @@ export function computeLayout(input: LayoutInput): Layout {
       : { mode: "card" as const, width: panelWidth };
   const cardOpen = input.panelOpen && panel.mode === "card";
   const sheetOpen = input.panelOpen && panel.mode === "sheet";
-  const underRow = inset.top + CORNER_H + 8;
+  // the origin line's room, while it shows
+  const originRoom = input.origin ? ORIGIN_H + ORIGIN_GAP : 0;
+  const menuTop = inset.top + CORNER_H + 8;
+  const underRow = menuTop + originRoom;
   // a panel at the right would cover the end of a palette centred in the
   // second row (the context map's Legend at 720): it starts under it instead
   const panelTop = paletteMode === "tier2" ? underRow + input.palette.h + 8 : underRow;
@@ -284,7 +306,7 @@ export function computeLayout(input: LayoutInput): Layout {
     room: Math.max(0, laneMax - (sheetOpen ? SHEET_BODY : 0)),
   };
 
-  let top = inset.top + CORNER_H + 12;
+  let top = inset.top + CORNER_H + 12 + originRoom;
   if (paletteMode === "tier2") top += input.palette.h + 8;
   // a tier-1 palette taller than the row pushes the fit down by its own height
   if (paletteMode === "tier1") top = Math.max(top, inset.top + input.palette.h + 12);
@@ -305,6 +327,10 @@ export function computeLayout(input: LayoutInput): Layout {
     panel,
     lane,
     underRow,
+    originTop: inset.top + CORNER_H + ORIGIN_GAP,
+    // a tier-1 palette sits in the corner row, centred, and may reach below it
+    originMax: paletteMode === "tier1" ? Math.max(0, W / 2 - input.palette.w / 2 - MIN_GAP - inset.left) : avail,
+    menuTop,
     panelTop,
     laneBottom,
     zoomRight: kind === "miragon" ? inset.right : WATERMARK_RIGHT + (safe.right ?? 0),

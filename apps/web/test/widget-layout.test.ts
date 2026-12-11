@@ -22,6 +22,8 @@ import {
   laneHold,
   type LayoutInput,
   MIN_GAP,
+  ORIGIN_GAP,
+  ORIGIN_H,
   revealDelta,
   SHEET_BODY,
   SHEET_HEAD,
@@ -552,6 +554,63 @@ test("the context map's Legend panel is a card the fit leaves room for at 1000×
   assert.deepEqual([sheet.panel.mode, sheet.paletteMode], ["sheet", "tier2"]);
   assert.equal(sheet.panelTop, sheet.underRow + CM_PALETTE.h + 8);
   assert.equal(sheet.lane.max, 500 - sheet.laneBottom - sheet.panelTop - SHEET_HEAD - LANE_GAP);
+});
+
+test("an origin line moves under-row and the fit top down by 32 while shown and keeps menuTop; without it nothing moves", () => {
+  assert.equal(ORIGIN_H + ORIGIN_GAP, 32, "a 28px .pb button and its 4px gap under the corner row");
+  const storm = (W: number, H: number, origin?: boolean) =>
+    computeLayout({
+      W,
+      H,
+      displayMode: "inline",
+      kind: "miragon",
+      steps: W < 600 ? MEASURED.miragonCompact : MEASURED.miragon,
+      palette: STORM_PALETTE,
+      panelOpen: false,
+      ...(origin !== undefined ? { origin } : {}),
+    });
+  const cases: Array<[string, (origin?: boolean) => ReturnType<typeof computeLayout>]> = [
+    ["bpmn 720 (palette column)", (origin) => bpmn(720, 520, origin !== undefined ? { origin } : {})],
+    ["bpmn 400 (compact)", (origin) => bpmn(400, 760, origin !== undefined ? { origin } : {})],
+    [
+      "bpmn 1000 fullscreen, a card open",
+      (origin) =>
+        bpmn(1000, 700, { displayMode: "fullscreen", panelOpen: true, ...(origin !== undefined ? { origin } : {}) }),
+    ],
+    ["storm 720 (tier 2)", (origin) => storm(720, 520, origin)],
+    ["storm 320 (compact)", (origin) => storm(320, 760, origin)],
+  ];
+  for (const [name, at] of cases) {
+    const without = at();
+    assert.deepEqual(at(false), without, `${name}: origin false is no origin`);
+    assert.equal(without.menuTop, without.underRow, `${name}: without the line the menu hangs where it did`);
+    const shown = at(true);
+    assert.equal(shown.underRow, without.underRow + 32, name);
+    assert.equal(shown.fitInsets.top, without.fitInsets.top + 32, name);
+    assert.equal(shown.panelTop, without.panelTop + 32, `${name}: a panel starts under the line`);
+    assert.equal(shown.menuTop, without.menuTop, `${name}: the menu keeps its place under the trigger`);
+    assert.equal(shown.originTop, shown.inset.top + 36 + ORIGIN_GAP, name);
+    assert.ok(shown.originTop + ORIGIN_H <= shown.underRow, `${name}: the palettes and panels start below the line`);
+    assert.equal(shown.lane.max, Math.max(0, without.lane.max - 32), `${name}: the lane stays clear of the line`);
+    // nothing else moves: the clusters, the palette's slot, the panel, the lane's place
+    for (const key of [
+      "step",
+      "gap",
+      "paletteMode",
+      "panel",
+      "compact",
+      "laneBottom",
+      "zoomRight",
+      "nameMax",
+    ] as const) {
+      assert.deepEqual(shown[key], without[key], `${name}: ${key}`);
+    }
+    assert.deepEqual(
+      { ...shown.fitInsets, top: 0 },
+      { ...without.fitInsets, top: 0 },
+      `${name}: only the fit's top moves`,
+    );
+  }
 });
 
 test("insets: 12 inline / 16 fullscreen, plus the host's safe area per side; the zoom group docks beside the watermark", () => {

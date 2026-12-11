@@ -379,6 +379,10 @@ export interface LifecycleDeps<E extends WidgetEngine> {
   /** designIQ local (ADR 0010): the document is a file on disk — the pill's
    *  autosave note says so (the composition also leaves `live` out) */
   local?: boolean;
+  /** designIQ local: the load landed on `doc` (its import done, `document()` names it), from the tool input
+   *  `input`: every load, the first one, a switch, a create, Reload, Try again, the change probe and a
+   *  bindRepo reload alike (core/modeler-memory.ts writes the ones that moved). A throw never reaches the load */
+  onLanded?: (doc: DocRef, input: ModelInput) => void;
   /** designIQ local: an editable model that lands empty (engine.isEmpty)
    *  shows the empty card until its first edit, its next load or a newer
    *  widget taking it over */
@@ -855,6 +859,11 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     // document — an edit racing the import above found no `ref` and bailed,
     // and its timer must not fire into the freshly landed canvas either
     ref = loaded;
+    try {
+      deps.onLanded?.(loaded, next);
+    } catch {
+      // what a modeler remembers never fails the load it hears of
+    }
     loading = false;
     clearTimeout(autosaveTimer);
     setDirty(false);

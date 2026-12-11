@@ -160,7 +160,8 @@ export const NEW_UNSENDABLE =
   `character or a backtick, or the path is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. ` +
   "Choose another name.";
 
-const fileOf = (path: string): string => {
+/** the file name of `path` as a toast names it (promptPath: a hidden character shows as an escape) */
+export const fileOf = (path: string): string => {
   const line = promptPath(path);
   return line.slice(line.lastIndexOf("/") + 1);
 };
