@@ -166,7 +166,8 @@ test("tools/list: a modeler's state and its move are app-only, bound to the firs
     idempotentHint: true,
     openWorldHint: false,
   });
-  // it writes no file of the user's, only designIQ's own record of the modeler; the same move again changes nothing
+  // it writes no file of the user's, only designIQ's own record of the modeler; the same move again leaves what it
+  // shows and its Back as they are
   assert.deepEqual(tools.find((t) => t.name === "widget_modeler_moved")?.annotations, {
     readOnlyHint: false,
     destructiveHint: false,

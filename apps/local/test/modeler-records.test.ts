@@ -261,9 +261,10 @@ test("two processes: a modeler's state and moves reach the other process through
     { shows: Y, back: [X], opened: X },
     "A reads B's move at once",
   );
-  // the same move again changes nothing (idempotent), and Back returns
+  // the same move again leaves what it shows and its Back as they are (idempotent; only its times move), and Back
+  // returns
   const again = await b.app(MOVED, { modeler: id, notation: "bpmn", repo: first.repo, path: Y, via: "open" });
-  assert.deepEqual(again.back, [X], "the same move again");
+  assert.deepEqual({ shows: again.shows, back: again.back }, { shows: Y, back: [X] }, "the same move again");
   const back = await b.app(MOVED, { modeler: id, notation: "bpmn", repo: first.repo, path: X, via: "back" });
   assert.deepEqual({ shows: back.shows, back: back.back }, { shows: X, back: [] }, "Back pops");
 });

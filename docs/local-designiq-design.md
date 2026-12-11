@@ -957,10 +957,11 @@ the user's disk, as the modeler's `widget_create_model` does (not marked idempot
 refused). `use_folder` writes no file but changes the
 folder later calls use, so it is neither; nor is `widget_modeler_moved` (2026-12-11), which writes
 no file of the user's, only designIQ's own record of what a modeler shows, and is idempotent (the
-same move again changes nothing). The `open_*` tools stay read-only although they write a
-modeler's record before they answer ([Open hint](#open-hint)): that is designIQ's own state, as
-every call that resolves a folder writes the recent folders, read-only tools included, never a
-file of the user's. `test/server.test.ts` holds every registered tool to this table.
+same move again leaves what the modeler shows and its Back as they are; only its times move). The
+`open_*` tools stay read-only although they write a modeler's record before they answer ([Open
+hint](#open-hint)): that is designIQ's own state, as every call that resolves a folder writes the
+recent folders, read-only tools included, never a file of the user's. `test/server.test.ts` holds
+every registered tool to this table.
 
 ### Model lists
 
