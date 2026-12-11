@@ -1591,9 +1591,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    `<path>` in its designIQ modeler." instead. The request waits up to 600 s for the host's answer
    (`HAND_OFF_TIMEOUT_MS` in `bridge.ts`, 2026-12-11; before, the SDK's 60 s), since a host may
    hold it while the user approves the message (K4, unchecked); "Ask the assistant" keeps the
-   SDK's 60 s. The copy of Open… and of the hand-off (the row tags, the lines under the tree, the
-   toasts, the texts for a path that cannot be sent) says Claude (2026-12-11; before, "the
-   assistant"): only Claude Desktop's manifest starts the `mcpb` kind, whose modelers alone have
+   SDK's 60 s. The copy of Open… and of the hand-off that named the assistant (the line under the
+   tree for a model of another notation, the toasts, the texts for a path that cannot be sent) says
+   Claude (2026-12-11; before, "the assistant"), and so do the tag "Opens through Claude" and the
+   line for a row no modeler opens, both new that day (the tags "Open now" and "No modeler yet"
+   name no one): only Claude Desktop's manifest starts the `mcpb` kind, whose modelers alone have
    Open…, while the state cards and "Ask the assistant", which the Live Host's widgets share, keep
    "the assistant". The widget keeps its model and its display mode: in Claude's side panel it
    reports full screen, and stepping back inline, as Implement does, would take it out of the
