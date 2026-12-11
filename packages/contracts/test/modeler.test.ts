@@ -1,8 +1,8 @@
 /**
  * A modeler's id and history (@designiq/contracts/modeler, docs/local-designiq-design.md#open-hint):
  * the shape both servers mint and the widget reads, where the widget finds the id in
- * an open result that a host replayed (the text first, which Claude replays
- * reliably; the Code tab's JSON text, structuredContent and _meta beside it), the
+ * an open result that a host replayed (the text first, which Claude is expected to
+ * replay reliably; the Code tab's JSON text, structuredContent and _meta beside it), the
  * paths a modeler keeps and how its history moves. Pure, so the server's writer and
  * the widget's mirror agree on every rule.
  */
@@ -64,7 +64,8 @@ test("isModelerId takes mdl- and ten upper-case base32 characters", () => {
 });
 
 test("modelerIdOf reads the id from a replayed result's text alone", () => {
-  // Claude replays the stored result's content text on a chat reload; structuredContent and _meta may be gone
+  // Claude is expected to replay the stored result's content text on a chat reload; structuredContent and _meta
+  // may be gone
   assert.deepEqual(modelerIdOf({ content: [text(OPEN_TEXT)] }), { id: ID });
   // the line may be the text's only line or end it without its note
   assert.deepEqual(modelerIdOf({ content: [text(`Modeler id: ${ID}.`)] }), { id: ID });

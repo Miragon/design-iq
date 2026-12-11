@@ -12,8 +12,10 @@
  *   it shows in transcripts.
  * - The open result names it three times: on the text's last line ("Modeler id:
  *   <id>. <note>", MODELER_LINE), in structuredContent (`modelerId`) and in `_meta`
- *   (MODELER_META). On a chat reload Claude replays the stored result and only its
- *   content text reliably, so the widget reads the text first (modelerIdOf).
+ *   (MODELER_META). On a chat reload Claude is expected (from reports, not yet probed
+ *   in Claude Desktop) to replay the stored result and only its content text
+ *   reliably, so the widget reads the text first (modelerIdOf); an open called again
+ *   names a new id.
  * - A modeler keeps repo-relative paths only, "/"-separated and short enough to
  *   quote (keepablePath), and its history moves as a browser's Back without
  *   Forward (nextHistory).

@@ -291,8 +291,11 @@ both; the product drops the copy. Widgets never depend on `structuredContent` or
 ([claude-code#103809][cc103809], [claude-ai-mcp#1384][cam1384], [claude-code#99677][cc99677]).
 On 2026-12-04 the Code tab did deliver both to the `.mcpb` widget; that is a bonus, not a
 contract. The open result's modeler id ([Open hint](#open-hint), 2026-12-11) follows the same
-rule: on a chat reload Claude replays the stored result without calling the tool again, and only
-its content text is replayed reliably, so the id is read from the text first. `modelerIdOf`
+rule. On a chat reload Claude is expected to replay the stored result without calling the tool
+again, with only its content text replayed reliably (from reports and a simulated host; probes on
+Claude Desktop are pending), so the id is read from the text first. Should Claude call the open
+tool again instead, that open mints a new id and the modeler shows what Claude opened, as before.
+`modelerIdOf`
 (`@designiq/contracts/modeler`) takes every line of a text block that starts
 `Modeler id: <id>.`, of a text block that is JSON only its `modelerId` and none of its lines (the
 Code tab hands `structuredContent` on as the text), then `structuredContent.modelerId` and
