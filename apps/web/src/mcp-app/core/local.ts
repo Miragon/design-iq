@@ -28,6 +28,7 @@
  * DOM-free and alias-free (`.ts` relative imports): node --test loads it.
  */
 import type { WidgetBootWire } from "@designiq/contracts/live-host";
+import { OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
 
 import type { ModelInput, StateKind } from "./lifecycle.ts";
 
@@ -50,8 +51,8 @@ export function widgetPlan(boot: Pick<WidgetBootWire, "local">): WidgetPlan {
   return { live: !local, todos: !local, probe: local, models: local, empty: local };
 }
 
-/** the key of the open result's `_meta` that names the root id (designIQ local) */
-export const OPEN_RESULT_REPO_META = "designiq/repo";
+/** the key of the open result's `_meta` that names the root id (designIQ local): the server writes the same constant */
+export { OPEN_RESULT_REPO_META };
 
 /** the root id an open result names in its `_meta`, if the host passed it on */
 export function openedRepo(result: { _meta?: unknown; isError?: boolean } | undefined): string | undefined {
