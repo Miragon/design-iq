@@ -289,8 +289,8 @@ has nothing to start outside the monorepo; from a checkout, point a Claude Code 
 includes them. `test:portable` runs the suites that hold on Windows too (CI's `local-windows`),
 without the plugin kind's guard and plugin suites, which parse POSIX shells; the win32 branches
 are tested on every platform with the platform and the path flavour injected
-(`windows-paths.test.ts`, and the `win32` cases of the write path, lock, create, widget key and
-recent folders), and `windows-fs.test.ts` runs on Windows only. The design's
+(`windows-paths.test.ts`, and the `win32` cases of the write path, lock, create, widget key,
+recent folders and modelers' records), and `windows-fs.test.ts` runs on Windows only. The design's
 [CI tests](../../docs/local-designiq-design.md#ci-tests) live here:
 
 | CI test                                      | Where                                                                                                                                                                                                                                              |
@@ -304,6 +304,7 @@ recent folders), and `windows-fs.test.ts` runs on Windows only. The design's
 | A modeler near the size cap                  | `modeler-near-cap.test.ts` (load and save through the SDK's client, conflicts, refusals, cut answers and pings near the cap, the sizes), `line-reader.test.ts`, `content-parts.test.ts`, `apps/web/test/widget-local.test.ts` (the read in parts)  |
 | The instruction-drift test                   | `server.test.ts` (against `tools/list`, the instructions, the plugin's skill and guard), `edit-notations.test.ts` (the notations Claude edits, named from the engine registry in every text), `guard-drift.test.ts`                                |
 | The bridge test                              | `apps/web/test/widget-bridge.test.ts`, `apps/web/test/widget-switch.test.ts` (what a switch and a create tell the model)                                                                                                                           |
+| The modelers' records                        | `modelers.test.ts` (the id, the record, the folder on disk, pruning, two forked contenders), `modeler-records.test.ts` (the open's id, two processes, the refused moves), `packages/contracts/test/modeler.test.ts` (`modelerIdOf`, `nextHistory`) |
 | Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                                                                                                                                         |
 
 `pnpm --filter @miragon/design-iq-local session-check` runs the scripted session check: every task
