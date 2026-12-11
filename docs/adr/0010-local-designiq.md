@@ -160,17 +160,20 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
 
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 
-The seven `apps/web/dist` widgets (2026-12-03), with six [local-mode changes][d-widgets]. Board and
-Markdown get none in phase 1: the arch rules `widgets-carry-no-board` and `widgets-draw-no-mermaid`
-forbid both, and lifting them is a decision of its own. A local modeler's "Open…" lists the models
-of all nine notations as a folder tree, one folder per call of the app-only `widget_list_folder`
-(2026-12-09): a board or a Markdown document is a row there without a modeler, and a model of
-another notation is handed to the assistant as one `ui/message` with its repo-relative path in
-backticks, never its text and never a path with a control or invisible character (one rule and
-backticks for every quoted path, "Ask the assistant" too: a joiner inside a word or an emoji
-sequence goes as it is, and the backtick, which the rule refuses, is the one character that could
-end the quote), so the model opens it with its own `open_*` tool; "New …" makes a model of any of the seven
-notations and hands one of another notation on the same way.
+The seven `apps/web/dist` widgets (2026-12-03), with nine [local-mode changes][d-widgets] (counted
+2026-12-11; this section said six until then). Board and Markdown get none in phase 1: the arch
+rules `widgets-carry-no-board` and `widgets-draw-no-mermaid` forbid both, and lifting them is a
+decision of its own. A local modeler's "Open…" lists the models of all nine notations as a folder
+tree, one folder per call of the app-only `widget_list_folder` (2026-12-09). Each row says
+beforehand what choosing it does (2026-12-11): a board or a Markdown document says "No modeler yet"
+and sends nothing, and the line under the tree says to ask Claude in the chat; a model of another
+notation says "Opens through Claude" and is handed to Claude as one `ui/message` with its
+repo-relative path in backticks, never its text and never a path with a control or invisible
+character (one rule and backticks for every quoted path, "Ask the assistant" too: a joiner inside a
+word or an emoji sequence goes as it is, and the backtick, which the rule refuses, is the one
+character that could end the quote), so the model opens it with its own `open_*` tool. The message
+waits up to ten minutes for the user's approval (2026-12-11). "New …" makes a model of any of the
+seven notations and hands one of another notation on the same way.
 
 ### 8. Where the code lives
 

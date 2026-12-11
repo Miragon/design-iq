@@ -178,13 +178,14 @@ A modeler moves on to another model without a new chat message: its menu starts 
 (the folder's models of every notation as a folder tree, one folder at a time through the
 app-only `widget_list_folder`, at most 500 entries each; its filter asks `widget_list_models`
 across notations with the typed words; a model of the modeler's notation opens in place, one
-of another notation is handed to the assistant as a `ui/message` with its repo-relative path in
-backticks, never one with a control or invisible character (a joiner inside a word or an emoji
-sequence goes as it is), a Markdown document or a board is listed with no modeler) and
+of another notation says "Opens through Claude" and is handed to Claude as a `ui/message` with
+its repo-relative path in backticks, which waits up to ten minutes for the user's approval,
+never one with a control or invisible character (a joiner inside a word or an emoji sequence
+goes as it is), a Markdown document or a board says "No modeler yet" and sends nothing) and
 "New <noun>…" (a name and any of the
 seven notations in the open model's folder, through `widget_create_model`, which writes
-`create_model`'s starter and never over a file; a new model of another notation goes to the
-assistant the same way). It saves the open model first and stays on it
+`create_model`'s starter and never over a file; a new model of another notation goes to
+Claude the same way). It saves the open model first and stays on it
 when that save does not go through. It tells the model the path and the folder of the model it
 shows now, each in backticks by the same rule or left out, nothing of the file, through
 `ui/update-model-context`, which Claude Desktop is
