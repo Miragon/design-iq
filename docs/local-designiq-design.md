@@ -1843,7 +1843,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       cold second process), then opens alone. The first input after an open that had none joins
       it, a re-delivered one is ignored, and a refused open opens nothing, then or later. The
       booting card "Starting the modeler…" shows meanwhile, and the no-input card (8 s) waits
-      while the gate holds; once it settled with nothing loaded, the card shows at once.
+      while the gate holds; once it settled with nothing loaded, the card shows at once if the 8 s
+      have passed, else at 8 s.
     - **The restore** (`core/restore.ts`). With an id, the widget asks `widget_modeler_state`,
       raced against 5 s (`STATE_TIMEOUT_MS`, also the SDK's timeout of the call). A known record
       reads from the record's folder (item 2): when the record shows the model Claude opened, the

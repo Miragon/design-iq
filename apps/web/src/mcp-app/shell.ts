@@ -662,8 +662,9 @@ export function showLoadFailure(chrome: WidgetChrome, err: unknown): void {
  * with what the modeler opens: the result's text may name a modeler id
  * (modelerIdOf) and its `_meta` the root id (openedRepo), a bonus some hosts
  * drop; a refused open (refusedOpen) stops the load: the widget shows why
- * and saves nothing. The no-input card waits while the gate holds, and
- * shows once it settled with nothing loaded.
+ * and saves nothing. The no-input card waits while the gate holds: once it
+ * settled with nothing loaded, the card shows at once if the 8 s have
+ * passed, else at 8 s.
  */
 export function wireApp(
   app: App,
