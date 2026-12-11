@@ -907,6 +907,11 @@ New (all are rendered in the final design):
 | `corner-up-left`           | the origin line (designIQ local)    |
 | `chevrons-right`           | a Value Chain row in Open…'s tree   |
 | `file-text`                | a Markdown row in Open…'s tree      |
+| `workflow`                 | a process row in Open…'s tree       |
+| `chart-network`            | a Wardley Map row in Open…'s tree   |
+| `users`                    | a Team Topology row in Open…'s tree |
+| `boxes`                    | a Context Map row in Open…'s tree   |
+| `layout-dashboard`         | a board row in Open…'s tree         |
 
 Phase 2: `git-pull-request` (Release → PR…), `undo-2`, `redo-2` (touch).
 
