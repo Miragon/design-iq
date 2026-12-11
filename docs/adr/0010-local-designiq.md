@@ -164,6 +164,15 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
   modeler an open call names (its folder, the model it shows, its Back), so that a modeler mounted
   again after a chat reload, maybe in the host's other server process, can show what it showed
   last; the widget calls them since the same day. The Live Host keeps no modeler's state.
+- **`modeler_state`** (2026-12-11), model-visible and registered in the `mcpb` kind only, with its
+  widgets and those records: by the modeler ids the open results name, or without ids the
+  modelers used most recently on this computer, it tells Claude which model each modeler shows,
+  paths, ids, times and folders only. The user can open other models in a modeler and a reloaded
+  chat's modeler shows the model it showed last, while the widget's `ui/update-model-context` is
+  reported not to reach the model in Claude Desktop (claude-ai-mcp#826). So the `mcpb` kind's
+  server instructions and the open result's Modeler line tell Claude to call it before it works
+  on the model the user has open, and the `plugin` kind's instructions stay as they were: that
+  kind shows no modeler, and a twin there would read Claude Desktop's records as its own.
 
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 

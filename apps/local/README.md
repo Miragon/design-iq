@@ -192,11 +192,13 @@ seven notations in the open model's folder, through `widget_create_model`, which
 Claude the same way). It saves the open model first and stays on it
 when that save does not go through. It tells the model the path and the folder of the model it
 shows now, each in backticks by the same rule or left out, nothing of the file, through
-`ui/update-model-context`, which Claude Desktop is
-reported not to pass on (claude-ai-mcp#826): the docs ask the user to name the model when asking
-Claude about it. A model that holds only its starter shows an empty card until the first
-edit, and a model whose file was moved or deleted outside the modeler shows a card that offers
-both ways on and saves nothing until the file is back. The widget side is item 9 of the design's
+`ui/update-model-context`, which Claude Desktop is reported not to pass on (claude-ai-mcp#826).
+So Claude asks the model-visible `modeler_state` (since 2026-12-11, the `mcpb` kind's only), as
+its instructions and the open result's Modeler line tell it: by the ids the open results name, or
+the modelers used most recently, which model each modeler shows, from their records. A model that
+holds only its starter shows an empty card until the first edit, and a model whose file was moved
+or deleted outside the modeler shows a card that offers both ways on and saves nothing until the
+file is back. The widget side is item 9 of the design's
 [widget changes](../../docs/local-designiq-design.md#widget-changes).
 
 Every model up to the size cap (8,000,000 bytes) opens in its modeler and saves back. An MCP
@@ -302,9 +304,10 @@ recent folders and modelers' records), and `windows-fs.test.ts` runs on Windows 
 | The guard's fail-closed test and its latency | `guard-fail-closed.test.ts`, `guard-latency.test.ts`                                                                                                                                                                                               |
 | G9: the server answers while an engine runs  | `engine-stall.test.ts` (pings while `edit_model` and `layout_model` change a board, a value chain, a decision table and a requirements diagram near the size cap), `server-thread.test.ts` (no model graph read on the server's thread)            |
 | A modeler near the size cap                  | `modeler-near-cap.test.ts` (load and save through the SDK's client, conflicts, refusals, cut answers and pings near the cap, the sizes), `line-reader.test.ts`, `content-parts.test.ts`, `apps/web/test/widget-local.test.ts` (the read in parts)  |
-| The instruction-drift test                   | `server.test.ts` (against `tools/list`, the instructions, the plugin's skill and guard), `edit-notations.test.ts` (the notations Claude edits, named from the engine registry in every text), `guard-drift.test.ts`                                |
+| The instruction-drift test                   | `server.test.ts` (against each kind's `tools/list` and instructions, the plugin's skill and guard), `edit-notations.test.ts` (the notations Claude edits, named from the engine registry in every text), `guard-drift.test.ts`                     |
 | The bridge test                              | `apps/web/test/widget-bridge.test.ts`, `apps/web/test/widget-switch.test.ts` (what a switch and a create tell the model)                                                                                                                           |
 | The modelers' records                        | `modelers.test.ts` (the id, the record, the folder on disk, pruning, two forked contenders), `modeler-records.test.ts` (the open's id, two processes, the refused moves), `packages/contracts/test/modeler.test.ts` (`modelerIdOf`, `nextHistory`) |
+| What Claude learns of a modeler              | `modeler-state-tool.test.ts` (`modeler_state`: by ids, the most recent ones, a move in the other process, the `mcpb` kind only)                                                                                                                    |
 | Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                                                                                                                                         |
 
 `pnpm --filter @miragon/design-iq-local session-check` runs the scripted session check: every task
