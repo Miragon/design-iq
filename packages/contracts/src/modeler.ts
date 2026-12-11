@@ -73,8 +73,8 @@ export interface ModelerIdFound {
 
 /**
  * The modeler id an open result names, wherever the host left it: in each text block
- * (every Modeler line, and `.modelerId` of a block that is JSON, as the Code tab hands
- * structuredContent on), in `structuredContent.modelerId`, in `_meta["designiq/modeler"]`.
+ * (`.modelerId` of a block that is JSON, as the Code tab hands structuredContent on, and
+ * every Modeler line of any other), in `structuredContent.modelerId`, in `_meta["designiq/modeler"]`.
  * Only a whole id counts. One distinct id gives it, none gives `{}`, two or more give
  * `{conflict: true}` and nothing is restored. A refused open (`isError`) names none.
  */
@@ -96,10 +96,17 @@ export function modelerIdOf(
     const text = field(block, "text");
     if (typeof text !== "string") continue;
     if (text.trimStart().startsWith("{")) {
+      let json: unknown;
       try {
-        take(field(JSON.parse(text), "modelerId"));
+        json = JSON.parse(text);
       } catch {
-        /* a text that only starts like JSON: its lines still count */
+        json = undefined; // a text that only starts like JSON: its lines still count
+      }
+      if (json !== undefined) {
+        // a JSON text has no line of the server's own: a line in it starts inside a string, after a U+2028 or
+        // U+2029 that JSON leaves as it is (a path or a folder named so), and never names the modeler
+        take(field(json, "modelerId"));
+        continue;
       }
     }
     for (const match of text.matchAll(MODELER_LINE)) take(match[1]);

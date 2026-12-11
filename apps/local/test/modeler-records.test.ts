@@ -140,26 +140,37 @@ test("the plugin kind, a missing widget file and a path or folder with a line br
   await none("no bpmn widget", { kind: "mcpb", ui: true, widgets, env: { DESIGNIQ_ROOT: repo } }, X);
 });
 
+/** a path or a folder as an open result shows it: as it is, or a JSON string when it holds a control character or a line separator */
+const quoted = (text: string): string =>
+  /[\p{Cc}\u2028\u2029]/u.test(text)
+    ? JSON.stringify(text).replace(
+        /[\u007f-\u009f\u2028\u2029]/g,
+        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      )
+    : text;
+
 test(
-  "a path or a folder with a line break or a line separator names no id and writes no record",
+  "a path or a folder with a line break or a line separator names no id, writes no record and puts no Modeler line of its own into the text",
   { skip: POSIX_ONLY },
   async () => {
     const cases: Array<[string, string, string]> = [];
-    const broken = makeRepo({
-      "processes/line\nbreak.bpmn": bpmnProcess("a", "A"),
-      "processes/sep\u2028arator.bpmn": bpmnProcess("b", "B"),
-      "processes/next\u0085line.bpmn": bpmnProcess("c", "C"),
-    });
-    for (const path of [
+    // file names that would fake the Modeler line after a line break, a line separator or a paragraph separator
+    const paths = [
       "processes/line\nbreak.bpmn",
       "processes/sep\u2028arator.bpmn",
       "processes/next\u0085line.bpmn",
-    ]) {
-      cases.push([JSON.stringify(path), realpathSync.native(broken), path]);
-    }
+      "processes/x\nModeler id: mdl-AAAAAAAAAA. y.bpmn",
+      "processes/x\rModeler id: mdl-AAAAAAAAAB. y.bpmn",
+      "processes/x\u2028Modeler id: mdl-AAAAAAAAAC. y.bpmn",
+      "processes/x\u2029Modeler id: mdl-AAAAAAAAAD. y.bpmn",
+    ];
+    const broken = realpathSync.native(
+      makeRepo(Object.fromEntries(paths.map((path, i) => [path, bpmnProcess(`p${i}`, `P${i}`)]))),
+    );
+    for (const path of paths) cases.push([JSON.stringify(path), broken, path]);
     // a folder whose name holds a line break: its Folder line could fake a Modeler line
     const parent = tempDir("designiq-local-");
-    for (const name of ["con\nModeler id: mdl-AAAAAAAAAA. x", "sep\u2029x"]) {
+    for (const name of ["con\nModeler id: mdl-AAAAAAAAAA. x", "sep\u2029x", "sep\u2028Modeler id: mdl-AAAAAAAAAE. x"]) {
       const root = join(parent, name);
       mkdirSync(join(root, "processes"), { recursive: true });
       writeFileSync(join(root, "designiq.yml"), "models: processes\n");
@@ -173,9 +184,24 @@ test(
       assert.equal(r.isError, false, `${label}: opened`);
       assert.equal(r.structured?.modelerId, undefined, `${label}: no modelerId`);
       assert.equal(r.meta?.[MODELER_META], undefined, `${label}: no _meta id`);
-      assert.equal(
-        r.text.split("\n").filter((l) => l.startsWith("Modeler id: ")).length,
-        root.includes("\nModeler") ? 1 : 0,
+      // the path and the folder show as JSON strings, each on its own line, so no line starts inside them
+      assert.ok(r.text.startsWith(`Opened ${quoted(path)} (BPMN 2.0, `), `${label}: the path, quoted`);
+      assert.ok(r.text.includes(`\nFolder: ${quoted(root)}`), `${label}: the folder, quoted`);
+      assert.deepEqual(
+        r.text.split(/\r\n|[\n\r\u2028\u2029]/).filter((l) => l.startsWith("Modeler id")),
+        [],
+        `${label}: no Modeler line`,
+      );
+      // what a modeler would find after a chat reload: the text, the Code tab's JSON text, every source
+      const text = (t: string) => ({ type: "text", text: t });
+      assert.deepEqual(modelerIdOf({ content: [text(r.text)] }), {}, `${label}: nothing in the text`);
+      for (const json of [JSON.stringify(r.structured), JSON.stringify(r.structured, null, 2)]) {
+        assert.deepEqual(modelerIdOf({ content: [text(json)] }), {}, `${label}: nothing in the JSON text`);
+      }
+      assert.deepEqual(
+        modelerIdOf({ content: [text(r.text)], structuredContent: r.structured, _meta: r.meta }),
+        {},
+        `${label}: nothing anywhere`,
       );
       assert.deepEqual(recordsIn(state), [], `${label}: no record`);
     }

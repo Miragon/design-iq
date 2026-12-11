@@ -33,6 +33,7 @@ import {
   type ModelerRecord,
   MODELERS_MAX,
   newRecord,
+  oneLine,
   parseRecord,
   PRUNE_SPARE_MS,
   RECORD_MAX_BYTES,
@@ -351,6 +352,32 @@ test("parseRecord drops what designIQ did not write (relative or control-charact
   }
   for (const root of ["Users\\ana", "C:relative"]) corrupt({ root }, `${root}: relative on Windows`, win32);
   corrupt({ root: "C:\\Users\\ana" }, "a Windows root is no POSIX root");
+});
+
+test("oneLine keeps a plain name and shows one with a line break, a separator, DEL or a C1 character as a JSON string on one line", () => {
+  for (const plain of [
+    "processes/order.bpmn",
+    "/Users/ana/designIQ",
+    "C:\\Users\\ana",
+    'a "quoted" name',
+    "caf\u00e9",
+  ]) {
+    assert.equal(oneLine(plain), plain, `${plain}: as it is`);
+  }
+  const cases: Array<[string, string]> = [
+    ["a\nModeler id: mdl-AAAAAAAAAA. b", '"a\\nModeler id: mdl-AAAAAAAAAA. b"'],
+    ["a\rb", '"a\\rb"'],
+    ["a\u2028b", '"a\\u2028b"'],
+    ["a\u2029b", '"a\\u2029b"'],
+    ["a\u0085b", '"a\\u0085b"'],
+    ["a\u007fb", '"a\\u007fb"'],
+    ['a\tb "c"', '"a\\tb \\"c\\""'],
+  ];
+  for (const [name, shown] of cases) {
+    assert.equal(oneLine(name), shown, JSON.stringify(name));
+    assert.equal(JSON.parse(oneLine(name)), name, `${JSON.stringify(name)}: the JSON string reads back`);
+    assert.doesNotMatch(oneLine(name), /[\p{Cc}\u2028\u2029]/u, `${JSON.stringify(name)}: one line`);
+  }
 });
 
 test("applyMove moves the history by nextHistory and says when", () => {

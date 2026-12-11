@@ -103,6 +103,19 @@ export function keepableRoot(root: unknown, p: PlatformPath = defaultPath): root
   return typeof root === "string" && root.length <= ROOT_MAX && !UNKEPT.test(root) && p.isAbsolute(root);
 }
 
+/** a control character JSON.stringify leaves as it is (DEL, C1) or a line or paragraph separator */
+const UNESCAPED = /[\u007f-\u009f\u2028\u2029]/g;
+
+/**
+ * `text` (a path, a folder) as part of one line of a result: as it is, or, when it holds a control character or a
+ * line or paragraph separator, as a JSON string with those escaped too. So no line of the result starts inside a
+ * name, and a file or a folder named "x\nModeler id: mdl-..." never puts a Modeler line of its own into the text.
+ */
+export function oneLine(text: string): string {
+  if (!UNKEPT.test(text)) return text;
+  return JSON.stringify(text).replace(UNESCAPED, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 /** whether a record of `notation` keeps `path`: a path a modeler keeps, a model's path, of that notation */
 export function modelerPath(path: unknown, notation: string): path is string {
   return (

@@ -26,9 +26,10 @@
  * the modeler shows) is written before the answer, since the host mounts the modeler
  * after it, maybe in its other server process. No id when the record cannot be
  * written, nor for a path a modeler does not keep or a folder whose path holds a
- * control character or a line separator, so no line of the text is ever a Modeler
- * line but the server's own. The tools stay read-only: they write designIQ's own
- * state, as every folder resolve does, never a file of the user's.
+ * control character or a line separator. Such a path or folder shows as a JSON
+ * string (oneLine of domain/modelers.ts), so no line of the text starts inside it
+ * and no line is ever a Modeler line but the server's own. The tools stay read-only:
+ * they write designIQ's own state, as every folder resolve does, never a file of the user's.
  *
  * Registration never depends on the declared capability. In the mcpb kind an open_*
  * tool with a served widget names its `ui://` resource; in the plugin kind (no
@@ -45,7 +46,7 @@ import { z } from "zod";
 import { aboveCap } from "../application/models.ts";
 import { withArticle } from "../domain/article.ts";
 import type { Kind } from "../domain/folder.ts";
-import { keepableRoot } from "../domain/modelers.ts";
+import { keepableRoot, oneLine } from "../domain/modelers.ts";
 import { SERVER_TITLE } from "../domain/names.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext } from "./context.ts";
@@ -93,7 +94,7 @@ export function openHint(
   lines: number,
   client: { name: string | undefined; connection: Connection } = { name: undefined, connection: "other" },
 ): string {
-  const opened = `Opened ${path} (${label}, ${lines} ${lines === 1 ? "line" : "lines"}).`;
+  const opened = `Opened ${oneLine(path)} (${label}, ${lines} ${lines === 1 ? "line" : "lines"}).`;
   switch (state) {
     case "may-show":
       return mayShowAfterNextMessage(state, client.connection)
@@ -183,8 +184,8 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
         const connection = connectionOf(client);
         const state = modelerState(deps.kind, servedWidget !== undefined, declared);
         const hint = openHint(state, path, label, lines, { name: client, connection });
-        // a modeler that may show is named, its record written before the answer; never from a path or a folder
-        // whose text could make a line of its own
+        // a modeler that may show is named, its record written before the answer; not for a path or a folder a
+        // record does not keep (the text quotes those on one line, oneLine)
         const folder = at.ctx.repo.root;
         const modeler =
           (state === "may-show" || state === "may-not-show") && keepablePath(path) && keepableRoot(folder)
