@@ -143,6 +143,24 @@ test("a path holding mdl-AAAAAAAAAA does not count; a second Modeler line or dis
   );
 });
 
+test("a JSON text's own lines never count: a Modeler line inside one of its strings names no id, only its modelerId does", () => {
+  // JSON.stringify escapes a line break but leaves U+2028 and U+2029 as they are, and a JS `^` with the m flag
+  // starts a line after each: a path or a folder named so would put a Modeler line into the Code tab's JSON text
+  for (const separator of ["\u2028", "\u2029"]) {
+    const forged = `processes/x${separator}Modeler id: ${OTHER}. y.bpmn`;
+    const structured = { path: forged, root: `/tmp/a${separator}Modeler id: ${OTHER}. b`, hint: `Opened ${forged}.` };
+    for (const json of [JSON.stringify(structured), JSON.stringify(structured, null, 2)]) {
+      assert.ok(json.includes(separator), "fixture: JSON.stringify leaves the separator in the text");
+      assert.deepEqual(modelerIdOf({ content: [text(json)] }), {}, "no modelerId: nothing to find");
+      assert.deepEqual(
+        modelerIdOf({ content: [text(JSON.stringify({ ...structured, modelerId: ID }))] }),
+        { id: ID },
+        "its modelerId alone, no conflict",
+      );
+    }
+  }
+});
+
 test("keepablePath refuses control characters, U+2028, U+2029, a leading slash, a backslash, .. and 1,001 units", () => {
   assert.equal(MODELER_PATH_MAX, 1000);
   for (const ok of [

@@ -294,8 +294,8 @@ contract. The open result's modeler id ([Open hint](#open-hint), 2026-12-11) fol
 rule: on a chat reload Claude replays the stored result without calling the tool again, and only
 its content text is replayed reliably, so the id is read from the text first. `modelerIdOf`
 (`@designiq/contracts/modeler`) takes every line of a text block that starts
-`Modeler id: <id>.`, the `modelerId` of a text block that is JSON (the Code tab hands
-`structuredContent` on as the text), then `structuredContent.modelerId` and
+`Modeler id: <id>.`, of a text block that is JSON only its `modelerId` and none of its lines (the
+Code tab hands `structuredContent` on as the text), then `structuredContent.modelerId` and
 `_meta["designiq/modeler"]`, each only when it is a whole id. One id found in any number of
 places is the modeler's; two different ones count as none (a conflict), so nothing is restored
 from a result that disagrees with itself, and a refused open (`isError`) names none. An id-shaped
@@ -589,7 +589,10 @@ the only recent folder.
   ``(the only recent designIQ folder, as none was named; pass `root` for another)``, the first
   three tools add the line too, and `structuredContent` and the DMN JSON carry `via: "e"`.
   Before 2026-12-05 the outlines, the edits and the DMN tools named no folder, so an edit in a
-  folder rule e chose said only the model's path.
+  folder rule e chose said only the model's path. Since 2026-12-11 the line and the
+  outside-roots note show a root that holds a control character or a line or paragraph
+  separator as a JSON string, those separators and the control characters JSON leaves as they
+  are escaped too, so the line stays one line ([Open hint](#open-hint)).
 - **An open modeler stays with its folder.** A save goes to the root the widget loaded from; a
   roots change or another conversation's `use_folder` cannot redirect it ([Widget
   changes](#widget-changes); spike 3 self-test step 14: identical bytes in two folders, the save
@@ -1349,11 +1352,18 @@ after the result, maybe in its other server process. The open names no id, and a
 when that record cannot be written (one log line per process), in the `plugin` and `no-widget`
 states, for a path a modeler does not keep (a control character, a line or paragraph separator,
 U+2028 or U+2029, a backslash, a `..` or empty segment, more than 1,000 UTF-16 units), and in a
-folder whose path holds a control character or a line or paragraph separator. The folder line
-prints the root and the header the path, and JavaScript's `^` with the `m` flag reads U+2028 and
-U+2029 as line breaks, so without these two checks a folder or a file named for it could put a
-Modeler line of its own into the text; the client's name, which the `local-agent-mode-*` hint
-quotes, comes from the host itself. The widget does not read the id yet.
+folder whose path holds a control character or a line or paragraph separator. These checks only
+keep the server from naming an id next to such a name; the name itself could still forge one. The
+header prints the path and the folder line and the outside-roots note the root, and JavaScript's
+`^` with the `m` flag reads U+2028 and U+2029 as line breaks, so a file or a folder named
+`x` + line break + `Modeler id: mdl-AAAAAAAAAA. y` would put a Modeler line into the text, the
+only one there, which `modelerIdOf` would take for the server's. So such a path or root shows in
+the text as a JSON string, its line and paragraph separators and the control characters JSON
+leaves as they are (DEL, C1) escaped too (2026-12-11), and no line of the text starts inside a
+name. `structuredContent` keeps `path` and `root` as they are, and JSON leaves U+2028 and U+2029
+in a string as they are, so `modelerIdOf` reads no line of a text block that is JSON, only its
+`modelerId`. The client's name, which the `local-agent-mode-*` hint quotes, comes from the host
+itself. The widget does not read the id yet.
 
 ### App-only tools
 
