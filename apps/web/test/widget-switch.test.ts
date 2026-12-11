@@ -481,7 +481,7 @@ function composed(
   });
 }
 
-// ── a model of another notation: the assistant opens it in its own modeler ──
+// ── a model of another notation: Claude opens it in its own modeler ──
 
 test("the hand-off's words: the repo-relative path quoted, or nothing when it cannot go as it is; the toasts name the file and the way on", () => {
   assert.equal(handOffText("processes/order.bpmn"), "Open `processes/order.bpmn` in its designIQ modeler.");
@@ -515,27 +515,27 @@ test("the hand-off's words: the repo-relative path quoted, or nothing when it ca
   // a toast shows such a path with a space for each hidden character
   assert.equal(
     handOffFailed("processes/a\u202Eb.bpmn").detail,
-    "Ask the assistant to open processes/a b.bpmn in its designIQ modeler.",
+    "Ask Claude to open processes/a b.bpmn in its designIQ modeler.",
   );
   assert.deepEqual(handOffSent("processes/sales/discount.dmn"), {
     tone: "info",
-    title: "Asked the assistant to open discount.dmn",
+    title: "Asked Claude to open discount.dmn",
     detail: "It opens in its own designIQ modeler. Your chat client may ask you to approve the message first.",
     key: "hand-off",
   });
   assert.deepEqual(handOffFailed("processes/sales/discount.dmn"), {
     tone: "danger",
     title: "Your client refused the message",
-    detail: "Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.",
+    detail: "Ask Claude to open processes/sales/discount.dmn in its designIQ modeler.",
     key: "hand-off",
   });
   assert.deepEqual(handOffFailed("processes/sales/discount.dmn", "The host bridge is gone."), {
     tone: "danger",
-    title: "Could not ask the assistant",
-    detail: "The host bridge is gone. Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.",
+    title: "Could not ask Claude",
+    detail: "The host bridge is gone. Ask Claude to open processes/sales/discount.dmn in its designIQ modeler.",
     key: "hand-off",
   });
-  // the SDK's words end without a stop: "Request timed out Ask the assistant" ran two sentences into one
+  // the SDK's words end without a stop: "Request timed out Ask Claude" ran two sentences into one
   for (const [message, first] of [
     ["Request timed out", "Request timed out."],
     ["  Request timed out  ", "Request timed out."],
@@ -546,7 +546,7 @@ test("the hand-off's words: the repo-relative path quoted, or nothing when it ca
   ] as const) {
     assert.equal(
       handOffFailed("processes/sales/discount.dmn", message).detail,
-      `${first ? `${first} ` : ""}Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.`,
+      `${first ? `${first} ` : ""}Ask Claude to open processes/sales/discount.dmn in its designIQ modeler.`,
       JSON.stringify(message),
     );
   }
@@ -559,7 +559,114 @@ test("the hand-off's character rule: a joiner inside a word or an emoji sequence
   for (const [label, path] of UNQUOTABLE) assert.equal(handOffText(path), undefined, label);
 });
 
-test("the composition: a model of another notation saves the canvas first, then asks the assistant by ui/message with its path, and the model hears nothing else", async () => {
+test("the hand-off toasts and the unsendable texts name Claude", () => {
+  const path = "processes/sales/discount.dmn";
+  const toasts: Array<[string, ToastSpec, ToastSpec]> = [
+    [
+      "taken",
+      handOffSent(path),
+      {
+        tone: "info",
+        title: "Asked Claude to open discount.dmn",
+        detail: "It opens in its own designIQ modeler. Your chat client may ask you to approve the message first.",
+        key: "hand-off",
+      },
+    ],
+    [
+      "created and taken",
+      handOffSent(path, { created: true }),
+      {
+        tone: "info",
+        title: "Created discount.dmn",
+        detail:
+          "Asked Claude to open it in its own designIQ modeler. Your chat client may ask you to approve the message first.",
+        key: "hand-off",
+      },
+    ],
+    [
+      "refused",
+      handOffFailed(path),
+      {
+        tone: "danger",
+        title: "Your client refused the message",
+        detail: "Ask Claude to open processes/sales/discount.dmn in its designIQ modeler.",
+        key: "hand-off",
+      },
+    ],
+    [
+      "created and refused",
+      handOffFailed(path, undefined, { created: true }),
+      {
+        tone: "danger",
+        title: "Your client refused the message",
+        detail: "Created processes/sales/discount.dmn. Ask Claude to open it in its designIQ modeler.",
+        key: "hand-off",
+      },
+    ],
+    [
+      "failed",
+      handOffFailed(path, "Request timed out"),
+      {
+        tone: "danger",
+        title: "Could not ask Claude",
+        detail: "Request timed out. Ask Claude to open processes/sales/discount.dmn in its designIQ modeler.",
+        key: "hand-off",
+      },
+    ],
+    [
+      "created and failed",
+      handOffFailed(path, "Request timed out", { created: true }),
+      {
+        tone: "danger",
+        title: "Could not ask Claude",
+        detail:
+          "Request timed out. Created processes/sales/discount.dmn. Ask Claude to open it in its designIQ modeler.",
+        key: "hand-off",
+      },
+    ],
+  ];
+  for (const [label, toast, expected] of toasts) assert.deepEqual(toast, expected, label);
+  assert.equal(
+    HAND_OFF_UNSENDABLE,
+    "The modeler does not send this path to Claude: it holds a control or invisible character or a backtick, " +
+      "or is longer than 1,000 characters. Ask Claude in the chat to open it.",
+  );
+  assert.equal(
+    NEW_UNSENDABLE,
+    "The modeler could not hand this model to Claude once created: the name holds a control or invisible " +
+      "character or a backtick, or the path is longer than 1,000 characters. Choose another name.",
+  );
+  const texts = [...toasts.flatMap(([, t]) => [t.title, t.detail ?? ""]), HAND_OFF_UNSENDABLE, NEW_UNSENDABLE];
+  for (const text of texts) {
+    assert.ok(!text.includes("the assistant"), `local copy says Claude: ${text}`);
+    assert.ok(!/[\u2013\u2014]/.test(text), `no en or em dash: ${text}`);
+  }
+});
+
+test("a hand-off message may wait ten minutes for the user's approval", async () => {
+  const { lc, f } = setup();
+  f.reply("widget_create_model", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    version: "n1",
+    notation: args.notation,
+    root: "/w",
+  }));
+  await lc.load({ path: ONE });
+  const actions = composed(lc, f);
+  assert.equal(await actions.handOff({ path: "processes/order.bpmn", name: null }), undefined);
+  assert.equal(await actions.create("maps/order.bpmn", "bpmn"), undefined);
+  await tick(0);
+  assert.equal(f.messages.length, 2);
+  // the SDK's 60 s would end the request while the approval prompt still waits for the user
+  assert.deepEqual(
+    f.messageOptions.map((o) => o?.timeout),
+    [600_000, 600_000],
+    "Open… and New… of another notation",
+  );
+});
+
+test("the composition: a model of another notation saves the canvas first, then asks Claude by ui/message with its path, and the model hears nothing else", async () => {
   const { lc, f, engine, names } = setup();
   const canary = `DIQ-${randomBytes(12).toString("hex")}`;
   const toasts: ToastSpec[] = [];
@@ -643,24 +750,24 @@ test("a new model of another notation: the toasts say it was created and how it 
     tone: "info",
     title: "Created new.bpmn",
     detail:
-      "Asked the assistant to open it in its own designIQ modeler. Your chat client may ask you to approve the message first.",
+      "Asked Claude to open it in its own designIQ modeler. Your chat client may ask you to approve the message first.",
     key: "hand-off",
   });
   assert.deepEqual(handOffFailed("processes/new.bpmn", undefined, { created: true }), {
     tone: "danger",
     title: "Your client refused the message",
-    detail: "Created processes/new.bpmn. Ask the assistant to open it in its designIQ modeler.",
+    detail: "Created processes/new.bpmn. Ask Claude to open it in its designIQ modeler.",
     key: "hand-off",
   });
   assert.deepEqual(handOffFailed("processes/new.bpmn", "Request timed out.", { created: true }), {
     tone: "danger",
-    title: "Could not ask the assistant",
-    detail: "Request timed out. Created processes/new.bpmn. Ask the assistant to open it in its designIQ modeler.",
+    title: "Could not ask Claude",
+    detail: "Request timed out. Created processes/new.bpmn. Ask Claude to open it in its designIQ modeler.",
     key: "hand-off",
   });
 });
 
-test("the composition: New… of another notation saves first, creates it with that notation, saves again, then hands it to the assistant; this modeler keeps its model", async () => {
+test("the composition: New… of another notation saves first, creates it with that notation, saves again, then hands it to Claude; this modeler keeps its model", async () => {
   const { lc, f, engine, names } = setup();
   const toasts: ToastSpec[] = [];
   f.reply("widget_create_model", (args) => ({

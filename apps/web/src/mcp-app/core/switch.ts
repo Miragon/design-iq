@@ -1,7 +1,7 @@
 /**
  * designIQ local's "Open…" and "New <noun>…" (docs/local-designiq-design.md
  * "Widget changes" 9) as DOM-free rules: the switch itself, the hand-off of
- * a model of another notation to the assistant, and where a new model goes
+ * a model of another notation to Claude, and where a new model goes
  * (the tree's rows and keys are core/tree.ts's). models-panel.ts
  * renders them; core/widget.ts binds them to the lifecycle and the app.
  *
@@ -19,11 +19,13 @@
  * writes, and an edit made then is saved first or keeps this model open.
  * The one exception is a file that is gone: its card says that opening
  * another model discards the canvas, which nothing can save any more.
- * A hand-off saves first by the same rule, then sends the assistant one
- * line with the repo-relative path in backticks (ui/message), never the
- * model's name or its text, and nothing when the path holds a hidden
- * character or is very long; the other modeler opens through the
- * assistant's own call.
+ * A hand-off saves first by the same rule, then sends Claude one line
+ * with the repo-relative path in backticks (ui/message, which may wait up
+ * to ten minutes for the user's approval: HAND_OFF_TIMEOUT_MS in
+ * bridge.ts), never the model's name or its text, and nothing when the
+ * path holds a hidden character or is very long; the other modeler opens
+ * through Claude's own call. The copy says Claude: only Claude Desktop
+ * starts the desktop extension whose modelers have Open… (local mode).
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -133,7 +135,7 @@ export async function createThenOpen(
 // ── a model of another notation ─────────────────────────────────────────────
 
 /**
- * What the assistant is asked (ui/message, as the user): the repo-relative path
+ * What Claude is asked (ui/message, as the user): the repo-relative path
  * in backticks, never a name or the file. Undefined when the path cannot be
  * quoted as it is (quotablePath in core/local.ts: a control or invisible
  * character, a joiner or a selector where it joins or selects nothing, a
@@ -149,12 +151,12 @@ export function handOffText(path: string): string | undefined {
 
 /** why "Open…" does not hand a model off whose path cannot be sent as it is */
 export const HAND_OFF_UNSENDABLE =
-  "The modeler does not send this path to the assistant: it holds a control or invisible character or a backtick, " +
-  `or is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. Ask the assistant in the chat to open it.`;
+  "The modeler does not send this path to Claude: it holds a control or invisible character or a backtick, " +
+  `or is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. Ask Claude in the chat to open it.`;
 
 /** why "New <noun>…" of another notation creates nothing when the new model's path cannot be sent as it is */
 export const NEW_UNSENDABLE =
-  "The modeler could not hand this model to the assistant once created: the name holds a control or invisible " +
+  "The modeler could not hand this model to Claude once created: the name holds a control or invisible " +
   `character or a backtick, or the path is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. ` +
   "Choose another name.";
 
@@ -171,12 +173,12 @@ export function handOffSent(path: string, o: { created?: boolean } = {}): ToastS
     ? {
         tone: "info",
         title: `Created ${fileOf(path)}`,
-        detail: `Asked the assistant to open it in its own designIQ modeler. ${APPROVE}`,
+        detail: `Asked Claude to open it in its own designIQ modeler. ${APPROVE}`,
         key: "hand-off",
       }
     : {
         tone: "info",
-        title: `Asked the assistant to open ${fileOf(path)}`,
+        title: `Asked Claude to open ${fileOf(path)}`,
         detail: `It opens in its own designIQ modeler. ${APPROVE}`,
         key: "hand-off",
       };
@@ -190,16 +192,16 @@ function reasonSentence(message: string): string {
   return /[.!?…]$/.test(text) ? `${text} ` : `${text}. `;
 }
 
-/** the host refused the message, or it failed (`message`): the user asks in the chat instead */
+/** the host refused the message, or it failed (`message`): the user asks Claude in the chat instead */
 export function handOffFailed(path: string, message?: string, o: { created?: boolean } = {}): ToastSpec {
   const ask = o.created
-    ? `Created ${promptPath(path)}. Ask the assistant to open it in its designIQ modeler.`
-    : `Ask the assistant to open ${promptPath(path)} in its designIQ modeler.`;
+    ? `Created ${promptPath(path)}. Ask Claude to open it in its designIQ modeler.`
+    : `Ask Claude to open ${promptPath(path)} in its designIQ modeler.`;
   return message === undefined
     ? { tone: "danger", title: "Your client refused the message", detail: ask, key: "hand-off" }
     : {
         tone: "danger",
-        title: "Could not ask the assistant",
+        title: "Could not ask Claude",
         detail: `${reasonSentence(message)}${ask}`,
         key: "hand-off",
       };
@@ -207,7 +209,7 @@ export function handOffFailed(path: string, message?: string, o: { created?: boo
 
 /**
  * "Open…" on a model of another notation a designIQ modeler opens: after the
- * canvas is saved, `send` asks the assistant to open it in its own modeler;
+ * canvas is saved, `send` asks Claude to open it in its own modeler;
  * this modeler keeps its model. The reason when the canvas holds work that
  * does not save. `discard`: the open file is gone, nothing to save.
  */
@@ -225,8 +227,8 @@ export async function handOff(
 /**
  * "New <noun>…" of another notation a designIQ modeler opens: gated as
  * createThenOpen is (saved before the server writes, and again after, since
- * the canvas stays live meanwhile), then `send` hands the new model to the
- * assistant instead of loading it here. A refusal comes back with the
+ * the canvas stays live meanwhile), then `send` hands the new model to
+ * Claude instead of loading it here. A refusal comes back with the
  * server's words (`refused`).
  */
 export async function createThenHandOff(
