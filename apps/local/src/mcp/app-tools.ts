@@ -207,8 +207,8 @@ function checkKeepable(path: string): void {
   if (keepablePath(path)) return;
   throw new Refusal(
     "modeler/path-not-kept",
-    "Refused: a modeler keeps no path with a control character, a backslash, a leading slash or an empty or .. " +
-      "segment, nor one longer than 1,000 characters.",
+    "Refused: a modeler keeps no path with a control character, a line or paragraph separator, a backslash, " +
+      "a leading slash or an empty or .. segment, nor one longer than 1,000 characters.",
   );
 }
 
