@@ -1861,9 +1861,12 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
     - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
       of a mount writes `shown`; a later one writes only when its path changed, as the move it
       was (the origin line and a switch `open`, Back `back` later). Reload, Try again, the change
-      probe and a `bindRepo` reload land on the same path and write nothing. Writes go out one at
-      a time and a failed one is dropped; a refusal that the record is not this modeler's ("knows
-      no modeler with that id", "shows models of another folder", read from its words since an
+      probe and a `bindRepo` reload land on the same path and write nothing. An id a late result
+      adopts after the mount landed is owed one write: the next landing goes out on the same path
+      too, so a late restore whose read failed and fell back to the model shown before tells the
+      record, which named the model it could not read (2026-12-11). Writes go out one at a time
+      and a failed one is dropped; a refusal that the record is not this modeler's ("knows no
+      modeler with that id", "shows models of another folder", read from its words since an
       app-only failure carries no code) stops the writes for this mount. Without an id the widget
       keeps the same history by `nextHistory` for itself, so the origin line works the same. The
       context line of a switch (`switchReport`) stays.
