@@ -2005,11 +2005,12 @@ and the modelers on Windows are not checked yet.** The docs page, the README and
 description say exactly that, and say "the tools work" only once a green run backs it. The manifest
 lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
 `test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
-models, both servers' sessions, places, recent folders, line endings, import, the modeler's list,
-tree and create, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's
-tests, on Node 24, with the line endings as committed. It leaves out the guard and plugin suites,
-which belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested
-on Linux with the platform and the path flavour injected.
+models, both servers' sessions, places, recent folders, the modelers' records (2026-12-11), line
+endings, import, the modeler's list, tree and create, `windows-*` and the smoke test on the
+`.mcpb`), the notations' and content-core's tests, on Node 24, with the line endings as committed.
+It leaves out the guard and plugin suites, which belong to the plugin kind and parse POSIX shells.
+The win32 branches below are also tested on Linux with the platform and the path flavour
+injected.
 
 Before the job's first run, its suites ran with Windows' own Node (24.23.0, `node.exe` under Wine
 10 on Linux, 2026-12-05): Windows' path module, drive letters, `USERPROFILE` and the working
@@ -2317,17 +2318,21 @@ Phase 1 ships these in CI:
   portable suite, `modeler.test.ts` of `@designiq/contracts`): an open names one id on its last
   line, in `structuredContent` and in `_meta`, the record on disk when the answer arrives; the
   `plugin` kind, a missing widget and a path or folder with a line break, U+0085, U+2028 or
-  U+2029 name none (POSIX only: Windows keeps no such name). Two server processes on one state
-  folder and one key, as Claude Desktop runs them: the view's process reads the record the
-  model's process wrote, reads from its folder and moves it, and the model's process reads the
-  move at once. Every refusal of `widget_modeler_moved` in its order, nothing written. The id's
+  U+2029 name none and put no Modeler line of their own into the text, nor into the Code tab's
+  JSON text, also for a name that holds one (POSIX only: Windows keeps no such name). Two server
+  processes on one state folder and one key, as Claude Desktop runs them: the view's process
+  reads the record the model's process wrote, reads from its folder and moves it, and the model's
+  process reads the move at once. Every refusal of `widget_modeler_moved` in its order, nothing written. The id's
   32 characters, the file's modes, an id that is no modeler id never reaching the file system, a
   corrupt, oversized, unreadable or newer record left byte for byte, pruning with the second stat
-  (a record renamed into place between the two is kept), a folder that takes no file, Windows'
-  missing modes and held renames, and two forked contenders that move one record 200 times while
-  every read parses. `modelerIdOf` against a replayed text alone, the Code tab's JSON text,
-  `structuredContent` alone and `_meta` alone, an id-shaped path and disagreeing sources, and
-  `nextHistory`'s rules table-driven and over 300 mixed moves.
+  (a record renamed into place between the two is kept; no two foreign names differ by letter
+  case alone, which APFS and NTFS keep as one file), a folder that takes no file, Windows' missing
+  modes and held renames, and two forked contenders that move one record 200 times while every
+  read parses. `modelerIdOf` against a replayed text alone, the Code tab's JSON text,
+  `structuredContent` alone and `_meta` alone, an id-shaped path, a Modeler line inside a JSON
+  text's string and disagreeing sources, and `nextHistory`'s rules table-driven and over 300
+  mixed moves. The leak sweep of `server.test.ts` holds every answer of the two modeler tools to
+  no canary and no widget key.
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
   file is still denied; the guard is held to a latency budget.
 - **The instruction-drift test** against `tools/list` and the server instructions, including the

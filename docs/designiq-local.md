@@ -302,9 +302,9 @@ update, download the newest `miragon-design.mcpb` (the same link as above) and o
 version has the same extension id, so Claude Desktop is expected to install it in place of the
 older one. If **Settings > Extensions** still lists the older version afterwards (a version from
 before the extension was called Miragon Design shows up as **designIQ local**), uninstall it there
-(your models and the list of recent folders stay, see [Uninstall](#uninstall)) and open the new
-file again. Claude Desktop is reported not to install the same version again, so a file you
-already installed changes nothing. To see which version runs, ask Claude to call `whereami` of
+(your models, the list of recent folders and, since 2026-12-11, the modelers' records stay, see
+[Uninstall](#uninstall)) and open the new file again. Claude Desktop is reported not to install
+the same version again, so a file you already installed changes nothing. To see which version runs, ask Claude to call `whereami` of
 Miragon Design; its first line starts with `Miragon Design` and the version, and the line after
 it names the commit the file was built from (`build: commit 1a2b3c4`), which tells two files of
 one version apart, such as test builds.
@@ -431,8 +431,8 @@ Ask Claude: "Call whereami of Miragon Design." It answers with what the server s
 names only: its version, the build (the commit the file was built from; "with uncommitted changes
 to tracked files" when the build had some, "commit unknown" when it was built with no git checkout
 of designIQ, "from source" when the server runs from the repository's sources), the Node it runs
-on, the client, the folder of this call and how it was chosen, the designIQ workspace and the
-recent folders.
+on, the client, the folder of this call and how it was chosen, the designIQ workspace, the
+recent folders and, since 2026-12-11, the folder of the modelers' records and how many it holds.
 
 | What you see                                               | What helps                                                                                                                                                                          |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
