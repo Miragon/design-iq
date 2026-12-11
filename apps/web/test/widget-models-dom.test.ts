@@ -213,8 +213,18 @@ async function panelOf(
     [...w.document.querySelectorAll<HTMLElement>('#models-tree [role="treeitem"] .tree-label')].map(
       (s) => s.textContent ?? "",
     );
-  return { ...w, panel, calls, $, aside, key, type, tree, filter, items, labels };
+  /** what a screen reader hears as an element's description: the text of the elements its aria-describedby names */
+  const described = (el: HTMLElement): string =>
+    (el.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => w.document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+  return { ...w, panel, calls, $, aside, key, type, tree, filter, items, labels, described };
 }
+
+/** the description of a row a designIQ modeler of another notation opens: what choosing it does */
+const HAND_OFF_HINT = "Choosing it asks Claude in the chat to open it in its own designIQ modeler.";
 
 /** a few models of every notation in two folders: what the tree is for */
 const MIXED: Model[] = [
@@ -279,16 +289,13 @@ test("a model of another notation says Opens through Claude while it is not acti
   assert.notEqual(active, shop.id, "the row is not the active one");
   assert.equal(shop.getAttribute("aria-selected"), "false");
   assert.equal(shop.querySelector(".models-tag")?.textContent, "Opens through Claude");
-  assert.equal(
-    shop.getAttribute("aria-describedby"),
-    "models-hint-hand-off",
-    "a screen reader hears what choosing it does",
-  );
+  assert.equal(p.described(shop), HAND_OFF_HINT, "a screen reader hears what choosing it does");
   assert.equal(shop.hasAttribute("aria-disabled"), false, "it can be chosen");
   // the modeler's own notation: no tag, it opens in place
   const tea = p.$<HTMLElement>('#models-tree [title="maps/tea.owm"]')!;
   assert.equal(tea.querySelector(".models-tag"), null);
   assert.equal(tea.hasAttribute("aria-describedby"), false);
+  assert.equal(p.described(tea), "");
   p.close();
 });
 
@@ -309,8 +316,8 @@ test("the filter is a combobox over the tree: a screen reader hears the row Ente
   await tick(20);
   const row = p.$<HTMLElement>(`#${filter.getAttribute("aria-activedescendant")!}`)!;
   assert.match(row.textContent ?? "", /^Order/);
-  assert.equal(row.getAttribute("aria-describedby"), "models-hint-hand-off");
-  assert.equal(p.$("#models-hint-hand-off")!.hidden, false);
+  assert.equal(p.described(row), HAND_OFF_HINT);
+  assert.equal(p.$("#models-hint-hand-off")!.hidden, false, "and the line under the tree says it");
   // the keys in the tree move the field's pointer too
   p.key(filter, "ArrowDown");
   p.key(p.tree(), "Home");
