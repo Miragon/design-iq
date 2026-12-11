@@ -1,0 +1,129 @@
+/**
+ * modeler_state (docs/local-designiq-design.md#tools): the model-visible tool that tells
+ * Claude which model each designIQ modeler beside the chat shows now. The user can open
+ * other models in a modeler, and after a chat reload a modeler shows the model it showed
+ * last, so the open result in the conversation may name another model than the modeler
+ * shows; the widget's ui/update-model-context is reported not to reach the model in
+ * Claude Desktop (claude-ai-mcp#826), so Claude asks here instead.
+ *
+ * Input {ids?}: the modeler ids the open_* results named (at most twenty), one line per
+ * id in the order given, once each; without ids the five records changed most recently
+ * on this computer, from any conversation. It reads the records fresh (ports/modelers.ts),
+ * since the modeler's own calls move them in the host's other server process, and reads
+ * nothing else: no folder is resolved and no model file is read. An argument that is no
+ * modeler id is counted, never echoed. Paths, ids, times (relative in the text, ISO in
+ * structuredContent) and folders only.
+ *
+ * Registered only in the mcpb kind with its widgets and its records (create-server.ts):
+ * the plugin kind shows no modeler, and a plugin twin would read Claude Desktop's records
+ * as its own.
+ */
+import { isModelerId } from "@designiq/contracts/modeler";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+
+import { MODELER_MAX_AGE_DAYS, type ModelerStateRow, stateLine, stateRow, unknownLine } from "../domain/modelers.ts";
+import type { ToolContext } from "./context.ts";
+import { guarded } from "./errors.ts";
+import { modelResult } from "./results.ts";
+
+/** how many ids one call takes */
+export const MODELER_IDS_MAX = 20;
+/** the longest id argument the schema takes: an id is 14 characters, room for a stray space or quote */
+const ID_ARG_MAX = 40;
+/** how many modelers a call without ids lists */
+export const RECENT_MODELERS = 5;
+
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+/** the sentence every answer ends with */
+const OUTLINE_NOTE = "Read a model with get_outline and its path; never read or print a model file yourself.";
+
+export function registerModelerTools(server: McpServer, tc: ToolContext): void {
+  const { deps } = tc;
+  const modelers = deps.modelers;
+  if (modelers === undefined) return;
+  const now = deps.now ?? (() => new Date());
+
+  server.registerTool(
+    "modeler_state",
+    {
+      title: "What the designIQ modelers show",
+      description:
+        "designIQ modelers: which model each designIQ modeler beside the chat shows now, by the modeler ids the " +
+        "open_* results name, or without ids the modelers used most recently on this computer. The user can open " +
+        "other models in a modeler, and after a chat reload a modeler shows the model it showed last, so call this " +
+        "before you read, change or discuss the model the user has open. Paths only, never a file's text.",
+      inputSchema: z.object({
+        ids: z
+          .array(z.string().max(ID_ARG_MAX))
+          .max(MODELER_IDS_MAX)
+          .optional()
+          .describe(
+            "modeler ids from this conversation's open results, such as mdl-7KQ2ZX4WPA; leave out to list the " +
+              "modelers used most recently",
+          ),
+      }),
+      annotations: READ,
+    },
+    guarded<{ ids?: string[] }>(
+      "modeler_state",
+      deps.log,
+      async ({ ids }) => {
+        const at = now();
+        const lines: string[] = [];
+        const rows: ModelerStateRow[] = [];
+        const unknown: string[] = [];
+        let invalid = 0;
+        const listed = ids === undefined || ids.length === 0 ? "recent" : "ids";
+        if (listed === "recent") {
+          const recent = modelers.latest(RECENT_MODELERS).map(stateRow);
+          if (recent.length === 0) {
+            lines.push(
+              `No designIQ modeler on this computer has been opened in the last ${MODELER_MAX_AGE_DAYS} days.`,
+            );
+          } else {
+            lines.push(
+              "The designIQ modelers used most recently on this computer, newest first, from any conversation " +
+                "(ask about this conversation's own by their ids):",
+            );
+            for (const row of recent) {
+              rows.push(row);
+              lines.push(stateLine(row, at));
+            }
+          }
+        } else {
+          const seen = new Set<string>();
+          for (const id of ids ?? []) {
+            // never echoed: only an id's own shape reaches the answer or a file name
+            if (!isModelerId(id)) {
+              invalid += 1;
+              continue;
+            }
+            if (seen.has(id)) continue;
+            seen.add(id);
+            const record = modelers.get(id);
+            if (record === undefined) {
+              unknown.push(id);
+              lines.push(unknownLine(id));
+            } else {
+              const row = stateRow(record);
+              rows.push(row);
+              lines.push(stateLine(row, at));
+            }
+          }
+          if (invalid > 0) {
+            lines.push(
+              invalid === 1
+                ? "1 of the ids given is not a modeler id; an id looks like mdl-7KQ2ZX4WPA."
+                : `${invalid} of the ids given are not modeler ids; an id looks like mdl-7KQ2ZX4WPA.`,
+            );
+          }
+        }
+        lines.push(OUTLINE_NOTE);
+        return modelResult(lines.join("\n"), { listed, modelers: rows, unknown, invalid });
+      },
+      { debug: deps.debug },
+    ),
+  );
+}

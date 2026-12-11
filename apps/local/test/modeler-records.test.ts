@@ -58,7 +58,9 @@ const MOVED = "widget_modeler_moved";
 const X = "processes/order.bpmn";
 const Y = "processes/billing.bpmn";
 const DMN = "processes/credit.dmn";
-const NOTE = "The user can open other models in this modeler.";
+const NOTE =
+  "The user can open other models in this modeler, so before you work on the model they have open, call " +
+  "modeler_state with this id.";
 const DMN_TEXT = `<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="credit" name="Credit" namespace="x">
   <decision id="credit" name="Credit"><decisionTable id="t"><output id="o" typeRef="string"/></decisionTable></decision>

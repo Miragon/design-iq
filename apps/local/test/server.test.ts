@@ -34,7 +34,8 @@ import { byId } from "@designiq/notations";
 
 import { FORM_UNSEEN_UNDER_MS } from "../src/domain/confirmation.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
-import { INSTRUCTIONS } from "../src/mcp/instructions.ts";
+import { INSTRUCTIONS, INSTRUCTIONS_WITH_MODELERS } from "../src/mcp/instructions.ts";
+import { MODELER_NOTE } from "../src/mcp/open-tools.ts";
 import { bpmnProcess, canary, holdsCanary, makeRepo } from "./fixtures.ts";
 import {
   APP_ONLY,
@@ -146,7 +147,7 @@ test("tools/list: the plugin kind has the model-visible tools only, no app-only 
   }
 });
 
-test("tools/list: the mcpb kind adds the ten app-only tools (visibility app) and the seven widget resources", async () => {
+test("tools/list: the mcpb kind adds modeler_state, the ten app-only tools (visibility app) and the seven widget resources", async () => {
   const s = await open("mcpb ui", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
   // one name for what the user sees, as the extension's manifest says it; the server id stays
   assert.equal(s.client.getServerVersion()?.title, "Miragon Design", "mcpb: serverInfo.title");
@@ -159,7 +160,7 @@ test("tools/list: the mcpb kind adds the ten app-only tools (visibility app) and
   );
   assert.deepEqual(
     tools.map((t) => t.name),
-    [...MODEL_VISIBLE, ...APP_ONLY],
+    [...MODEL_VISIBLE, "modeler_state", ...APP_ONLY],
     "mcpb: tools",
   );
   const { resources } = await s.client.listResources();
@@ -248,6 +249,7 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
   analyze_decision: "read",
   run_decision_tests: "read",
   ...Object.fromEntries(OPEN_TOOLS.map((t) => [t, "read" as const])),
+  modeler_state: "read",
   get_model_content: "read",
   save_model_content: "write",
   model_version: "read",
@@ -263,7 +265,7 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
 test("every tool has a title and annotations that say what it does: reads read only, writes destructive", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const { tools } = await s.client.listTools();
-  assert.equal(tools.length, 32, "22 model-visible tools and 10 app-only ones");
+  assert.equal(tools.length, 33, "23 model-visible tools and 10 app-only ones");
   assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(EFFECT).sort(), "every tool has its effect named here");
   for (const t of tools) {
     const a = t.annotations ?? {};
@@ -2060,33 +2062,80 @@ test("stdout carries the MCP protocol only, also while @designiq/decisions loads
     assert.ok(!holdsCanary(stdout, c), "the answers hold no canary, whole or in part");
 });
 
-test("the server instructions name the tools it has and keep Claude's own tools off model files", async () => {
-  const s = sessions.find((x) => x.label === "mcpb ui")!;
-  assert.equal(s.client.getInstructions(), INSTRUCTIONS, "the client receives the constant");
-  const { tools } = await s.client.listTools();
-  const registered = new Set(tools.map((t) => t.name));
-  const named = [...INSTRUCTIONS.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((n) => !ARGUMENT_NAMES.has(n));
-  for (const name of named) {
-    assert.ok(registered.has(name), `the instructions name ${name}, which exists`);
-    assert.ok(!(APP_ONLY as readonly string[]).includes(name), `the instructions never name the app-only ${name}`);
-  }
-  for (const tool of MODEL_VISIBLE) {
-    assert.ok(named.includes(tool), `the instructions name ${tool}`);
-  }
-  // against tools/list itself, in both kinds: every tool the model sees is one the instructions name
-  for (const kind of ["mcpb ui", "plugin ui=false"]) {
-    const listed = await sessions.find((x) => x.label === kind)!.client.listTools();
-    const visible = listed.tools.filter(
+test("the server instructions name the tools each kind has and keep Claude's own tools off model files", async () => {
+  // per kind: the mcpb kind's text also names modeler_state, which only that kind registers
+  for (const [kind, instructions] of [
+    ["mcpb ui", INSTRUCTIONS_WITH_MODELERS],
+    ["plugin ui=false", INSTRUCTIONS],
+  ] as const) {
+    const s = sessions.find((x) => x.label === kind)!;
+    assert.equal(s.client.getInstructions(), instructions, `${kind}: the client receives its constant`);
+    const { tools } = await s.client.listTools();
+    const registered = new Set(tools.map((t) => t.name));
+    const named = [...instructions.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((n) => !ARGUMENT_NAMES.has(n));
+    for (const name of named) {
+      assert.ok(registered.has(name), `${kind}: the instructions name ${name}, which exists there`);
+      assert.ok(
+        !(APP_ONLY as readonly string[]).includes(name),
+        `${kind}: the instructions never name the app-only ${name}`,
+      );
+    }
+    for (const tool of MODEL_VISIBLE) {
+      assert.ok(named.includes(tool), `${kind}: the instructions name ${tool}`);
+    }
+    // against tools/list itself: every tool the model sees is one the instructions name
+    const visible = tools.filter(
       (t) => !((t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility ?? []).includes("app"),
     );
     for (const t of visible) assert.ok(named.includes(t.name), `${kind}: the instructions name ${t.name}`);
+    assert.match(
+      instructions,
+      /Never use your own Read, Edit, Write, Grep or Bash/,
+      `${kind}: the sentence on Claude's own tools`,
+    );
+    assert.match(instructions, /\.tests\.yaml/, `${kind}: it covers a decision's test file too`);
   }
+});
+
+test("the mcpb instructions and the open line tell Claude to call modeler_state", async () => {
+  const paragraph =
+    'Each open result names its modeler on a line "Modeler id: mdl-…". The user can open other models in a ' +
+    "modeler after you opened one, and after a chat reload a modeler shows the model it showed last, so an open " +
+    "result in this conversation may name another model than the modeler shows. Before you read, change or " +
+    'discuss the model the user has open ("this model", "the model in the modeler"), call `modeler_state` with ' +
+    "the ids from this conversation's open results and work on the model it says the modeler shows. Without ids " +
+    "it lists the modelers used most recently on this computer, from any conversation: when more than one could " +
+    "be meant, take the one used most recently if the user was just working in it, else ask the user which.";
+  assert.ok(INSTRUCTIONS_WITH_MODELERS.split("\n\n").includes(paragraph), "mcpb: the paragraph on modeler_state");
+  assert.match(
+    INSTRUCTIONS_WITH_MODELERS,
+    /you get one line back, which says whether a modeler can show here and names the modeler's id; if the user sees none, say so\./,
+    "mcpb: the open's answer names the modeler's id",
+  );
+  // the plugin kind shows no modeler: its text stays as it was, without the tool or the id
+  assert.doesNotMatch(INSTRUCTIONS, /modeler_state|Modeler id|modeler's id/, "plugin: no modeler_state");
   assert.match(
     INSTRUCTIONS,
-    /Never use your own Read, Edit, Write, Grep or Bash/,
-    "the sentence on Claude's own tools",
+    /you get one line back, which says whether a modeler can show here; if the user sees none, say so\./,
+    "plugin: the open sentence as before",
   );
-  assert.match(INSTRUCTIONS, /\.tests\.yaml/, "it covers a decision's test file too");
+  assert.equal(
+    INSTRUCTIONS_WITH_MODELERS.replace(`\n\n${paragraph}`, "").replace(" and names the modeler's id", ""),
+    INSTRUCTIONS,
+    "mcpb: the plugin text plus the paragraph and the id",
+  );
+  assert.equal(
+    MODELER_NOTE,
+    "The user can open other models in this modeler, so before you work on the model they have open, call " +
+      "modeler_state with this id.",
+  );
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const opened = await s.call("open_modeler", { path: BPMN });
+  const id = String(opened.structured?.modelerId);
+  assert.equal(opened.text.split("\n").at(-1), `Modeler id: ${id}. ${MODELER_NOTE}`, "the open's last line");
+  const state = await s.call("modeler_state", { ids: [id] });
+  assert.equal(state.isError, false, "modeler_state answers the id the open named");
+  assert.ok(state.text.startsWith(`${id} (BPMN 2.0) `), "a line on that modeler");
 });
 
 test("the plugin's skill names every tool the plugin kind registers and no other; the guard names none other", async () => {

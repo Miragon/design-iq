@@ -22,7 +22,9 @@
  * Where a modeler may show (may-show, may-not-show), the open names it: a new modeler
  * id (@designiq/contracts/modeler) on the text's last line, "Modeler id: <id>. <note>",
  * which Claude is expected to replay on a chat reload, and as structuredContent.modelerId and
- * _meta["designiq/modeler"]. Its record (ports/modelers.ts: the folder, the model, what
+ * _meta["designiq/modeler"]. The note tells Claude to ask modeler_state (modeler-tools.ts)
+ * with that id which model the modeler shows before it works on the one the user has
+ * open: the user may have opened another since. Its record (ports/modelers.ts: the folder, the model, what
  * the modeler shows) is written before the answer, since the host mounts the modeler
  * after it, maybe in its other server process. No id when the record cannot be
  * written, nor for a path a modeler does not keep or a folder whose path holds a
@@ -124,8 +126,10 @@ export function openHint(
   }
 }
 
-/** what the open result's Modeler line tells Claude */
-export const MODELER_NOTE = "The user can open other models in this modeler.";
+/** what the open result's Modeler line tells Claude: the model it shows may change, and modeler_state says which */
+export const MODELER_NOTE =
+  "The user can open other models in this modeler, so before you work on the model they have open, call " +
+  "modeler_state with this id.";
 
 /** lines of a text the way an editor counts them */
 export function lineCount(text: string): number {
