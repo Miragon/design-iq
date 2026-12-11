@@ -1,18 +1,20 @@
 /**
  * What a designIQ local modeler remembers of where it is (docs/local-designiq-design.md
  * "Widget changes" 10): the model Claude opened in it, what it shows, the
- * models its Back returns to, and, when the open result named a modeler id
- * the server keeps a record of, every landing written there
- * (widget_modeler_moved), so a modeler mounted again after a chat reload
- * shows what this one showed last (core/restore.ts).
+ * models it showed before (the record's `back`, for a Back in the menu, a
+ * later change), and, when the open result named a modeler id the server
+ * keeps a record of, every landing written there (widget_modeler_moved), so
+ * a modeler mounted again after a chat reload shows what this one showed
+ * last (core/restore.ts).
  *
  * The write rules: the first landing of a mount writes `shown` (it is no
  * navigation: a restore, or the model Claude opened); a later landing writes
  * only when its path changed, as the move that was expected (`expect`: the
- * origin line's open, Back) or else `open` (Open…, New…, a switch). An id a
- * late result adopted after the mount landed is owed one write: the next
- * landing goes out whatever its path (a restore whose read failed lands
- * again on the model shown before, which the record does not name).
+ * origin line's open; `back` once the menu has Back) or else `open` (Open…,
+ * New…, a switch). An id a late result adopted after the mount landed is
+ * owed one write: the next landing goes out whatever its path (a restore
+ * whose read failed lands again on the model shown before, which the record
+ * does not name).
  * Reload, Try again, the change probe and a bindRepo reload land on the same
  * path and write nothing. Writes go out one at a time and a failed one is
  * dropped: the record is a convenience, never a reason to fail. A refusal
@@ -21,8 +23,8 @@
  * an app-only result carries no code) drops the id for this mount.
  *
  * Without an id the mirror still moves, by the same nextHistory the server
- * runs (@designiq/contracts/modeler), so the origin line and Back work the
- * same in a modeler designIQ keeps no record of.
+ * runs (@designiq/contracts/modeler), so the origin line (and Back, a later
+ * change) works the same in a modeler designIQ keeps no record of.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -64,21 +66,21 @@ export interface ModelerMemory {
   adoptOnLanding(id: string, record: KnownModeler): void;
   /** no record: the path Claude opened in this modeler (the tool input's) */
   openedWith(path: string): void;
-  /** the next landing on another path came this way (the origin line's open, Back) */
+  /** the next landing on another path came this way (the origin line's open; `back` once the menu has Back) */
   expect(via: ModelerVia): void;
   /** the lifecycle landed on `doc` (LifecycleDeps.onLanded) */
   landed(doc: DocRef): void;
   /** record that the modeler shows `doc` now, which came `via` (a late result adopts the id over the user's move) */
   moveTo(doc: DocRef, via: ModelerVia): void;
   /** the user opened a model in this mount (a switch, New…, the origin line): the next landing is an `open`
-   *  unless Back is expected, and a late result restores nothing over it */
+   *  unless `back` is expected, and a late result restores nothing over it */
   navigated(): void;
   hasNavigated(): boolean;
   /** the model Claude opened in this modeler: the record's, else the tool input's */
   opened(): string | undefined;
-  /** what the modeler shows, its Back and its visits, as far as this mount knows */
+  /** what the modeler shows, the models it showed before and its visits, as far as this mount knows */
   history(): ModelerHistory | undefined;
-  /** the models Back returns to, newest first */
+  /** the models it showed before, newest first (the record's `back`) */
   back(): readonly string[];
   /** stop writing for this mount */
   drop(): void;
@@ -115,7 +117,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
         // dropped meanwhile: the record is not this modeler's
         if (id !== args.modeler) return;
         const answer = await deps.moved(args);
-        // the newest write's answer is the record: its Back is the one a remount follows
+        // the newest write's answer is the record: its `back` is the one a remount follows
         if (writing === 1 && answer.known && mirror && answer.shows === mirror.shows && id === args.modeler) {
           mirror = { ...mirror, back: [...answer.back] };
         }
@@ -179,7 +181,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
     moveTo,
     navigated() {
       navigated = true;
-      // Back keeps its own word; anything else left over (a restore whose read failed) is no longer the move
+      // `back` keeps its own word; anything else left over (a restore whose read failed) is no longer the move
       if (intent !== "back") intent = "open";
     },
     hasNavigated: () => navigated,
