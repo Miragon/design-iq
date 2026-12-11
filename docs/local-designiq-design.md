@@ -1505,11 +1505,12 @@ extension is refused (`path/wrong-notation`), as a read is.
 
 Two more read and move a modeler's record (2026-12-11), on the same terms (the key first, the
 app-only error policy, bound to the first served widget's resource), in the `mcpb` kind of a
-server that keeps the records (`ServerDeps.modelers`; the server always does in that kind). They
-have no Live Host twin, the one exception to the rule that the app-only tools keep the Live Host's
-names: the Live Host keeps no modeler's state. Their wire types are in
-`@designiq/contracts/live-host`, marked designIQ local only. They carry paths, a folder and its
-root id, never a file's text. The widget does not call them yet.
+server that keeps the records (`ServerDeps.modelers`; the server always does in that kind). Like
+the three above they have no Live Host implementation, but unlike those, whose wire types a Live
+Host may implement later, they have no Live Host counterpart by design: the Live Host keeps no
+modeler's state. Their wire types are in `@designiq/contracts/live-host`, marked designIQ local
+only. They carry paths, a folder and its root id, never a file's text. The widget does not call
+them yet.
 
 - `widget_modeler_state {widgetKey, modeler, notation}` (annotations of a read) answers
   `WidgetModelerStateWire`: `{modeler, known: false}` when this computer keeps no readable record
