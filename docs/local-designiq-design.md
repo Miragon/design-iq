@@ -1375,7 +1375,8 @@ or cut short) starts a line. Of a text block that is a JSON object it reads only
 `modelerId`. The client's name, which the `local-agent-mode-*` hint quotes, comes from the host
 itself. The widget reads the id since 2026-12-11 with `modelerIdOf`, from the text its host
 passes on (the part a reload is expected to replay reliably), `structuredContent` and `_meta` alike, and asks
-for its record before it opens anything ([Widget changes](#widget-changes) 10).
+for its record before it opens anything when the result comes in time; a result that comes after the
+tool input opened alone is asked for afterwards ([Widget changes](#widget-changes) 10).
 
 ### App-only tools
 
