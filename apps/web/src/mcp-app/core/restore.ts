@@ -1,0 +1,247 @@
+/**
+ * What a designIQ local modeler opens (docs/local-designiq-design.md "Widget
+ * changes" 10): the model Claude opened in it, or, when its open result
+ * names a modeler id designIQ keeps a record of on this computer, the model
+ * that modeler showed last, read from the record's folder. On a chat reload
+ * Claude is expected to replay the stored result without calling the tool
+ * again (not probed in Claude Desktop yet), so the modeler mounted anew finds
+ * the same id and shows what the user left it on; an open called again names
+ * a new id, and the modeler shows what Claude opened, as before.
+ *
+ * planOpen is the rule, pure:
+ *  - a known record: the first read names the record's root (`root`, no
+ *    repo), so the process that answers it adopts that folder whichever of
+ *    the host's two processes it is, and nothing is bound: a bind before
+ *    the read would make the read name a root id that process may never
+ *    have used. When the record shows what Claude opened, the tool input
+ *    loads (a DMN scenario stays); otherwise the record's model, with the
+ *    tool input as the fallback when its read fails.
+ *  - no record (unknown, ids that disagree, a state call that failed or ran
+ *    out of time, no id): the tool input as before, then the root id of the
+ *    result's `_meta` (lifecycle.bindRepo).
+ *
+ * createRestore runs it on the lifecycle for the open gate
+ * (core/open-gate.ts): the state call raced against STATE_TIMEOUT_MS, the
+ * load, the restore toast and the fallback when the record's model cannot
+ * be read, the input that joins an open that loaded nothing, and the result
+ * that comes after an input opened alone: it restores only a clean canvas
+ * the user has not moved in this mount, and otherwise only adopts the id,
+ * when the canvas reads from the record's folder, and writes the model it
+ * shows (core/modeler-memory.ts).
+ *
+ * DOM-free (`.ts` relative imports): node --test loads it.
+ */
+import type { WidgetModelerStateWire } from "@designiq/contracts/live-host";
+
+import { type DocRef, type LifecycleState, LoadError, type ModelInput, type ToastSpec } from "./lifecycle.ts";
+import type { KnownModeler, ModelerMemory } from "./modeler-memory.ts";
+import { type Opening, type OpenResult, realTimers, type Timers } from "./open-gate.ts";
+import { fileOf } from "./switch.ts";
+
+/** how long a modeler waits for the record of its id before it opens what Claude opened (and the SDK's timeout) */
+export const STATE_TIMEOUT_MS = 5000;
+
+/** what the gate and the result tell the plan */
+export interface OpenFacts {
+  input?: ModelInput;
+  modeler?: string;
+  conflict?: true;
+  /** the root id of the result's `_meta` */
+  repo?: string;
+}
+
+/** what a modeler loads, and what it falls back to */
+export interface OpenPlan {
+  load?: ModelInput;
+  /** loaded instead when the read of `load` fails */
+  fallback?: ModelInput;
+  /** the root id bound after the load starts (lifecycle.bindRepo) */
+  bind?: string;
+  /** the model Claude opened in this modeler */
+  opened?: string;
+  /** the record the plan follows */
+  record?: KnownModeler;
+}
+
+/** the tool input read from `root`: never a root id or an id of its own, which would name another folder */
+function fromRoot(input: ModelInput, root: string): ModelInput {
+  const next: ModelInput = { ...input, root };
+  delete next.repo;
+  delete next.id;
+  return next;
+}
+
+/** the record that decides, if any: known, for this id, and no conflict */
+function recordFor(facts: OpenFacts, state: WidgetModelerStateWire | undefined): KnownModeler | undefined {
+  if (facts.conflict || facts.modeler === undefined || !state?.known) return undefined;
+  return state.modeler === facts.modeler ? state : undefined;
+}
+
+export function planOpen(facts: OpenFacts, state: WidgetModelerStateWire | undefined): OpenPlan {
+  const record = recordFor(facts, state);
+  if (record) {
+    const opened = facts.input ? fromRoot(facts.input, record.root) : { path: record.opened, root: record.root };
+    if (record.shows === record.opened) return { load: opened, opened: record.opened, record };
+    return { load: { path: record.shows, root: record.root }, fallback: opened, opened: record.opened, record };
+  }
+  if (!facts.input) return {};
+  return {
+    load: facts.input,
+    ...(facts.repo !== undefined ? { bind: facts.repo } : {}),
+    ...(facts.input.path !== undefined ? { opened: facts.input.path } : {}),
+  };
+}
+
+/** the toast when the record's model cannot be read: the modeler shows what Claude opened instead */
+export function restoreFailed(shows: string, opened: string): ToastSpec {
+  return {
+    tone: "warning",
+    title: `Could not reopen ${fileOf(shows)}`,
+    detail: `This modeler showed it last, but it cannot be read now. It shows ${fileOf(opened)}, the model Claude opened here.`,
+    key: "restore",
+  };
+}
+
+/** the lifecycle as the restore sees it */
+export interface RestoreLifecycle {
+  /** rejects with a LoadError */
+  load(input: ModelInput): Promise<void>;
+  bindRepo(repo: string): Promise<void>;
+  document(): DocRef | undefined;
+  state(): LifecycleState;
+}
+
+export interface RestoreDeps {
+  lifecycle: RestoreLifecycle;
+  /** widget_modeler_state of the widget's notation (bridge.ts widgetModelerState) */
+  state(modeler: string): Promise<WidgetModelerStateWire>;
+  memory: ModelerMemory;
+  toast(t: ToastSpec): void;
+  /** a load that did not land (shell.ts showLoadFailure) */
+  loadFailed(err: unknown): void;
+  timers?: Timers;
+  timeoutMs?: number;
+}
+
+export interface Restore {
+  /** the gate opens: what it holds (core/open-gate.ts onOpen); settles once the first load did */
+  open(opening: Opening): Promise<void>;
+  /** the first input after an open that had none (onJoin) */
+  join(input: ModelInput): void;
+  /** the first result after an open that had none (onLate) */
+  late(result: OpenResult): Promise<void>;
+}
+
+/** a canvas a restore may replace: nothing unsaved, in flight, waiting for a decision or read-only */
+const clean = (s: LifecycleState): boolean => !s.dirty && !s.saving && !s.paused && !s.failed && !s.inactive;
+
+export function createRestore(deps: RestoreDeps): Restore {
+  const timers = deps.timers ?? realTimers;
+  const timeoutMs = deps.timeoutMs ?? STATE_TIMEOUT_MS;
+  const { lifecycle, memory } = deps;
+  let input: ModelInput | undefined;
+  let result: OpenResult | undefined;
+  let planned = false;
+  let loaded = false;
+  let opening: Promise<void> = Promise.resolve();
+
+  /** the record of `modeler`, or undefined when the call failed or took longer than the timeout */
+  function stateOf(modeler: string): Promise<WidgetModelerStateWire | undefined> {
+    return new Promise((resolve) => {
+      const timer = timers.setTimeout(() => resolve(undefined), timeoutMs);
+      deps.state(modeler).then(
+        (state) => {
+          timers.clearTimeout(timer);
+          resolve(state);
+        },
+        () => {
+          timers.clearTimeout(timer);
+          resolve(undefined);
+        },
+      );
+    });
+  }
+
+  /** load what the plan says; its fallback when the read failed */
+  async function run(plan: OpenPlan): Promise<void> {
+    const load = plan.load;
+    if (!load) return;
+    loaded = true;
+    try {
+      const landing = lifecycle.load(load);
+      // started while the read is in flight, as before: the landing compares the roots
+      if (plan.bind !== undefined) lifecycle.bindRepo(plan.bind).catch(deps.loadFailed);
+      await landing;
+    } catch (err) {
+      const fallback = plan.fallback;
+      if (!(err instanceof LoadError && err.stage === "read" && fallback)) return deps.loadFailed(err);
+      deps.toast(restoreFailed(load.path ?? "", fallback.path ?? ""));
+      try {
+        await lifecycle.load(fallback);
+      } catch (again) {
+        deps.loadFailed(again);
+      }
+    }
+  }
+
+  /** what the record or the input say Claude opened here */
+  function remember(plan: OpenPlan, modeler: string | undefined): void {
+    if (plan.record && modeler !== undefined) memory.adopt(modeler, plan.record);
+    else if (plan.opened !== undefined) memory.openedWith(plan.opened);
+  }
+
+  return {
+    open(o) {
+      input ??= o.input;
+      result = o.result;
+      opening = (async () => {
+        const modeler = result?.conflict ? undefined : result?.modeler;
+        const state = modeler !== undefined ? await stateOf(modeler) : undefined;
+        // an input that joined while the state call ran counts
+        const plan = planOpen({ ...(input ? { input } : {}), ...result }, state);
+        planned = true;
+        remember(plan, modeler);
+        await run(plan);
+      })();
+      return opening;
+    },
+    join(next) {
+      if (!planned) {
+        input ??= next;
+        return;
+      }
+      // the open loaded something (the record's model): the input changes nothing
+      if (loaded) return;
+      input = next;
+      const plan = planOpen({ input: next, ...(result?.repo !== undefined ? { repo: result.repo } : {}) }, undefined);
+      remember(plan, undefined);
+      opening = run(plan);
+    },
+    async late(r) {
+      // the open's load first: what the canvas shows and whether it is clean are its outcome
+      await opening;
+      const modeler = r.conflict ? undefined : r.modeler;
+      const bind = (): void => {
+        if (r.repo !== undefined) lifecycle.bindRepo(r.repo).catch(deps.loadFailed);
+      };
+      if (modeler === undefined) return bind();
+      const state = await stateOf(modeler);
+      const record = recordFor({ modeler }, state);
+      if (!record) return bind();
+      const doc = lifecycle.document();
+      if (clean(lifecycle.state()) && !memory.hasNavigated()) {
+        memory.adopt(modeler, record);
+        // the canvas shows the record's model already, from its folder
+        if (doc?.repo === record.repo && doc.path === record.shows) return;
+        memory.expect("shown");
+        await run(planOpen({ ...(input ? { input } : {}), modeler }, record));
+        return;
+      }
+      // the user moved, or the canvas holds work: the record follows the canvas, from the record's folder only
+      if (doc && doc.repo === record.repo) {
+        memory.adopt(modeler, record);
+        memory.moveTo(doc, "open");
+      }
+    },
+  };
+}

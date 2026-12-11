@@ -1,0 +1,532 @@
+/**
+ * designIQ local's restore after a chat reload (src/mcp-app/core/restore.ts,
+ * core/modeler-memory.ts, core/open-gate.ts, core/origin.ts;
+ * docs/local-designiq-design.md "Widget changes" 10): the open result names a
+ * modeler id, the record designIQ keeps of it says what the modeler showed
+ * last, and a modeler mounted again opens that model from the record's folder.
+ *
+ * planOpen is a table; the rest runs on the real lifecycle over the local
+ * ports, composed as core/widget.ts composes it, with two recording Apps
+ * whose replies read and write one shared server: the two server processes
+ * of the host (the model's calls and the view's) on one folder of records.
+ */
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+
+import type { WidgetModelerStateWire } from "@designiq/contracts/live-host";
+import { nextHistory } from "@designiq/contracts/modeler";
+
+import { modelVersion, widgetModelerMoved, widgetModelerState } from "../src/mcp-app/bridge.ts";
+import {
+  createWidgetLifecycle,
+  type LifecycleDeps,
+  type ModelInput,
+  type WidgetLifecycle,
+} from "../src/mcp-app/core/lifecycle.ts";
+import { type ModelerMemory, modelerMemory } from "../src/mcp-app/core/modeler-memory.ts";
+import { openGate, openResultOf } from "../src/mcp-app/core/open-gate.ts";
+import { originLine, type OriginView } from "../src/mcp-app/core/origin.ts";
+import { widgetPorts } from "../src/mcp-app/core/ports.ts";
+import { createRestore, planOpen, STATE_TIMEOUT_MS } from "../src/mcp-app/core/restore.ts";
+import { type SwitchHost, switchModel } from "../src/mcp-app/core/switch.ts";
+import {
+  type FakeApp,
+  fakeApp,
+  fakeChrome,
+  fakeClaim,
+  type FakeEngine,
+  fakeEngine,
+  fakeMounts,
+  manualTimers,
+  tick,
+  TIMING,
+} from "./fakes.ts";
+
+const ID = "mdl-7KQ2ZX4WPA";
+const ROOT = "/work/models";
+const REPO = "models@1a2b3c4d";
+/** the folder a process falls back to when a read names no root (the view's own process never used ROOT) */
+const ELSEWHERE = "/work/elsewhere";
+const ELSEWHERE_REPO = "elsewhere@5e6f7a8b";
+const A = "maps/tea.owm";
+const B = "maps/coffee.owm";
+const C = "maps/water.owm";
+
+/** the open result's text as designIQ local writes it (open-tools.ts): the id on its last line */
+const openText = (id: string, path = A): string =>
+  `Opened ${path} (Wardley Map, 12 lines). The modeler shows beside the chat if this app renders MCP Apps.\n` +
+  `Folder: ${ROOT}\n` +
+  `Modeler id: ${id}. The user can open other models in this modeler.`;
+
+interface Kept {
+  root: string;
+  notation: string;
+  opened: string;
+  shows: string;
+  back: string[];
+  visits: Array<{ path: string; at: string }>;
+}
+
+/** designIQ local as both of the host's processes see it: the folders on disk and the modelers' records */
+function server() {
+  const roots: Record<string, { repo: string; files: Set<string> }> = {
+    [ROOT]: { repo: REPO, files: new Set([A, B, C]) },
+    [ELSEWHERE]: { repo: ELSEWHERE_REPO, files: new Set([A]) },
+  };
+  const rootOf = (repo: unknown): string | undefined => Object.entries(roots).find(([, r]) => r.repo === repo)?.[0];
+  const records = new Map<string, Kept>();
+  const wire = (id: string, r: Kept): WidgetModelerStateWire => ({
+    modeler: id,
+    known: true,
+    root: r.root,
+    repo: roots[r.root]!.repo,
+    notation: r.notation,
+    opened: r.opened,
+    shows: r.shows,
+    back: [...r.back],
+  });
+  return {
+    roots,
+    records,
+    /** the model's open call: the record is on disk before the result is */
+    mint(id: string, path = A, root = ROOT): void {
+      const at = new Date().toISOString();
+      records.set(id, { root, notation: "wardley", opened: path, shows: path, back: [], visits: [{ path, at }] });
+    },
+    serve(f: FakeApp): void {
+      f.reply("get_model_content", (args) => {
+        const root = (args.repo !== undefined ? rootOf(args.repo) : (args.root as string | undefined)) ?? ELSEWHERE;
+        const folder = roots[root];
+        if (!folder?.files.has(args.path as string))
+          return new Error(`get_model_content: ${String(args.path)} is gone.`);
+        return { repo: folder.repo, path: args.path, content: `text of ${String(args.path)}`, baseVersion: "b1" };
+      });
+      f.reply("model_version", (args) => {
+        const root = rootOf(args.repo);
+        return { baseVersion: root && roots[root]!.files.has(args.path as string) ? "b1" : null };
+      });
+      f.reply("widget_modeler_state", (args) => {
+        const r = records.get(args.modeler as string);
+        return r && r.notation === args.notation
+          ? wire(args.modeler as string, r)
+          : { modeler: args.modeler, known: false };
+      });
+      f.reply("widget_modeler_moved", (args) => {
+        const tool = "widget_modeler_moved";
+        const id = args.modeler as string;
+        const r = records.get(id);
+        if (!r) return new Error(`${tool}: this computer knows no modeler with that id.`);
+        if (r.notation !== args.notation) return new Error(`${tool}: that modeler opens another notation.`);
+        if (rootOf(args.repo) !== r.root) return new Error(`${tool}: this modeler shows models of another folder.`);
+        if (!roots[r.root]!.files.has(args.path as string))
+          return new Error(`${tool}: ${String(args.path)} is no model file in this folder.`);
+        const next = nextHistory(r, {
+          via: args.via as "shown" | "open" | "back",
+          path: args.path as string,
+          at: new Date().toISOString(),
+        });
+        const kept = { ...r, shows: next.shows, back: [...next.back], visits: [...next.visits] };
+        records.set(id, kept);
+        return wire(id, kept);
+      });
+    },
+  };
+}
+type Server = ReturnType<typeof server>;
+
+/** the lifecycles a test made, stopped after it (their autosave timers would hold the process) */
+const made: Array<{ refuse(): void }> = [];
+afterEach(() => {
+  for (const lc of made.splice(0)) lc.refuse();
+});
+
+/** one modeler as core/widget.ts composes it in local mode, on its own App */
+function modeler(s: Server, o: { state?: (args: Record<string, unknown>) => unknown } = {}) {
+  const f = fakeApp();
+  s.serve(f);
+  if (o.state) f.reply("widget_modeler_state", o.state);
+  const engine: FakeEngine = fakeEngine();
+  const chrome = fakeChrome();
+  const timers = manualTimers();
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const memory: ModelerMemory = modelerMemory({
+    notation: "wardley",
+    moved: (args) => widgetModelerMoved(f.app, args),
+  });
+  const deps: LifecycleDeps<FakeEngine> = {
+    readonly: false,
+    noun: "Wardley Map",
+    local: true,
+    mountEngine: fakeMounts(engine).mount,
+    bridge: ports.bridge,
+    claim: fakeClaim().claim,
+    chrome: chrome.port,
+    timing: { ...TIMING, autosaveMs: 10_000 },
+    onLanded: (doc) => memory.landed(doc),
+  };
+  const lc: WidgetLifecycle<FakeEngine> = createWidgetLifecycle(deps);
+  made.push(lc);
+  const binds: string[] = [];
+  const failures: unknown[] = [];
+  const host: SwitchHost = {
+    flushNow: () => lc.flushNow(),
+    state: () => lc.state(),
+    document: () => lc.document(),
+    load: (input) => {
+      memory.navigated();
+      return lc.load(input);
+    },
+  };
+  const restore = createRestore({
+    lifecycle: {
+      load: (input) => lc.load(input),
+      bindRepo: (repo) => {
+        binds.push(repo);
+        return lc.bindRepo(repo);
+      },
+      document: () => lc.document(),
+      state: () => lc.state(),
+    },
+    state: (id) => widgetModelerState(f.app, { modeler: id, notation: "wardley" }, { timeout: STATE_TIMEOUT_MS }),
+    memory,
+    toast: chrome.port.toast,
+    loadFailed: (err) => void failures.push(err),
+    timers,
+  });
+  const gate = openGate({ timers, onOpen: restore.open, onJoin: restore.join, onLate: restore.late });
+  const shown: Array<OriginView | undefined> = [];
+  originLine({
+    memory,
+    document: () => lc.document(),
+    version: async (doc) => (await modelVersion(f.app, doc)).baseVersion,
+    host,
+    discard: () => false,
+    toast: chrome.port.toast,
+    loadFailed: (err) => void failures.push(err),
+    show: (view) => void shown.push(view),
+  });
+  /** what wireApp hands the gate of a delivered result */
+  const result = (r: { content?: unknown[]; structuredContent?: unknown; _meta?: Record<string, unknown> }): void =>
+    gate.result(openResultOf(r));
+  const names = (): string[] => f.calls.map((c) => `${c.name} ${String(c.args.path ?? "")}`.trim());
+  const moves = () => f.calls.filter((c) => c.name === "widget_modeler_moved").map((c) => c.args);
+  return { f, lc, engine, chrome, memory, gate, host, timers, binds, failures, shown, result, names, moves };
+}
+
+/** wait until `cond` holds: the lifecycle's reads and the memory's writes run on real promises */
+async function until(cond: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    if (cond()) return;
+    await tick(5);
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+const shows = (w: { lc: WidgetLifecycle<FakeEngine> }, path: string): boolean => w.lc.document()?.path === path;
+
+// ── planOpen ────────────────────────────────────────────────────────────────
+
+const known = (over: Partial<Extract<WidgetModelerStateWire, { known: true }>> = {}) => ({
+  modeler: ID,
+  known: true as const,
+  root: ROOT,
+  repo: REPO,
+  notation: "wardley",
+  opened: A,
+  shows: B,
+  back: [A],
+  ...over,
+});
+
+test("planOpen, known and moved: loads shows from the record root without the input's other arguments; opened = record.opened; no bind", () => {
+  const input: ModelInput = { path: A, root: "/somewhere/else", scenario: "s1" };
+  const plan = planOpen({ input, modeler: ID, repo: REPO }, known());
+  assert.deepEqual(plan.load, { path: B, root: ROOT }, "the record's folder, not the open call's root");
+  assert.deepEqual(plan.fallback, { path: A, root: ROOT, scenario: "s1" }, "the input, read from the record root");
+  assert.equal(plan.opened, A);
+  assert.equal(plan.bind, undefined, "no bind: the first read names the root, and its process adopts it");
+  assert.deepEqual(plan.record, known());
+});
+
+test("planOpen, shows = opened: the input with the record root (the scenario stays)", () => {
+  const plan = planOpen({ input: { path: A, scenario: "s1" }, modeler: ID, repo: REPO }, known({ shows: A, back: [] }));
+  assert.deepEqual(plan.load, { path: A, root: ROOT, scenario: "s1" });
+  assert.equal(plan.fallback, undefined, "nothing else to fall back to");
+  assert.equal(plan.bind, undefined);
+  assert.equal(plan.opened, A);
+});
+
+test("planOpen, unknown, conflict, failed or no id: the input as today, bind = _meta id", () => {
+  const input: ModelInput = { path: A, root: "/work/models" };
+  for (const [name, facts, state] of [
+    ["unknown", { input, modeler: ID, repo: REPO }, { modeler: ID, known: false as const }],
+    ["conflict", { input, conflict: true as const, repo: REPO }, undefined],
+    ["failed", { input, modeler: ID, repo: REPO }, undefined],
+    ["no id", { input, repo: REPO }, undefined],
+    ["another id's record", { input, modeler: ID, repo: REPO }, known({ modeler: "mdl-AAAAAAAAAA" })],
+  ] as const) {
+    const plan = planOpen(facts, state);
+    assert.equal(plan.load, input, `${name}: the input as it came`);
+    assert.equal(plan.bind, REPO, name);
+    assert.equal(plan.opened, A, name);
+    assert.equal(plan.record, undefined, name);
+    assert.equal(plan.fallback, undefined, name);
+  }
+  assert.equal(planOpen({ input }, undefined).bind, undefined, "no _meta, no bind");
+});
+
+test("planOpen, no input: a known record loads shows; an unknown one plans nothing", () => {
+  assert.deepEqual(planOpen({ modeler: ID }, known()).load, { path: B, root: ROOT });
+  assert.deepEqual(planOpen({ modeler: ID }, known()).fallback, { path: A, root: ROOT });
+  assert.deepEqual(planOpen({ modeler: ID }, known({ shows: A, back: [] })).load, { path: A, root: ROOT });
+  assert.deepEqual(planOpen({ modeler: ID, repo: REPO }, { modeler: ID, known: false }), {});
+  assert.deepEqual(planOpen({ repo: REPO }, undefined), {});
+});
+
+// ── on the real lifecycle ───────────────────────────────────────────────────
+
+/** widget 1: opened by the model on A with the id in its result, then the user switched to B */
+async function firstModeler(s: Server) {
+  s.mint(ID);
+  const w = modeler(s);
+  w.gate.input({ path: A });
+  w.result({
+    content: [{ type: "text", text: openText(ID) }],
+    structuredContent: { modelerId: ID },
+    _meta: { "designiq/repo": REPO, "designiq/modeler": ID },
+  });
+  await until(() => shows(w, A) && w.moves().length === 1, "widget 1 on A");
+  const verdict = await switchModel(w.host, { repo: REPO, path: B });
+  assert.equal(verdict.ok, true);
+  await until(() => w.moves().length === 2, "the move to B");
+  await w.memory.settled();
+  return w;
+}
+
+test("widget 1 loads A and switches to B: moved via shown for A, then via open for B with back [A]", async () => {
+  const s = server();
+  const w = await firstModeler(s);
+  assert.deepEqual(w.moves(), [
+    { modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" },
+    { modeler: ID, notation: "wardley", repo: REPO, path: B, via: "open" },
+  ]);
+  assert.equal(s.records.get(ID)?.shows, B);
+  assert.deepEqual(s.records.get(ID)?.back, [A]);
+  assert.deepEqual(w.memory.back(), [A], "the mirror agrees");
+  assert.deepEqual(w.shown.at(-1), { file: "tea.owm", path: A, onOpen: w.shown.at(-1)?.onOpen });
+  assert.deepEqual(w.binds, [], "a known record binds nothing");
+});
+
+test("widget 2, with input A and a text-only result (no structuredContent, no _meta): its calls hold no get_model_content of A and one of B with root R and no repo; no bindRepo; origin names A; its first landing writes via shown", async () => {
+  const s = server();
+  await firstModeler(s);
+  const w = modeler(s);
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, B) && w.moves().length === 1, "widget 2 on B");
+  await w.memory.settled();
+  const reads = w.f.calls.filter((c) => c.name === "get_model_content");
+  assert.deepEqual(
+    reads.map((c) => c.args),
+    [{ path: B, root: ROOT, notation: "wardley" }],
+    "one read of B from the record's folder, none of A",
+  );
+  assert.deepEqual(w.f.calls[0], {
+    name: "widget_modeler_state",
+    args: { modeler: ID, notation: "wardley" },
+    options: { timeout: STATE_TIMEOUT_MS },
+  });
+  assert.deepEqual(w.binds, []);
+  assert.equal(w.shown.at(-1)?.file, "tea.owm", "the origin line names what Claude opened");
+  assert.equal(w.shown.at(-1)?.path, A);
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: B, via: "shown" }]);
+  assert.deepEqual(s.records.get(ID)?.back, [A], "a landing that is no navigation keeps Back");
+  assert.deepEqual(w.chrome.toasts, []);
+});
+
+test("the origin line's button opens what Claude opened: checks the version, switches, writes via open and hides", async () => {
+  const s = server();
+  await firstModeler(s);
+  const w = modeler(s);
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, B) && w.moves().length === 1, "widget 2 on B");
+  w.shown.at(-1)!.onOpen();
+  await until(() => shows(w, A) && w.moves().length === 2, "back on A");
+  await w.memory.settled();
+  assert.deepEqual(w.names().slice(-3), [`model_version ${A}`, `get_model_content ${A}`, `widget_modeler_moved ${A}`]);
+  assert.equal(w.moves().at(-1)?.via, "open");
+  assert.equal(w.shown.at(-1), undefined, "the canvas shows what Claude opened: no line");
+  assert.deepEqual(s.records.get(ID)?.back, [B]);
+});
+
+test("the restored read fails: the restore toast (exact copy), then A with root R", async () => {
+  const s = server();
+  await firstModeler(s);
+  s.roots[ROOT]!.files.delete(B);
+  const w = modeler(s);
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, A), "the fallback to A");
+  await w.memory.settled();
+  assert.deepEqual(w.chrome.toasts, [
+    {
+      tone: "warning",
+      title: "Could not reopen coffee.owm",
+      detail: "This modeler showed it last, but it cannot be read now. It shows tea.owm, the model Claude opened here.",
+      key: "restore",
+    },
+  ]);
+  assert.deepEqual(
+    w.f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args),
+    [
+      { path: B, root: ROOT, notation: "wardley" },
+      { path: A, root: ROOT, notation: "wardley" },
+    ],
+  );
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);
+  assert.equal(w.shown.at(-1), undefined, "it shows what Claude opened");
+  assert.deepEqual(w.failures, [], "no card: the fallback landed");
+});
+
+test("an unknown id, a state call refused for the key, and one that never answers (timer): A as today, nothing written under that id", async () => {
+  const cases: Array<[string, ((args: Record<string, unknown>) => unknown) | undefined]> = [
+    ["unknown", undefined],
+    [
+      "refused for the key",
+      () => new Error("widget_modeler_state is internal to the designIQ modeler widget and needs its key."),
+    ],
+    ["never answers", () => new Promise(() => {})],
+  ];
+  for (const [name, state] of cases) {
+    const s = server();
+    const w = modeler(s, state ? { state } : {});
+    w.gate.input({ path: A });
+    w.result({ content: [{ type: "text", text: openText(ID) }], _meta: { "designiq/repo": REPO } });
+    if (name === "never answers") {
+      await tick(10);
+      assert.equal(w.lc.hasLoaded(), false, `${name}: still waiting for the state`);
+      w.timers.advance(STATE_TIMEOUT_MS);
+    }
+    await until(() => shows(w, A), `${name}: A`);
+    await w.memory.settled();
+    assert.deepEqual(
+      w.f.calls.find((c) => c.name === "get_model_content")?.args,
+      { path: A, notation: "wardley" },
+      `${name}: the input as it came`,
+    );
+    assert.deepEqual(w.binds, [REPO], `${name}: the _meta root id is bound, as before`);
+    assert.deepEqual(w.moves(), [], `${name}: nothing written`);
+    assert.equal(s.records.size, 0, `${name}: no record made`);
+    assert.equal(w.memory.id(), undefined, name);
+  }
+});
+
+test("a late result restores only a clean canvas the user has not moved; else it adopts the id when the repo matches and writes the current model via open", async () => {
+  // clean and not moved: the record's model, from its folder
+  {
+    const s = server();
+    await firstModeler(s);
+    const w = modeler(s);
+    w.gate.input({ path: A });
+    w.timers.advance(5000);
+    await until(() => w.lc.document()?.path === A, "the input alone after the grace");
+    assert.equal(w.lc.document()?.repo, ELSEWHERE_REPO, "no root named: the process's own folder");
+    w.result({ content: [{ type: "text", text: openText(ID) }] });
+    await until(() => shows(w, B), "the late restore");
+    await w.memory.settled();
+    assert.equal(w.lc.document()?.repo, REPO, "the record's folder");
+    assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: B, via: "shown" }]);
+    assert.deepEqual(s.records.get(ID)?.back, [A]);
+  }
+  // moved: the user opened C first, from the record's folder: adopted, C written via open, B never read
+  {
+    const s = server();
+    await firstModeler(s);
+    const w = modeler(s);
+    w.gate.input({ path: A, root: ROOT });
+    w.timers.advance(5000);
+    await until(() => shows(w, A), "A");
+    assert.equal((await switchModel(w.host, { repo: REPO, path: C })).ok, true);
+    w.result({ content: [{ type: "text", text: openText(ID) }] });
+    await until(() => w.moves().length === 1, "the adopted id's write");
+    await w.memory.settled();
+    assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: C, via: "open" }]);
+    assert.ok(!w.names().includes(`get_model_content ${B}`), "nothing restored over the user's move");
+    assert.deepEqual(s.records.get(ID)?.back, [B, A]);
+  }
+  // unsaved: adopted, the current model written via open, nothing loaded
+  {
+    const s = server();
+    await firstModeler(s);
+    const w = modeler(s);
+    w.gate.input({ path: A, root: ROOT });
+    w.timers.advance(5000);
+    await until(() => shows(w, A), "A");
+    w.engine.fire.dirty();
+    w.result({ content: [{ type: "text", text: openText(ID) }] });
+    await until(() => w.moves().length === 1, "the adopted id's write");
+    assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "open" }]);
+    assert.ok(shows(w, A), "the unsaved canvas stays");
+    assert.deepEqual(s.records.get(ID)?.back, [B]);
+  }
+  // another folder: nothing adopted, nothing written
+  {
+    const s = server();
+    await firstModeler(s);
+    const w = modeler(s);
+    w.gate.input({ path: A });
+    w.timers.advance(5000);
+    await until(() => shows(w, A), "A from elsewhere");
+    w.engine.fire.dirty();
+    w.result({ content: [{ type: "text", text: openText(ID) }] });
+    await tick(30);
+    await w.memory.settled();
+    assert.deepEqual(w.moves(), []);
+    assert.equal(w.memory.id(), undefined);
+  }
+});
+
+test("Reload, the change probe and a bindRepo reload write nothing", async () => {
+  const s = server();
+  const w = await firstModeler(s);
+  const before = w.moves().length;
+  s.roots[ELSEWHERE]!.files.add(B);
+  await w.lc.reload();
+  await w.lc.reload(); // the change probe reloads through the same call
+  await w.lc.bindRepo(ELSEWHERE_REPO);
+  assert.deepEqual(w.lc.document(), { repo: ELSEWHERE_REPO, path: B }, "the bound root's B landed");
+  await tick(20);
+  await w.memory.settled();
+  assert.equal(w.moves().length, before, "the same path again is no move");
+});
+
+test("without an id, the mirror still moves by nextHistory", async () => {
+  const s = server();
+  const w = modeler(s);
+  w.gate.input({ path: A, root: ROOT });
+  w.result({ content: [{ type: "text", text: "Opened maps/tea.owm (Wardley Map, 12 lines)." }] });
+  await until(() => shows(w, A), "A");
+  for (const to of [B, C, A]) assert.equal((await switchModel(w.host, { repo: REPO, path: to })).ok, true);
+  await w.memory.settled();
+  assert.deepEqual(w.memory.back(), [C, B], "Back without Forward: A is shown, so never in Back");
+  assert.equal(w.memory.history()?.shows, A);
+  assert.deepEqual(w.moves(), [], "nothing written without an id");
+  assert.equal(w.memory.opened(), A, "the input's path is what Claude opened");
+  assert.equal(w.shown.at(-1), undefined, "it shows what Claude opened");
+});
+
+test("a move the server refuses for an unknown modeler or another folder drops the id for this mount", async () => {
+  const s = server();
+  const w = await firstModeler(s);
+  s.records.delete(ID);
+  assert.equal((await switchModel(w.host, { repo: REPO, path: C })).ok, true);
+  await until(() => w.moves().length === 3, "the refused move");
+  await w.memory.settled();
+  assert.equal(w.memory.id(), undefined, "dropped");
+  assert.equal((await switchModel(w.host, { repo: REPO, path: A })).ok, true);
+  await tick(20);
+  await w.memory.settled();
+  assert.equal(w.moves().length, 3, "nothing more written");
+  assert.deepEqual(w.memory.back(), [C, B], "the mirror moves on");
+});

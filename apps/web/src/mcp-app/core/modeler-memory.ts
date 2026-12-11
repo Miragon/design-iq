@@ -1,0 +1,185 @@
+/**
+ * What a designIQ local modeler remembers of where it is (docs/local-designiq-design.md
+ * "Widget changes" 10): the model Claude opened in it, what it shows, the
+ * models its Back returns to, and, when the open result named a modeler id
+ * the server keeps a record of, every landing written there
+ * (widget_modeler_moved), so a modeler mounted again after a chat reload
+ * shows what this one showed last (core/restore.ts).
+ *
+ * The write rules: the first landing of a mount writes `shown` (it is no
+ * navigation: a restore, or the model Claude opened); a later landing writes
+ * only when its path changed, as the move that was expected (`expect`: the
+ * origin line's open, Back) or else `open` (Open…, New…, a switch).
+ * Reload, Try again, the change probe and a bindRepo reload land on the same
+ * path and write nothing. Writes go out one at a time and a failed one is
+ * dropped: the record is a convenience, never a reason to fail. A refusal
+ * that says the record is not this modeler's (designIQ local's
+ * `modeler/unknown` or `modeler/other-folder`, recognised by its words, since
+ * an app-only result carries no code) drops the id for this mount.
+ *
+ * Without an id the mirror still moves, by the same nextHistory the server
+ * runs (@designiq/contracts/modeler), so the origin line and Back work the
+ * same in a modeler designIQ keeps no record of.
+ *
+ * DOM-free (`.ts` relative imports): node --test loads it.
+ */
+import type { WidgetModelerMovedArgs, WidgetModelerStateWire } from "@designiq/contracts/live-host";
+import { type ModelerHistory, type ModelerVia, nextHistory } from "@designiq/contracts/modeler";
+
+import type { DocRef } from "./lifecycle.ts";
+
+/** a record the server keeps: what `widget_modeler_state` answers for a known modeler */
+export type KnownModeler = Extract<WidgetModelerStateWire, { known: true }>;
+
+/**
+ * The words of designIQ local's refusals of a move that say the record is not
+ * this modeler's (apps/local app-tools.ts: `modeler/unknown`, its record gone
+ * or never kept here, and `modeler/other-folder`): the id is dropped for this
+ * mount. Any other failure (no connection, a key rotated, a file gone) keeps it.
+ */
+export const DROPS_THE_ID: readonly string[] = [
+  "this computer knows no modeler with that id.",
+  "this modeler shows models of another folder.",
+];
+
+export interface ModelerMemoryDeps {
+  /** the widget's registry notation */
+  notation: string;
+  /** widget_modeler_moved (bridge.ts widgetModelerMoved) */
+  moved(args: Omit<WidgetModelerMovedArgs, "widgetKey">): Promise<WidgetModelerStateWire>;
+  /** when a move happened (the mirror's visits) */
+  now?: () => Date;
+}
+
+export interface ModelerMemory {
+  /** the modeler id whose record the landings are written to, while the server keeps it */
+  id(): string | undefined;
+  /** the server keeps `record` of `id`: landings are written there from now on, and the mirror is the record's */
+  adopt(id: string, record: KnownModeler): void;
+  /** no record: the path Claude opened in this modeler (the tool input's) */
+  openedWith(path: string): void;
+  /** the next landing on another path came this way (the origin line's open, Back) */
+  expect(via: ModelerVia): void;
+  /** the lifecycle landed on `doc` (LifecycleDeps.onLanded) */
+  landed(doc: DocRef): void;
+  /** record that the modeler shows `doc` now, which came `via` (a late result adopts the id over the user's move) */
+  moveTo(doc: DocRef, via: ModelerVia): void;
+  /** the user opened a model in this mount (a switch, New…, the origin line): the next landing is an `open`
+   *  unless Back is expected, and a late result restores nothing over it */
+  navigated(): void;
+  hasNavigated(): boolean;
+  /** the model Claude opened in this modeler: the record's, else the tool input's */
+  opened(): string | undefined;
+  /** what the modeler shows, its Back and its visits, as far as this mount knows */
+  history(): ModelerHistory | undefined;
+  /** the models Back returns to, newest first */
+  back(): readonly string[];
+  /** stop writing for this mount */
+  drop(): void;
+  /** the id, the record, the opened model or the history changed */
+  onChange(cb: () => void): () => void;
+  /** every write sent so far has settled */
+  settled(): Promise<void>;
+}
+
+export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
+  const now = deps.now ?? (() => new Date());
+  let id: string | undefined;
+  let opened: string | undefined;
+  let mirror: ModelerHistory | undefined;
+  let intent: ModelerVia | undefined;
+  let first = true;
+  let shown: string | undefined;
+  let navigated = false;
+  let queue: Promise<void> = Promise.resolve();
+  let writing = 0;
+  const listeners = new Set<() => void>();
+  const changed = (): void => {
+    for (const cb of [...listeners]) cb();
+  };
+
+  function write(args: Omit<WidgetModelerMovedArgs, "widgetKey">): void {
+    writing++;
+    queue = queue.then(async () => {
+      try {
+        // dropped meanwhile: the record is not this modeler's
+        if (id !== args.modeler) return;
+        const answer = await deps.moved(args);
+        // the newest write's answer is the record: its Back is the one a remount follows
+        if (writing === 1 && answer.known && mirror && answer.shows === mirror.shows && id === args.modeler) {
+          mirror = { ...mirror, back: [...answer.back] };
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (id === args.modeler && DROPS_THE_ID.some((words) => message.includes(words))) {
+          id = undefined;
+          changed();
+        }
+      } finally {
+        writing--;
+      }
+    });
+  }
+
+  function moveTo(doc: DocRef, via: ModelerVia): void {
+    const at = now().toISOString();
+    mirror = mirror
+      ? nextHistory(mirror, { via, path: doc.path, at })
+      : { shows: doc.path, back: [], visits: [{ path: doc.path, at }] };
+    shown = doc.path;
+    if (id !== undefined) write({ modeler: id, notation: deps.notation, repo: doc.repo, path: doc.path, via });
+    changed();
+  }
+
+  return {
+    id: () => id,
+    adopt(next, record) {
+      id = next;
+      opened = record.opened;
+      mirror = { shows: record.shows, back: [...record.back], visits: mirror?.visits ?? [] };
+      changed();
+    },
+    openedWith(path) {
+      if (opened === path) return;
+      opened = path;
+      changed();
+    },
+    expect(via) {
+      intent = via;
+    },
+    landed(doc) {
+      const via = first ? "shown" : doc.path !== shown ? (intent ?? "open") : undefined;
+      first = false;
+      // a landing on the same path (Reload, the change probe, a bindRepo reload) is no move
+      if (via === undefined) return;
+      intent = undefined;
+      moveTo(doc, via);
+    },
+    moveTo,
+    navigated() {
+      navigated = true;
+      // Back keeps its own word; anything else left over (a restore whose read failed) is no longer the move
+      if (intent !== "back") intent = "open";
+    },
+    hasNavigated: () => navigated,
+    opened: () => opened,
+    history: () => mirror,
+    back: () => mirror?.back ?? [],
+    drop() {
+      if (id === undefined) return;
+      id = undefined;
+      changed();
+    },
+    onChange(cb) {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    settled: async () => {
+      let seen: Promise<void> | undefined;
+      while (seen !== queue) {
+        seen = queue;
+        await seen;
+      }
+    },
+  };
+}

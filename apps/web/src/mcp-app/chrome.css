@@ -56,13 +56,13 @@ textarea {
 }
 
 /* a state card owns the screen: no work chrome around it */
-#app[data-state] :is(.corner, .panel, #menu, #sync-popover, .empty-card) {
+#app[data-state] :is(.corner, .origin, .panel, #menu, #sync-popover, .empty-card) {
   display: none;
 }
 
 /* designIQ local: a gone file's card led to the picker or the name form
    (core/widget.ts): the panel alone over the inert canvas, as the card was */
-#app[data-gone] :is(.corner, #menu, #sync-popover, .empty-card) {
+#app[data-gone] :is(.corner, .origin, #menu, #sync-popover, .empty-card) {
   display: none;
 }
 
@@ -80,7 +80,8 @@ textarea {
   .panel-foot,
   .callout,
   .state,
-  .empty-card
+  .empty-card,
+  .origin
 )[hidden],
 :is(.slot, .count):empty {
   display: none;
@@ -159,6 +160,39 @@ textarea {
 .br {
   bottom: var(--inset-b);
   right: var(--zoom-right);
+}
+
+/* designIQ local's origin line (chrome/origin.ts): under the menu button,
+   one 28px button (core/layout.ts ORIGIN_H) that never runs past the right
+   inset, nor into a tier-1 palette (--origin-max); a long name ends in an
+   ellipsis, the whole path is its title */
+.origin {
+  position: absolute;
+  z-index: 30;
+  top: var(--origin-top);
+  left: var(--inset-l);
+  display: flex;
+  max-width: var(--origin-max);
+}
+
+.origin .pb {
+  flex: 0 1 auto;
+  min-width: 0;
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  box-shadow: var(--cd-shadow-1);
+  font-weight: 500;
+}
+
+.origin .pb .icon {
+  color: var(--link);
+}
+
+.origin-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* layout-dom.ts measures clones of #tl / #tr here, at their natural width */
@@ -583,11 +617,12 @@ textarea {
   animation: pop var(--cd-motion-fast) var(--cd-ease-out);
 }
 
+/* under its button, over the origin line while that shows (core/layout.ts menuTop) */
 .menu {
-  top: var(--under-row);
+  top: var(--menu-top, var(--under-row));
   left: var(--inset-l);
   width: min(288px, calc(100% - var(--inset-l) - var(--inset-r)));
-  max-height: calc(100% - var(--under-row) - var(--inset-b));
+  max-height: calc(100% - var(--menu-top, var(--under-row)) - var(--inset-b));
   overflow-y: auto;
   padding: 6px;
 }
