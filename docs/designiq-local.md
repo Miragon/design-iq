@@ -314,7 +314,12 @@ one version apart, such as test builds.
 In **Settings > Extensions**, open Miragon Design and uninstall it. Your models stay where they
 are, the designIQ workspace too. So does the list of recent folders, which holds folder paths
 only: `~/Library/Application Support/designIQ/state.json` on macOS,
-`%LOCALAPPDATA%\designIQ\state.json` on Windows. Delete it by hand if you want it gone.
+`%LOCALAPPDATA%\designIQ\state.json` on Windows. So does the folder `modelers` beside it, which
+holds one small file per modeler Claude opened (since 2026-12-11): the folder, the model it opened,
+the model it showed last and the ones before, paths and times only, never a model's content.
+Each time Claude opens a model in a modeler, designIQ removes the files there that have not
+changed for 90 days, and the oldest ones while there are more than 200. Delete the list and the
+folder by hand if you want them gone.
 
 ## Windows
 
@@ -392,9 +397,12 @@ online is downloaded when designIQ reads it.
   answers are part of your conversation with Claude.
 - The modelers read and save the model files on your computer through designIQ local, with a
   key that only the modeler holds.
-- Outside your designIQ folders, designIQ local writes the list of recent folders, paths only
-  (see [Uninstall](#uninstall)), and, in its own extension folder, the file with the modelers'
-  key.
+- Outside your designIQ folders, designIQ local writes the list of recent folders and, beside it,
+  one file per modeler with the models it opened and showed, paths and times only (see
+  [Uninstall](#uninstall)), and, in its own extension folder, the file with the modelers' key.
+- Each open names its modeler by an id such as `mdl-7KQ2ZX4WPA`, which Claude sees in the chat. The
+  id is no key: reading and saving a model in the modeler still needs the key that only the
+  modeler holds.
 
 ## For admins
 
