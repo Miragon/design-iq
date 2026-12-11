@@ -1531,9 +1531,9 @@ them yet.
   3. a modeler id: "Refused: that is not a modeler id (mdl- and ten characters A to Z or 2 to 7)."
      (`modeler/invalid-id`), so no other text becomes a file name;
   4. a path of that notation (`path/wrong-notation`);
-  5. a path a modeler keeps: "Refused: a modeler keeps no path with a control character, a
-     backslash, a leading slash or an empty or .. segment, nor one longer than 1,000 characters."
-     (`modeler/path-not-kept`);
+  5. a path a modeler keeps: "Refused: a modeler keeps no path with a control character, a line
+     or paragraph separator, a backslash, a leading slash or an empty or .. segment, nor one longer
+     than 1,000 characters." (`modeler/path-not-kept`, every rule of `keepablePath`);
   6. a record this computer keeps: "widget_modeler_moved: this computer knows no modeler with that
      id." (`modeler/unknown`); a modeler whose record is gone, unreadable or of another computer is
      never given a new one;

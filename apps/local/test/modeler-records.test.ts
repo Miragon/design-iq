@@ -308,9 +308,12 @@ test("widget_modeler_moved refuses: no key (widget/key-required first), another 
     [
       "a control-character path",
       { ...ok, path: "processes/a\nb.bpmn" },
-      "Refused: a modeler keeps no path with a control character, a backslash, a leading slash or an empty or .. " +
-        "segment, nor one longer than 1,000 characters.",
+      "Refused: a modeler keeps no path with a control character, a line or paragraph separator, a backslash, " +
+        "a leading slash or an empty or .. segment, nor one longer than 1,000 characters.",
     ],
+    ["a line separator", { ...ok, path: "processes/a\u2028b.bpmn" }, /keeps no path with .* a line or paragraph/],
+    ["a paragraph separator", { ...ok, path: "processes/a\u2029b.bpmn" }, /keeps no path with .* a line or paragraph/],
+    ["a backslash", { ...ok, path: "processes\\billing.bpmn" }, /keeps no path with .* a backslash/],
     ["a path past 1,000 characters", { ...ok, path: `processes/${"a".repeat(1000)}.bpmn` }, /keeps no path/],
     ["an unknown id", { ...ok, modeler: "mdl-ZZZZZZZZZZ" }, `${MOVED}: this computer knows no modeler with that id.`],
     [
