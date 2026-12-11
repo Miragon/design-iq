@@ -38,6 +38,8 @@ import {
   widgetCreateModel,
   widgetListFolder,
   widgetListModels,
+  widgetModelerMoved,
+  widgetModelerState,
 } from "../src/mcp-app/bridge.ts";
 import { fakeApp } from "./fakes.ts";
 import { CRAFTED, QUOTABLE, quotedSpans, UNQUOTABLE } from "./quote-paths.ts";
@@ -45,6 +47,7 @@ import { CRAFTED, QUOTABLE, quotedSpans, UNQUOTABLE } from "./quote-paths.ts";
 const ORIGIN = "https://sandbox.example";
 const ROOT = "models@1a2b3c4d";
 const DOC = { repo: ROOT, path: "processes/order.bpmn" };
+const MODELER = "mdl-7KQ2ZX4WPA";
 const bytes = (text: string): number => new TextEncoder().encode(text).length;
 const newKey = (): string => randomBytes(32).toString("base64url");
 
@@ -79,7 +82,7 @@ test("boot: every field only with its own type", () => {
   assert.deepEqual(parsed, { readonly: false });
 });
 
-test("the app-only tools are exactly the five that carry file text and the modeler's lists and create", () => {
+test("the app-only tools are exactly the five that carry file text, the modeler's lists and create, and its record", () => {
   assert.deepEqual([...APP_ONLY_TOOLS].sort(), [
     "get_decision_tests",
     "get_model_content",
@@ -89,6 +92,8 @@ test("the app-only tools are exactly the five that carry file text and the model
     "widget_create_model",
     "widget_list_folder",
     "widget_list_models",
+    "widget_modeler_moved",
+    "widget_modeler_state",
   ]);
 });
 
@@ -113,7 +118,9 @@ test("a bound key rides on every app-only call, and on no other tool", async () 
   await widgetListModels(f.app, { repo: ROOT, notation: "bpmn" });
   await widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/new.bpmn" });
   await widgetListFolder(f.app, { repo: ROOT, folder: "processes/sales" });
-  assert.equal(f.calls.length, 16);
+  await widgetModelerState(f.app, { modeler: MODELER, notation: "bpmn" }, { timeout: 5000 });
+  await widgetModelerMoved(f.app, { modeler: MODELER, notation: "bpmn", repo: ROOT, path: DOC.path, via: "open" });
+  assert.equal(f.calls.length, 18);
   for (const { name, args } of f.calls) {
     if (APP_ONLY_TOOLS.has(name)) assert.ok(args.widgetKey === widgetKey, `${name} carries the widget key`);
     else assert.ok(!("widgetKey" in args), `${name} carries no widget key`);
@@ -123,6 +130,31 @@ test("a bound key rides on every app-only call, and on no other tool", async () 
   assert.deepEqual(Object.keys(save.args).sort(), ["baseVersion", "content", "lint", "path", "repo", "widgetKey"]);
   const first = f.calls[0]!;
   assert.deepEqual(Object.keys(first.args).sort(), ["path", "root", "widgetKey"]);
+});
+
+test("a modeler's record: the state call waits as long as it is told, a move sends the wire's arguments", async () => {
+  const f = fakeApp();
+  bindWidgetKey(f.app, newKey());
+  const known = {
+    modeler: MODELER,
+    known: true,
+    root: "/work/models",
+    repo: ROOT,
+    notation: "bpmn",
+    opened: DOC.path,
+    shows: "processes/billing.bpmn",
+    back: [DOC.path],
+  };
+  f.reply("widget_modeler_state", () => known);
+  f.reply("widget_modeler_moved", () => known);
+  assert.deepEqual(await widgetModelerState(f.app, { modeler: MODELER, notation: "bpmn" }, { timeout: 5000 }), known);
+  const move = { modeler: MODELER, notation: "bpmn", repo: ROOT, path: "processes/billing.bpmn", via: "open" } as const;
+  assert.deepEqual(await widgetModelerMoved(f.app, move), known);
+  const [state, moved] = f.calls;
+  assert.deepEqual(state?.options, { timeout: 5000 }, "the SDK ends the request when the widget stops waiting");
+  assert.deepEqual(Object.keys(state!.args).sort(), ["modeler", "notation", "widgetKey"]);
+  assert.equal(moved?.options, undefined, "a move keeps the SDK's own timeout");
+  assert.deepEqual(Object.keys(moved!.args).sort(), ["modeler", "notation", "path", "repo", "via", "widgetKey"]);
 });
 
 test("the modeler's lists and create send the wire's arguments and hand back the wire's answers", async () => {

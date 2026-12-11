@@ -27,7 +27,11 @@
  * (widget_list_folder, widget_list_models, widget_create_model: "Open…" and
  * "New …"), three more app-only calls the Live Host does not register yet;
  * after a switch or a create in place the model hears which file the widget
- * shows now in one bounded line (switchReport).
+ * shows now in one bounded line (switchReport). A modeler the open result
+ * names by its modeler id asks what it showed last before it loads
+ * (widget_modeler_state, given up after the time the widget waits for it)
+ * and reports each model it lands on (widget_modeler_moved): two more
+ * app-only calls, which have no Live Host counterpart by design.
  * Near the size cap it answers a model's text in parts (LocalContentWire.next),
  * which getModelContent joins, a save's conflict without the text, which
  * the ports read in parts (core/ports.ts), and a save with more findings than
@@ -52,6 +56,9 @@ import type {
   WidgetListFolderArgs,
   WidgetListModelsArgs,
   WidgetListModelsWire,
+  WidgetModelerMovedArgs,
+  WidgetModelerStateArgs,
+  WidgetModelerStateWire,
 } from "@designiq/contracts/live-host";
 import type { TodoFieldValues, TodoType } from "@designiq/contracts/todo-types";
 import type { DecisionAnalysis } from "@designiq/decisions";
@@ -146,9 +153,10 @@ export function makeApp(boot?: Pick<BootConfig, "widgetKey">): App {
 
 /** the tools a designIQ local server registers with `visibility: ["app"]`:
  *  the host hides them from the model, and the server refuses a call without
- *  the widget key, because only they carry file text (ADR 0010), or are the
- *  modeler's own "Open…" and "New …" (the last three), which the model has its
- *  own tools for */
+ *  the widget key, because only they carry file text (ADR 0010), are the
+ *  modeler's own "Open…" and "New …" (the next three), which the model has its
+ *  own tools for, or read and move the record of what a modeler shows (the
+ *  last two) */
 export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "get_model_content",
   "save_model_content",
@@ -158,6 +166,8 @@ export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "widget_list_models",
   "widget_list_folder",
   "widget_create_model",
+  "widget_modeler_state",
+  "widget_modeler_moved",
 ]);
 
 /** per App: the key its app-only calls carry. Never on another tool, whose
@@ -171,13 +181,19 @@ export function bindWidgetKey(app: object, key: string | undefined): void {
   else widgetKeys.delete(app);
 }
 
+/** what a call may tell the SDK: how long it waits for the answer before it gives up (`timeout`, ms) */
+export interface CallOptions {
+  timeout?: number;
+}
+
 /** one tool call → parsed JSON payload; tool `isError` becomes a throw with
  *  the server's agent-readable message (the widget shows it verbatim) —
- *  decoding is the shared @designiq/mcp-kit codec, the inverse of the server's ok() */
-async function call<T>(app: App, name: string, args: Record<string, unknown>): Promise<T> {
+ *  decoding is the shared @designiq/mcp-kit codec, the inverse of the server's ok().
+ *  `options` go to the SDK's request (its own 60 s timeout without them) */
+async function call<T>(app: App, name: string, args: Record<string, unknown>, options?: CallOptions): Promise<T> {
   const widgetKey = APP_ONLY_TOOLS.has(name) ? widgetKeys.get(app) : undefined;
   const sent = widgetKey ? { ...args, widgetKey } : args;
-  return unwrapToolResult<T>(await app.callServerTool({ name, arguments: sent }), name);
+  return unwrapToolResult<T>(await app.callServerTool({ name, arguments: sent }, options), name);
 }
 
 // ── the widget core (core/widget.ts): the notation-generic tools ────────────
@@ -265,6 +281,23 @@ export const widgetCreateModel = (
   app: App,
   ref: Omit<WidgetCreateModelArgs, "widgetKey">,
 ): Promise<WidgetCreateModelWire> => call(app, "widget_create_model", { ...ref });
+
+/** designIQ local: what the modeler the open result named showed last, from the record designIQ keeps on this
+ *  computer (paths, its folder and that folder's root id), or `known: false`. `options.timeout`: how long the
+ *  widget waits before it opens what Claude opened instead (core/restore.ts STATE_TIMEOUT_MS) */
+export const widgetModelerState = (
+  app: App,
+  ref: Omit<WidgetModelerStateArgs, "widgetKey">,
+  options?: CallOptions,
+): Promise<WidgetModelerStateWire> => call(app, "widget_modeler_state", { ...ref }, options);
+
+/** designIQ local: the model this modeler shows now and how it got there (its first landing, an open, Back), kept
+ *  in the record of the modeler id; answers the record as widgetModelerState does, or throws with the server's
+ *  refusal (core/modeler-memory.ts drops the id on one that says the record is not this modeler's) */
+export const widgetModelerMoved = (
+  app: App,
+  ref: Omit<WidgetModelerMovedArgs, "widgetKey">,
+): Promise<WidgetModelerStateWire> => call(app, "widget_modeler_moved", { ...ref });
 
 /** the most a designIQ local save report may hold, in UTF-8 bytes */
 export const SAVE_REPORT_MAX_BYTES = 1024;
