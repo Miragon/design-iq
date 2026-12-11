@@ -121,6 +121,14 @@ test("a model with the same file name as the one Claude opened: the line names t
   w.close();
 });
 
+test("a hidden or format character in the path Claude opened shows as a space in the title too, as in the line", async () => {
+  const w = await chromeOf("miragon");
+  modelerOn(w.chrome, "models/te‮a​.owm", "models/coffee.owm");
+  assert.equal(w.button()!.textContent, "Claude opened te a .owm here");
+  assert.equal(w.button()!.title, "Open models/te a .owm");
+  w.close();
+});
+
 test("the file Claude opened is gone: a toast says so and the line stays hidden for this mount", async () => {
   const w = await chromeOf("miragon");
   const m = modelerOn(w.chrome, "models/tea.owm", "models/coffee.owm", { version: null });

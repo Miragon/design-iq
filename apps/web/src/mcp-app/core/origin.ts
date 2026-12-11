@@ -8,8 +8,8 @@
  * and for the rest of the mount once its button found the file gone.
  *
  * The line names the file Claude opened, or its repo-relative path when the
- * model shown has the same file name (promptPath: a hidden character shows
- * as an escape). The button checks that the file is still there
+ * model shown has the same file name, and its title the path (promptPath: a
+ * hidden or format character shows as a space in both). The button checks that the file is still there
  * (model_version), then switches as Open… does (core/switch.ts): the canvas
  * is saved first, and a switch the canvas holds back says why.
  *
@@ -25,7 +25,7 @@ import { fileOf, type SwitchHost, switchModel } from "./switch.ts";
 export interface OriginView {
   /** the file name Claude opened, or its path when the model shown has the same file name */
   file: string;
-  /** the repo-relative path Claude opened (the button's title) */
+  /** the repo-relative path Claude opened, for the eye as the file is (promptPath: the button's title) */
   path: string;
   onOpen(): void;
 }
@@ -37,7 +37,8 @@ export function originText(
 ): Omit<OriginView, "onOpen"> | undefined {
   if (opened === undefined || shown === undefined || opened === shown) return undefined;
   const file = fileOf(opened);
-  return { file: file === fileOf(shown) ? promptPath(opened) : file, path: opened };
+  const path = promptPath(opened);
+  return { file: file === fileOf(shown) ? path : file, path };
 }
 
 export interface OriginDeps {
