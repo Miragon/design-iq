@@ -13,7 +13,17 @@
  * A failing assertion names the case, never the widget key.
  */
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -351,6 +361,36 @@ test("widget_modeler_moved refuses: no key (widget/key-required first), another 
   const moved = await b.app(MOVED, ok);
   assert.equal(moved.shows, Y, "the move itself");
 });
+
+test(
+  "a move whose record cannot be written is refused as not kept, in words that send nobody to a log, and the record stays",
+  {
+    skip:
+      process.platform === "win32"
+        ? "a folder's mode refuses no write on Windows"
+        : process.getuid?.() === 0
+          ? "root writes into a read-only folder"
+          : false,
+  },
+  async () => {
+    const { a, b, state } = await twoProcesses("not kept");
+    const id = String((await a.call("open_modeler", { path: X })).structured?.modelerId);
+    const first = await b.app<{ repo: string }>("get_model_content", { path: X, root: repo, notation: "bpmn" });
+    const dir = join(state, "modelers");
+    const file = join(dir, `${id}.json`);
+    const before = readFileSync(file, "utf8");
+    // the folder takes no temp file: the write fails after every check passed
+    chmodSync(dir, 0o500);
+    try {
+      const r = await b.call(MOVED, { modeler: id, notation: "bpmn", repo: first.repo, path: Y, via: "open" });
+      assert.ok(r.isError, "refused");
+      assert.equal(r.text, `${MOVED}: designIQ could not keep what this modeler shows on this computer.`);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+    assert.equal(readFileSync(file, "utf8"), before, "the record stays as it was");
+  },
+);
 
 test("whereami names the modeler records folder and count in the mcpb kind, not in the plugin kind", async () => {
   const state = tempDir("designiq-state-");
