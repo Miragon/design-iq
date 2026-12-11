@@ -2,6 +2,8 @@
 
 Ein Test auf deinem Mac mit dem aktuellen Claude Desktop, bevor wir etwas bauen. Stand: 11. Dezember 2026, Build bb7182e (main) mit der Probe aus apps/local/probe; ihre Quellen liegen neben dieser Anleitung im Ordner p4/probe. Die Probe hat ihre eigene Version 0.1.0. Dauer etwa 30 bis 45 Minuten.
 
+Wenig Zeit: Die [Kurzfassung](TEST-PROBE-KURZ.de.md) nimmt nur die Schritte, die über den Entwurf entscheiden, und dauert etwa 15 Minuten.
+
 Warum: Geplant ist, dass ein Modeler von designIQ weiß, welches Modell er zeigt, auch nachdem Claude den Chat neu geladen hat, und dass Claude fragen kann, was ein Modeler gerade zeigt. Der Plan dafür: Der Server vergibt beim Öffnen eines Modelers einen Schlüssel und schreibt ihn in die Antwort des Öffnen-Tools. Lädt Claude den Chat neu, baut es den Modeler aus der gespeicherten Antwort wieder auf, ohne den Server zu fragen. Der Modeler findet den Schlüssel darin und liest beim Server, welches Modell er zuletzt zeigte. Den Browser-Speicher kann er dafür nicht nehmen: Claude sperrt ihn in solchen Ansichten. Claude selbst fragt mit demselben Schlüssel aus dem Gesprächsverlauf beim Server nach. Ob Claude Desktop dabei mitspielt, hat noch niemand gesehen.
 
 Die Probe prüft genau diesen Weg, mit einer Ansicht, die statt eines Modells nur einen Zustand A oder B zeigt, und schreibt dazu alles mit, was sie über Claude Desktop erfährt. Sie ist nicht designIQ:
