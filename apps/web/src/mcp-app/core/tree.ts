@@ -10,9 +10,11 @@
  * set size and place the rows carry.
  *
  * A row's label is the model's own name, else its file stem; two models of
- * one folder with the same label show their file names too. Every row can be
- * reached by the keys, the ones without an action (the open model, a
- * Markdown document, a board, a note) as well: they never trap the focus.
+ * one folder with the same label show their file names too. A model row
+ * carries its action (modelAction), so the panel says beforehand what
+ * choosing it does. Every row can be reached by the keys, the ones without
+ * an action (the open model, a Markdown document, a board, a note) as well:
+ * they never trap the focus.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -21,10 +23,11 @@ import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { modelStem } from "@designiq/notations";
 
 /**
- * What choosing a model does here: nothing for the one open now, a switch in
- * place for one of the widget's own notation, a hand-off to the assistant for
- * one another designIQ modeler opens, nothing for one no modeler opens
- * (Markdown, a board).
+ * What choosing a model does here: nothing for the one open now ("Open now"),
+ * a switch in place for one of the widget's own notation, a hand-off to
+ * Claude for one another designIQ modeler opens ("Opens through Claude"),
+ * nothing for one no designIQ modeler opens yet (Markdown, a board: "No
+ * modeler yet", and the line under the tree says to ask Claude in the chat).
  */
 export type ModelAction = "current" | "switch" | "hand-off" | "none";
 
