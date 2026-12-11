@@ -2177,6 +2177,15 @@ test("no model-visible result or stderr line carries file syntax, a canary or th
   assert.deepEqual(leaks(recorded, secrets), [], "a canary or the key in a model-visible result");
   const keyInApp = recorded.filter((r) => !r.visible && [...keys].some((k) => r.text.includes(k))).map((r) => r.where);
   assert.deepEqual(keyInApp, [], "the key in an app-only result");
+  // a modeler's state and its moves are app-only, yet paths and ids only: no canary either
+  const modelerAnswers = recorded.filter((r) => !r.visible && / widget_modeler_(state|moved)\(/.test(r.where));
+  for (const tool of ["widget_modeler_state", "widget_modeler_moved"]) {
+    assert.ok(
+      modelerAnswers.some((r) => r.where.includes(` ${tool}(`)),
+      `the sweep has answers of ${tool}`,
+    );
+  }
+  assert.deepEqual(leaks(modelerAnswers, secrets, true), [], "a canary or the key in a modeler's state or move");
   for (const s of sessions) {
     const bad = s.stderr.filter((line) => secrets.some((x) => line.includes(x)) || /^\s+at /.test(line));
     assert.equal(bad.length, 0, `${s.label}: stderr carries a canary, the key or a stack`);
