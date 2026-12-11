@@ -75,6 +75,8 @@ function server() {
   };
   const rootOf = (repo: unknown): string | undefined => Object.entries(roots).find(([, r]) => r.repo === repo)?.[0];
   const records = new Map<string, Kept>();
+  /** reads held back until their promise settles, by path */
+  const held = new Map<string, Promise<void>>();
   const wire = (id: string, r: Kept): WidgetModelerStateWire => ({
     modeler: id,
     known: true,
@@ -88,13 +90,23 @@ function server() {
   return {
     roots,
     records,
+    /** hold the reads of `path` back until the returned release runs */
+    hold(path: string): () => void {
+      let release!: () => void;
+      held.set(path, new Promise<void>((r) => (release = r)));
+      return () => {
+        held.delete(path);
+        release();
+      };
+    },
     /** the model's open call: the record is on disk before the result is */
     mint(id: string, path = A, root = ROOT): void {
       const at = new Date().toISOString();
       records.set(id, { root, notation: "wardley", opened: path, shows: path, back: [], visits: [{ path, at }] });
     },
     serve(f: FakeApp): void {
-      f.reply("get_model_content", (args) => {
+      f.reply("get_model_content", async (args) => {
+        await held.get(args.path as string);
         const root = (args.repo !== undefined ? rootOf(args.repo) : (args.root as string | undefined)) ?? ELSEWHERE;
         const folder = roots[root];
         if (!folder?.files.has(args.path as string))
@@ -536,6 +548,32 @@ test("a late restore whose read fails falls back to the model the canvas showed:
   await tick(20);
   await w.memory.settled();
   assert.equal(w.moves().length, 1, "a Reload afterwards writes nothing");
+});
+
+test("a late result while the user's own switch still loads: the id is adopted once it lands from the record's folder, and the move is written via open", async () => {
+  const s = server();
+  await firstModeler(s);
+  const w = modeler(s);
+  w.gate.input({ path: A, root: ROOT });
+  w.timers.advance(5000);
+  await until(() => shows(w, A), "A");
+  const release = s.hold(C);
+  const switched = switchModel(w.host, { repo: REPO, path: C });
+  await until(() => w.names().includes(`get_model_content ${C}`), "C's read");
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w.names().includes("widget_modeler_state"), "the state call");
+  await tick(20);
+  assert.equal(w.lc.document(), undefined, "C is still loading when the state answered");
+  release();
+  assert.equal((await switched).ok, true);
+  await until(() => w.moves().length === 1, "C written");
+  await w.memory.settled();
+  assert.equal(w.memory.id(), ID, "adopted");
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: C, via: "open" }]);
+  assert.equal(s.records.get(ID)?.shows, C, "the user's move is kept");
+  assert.deepEqual(s.records.get(ID)?.back, [B, A]);
+  assert.ok(!w.names().includes(`get_model_content ${B}`), "nothing restored over the user's move");
+  assert.deepEqual(w.binds, [], "a known record binds no root id");
 });
 
 test("a late result restores nothing over a draft beside the canvas (the DMN Checks card's unsaved test case): it adopts the id and writes the model shown via open", async () => {

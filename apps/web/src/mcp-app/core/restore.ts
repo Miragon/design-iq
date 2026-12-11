@@ -27,7 +27,8 @@
  * that comes after an input opened alone: it restores only a clean canvas
  * (no draft beside it either) the user has not moved in this mount, and
  * otherwise only adopts the id, when the canvas reads from the record's
- * folder, and writes the model it shows (core/modeler-memory.ts).
+ * folder (a load in flight decides once it lands), and writes the model it
+ * shows (core/modeler-memory.ts).
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -248,11 +249,12 @@ export function createRestore(deps: RestoreDeps): Restore {
         await run(planOpen({ ...(input ? { input } : {}), modeler }, record));
         return;
       }
-      // the user moved, or the canvas holds work: the record follows the canvas, from the record's folder only
-      if (doc && doc.repo === record.repo) {
-        memory.adopt(modeler, record);
-        memory.moveTo(doc, "open");
-      }
+      // the user moved, or the canvas holds work: the record follows the canvas, from the record's folder only;
+      // a load still in flight (the user's own switch) decides once it lands
+      if (!doc) return memory.adoptOnLanding(modeler, record);
+      if (doc.repo !== record.repo) return;
+      memory.adopt(modeler, record);
+      memory.moveTo(doc, "open");
     },
   };
 }

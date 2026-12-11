@@ -59,6 +59,9 @@ export interface ModelerMemory {
   id(): string | undefined;
   /** the server keeps `record` of `id`: landings are written there from now on, and the mirror is the record's */
   adopt(id: string, record: KnownModeler): void;
+  /** a late result's record while a load is in flight or failed (no document): adopted at the next landing that
+   *  reads from the record's folder, and that landing is written */
+  adoptOnLanding(id: string, record: KnownModeler): void;
   /** no record: the path Claude opened in this modeler (the tool input's) */
   openedWith(path: string): void;
   /** the next landing on another path came this way (the origin line's open, Back) */
@@ -95,6 +98,8 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
   let shown: string | undefined;
   /** an id adopted after this mount landed: the record does not know yet what the canvas shows */
   let owed = false;
+  /** a late result's record, adopted at the next landing from its folder */
+  let waiting: { id: string; record: KnownModeler } | undefined;
   let navigated = false;
   let queue: Promise<void> = Promise.resolve();
   let writing = 0;
@@ -137,15 +142,21 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
     changed();
   }
 
+  function adopt(next: string, record: KnownModeler): void {
+    waiting = undefined;
+    id = next;
+    opened = record.opened;
+    mirror = { shows: record.shows, back: [...record.back], visits: mirror?.visits ?? [] };
+    // a late result: the next landing is written, on the path shown before too
+    owed = !first;
+    changed();
+  }
+
   return {
     id: () => id,
-    adopt(next, record) {
-      id = next;
-      opened = record.opened;
-      mirror = { shows: record.shows, back: [...record.back], visits: mirror?.visits ?? [] };
-      // a late result: the next landing is written, on the path shown before too
-      owed = !first;
-      changed();
+    adopt,
+    adoptOnLanding(next, record) {
+      waiting = { id: next, record };
     },
     openedWith(path) {
       if (opened === path) return;
@@ -156,6 +167,8 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
       intent = via;
     },
     landed(doc) {
+      // the load a late result waited for (the user's own switch, say) reads from the record's folder
+      if (waiting && doc.repo === waiting.record.repo) adopt(waiting.id, waiting.record);
       const via = first ? "shown" : doc.path !== shown || owed ? (intent ?? "open") : undefined;
       first = false;
       // a landing on the same path (Reload, the change probe, a bindRepo reload) is no move
@@ -174,6 +187,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
     history: () => mirror,
     back: () => mirror?.back ?? [],
     drop() {
+      waiting = undefined;
       if (id === undefined) return;
       id = undefined;
       changed();
