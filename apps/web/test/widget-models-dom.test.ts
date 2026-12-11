@@ -279,7 +279,11 @@ test("a model of another notation says Opens through Claude while it is not acti
   assert.notEqual(active, shop.id, "the row is not the active one");
   assert.equal(shop.getAttribute("aria-selected"), "false");
   assert.equal(shop.querySelector(".models-tag")?.textContent, "Opens through Claude");
-  assert.equal(shop.getAttribute("aria-describedby"), "models-hint", "a screen reader hears what choosing it does");
+  assert.equal(
+    shop.getAttribute("aria-describedby"),
+    "models-hint-hand-off",
+    "a screen reader hears what choosing it does",
+  );
   assert.equal(shop.hasAttribute("aria-disabled"), false, "it can be chosen");
   // the modeler's own notation: no tag, it opens in place
   const tea = p.$<HTMLElement>('#models-tree [title="maps/tea.owm"]')!;
@@ -305,8 +309,8 @@ test("the filter is a combobox over the tree: a screen reader hears the row Ente
   await tick(20);
   const row = p.$<HTMLElement>(`#${filter.getAttribute("aria-activedescendant")!}`)!;
   assert.match(row.textContent ?? "", /^Order/);
-  assert.equal(row.getAttribute("aria-describedby"), "models-hint");
-  assert.equal(p.$("#models-hint")!.hidden, false);
+  assert.equal(row.getAttribute("aria-describedby"), "models-hint-hand-off");
+  assert.equal(p.$("#models-hint-hand-off")!.hidden, false);
   // the keys in the tree move the field's pointer too
   p.key(filter, "ArrowDown");
   p.key(p.tree(), "Home");

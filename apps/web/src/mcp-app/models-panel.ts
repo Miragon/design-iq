@@ -15,8 +15,9 @@
  *    model of another notation a designIQ modeler opens says "Opens through
  *    Claude" and is handed to Claude; a Markdown document or a board says
  *    "No modeler yet" and sends nothing. While either is active, the line
- *    under the tree says what to expect (and is the row's description): the
- *    hand-off, or to ask Claude in the chat. The filter field (a WAI-ARIA
+ *    under the tree says what to expect: the hand-off, or to ask Claude in
+ *    the chat. Each kind has its own line with its own text, the description
+ *    of every row of that kind, active or not. The filter field (a WAI-ARIA
  *    combobox whose popup is the tree, aria-activedescendant on both) keeps
  *    the focus while typed in: ↓/↑ go into the tree, Enter chooses the
  *    active row. In the tree: ↓/↑, → and ← (open, enter, close a folder, or
@@ -129,11 +130,14 @@ const TAGS: Readonly<Partial<Record<ModelAction, string>>> = {
   none: "No modeler yet",
 };
 
-/** the line under the tree while such a row is active, and the row's description */
+/** the line under the tree while such a row is active, and the description of every such row, active or not */
 const HINTS: Readonly<Partial<Record<ModelAction, string>>> = {
   "hand-off": "Choosing it asks Claude in the chat to open it in its own designIQ modeler.",
   none: "No designIQ modeler opens it yet. To work on it, ask Claude in the chat.",
 };
+
+/** the id of the line a row of `action` is described by */
+const hintId = (action: string): string => `models-hint-${action}`;
 
 export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   const { chrome, notation, noun } = deps;
@@ -204,15 +208,19 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   });
   const tree = h("ul", { id: "models-tree", role: "tree", tabindex: "0", "aria-label": "Models in this folder" });
   const note = h("p", { class: "models-note", role: "status" });
-  // what choosing the active row does, when it is a model of another notation or one no modeler opens yet (its row's
-  // description too): its text is the active row's (HINTS)
-  const hint = h("p", { id: "models-hint", class: "models-hint", hidden: "" });
+  // what choosing the active row does, when it is a model of another notation or one no modeler opens yet: one line
+  // per kind with its own text (HINTS), the description of each row of that kind whichever row is active, and shown
+  // while one of them is
+  const hints = Object.entries(HINTS).map(([action, text]) => ({
+    action,
+    line: h("p", { id: hintId(action), class: "models-hint", hidden: "" }, text),
+  }));
   const pick = h(
     "div",
     { class: "models-open" },
     h("div", { class: "models-row" }, filter),
     h("div", { class: "panel-scroll" }, tree, note),
-    hint,
+    ...hints.map((hint) => hint.line),
   );
   // ── New <noun>… ──
   const name = h("input", {
@@ -347,7 +355,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     } else if (row.kind === "model") {
       li.title = row.path;
       if (!actionable(row)) li.setAttribute("aria-disabled", "true");
-      if (HINTS[row.action] !== undefined) li.setAttribute("aria-describedby", "models-hint");
+      if (HINTS[row.action] !== undefined) li.setAttribute("aria-describedby", hintId(row.action));
       const tag = TAGS[row.action];
       li.append(
         h("span", { class: "tree-icon" }, icon(notationIcon(row.notation))),
@@ -377,9 +385,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       li.setAttribute("aria-selected", String(i === active));
     });
     const row = rows[active];
-    const says = row?.kind === "model" ? HINTS[row.action] : undefined;
-    hint.hidden = says === undefined;
-    hint.textContent = says ?? "";
+    const shows = row?.kind === "model" ? row.action : undefined;
+    for (const hint of hints) hint.line.hidden = hint.action !== shows;
     if (active < 0) {
       tree.removeAttribute("aria-activedescendant");
       filter.removeAttribute("aria-activedescendant");
