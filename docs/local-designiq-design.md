@@ -1859,7 +1859,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       test case, which holds a switch too; 2026-12-11); otherwise it adopts the id when the canvas
       reads from the record's folder, and writes the model shown as an `open`. A load still in
       flight then (the user's own switch) decides once it lands, so the user's move reaches the
-      record (2026-12-11).
+      record (2026-12-11). Such a late result binds no `_meta` root id, unlike one without a
+      record, which binds it as before: the record names the folder, and a bind would read the
+      user's model again from a root id the view's process may never have used (item 2), while
+      a canvas that holds work stays as it is (decided 2026-12-11).
     - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
       of a mount writes `shown`; a later one writes only when its path changed, as the move it
       was (the origin line and a switch `open`, Back `back` later). Reload, Try again, the change

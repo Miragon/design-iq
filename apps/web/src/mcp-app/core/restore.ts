@@ -250,7 +250,9 @@ export function createRestore(deps: RestoreDeps): Restore {
         return;
       }
       // the user moved, or the canvas holds work: the record follows the canvas, from the record's folder only;
-      // a load still in flight (the user's own switch) decides once it lands
+      // a load still in flight (the user's own switch) decides once it lands. No root id is bound, unlike a
+      // result without a record: the record names the folder, a bind would read the user's model again from a
+      // root id this process may never have used (item 2), and a canvas that holds work is never read over
       if (!doc) return memory.adoptOnLanding(modeler, record);
       if (doc.repo !== record.repo) return;
       memory.adopt(modeler, record);
