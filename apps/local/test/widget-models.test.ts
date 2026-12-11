@@ -133,6 +133,55 @@ test("tools/list: the mcpb kind registers both app-only (visibility app, a widge
   assert.ok(!existsSync(join(repo, "processes/p.owm")), "plugin: nothing was created");
 });
 
+test("tools/list: a modeler's state and its move are app-only, bound to the first widget, a read and a state change", async () => {
+  const { tools } = await desk.client.listTools();
+  const ui = (name: string) =>
+    (tools.find((x) => x.name === name)?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)
+      ?.ui;
+  // the first served widget is the BPMN modeler's, as for every app-only tool but the decision tests
+  const first = ui("open_modeler")?.resourceUri;
+  assert.ok(first !== undefined, "fixture: the BPMN modeler's resource");
+  for (const name of ["widget_modeler_state", "widget_modeler_moved"]) {
+    const t = tools.find((x) => x.name === name);
+    assert.ok(t, `mcpb: ${name} is registered`);
+    assert.deepEqual(ui(name), { resourceUri: first, visibility: ["app"] }, `${name}: app-only, the first widget's`);
+    assert.match(t.title ?? "", /\(designIQ modeler widget only\)$/, `${name}: its title says whose it is`);
+    assert.match(
+      t.description ?? "",
+      /^Internal to the designIQ modeler widget \(needs its key\): .*on this computer\.$/,
+      `${name}: description`,
+    );
+  }
+  assert.equal(
+    tools.find((t) => t.name === "widget_modeler_state")?.title,
+    "Get modeler state (designIQ modeler widget only)",
+  );
+  assert.equal(
+    tools.find((t) => t.name === "widget_modeler_moved")?.title,
+    "Report what a modeler shows (designIQ modeler widget only)",
+  );
+  assert.deepEqual(tools.find((t) => t.name === "widget_modeler_state")?.annotations, {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  });
+  // it writes no file of the user's, only designIQ's own record of the modeler; the same move again changes nothing
+  assert.deepEqual(tools.find((t) => t.name === "widget_modeler_moved")?.annotations, {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  });
+  const plugin =
+    sessions.find((s) => s.label === "plugin") ??
+    (await open("plugin", { kind: "plugin", ui: true, env: { DESIGNIQ_ROOT: repo } }));
+  const names = (await plugin.client.listTools()).tools.map((t) => t.name);
+  for (const name of ["widget_modeler_state", "widget_modeler_moved"]) {
+    assert.ok(!names.includes(name), `plugin: ${name} is not registered`);
+  }
+});
+
 // ── the widget key ──────────────────────────────────────────────────────────
 
 test("a call without the widget key, with another or with a short one is refused, names the open tools, writes nothing", async () => {

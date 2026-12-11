@@ -23,9 +23,9 @@
  * Environment: DESIGNIQ_ROOT, CLAUDE_PROJECT_DIR (the launch folder of Claude Code),
  * DESIGNIQ_DEBUG (an unexpected error's stack goes to stderr), SystemRoot and
  * LOCALAPPDATA (with process.execPath, the desktop app's fixed start folder), and for
- * the designIQ workspace and the state file of the recent folders (domain/places.ts)
- * USERPROFILE, LOCALAPPDATA, XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's
- * folder, tests).
+ * the designIQ workspace, the state file of the recent folders and, in the mcpb kind,
+ * the modelers' records beside it (domain/places.ts) USERPROFILE, LOCALAPPDATA,
+ * XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's folder, tests).
  *
  * stdout is the MCP protocol: the stdio transport is the only writer. The log goes
  * to stderr, one prefixed line per entry, never file text or the widget key. The
@@ -59,6 +59,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import manifest from "../package.json" with { type: "json" };
 import { fsFolderProbe } from "./adapters/fs/folder-probe.ts";
 import { fsImportSource } from "./adapters/fs/import-source.ts";
+import { fsModelers } from "./adapters/fs/modelers.ts";
 import { fsRecents } from "./adapters/fs/recents.ts";
 import { fsRepoInit } from "./adapters/fs/repo-init.ts";
 import { FileContentStore, MAX_DOC_BYTES } from "./adapters/fs/store.ts";
@@ -69,7 +70,7 @@ import { idsReader } from "./application/outline-ids.ts";
 import { buildFacts } from "./domain/build.ts";
 import { requestMaxBytes } from "./domain/content-parts.ts";
 import type { Kind } from "./domain/folder.ts";
-import { caseInsensitive, defaultWorkspace, type PlacesInput, stateFile } from "./domain/places.ts";
+import { caseInsensitive, defaultWorkspace, modelersDir, type PlacesInput, stateFile } from "./domain/places.ts";
 import type { WidgetDeps } from "./mcp/context.ts";
 import { createLocalServer } from "./mcp/create-server.ts";
 import { unexpectedLine } from "./mcp/errors.ts";
@@ -278,6 +279,10 @@ async function main(): Promise<void> {
     // the longest step left on it (G9)
     outlineIds: idsReader((path, text) => saveGates.graphIds(path, text)),
     ...(widgets ? { widgets } : {}),
+    // the mcpb kind's modelers remember what they show, beside the state file: paths and times only
+    ...(opts.kind === "mcpb"
+      ? { modelers: fsModelers(modelersDir(placesInput), log, { platform: process.platform }) }
+      : {}),
     log,
     debug,
     runtime: {
