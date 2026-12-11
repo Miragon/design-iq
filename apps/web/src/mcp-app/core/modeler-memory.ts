@@ -9,7 +9,10 @@
  * The write rules: the first landing of a mount writes `shown` (it is no
  * navigation: a restore, or the model Claude opened); a later landing writes
  * only when its path changed, as the move that was expected (`expect`: the
- * origin line's open, Back) or else `open` (Open…, New…, a switch).
+ * origin line's open, Back) or else `open` (Open…, New…, a switch). An id a
+ * late result adopted after the mount landed is owed one write: the next
+ * landing goes out whatever its path (a restore whose read failed lands
+ * again on the model shown before, which the record does not name).
  * Reload, Try again, the change probe and a bindRepo reload land on the same
  * path and write nothing. Writes go out one at a time and a failed one is
  * dropped: the record is a convenience, never a reason to fail. A refusal
@@ -90,6 +93,8 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
   let intent: ModelerVia | undefined;
   let first = true;
   let shown: string | undefined;
+  /** an id adopted after this mount landed: the record does not know yet what the canvas shows */
+  let owed = false;
   let navigated = false;
   let queue: Promise<void> = Promise.resolve();
   let writing = 0;
@@ -127,6 +132,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
       ? nextHistory(mirror, { via, path: doc.path, at })
       : { shows: doc.path, back: [], visits: [{ path: doc.path, at }] };
     shown = doc.path;
+    owed = false;
     if (id !== undefined) write({ modeler: id, notation: deps.notation, repo: doc.repo, path: doc.path, via });
     changed();
   }
@@ -137,6 +143,8 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
       id = next;
       opened = record.opened;
       mirror = { shows: record.shows, back: [...record.back], visits: mirror?.visits ?? [] };
+      // a late result: the next landing is written, on the path shown before too
+      owed = !first;
       changed();
     },
     openedWith(path) {
@@ -148,7 +156,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
       intent = via;
     },
     landed(doc) {
-      const via = first ? "shown" : doc.path !== shown ? (intent ?? "open") : undefined;
+      const via = first ? "shown" : doc.path !== shown || owed ? (intent ?? "open") : undefined;
       first = false;
       // a landing on the same path (Reload, the change probe, a bindRepo reload) is no move
       if (via === undefined) return;

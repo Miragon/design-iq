@@ -516,6 +516,28 @@ test("a late result restores only a clean canvas the user has not moved; else it
   }
 });
 
+test("a late restore whose read fails falls back to the model the canvas showed: the record learns it via shown, once", async () => {
+  const s = server();
+  await firstModeler(s);
+  s.roots[ROOT]!.files.delete(B);
+  const w = modeler(s);
+  w.gate.input({ path: A, root: ROOT });
+  w.timers.advance(5000);
+  await until(() => shows(w, A), "A");
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w.chrome.toasts.length === 1 && shows(w, A), "the fallback to A");
+  await w.memory.settled();
+  assert.equal(w.chrome.toasts[0]?.title, "Could not reopen coffee.owm");
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);
+  assert.equal(s.records.get(ID)?.shows, A, "the record no longer names the model that is gone");
+  assert.deepEqual(s.records.get(ID)?.back, []);
+  assert.deepEqual(w.memory.history()?.shows, A, "the mirror agrees");
+  await w.lc.reload();
+  await tick(20);
+  await w.memory.settled();
+  assert.equal(w.moves().length, 1, "a Reload afterwards writes nothing");
+});
+
 test("a late result restores nothing over a draft beside the canvas (the DMN Checks card's unsaved test case): it adopts the id and writes the model shown via open", async () => {
   const s = server();
   await firstModeler(s);
