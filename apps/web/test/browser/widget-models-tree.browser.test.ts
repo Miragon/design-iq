@@ -341,6 +341,39 @@ test("a model of the widget's notation opens in place: Enter or a click switches
   expect($(".models-error").getAttribute("role")).toBe("alert");
 });
 
+test("a row deep in the tree keeps more of its name than its tag; a row with room shows its tag whole", async () => {
+  const deep = "processes/a/b/c/d/e";
+  const long = "Order intake for wholesale customers";
+  const answers: Record<string, WidgetFolderWire> = {
+    processes: folderAnswer("processes", [["processes/a", 3]], [m("processes/order.bpmn", "bpmn", "Order")]),
+    "processes/a": folderAnswer("processes/a", [["processes/a/b", 2]], []),
+    "processes/a/b": folderAnswer("processes/a/b", [["processes/a/b/c", 2]], []),
+    "processes/a/b/c": folderAnswer("processes/a/b/c", [["processes/a/b/c/d", 2]], []),
+    "processes/a/b/c/d": folderAnswer("processes/a/b/c/d", [[deep, 2]], []),
+    [deep]: folderAnswer(deep, [], [m(`${deep}/intake.bpmn`, "bpmn", long), m(`${deep}/tea.owm`, "wardley", "Tea")]),
+  };
+  now = scenario({ current: `${deep}/tea.owm`, folder: async (path) => answers[path ?? "processes"]! });
+  await showOpen();
+  await expect.poll(() => items().length).toBe(8);
+  const parts = (path: string) => {
+    const row = items().find((li) => li.title === path)!;
+    return {
+      row,
+      label: row.querySelector<HTMLElement>(".tree-label")!,
+      tag: row.querySelector<HTMLElement>(".models-tag")!,
+    };
+  };
+  const intake = parts(`${deep}/intake.bpmn`);
+  expect(intake.row.getAttribute("aria-level")).toBe("6");
+  expect(intake.label.scrollWidth, "the name does not fit whole").toBeGreaterThan(intake.label.clientWidth);
+  expect(intake.label.clientWidth, "the name keeps more room than the tag").toBeGreaterThan(intake.tag.clientWidth);
+  expect(intake.row.textContent, "a screen reader still hears the whole tag").toContain("Opens through Claude");
+  const order = parts("processes/order.bpmn");
+  expect(order.tag.scrollWidth, "a row with room: the whole tag").toBeLessThanOrEqual(order.tag.clientWidth);
+  expect(order.label.scrollWidth, "and the whole name").toBeLessThanOrEqual(order.label.clientWidth);
+  expect(tree().scrollWidth, "nothing in the tree scrolls sideways").toBeLessThanOrEqual(tree().clientWidth);
+});
+
 test("Markdown documents and boards stand in the tree with no modeler yet and no action, by click", async () => {
   await showOpen();
   for (const label of ["Release notes", "wall"]) {
