@@ -35,7 +35,8 @@
  * its scroller follows when the sheet ends higher (never the frame). And
  * every focus inside a panel's scroller shows the whole control, never
  * under the lane (visibleView, revealDelta) — a pointer's once its press,
- * and so its click, is over.
+ * and so its click, is over. A widget that keeps the focus and points to its
+ * active row (aria-activedescendant, the Open… tree) shows that row.
  */
 import type { Insets, ViewControls } from "../core/engine.ts";
 import {
@@ -295,11 +296,19 @@ export const mountLayout: MountLayout = (deps) => {
     const delta = revealDelta(el.getBoundingClientRect(), visibleView(scroller.getBoundingClientRect(), laneBox()));
     if (delta !== 0) scroller.scrollTop += delta;
   }
+  /** what a focus on `el` shows: the control, or the row a widget that keeps the focus itself points to
+   *  (aria-activedescendant, the Open… tree), never the top of a tree taller than its scroller */
+  function shownBy(el: HTMLElement): HTMLElement {
+    const id = el.getAttribute("aria-activedescendant");
+    const row = id ? document.getElementById(id) : null;
+    return row && el.contains(row) ? row : el;
+  }
   /** the focused control in an open sheet's scroller, while it shows there */
   function focusInSheet(): { el: HTMLElement; scroller: HTMLElement } | undefined {
-    const el = document.activeElement;
-    if (applied?.panel.mode !== "sheet" || !(el instanceof HTMLElement)) return undefined;
-    const scroller = el.closest<HTMLElement>(".panel .panel-scroll");
+    const focused = document.activeElement;
+    if (applied?.panel.mode !== "sheet" || !(focused instanceof HTMLElement)) return undefined;
+    const scroller = focused.closest<HTMLElement>(".panel .panel-scroll");
+    const el = shownBy(focused);
     if (!scroller || !inView(el.getBoundingClientRect(), scroller.getBoundingClientRect())) return undefined;
     return { el, scroller };
   }
@@ -313,8 +322,9 @@ export const mountLayout: MountLayout = (deps) => {
   // a ResizeObserver runs after layout and before paint: the sheet ends
   // higher and its scroller follows the focus in the same frame
   new ResizeObserver(holdLane).observe(els.lane);
-  // a focus inside a panel's scroller shows the whole control: Chrome reveals
-  // a textarea's caret line only, and nothing at all while that line shows.
+  // a focus inside a panel's scroller shows the whole control (a tree its
+  // active row): Chrome reveals a textarea's caret line only, and nothing at
+  // all while that line shows.
   // The focus events come before the browser's own reveal, which then finds
   // the control in view (scroll-margin 8px, chrome.css) and leaves it there.
   // A focus the pointer gives waits until the press is over: a control moved
@@ -323,7 +333,7 @@ export const mountLayout: MountLayout = (deps) => {
   let afterPress: HTMLElement | undefined;
   function revealFocused(el: HTMLElement): void {
     const scroller = el.closest<HTMLElement>(".panel .panel-scroll");
-    if (scroller && el === document.activeElement) reveal(el, scroller);
+    if (scroller && el === document.activeElement) reveal(shownBy(el), scroller);
   }
   els.app.addEventListener("focusin", (e) => {
     const el = e.target;

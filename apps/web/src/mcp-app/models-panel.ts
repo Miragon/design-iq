@@ -372,7 +372,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       active = i;
       activeKey = row.key;
       touched = true;
-      paintActive();
+      // the line under the tree may show now and take room from the rows: the row clicked stays in view
+      paintActive(true);
       if (row.kind === "folder") toggle(row);
       else if (actionable(row)) void choose(row);
     });

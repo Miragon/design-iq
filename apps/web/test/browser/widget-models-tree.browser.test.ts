@@ -354,6 +354,65 @@ test("Markdown documents and boards stand in the tree with no modeler yet and no
   expect(now.calls).toEqual(["folder", "folder processes/maps"]);
 });
 
+test("a click on a row keeps it in view: the line under the tree it shows takes no room from it, and the focus it moves into the tree scrolls nothing away", async () => {
+  const notes = Array.from({ length: 40 }, (_, i) => {
+    const n = String(i).padStart(2, "0");
+    return m(`processes/note-${n}.md`, "markdown", `Note ${n}`);
+  });
+  const open = m("processes/a-tea.owm", "wardley", "Tea shop");
+  now = scenario({ current: open.path, folder: async () => folderAnswer("processes", [], [open, ...notes]) });
+  await showOpen();
+  const scroller = $(".models-open .panel-scroll");
+  expect(scroller.scrollHeight, "more rows than the scroller shows").toBeGreaterThan(scroller.clientHeight);
+  const inView = (li: HTMLElement): boolean => {
+    const at = li.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    return at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5;
+  };
+  /** the last row the scroller shows whole */
+  const foot = (): HTMLElement => {
+    const bottom = scroller.getBoundingClientRect().bottom;
+    return items()
+      .filter((li) => li.getBoundingClientRect().bottom <= bottom)
+      .at(-1)!;
+  };
+  /** what a focus reveals after the pointer's release waits a frame */
+  const settled = (): Promise<void> =>
+    new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  // Playwright clicks no element that says it is disabled unless forced: the user's mouse does
+
+  // from the filter: the click moves the focus into the tree, and the line under the tree shows
+  expect(shownHint()).toBeUndefined();
+  let row = foot();
+  await userEvent.click(row, { force: true });
+  await settled();
+  expect(document.activeElement).toBe(tree());
+  expect(shownHint()).toBe(NO_MODELER_HINT);
+  expect(inView(row), "the row clicked from the filter").toBe(true);
+
+  // in the tree already: the open model hides the line, a row at the foot shows it again
+  await userEvent.click(items()[0]!, { force: true });
+  await settled();
+  expect(shownHint()).toBeUndefined();
+  row = foot();
+  await userEvent.click(row, { force: true });
+  await settled();
+  expect(shownHint()).toBe(NO_MODELER_HINT);
+  expect(inView(row), "the row clicked in the tree").toBe(true);
+
+  // from the filter again, the tree scrolled: the row clicked stays where it was
+  await userEvent.click(filter());
+  scroller.scrollTop = 300;
+  row = items()[20]!;
+  expect(inView(row)).toBe(true);
+  const top = row.getBoundingClientRect().top;
+  await userEvent.click(row, { force: true });
+  await settled();
+  expect(document.activeElement).toBe(tree());
+  expect(active()).toBe("Note 19");
+  expect(row.getBoundingClientRect().top, "the row clicked does not move").toBeCloseTo(top, 0);
+});
+
 test("the filter: the rows at hand at once, then the server's matches of every notation under their folders; a match no row has says so", async () => {
   const tea = held(async (query) => serverList(query));
   now = scenario({ list: tea.list });
