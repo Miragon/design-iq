@@ -1544,9 +1544,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    and a Markdown document or a board "No modeler yet" (until 2026-12-11 "No modeler here"); a model
    of the widget's own notation says nothing. A Markdown document and a board do nothing, by click
    or key: no message, no save. While one is the active row, the line under the tree says "No
-   designIQ modeler opens it yet. To work on it, ask Claude in the chat." and is the row's
-   description (`aria-describedby`), as for a hand-off below; the line follows the active row and
-   hides on any other. The open model does nothing either; the keys pass over these rows like any
+   designIQ modeler opens it yet. To work on it, ask Claude in the chat."; as for a hand-off below,
+   each kind has its own line with its own text, the description (`aria-describedby`) of every row
+   of that kind, active or not, and the active row's line shows, none on any other row. A click on
+   a row scrolls it into view as the keys do, so the line that shows takes no row out of view. The
+   open model does nothing either; the keys pass over these rows like any
    row, so none traps the focus. ↓/↑ in the filter field go into the tree; in it
    ↓/↑, → (open a folder, then its first row), ← (close it, else go to its folder), Home, End, Enter
    and Space (choose) and type-ahead work, and Escape closes the panel. A folder whose answer left
