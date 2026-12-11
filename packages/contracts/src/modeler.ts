@@ -2,8 +2,8 @@
  * A designIQ modeler's id and history (designIQ local, ADR 0010;
  * docs/local-designiq-design.md#open-hint): the rules the server that mints an id
  * and keeps a modeler's record, and the widget that finds the id again in its open
- * result, must share. Zero imports and browser-safe: both servers' writers and the
- * widget's reader import it.
+ * result, must share. Zero imports and browser-safe: designIQ local's writer (in both
+ * of the host's server processes) and the widget's reader import it.
  *
  * - The modeler id names one modeler, the view an open call mounts: `mdl-` and ten
  *   upper-case base32 characters (A to Z, 2 to 7), 50 random bits. One letter case,

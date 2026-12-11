@@ -1,6 +1,6 @@
 /**
  * A modeler's id and history (@designiq/contracts/modeler, docs/local-designiq-design.md#open-hint):
- * the shape both servers mint and the widget reads, where the widget finds the id in
+ * the shape designIQ local mints and the widget reads, where the widget finds the id in
  * an open result that a host replayed (the text first, which Claude is expected to
  * replay reliably; the Code tab's JSON text, structuredContent and _meta beside it), the
  * paths a modeler keeps and how its history moves. Pure, so the server's writer and

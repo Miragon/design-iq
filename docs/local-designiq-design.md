@@ -1347,8 +1347,8 @@ Modeler id: mdl-7KQ2ZX4WPA. The user can open other models in this modeler.
 carries the id beside `_meta["designiq/repo"]`; the text still starts with "Opened". The id is
 `mdl-` and ten upper-case base32 characters (A to Z, 2 to 7), 50 random bits, one letter case so
 that its record's file name is one name on APFS and NTFS; `@designiq/contracts/modeler` holds its
-shape, the line, the `_meta` keys and `modelerIdOf` for both servers' writers and the widget's
-reader ([Structured content](#structured-content)). Each open names a new modeler, the same model
+shape, the line, the `_meta` keys and `modelerIdOf` for designIQ local's writer (in both of the
+host's server processes) and the widget's reader ([Structured content](#structured-content)). Each open names a new modeler, the same model
 opened again too. Before it answers, the open writes the modeler's record
 ([Data at rest](#the-designiq-workspace-and-recent-folders)): the host mounts the modeler only
 after the result, maybe in its other server process. The open names no id, and answers as before,
