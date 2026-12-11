@@ -342,8 +342,9 @@ export function fakeLive(next: FakeLive["next"] = { handle: true }): FakeLive {
 export interface FakeApp {
   /** the App the bridge calls (only callServerTool, updateModelContext and sendMessage exist) */
   app: App;
-  /** every tools/call, in order, with the arguments as sent */
-  calls: Array<{ name: string; args: Record<string, unknown> }>;
+  /** every tools/call, in order, with the arguments as sent and the request options (the SDK's own timeout among
+   *  them) when the call named any */
+  calls: Array<{ name: string; args: Record<string, unknown>; options?: { timeout?: number } }>;
   /** every ui/update-model-context text */
   contexts: string[];
   /** every ui/message, its role and its text */
@@ -367,9 +368,12 @@ export function fakeApp(): FakeApp {
     onMessage: "take",
     reply: (name, answer) => void replies.set(name, answer),
     app: {
-      async callServerTool(params: { name: string; arguments?: Record<string, unknown> }) {
+      async callServerTool(
+        params: { name: string; arguments?: Record<string, unknown> },
+        options?: { timeout?: number },
+      ) {
         const args = params.arguments ?? {};
-        f.calls.push({ name: params.name, args });
+        f.calls.push({ name: params.name, args, ...(options ? { options } : {}) });
         const answer = replies.get(params.name);
         const payload = answer ? await answer(args) : { ok: true };
         if (payload instanceof Error) return { isError: true, content: [{ type: "text", text: payload.message }] };
@@ -391,4 +395,47 @@ export function fakeApp(): FakeApp {
     } as unknown as App,
   };
   return f;
+}
+
+export interface ManualTimers {
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+  /** move the clock on: every timer that comes due runs, in the order of its time */
+  advance(ms: number): void;
+  /** the timers set and not yet run or cleared */
+  pending(): number;
+}
+
+/**
+ * A clock the test moves by hand, for the seams that take their timers as a
+ * dependency (core/open-gate.ts, core/restore.ts, shell.ts wireApp): the
+ * lifecycle beside them keeps its real timers, which a mocked global clock
+ * would freeze.
+ */
+export function manualTimers(): ManualTimers {
+  let now = 0;
+  let next = 0;
+  const due = new Map<number, { at: number; run: () => void }>();
+  return {
+    setTimeout(run, ms) {
+      const id = ++next;
+      due.set(id, { at: now + ms, run });
+      return id;
+    },
+    clearTimeout(handle) {
+      due.delete(handle as number);
+    },
+    advance(ms) {
+      const until = now + ms;
+      for (;;) {
+        const [id, timer] = [...due.entries()].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0] ?? [];
+        if (id === undefined || timer === undefined || timer.at > until) break;
+        due.delete(id);
+        now = timer.at;
+        timer.run();
+      }
+      now = until;
+    },
+    pending: () => due.size,
+  };
 }
