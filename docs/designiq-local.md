@@ -280,9 +280,18 @@ modeler saves that change.
 
 ### After a reload of the chat
 
-A modeler belongs to the call that opened it. When you reload the chat, the modeler shows the
-model it was opened with again, not the one you switched to later. Your saved changes are in
-the files either way: open the other model again from the menu, or ask Claude to open it.
+Since 2026-12-11 a modeler remembers which model it shows. When you reload the chat, it is meant
+to show the model it showed last, from the same folder, not only the one Claude opened in it. This
+is not checked in Claude Desktop yet: should Claude open the model again on a reload, the modeler
+shows the model Claude opened, as before. Whenever it shows another model than the one Claude
+opened, a line under the menu button says so: "Claude opened `order-to-cash.bpmn` here". Its
+button opens that model again, after your changes are saved, as **Open…** does.
+
+The modeler keeps this on your computer, beside the list of recent folders ([Uninstall](#uninstall)).
+In a chat on another computer, after 90 days without use, or when the model it showed last cannot
+be read any more, it shows the model Claude opened, and a message says why when it could not
+reopen the other one. Your saved changes are in the files either way. A change you had not saved
+yet when you reloaded is gone, as before.
 
 ### A large model
 
@@ -443,6 +452,7 @@ recent folders and, since 2026-12-11, the folder of the modelers' records and ho
 | Claude says the widget key was rotated                     | Quit and reopen Claude Desktop; turning the extension off and on may keep the old process.                                                                                          |
 | `whereami` names an older version                          | Download the newest file and open it ([Update](#update)).                                                                                                                           |
 | The modeler says the model is gone                         | Its file was moved, renamed or deleted outside the modeler: open another model from the card, or put the file back ([A file that is gone](#a-file-that-is-gone)).                   |
+| The modeler shows another model than the chat says         | It shows the model it showed last, which the line under its menu button names; its button opens the one Claude opened ([After a reload](#after-a-reload-of-the-chat)).              |
 | A save says the file is open elsewhere                     | Windows: close the file in the other program, or wait a moment, and save again ([Windows](#a-file-another-program-has-open)).                                                       |
 | A save says Windows refused to create a file in its folder | Windows: Controlled folder access or the folder's permissions block new files there; move the models or allow Claude ([Windows](#microsoft-defender-and-controlled-folder-access)). |
 | A new model is refused for a link that leads nowhere       | A folder link on the way (a symbolic link, or a junction on Windows) leads to a folder that is gone or closed to you: point it at a folder, remove it, or use another folder.       |

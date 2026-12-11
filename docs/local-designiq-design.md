@@ -1373,7 +1373,9 @@ and JSON leaves those two separators in a string as they are but escapes a line 
 carriage return, so no string inside a text that holds JSON (whole, in an array, behind a prefix
 or cut short) starts a line. Of a text block that is a JSON object it reads only its
 `modelerId`. The client's name, which the `local-agent-mode-*` hint quotes, comes from the host
-itself. The widget does not read the id yet.
+itself. The widget reads the id since 2026-12-11 with `modelerIdOf`, from the text its host
+passes on (the part a reload is expected to replay reliably), `structuredContent` and `_meta` alike, and asks
+for its record before it opens anything ([Widget changes](#widget-changes) 10).
 
 ### App-only tools
 
@@ -1519,8 +1521,9 @@ server that keeps the records (`ServerDeps.modelers`; the server always does in 
 the three above they have no Live Host implementation, but unlike those, whose wire types a Live
 Host may implement later, they have no Live Host counterpart by design: the Live Host keeps no
 modeler's state. Their wire types are in `@designiq/contracts/live-host`, marked designIQ local
-only. They carry paths, a folder and its root id, never a file's text. The widget does not call
-them yet.
+only. They carry paths, a folder and its root id, never a file's text. The widget calls them
+since 2026-12-11 ([Widget changes](#widget-changes) 10): the state before its first load, the
+move after each landing on another model.
 
 - `widget_modeler_state {widgetKey, modeler, notation}` (annotations of a read) answers
   `WidgetModelerStateWire`: `{modeler, known: false}` when this computer keeps no readable record
@@ -1651,6 +1654,12 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    another one (`path/wrong-notation`): a Wardley modeler opened on a `.bpmn` would otherwise load
    it and autosave its own export over it. When the host passes on a refused open result, the
    widget drops the load it started from the tool input, shows the refusal and saves nothing.
+   Since 2026-12-11 a modeler whose open result names a modeler id with a record on this computer
+   (item 10) reads first from the record's folder: its first read names `root` (the record's
+   absolute path) and no root id, and `bindRepo` is skipped. Whichever of the host's two server
+   processes answers adopts that folder, while a root id would name one only the process that
+   opened it has used. Without a record the order is the one above: the load, then the root id of
+   the result's `_meta`.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy
@@ -1789,7 +1798,12 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    a toast "Created `<file>`"; nothing loads here. A switch claims the model as a newly opened widget does, so an older
    modeler higher up in the chat can take a model from a newer one; a local modeler that was
    taken over therefore says "This model is open in another modeler" and sends the user to the
-   modeler in this chat that opened it last, never to "the newest widget". The widget sends one
+   modeler in this chat that opened it last, never to "the newest widget". The claim rides on a
+   `BroadcastChannel`, which in Claude Desktop delivers nothing between views: each runs in an
+   opaque-origin sandbox of its own (2026-12-11). There no modeler takes a model from another,
+   so two of them, restored after a reload (item 10) or not, can show one model at once, and
+   only the version every save sends (compare-and-set) protects the file: the later save of a
+   stale canvas gets the conflict card. The widget sends one
    context line (or "created" for "opened"),
    ``The user opened `<path>` in the designIQ modeler, in the folder `<root>`.``,
    within the save report's 1 KB, the path and the folder each between backticks by the one rule
@@ -1815,8 +1829,57 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
      (`lifecycle.fileGone`) and makes the canvas inert. An unsaved change stays behind the card,
      which says that opening another model discards it; when the file comes back under its path,
      the card goes and a pending change is saved.
-   - **After a chat reload** the host replays the tool call that opened the widget, so the
-     widget shows the model it was opened with, not the one it switched to.
+   - **After a chat reload** a modeler shows the model it showed last (item 10). Until
+     2026-12-11 it showed the model it was opened with, not the one it switched to.
+10. **A modeler remembers what it shows** (2026-12-11), local mode only. On a chat reload Claude
+    is expected to replay the stored open result without calling the tool again, and only its
+    text reliably (from reports and a simulated host; probes on Claude Desktop are pending); the
+    open's text ends with the modeler id ([The modeler id](#open-hint)), and designIQ keeps a
+    record of it on this computer ([App-only tools](#app-only-tools)).
+    - **The open gate** (`core/open-gate.ts`). The tool input no longer loads at once: the gate
+      holds it beside the open result. A result with an id opens at once; a result without one
+      (none, or ids that disagree, which restore nothing) opens once the input is there; an input
+      alone waits 5 s (`RESULT_GRACE_MS`, which covers a first open's 4 s wait for the roots and a
+      cold second process), then opens alone. The first input after an open that had none joins
+      it, a re-delivered one is ignored, and a refused open opens nothing, then or later. The
+      booting card "Starting the modeler…" shows meanwhile, and the no-input card (8 s) waits
+      while the gate holds; once it settled with nothing loaded, the card shows at once.
+    - **The restore** (`core/restore.ts`). With an id, the widget asks `widget_modeler_state`,
+      raced against 5 s (`STATE_TIMEOUT_MS`, also the SDK's timeout of the call). A known record
+      reads from the record's folder (item 2): when the record shows the model Claude opened, the
+      tool input loads (a DMN scenario stays); otherwise the model it showed last, and when that
+      read fails, a toast "Could not reopen `<file>`" ("This modeler showed it last, but it cannot
+      be read now. It shows `<file>`, the model Claude opened here.") and the tool input. An import
+      that fails shows its card, as any load. An unknown id, ids that disagree, a state call
+      refused, failed or out of time, or no id: the tool input as before, then the `_meta` root
+      id. A result that comes after an input opened alone restores only a clean canvas the user
+      has not moved in this mount; otherwise it adopts the id when the canvas reads from the
+      record's folder, and writes the model shown as an `open`.
+    - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
+      of a mount writes `shown`; a later one writes only when its path changed, as the move it
+      was (the origin line and a switch `open`, Back `back` later). Reload, Try again, the change
+      probe and a `bindRepo` reload land on the same path and write nothing. Writes go out one at
+      a time and a failed one is dropped; a refusal that the record is not this modeler's ("knows
+      no modeler with that id", "shows models of another folder", read from its words since an
+      app-only failure carries no code) stops the writes for this mount. Without an id the widget
+      keeps the same history by `nextHistory` for itself, so the origin line works the same. The
+      context line of a switch (`switchReport`) stays.
+    - **The origin line** (`core/origin.ts`, `chrome/origin.ts`). While the canvas shows another
+      model than the one Claude opened (the record's `opened`, else the tool input's path), after
+      a reload or after the user's own switch, a button under the menu button says "Claude opened
+      `<file>` here" (the path when the model shown has the same file name, the whole path in its
+      title, a corner-up-left icon, the description "Opens it in this modeler." for screen
+      readers), spoken once. Its click moves the focus to the menu button, checks the file
+      (`model_version`), and switches as Open… does: a gone file says "`<file>` is gone" ("It was
+      moved, renamed or deleted since Claude opened it here.") and hides the line for the rest of
+      the mount, a switch the canvas holds back says "Stayed on `<file>`" with the reason. A state
+      card hides it ([chrome](mcp-app-widget-chrome.md) §3 has its place and size).
+    - **What it does not cover.** A record lives on the computer that minted it, for 90 days
+      without a change, and only while the host replays the same text: a chat on another
+      computer, a pruned record, or a host that calls the open again (a new id) shows the model
+      Claude opened, as before. Two views of one result share an id, and the last move wins. An
+      edit not saved at the reload is gone, as before. Unchecked: probe Q2, Q3 and Q7
+      ([Pending checks](#pending-checks)).
 
 **Where a modeler opens** (2026-12-09) is the server's choice: the content of each `ui://`
 resource's `resources/read` carries `_meta.ui.preferredDisplayMode: "fullscreen"`
@@ -1825,7 +1888,9 @@ ext-apps 2.0.4's types ([display modes][doc-display-modes], read 2026-12-09). Wh
 conversation has Claude's side panel and it shows nothing else, Claude moves the view there once,
 without a click, after the open call returned without an error; the view reports fullscreen there
 and is compact below 600 px. A preference never opens full screen: the panel's title-bar buttons
-do, and the widget's own button in the panel (Exit fullscreen) puts it back into the chat. The
+do, and the widget's own button in the panel (Exit fullscreen) puts it back into the chat. Should
+Claude mount the view anew for that move (unverified), the new mount finds the same modeler id in
+the same result and shows the model the old one showed (item 10, 2026-12-11). The
 listing, the URI's hash and the HTML stay as they were; the Live Host's widgets keep opening
 inline. A probe on 2026-12-09 (the real server and HTML in Chromium, displayMode fullscreen) laid
 out each of the seven widgets at 320, 400 and 560 px, without safe-area insets and with a left
@@ -2409,6 +2474,13 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   while the modeler fills the side panel or the chat area; does the model call the right
   `open_*` tool with the path in the folder in use (an older modeler's folder after a
   `use_folder`), and does the new modeler take the side panel from the one that asked?
+- **Probe Q2, Q3 and Q7, a modeler after a chat reload** ([Widget changes](#widget-changes) 10,
+  2026-12-11): does Claude Desktop replay the open result's text on a reload, a reopened chat and
+  a restart without calling the tool again (Q2, Q3; if it calls it again, each reload names a new
+  modeler and the modeler shows the model Claude opened, as before)? Does a view's
+  `widget_modeler_state` reach the other server process and find the record, and do the app-only
+  tools bound to the first widget's resource work from the other six widgets (Q7; if not, the
+  modeler shows the model Claude opened, as the existing eight tools would fail there too)?
 - **A model file attached to the chat:** with a `.bpmn` attached and "import the attached file",
   does Claude ask for the file's path and call `import_model`, or work from the attachment?
   Unchecked; the docs tell the user not to attach a model file either way, since its text reaches
