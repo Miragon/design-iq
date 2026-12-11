@@ -511,7 +511,7 @@ test("a late result restores only a clean canvas the user has not moved; else it
     assert.ok(shows(w, A), "the unsaved canvas stays");
     assert.deepEqual(s.records.get(ID)?.back, [B]);
   }
-  // another folder: nothing adopted, nothing written
+  // another folder: nothing adopted, nothing written, and no root id bound (the record names the folder)
   {
     const s = server();
     await firstModeler(s);
@@ -520,9 +520,30 @@ test("a late result restores only a clean canvas the user has not moved; else it
     w.timers.advance(5000);
     await until(() => shows(w, A), "A from elsewhere");
     w.engine.fire.dirty();
-    w.result({ content: [{ type: "text", text: openText(ID) }] });
+    w.result({ content: [{ type: "text", text: openText(ID) }], _meta: { "designiq/repo": REPO } });
     await tick(30);
     await w.memory.settled();
+    assert.deepEqual(w.moves(), []);
+    assert.equal(w.memory.id(), undefined);
+    assert.deepEqual(w.binds, []);
+  }
+  // moved in another folder: the user's model stays where it was read, never read again from the open's root
+  {
+    const s = server();
+    await firstModeler(s);
+    s.roots[ELSEWHERE]!.files.add(C);
+    const w = modeler(s);
+    w.gate.input({ path: A });
+    w.timers.advance(5000);
+    await until(() => shows(w, A), "A from elsewhere");
+    assert.equal((await switchModel(w.host, { repo: ELSEWHERE_REPO, path: C })).ok, true);
+    const reads = w.names().filter((n) => n.startsWith("get_model_content")).length;
+    w.result({ content: [{ type: "text", text: openText(ID) }], _meta: { "designiq/repo": REPO } });
+    await tick(30);
+    await w.memory.settled();
+    assert.deepEqual(w.binds, []);
+    assert.deepEqual(w.lc.document(), { repo: ELSEWHERE_REPO, path: C });
+    assert.equal(w.names().filter((n) => n.startsWith("get_model_content")).length, reads, "nothing read again");
     assert.deepEqual(w.moves(), []);
     assert.equal(w.memory.id(), undefined);
   }
