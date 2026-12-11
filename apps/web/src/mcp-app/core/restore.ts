@@ -25,9 +25,9 @@
  * load, the restore toast and the fallback when the record's model cannot
  * be read, the input that joins an open that loaded nothing, and the result
  * that comes after an input opened alone: it restores only a clean canvas
- * the user has not moved in this mount, and otherwise only adopts the id,
- * when the canvas reads from the record's folder, and writes the model it
- * shows (core/modeler-memory.ts).
+ * (no draft beside it either) the user has not moved in this mount, and
+ * otherwise only adopts the id, when the canvas reads from the record's
+ * folder, and writes the model it shows (core/modeler-memory.ts).
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -119,6 +119,9 @@ export interface RestoreDeps {
   toast(t: ToastSpec): void;
   /** a load that did not land (shell.ts showLoadFailure) */
   loadFailed(err: unknown): void;
+  /** why a draft the notation's extras hold beside the canvas (the DMN Checks card's unsaved test case,
+   *  SwitchHost.draft) keeps the canvas; undefined when there is none */
+  draft?(): string | undefined;
   timers?: Timers;
   timeoutMs?: number;
 }
@@ -132,8 +135,10 @@ export interface Restore {
   late(result: OpenResult): Promise<void>;
 }
 
-/** a canvas a restore may replace: nothing unsaved, in flight, waiting for a decision or read-only */
-const clean = (s: LifecycleState): boolean => !s.dirty && !s.saving && !s.paused && !s.failed && !s.inactive;
+/** a canvas a restore may replace: nothing unsaved, in flight, waiting for a decision or read-only, and no
+ *  draft beside it (a load would drop it, as a switch would: core/switch.ts holds a switch for it) */
+const clean = (s: LifecycleState, draft: string | undefined): boolean =>
+  draft === undefined && !s.dirty && !s.saving && !s.paused && !s.failed && !s.inactive;
 
 export function createRestore(deps: RestoreDeps): Restore {
   const timers = deps.timers ?? realTimers;
@@ -229,7 +234,7 @@ export function createRestore(deps: RestoreDeps): Restore {
       const record = recordFor({ modeler }, state);
       if (!record) return bind();
       const doc = lifecycle.document();
-      if (clean(lifecycle.state()) && !memory.hasNavigated()) {
+      if (clean(lifecycle.state(), deps.draft?.()) && !memory.hasNavigated()) {
         memory.adopt(modeler, record);
         // the canvas shows the record's model already, from its folder
         if (doc?.repo === record.repo && doc.path === record.shows) return;
