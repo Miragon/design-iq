@@ -57,6 +57,7 @@ const PLUGIN = fileURLToPath(new URL("../plugin/", import.meta.url));
 const BPMN = "processes/order-to-cash.bpmn";
 const DMN = "processes/credit-limit-check.dmn";
 const STORM = "processes/order-to-cash.storm";
+const SUB = "processes/subprocesses/invoice-handling.bpmn";
 const MODEL_VISIBLE = [
   "whereami",
   "use_folder",
@@ -455,7 +456,8 @@ test("app-only calls without the widget key or with another are refused and poin
     ["widget_list_models", { repo: contentId, notation: "bpmn" }],
     ["widget_create_model", { repo: contentId, notation: "bpmn", path: "processes/keyless.bpmn" }],
     ["widget_modeler_state", { modeler: opened, notation: "bpmn" }],
-    ["widget_modeler_moved", { modeler: opened, notation: "bpmn", repo: contentId, path: BPMN, via: "open" }],
+    // to another model than the record shows, so a move that went through would change shows and back
+    ["widget_modeler_moved", { modeler: opened, notation: "bpmn", repo: contentId, path: SUB, via: "open" }],
   ];
   for (const [tool, args] of calls) {
     const none = await s.call(tool, args, { key: false });
