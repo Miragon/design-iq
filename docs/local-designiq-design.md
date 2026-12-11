@@ -1538,9 +1538,16 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    says why). A folder row shows how many models it holds; a
    model row its notation's Lucide icon (the SPA's `notation-icon.tsx`, held to it by a test) and
    its name, else its file stem, with the file name where two models of a folder share a name, the
-   path on hover and the notation's noun for screen readers. A Markdown document and a board say "No
-   modeler here" and do nothing, by click or key, and neither does the open model; the keys pass
-   over them like any row, so none traps the focus. ↓/↑ in the filter field go into the tree; in it
+   path on hover and the notation's noun for screen readers. A row says beforehand what choosing it
+   does (2026-12-11, a `.models-tag` after its name, from `ModelAction` in `core/tree.ts`): the open
+   model "Open now", a model of another notation a designIQ modeler opens "Opens through Claude",
+   and a Markdown document or a board "No modeler yet" (until 2026-12-11 "No modeler here"); a model
+   of the widget's own notation says nothing. A Markdown document and a board do nothing, by click
+   or key: no message, no save. While one is the active row, the line under the tree says "No
+   designIQ modeler opens it yet. To work on it, ask Claude in the chat." and is the row's
+   description (`aria-describedby`), as for a hand-off below; the line follows the active row and
+   hides on any other. The open model does nothing either; the keys pass over these rows like any
+   row, so none traps the focus. ↓/↑ in the filter field go into the tree; in it
    ↓/↑, → (open a folder, then its first row), ← (close it, else go to its folder), Home, End, Enter
    and Space (choose) and type-ahead work, and Escape closes the panel. A folder whose answer left
    rows out (the server's 500, or a folder the tree cannot open, which `widget_list_folder` counts
@@ -1556,8 +1563,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    that was active there), and a text typed while the models folder loads counts once it arrives.
    The filter text goes to the server only, never into the context line below, and neither does
    anything of the folders the tree opened. A model of another notation a designIQ modeler opens
-   is handed to the assistant: the line under the tree says "Choosing it asks the assistant to
-   open it in its own designIQ modeler." while its row is active (and is the row's description),
+   is handed to Claude: the line under the tree says "Choosing it asks Claude in the chat to open
+   it in its own designIQ modeler." while its row is active (and is the row's description),
    and choosing it first runs the switch's save (below), then sends one `ui/message` as the user,
    ``Open `<path>` in its designIQ modeler.`` with the repo-relative path in backticks
    (`handOffText` in `core/switch.ts`), never the model's name or its text, and no context line.
@@ -1578,13 +1585,21 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    the joiners and selectors the rule takes as they are, and cuts it at 300 characters, never
    inside one.
    The widget sends it whether or not the host declares the message capability, as Implement on a
-   todo does; a toast says "Asked the assistant to open `<file>`" (the chat client may ask the
-   user to approve the message), and a refusal (`isError`) or an error (also the SDK's request
-   timeout) says "Ask the assistant to open `<path>` in its designIQ modeler." instead. The
-   widget keeps its model and its display mode: in Claude's side panel it reports full screen,
-   and stepping back inline, as Implement does, would take it out of the panel. "New <noun>…"
-   asks for a name and a notation (a select of the seven a designIQ modeler opens, in the SPA's
-   words such as "BPMN process", the widget's own chosen; the heading follows it) and shows the
+   todo does; a toast says "Asked Claude to open `<file>`" (the chat client may ask the
+   user to approve the message), and a refusal (`isError`, "Your client refused the message") or
+   an error (also the request's timeout, "Could not ask Claude") says "Ask Claude to open
+   `<path>` in its designIQ modeler." instead. The request waits up to 600 s for the host's answer
+   (`HAND_OFF_TIMEOUT_MS` in `bridge.ts`, 2026-12-11; before, the SDK's 60 s), since a host may
+   hold it while the user approves the message (K4, unchecked); "Ask the assistant" keeps the
+   SDK's 60 s. The copy of Open… and of the hand-off (the row tags, the lines under the tree, the
+   toasts, the texts for a path that cannot be sent) says Claude (2026-12-11; before, "the
+   assistant"): only Claude Desktop's manifest starts the `mcpb` kind, whose modelers alone have
+   Open…, while the state cards and "Ask the assistant", which the Live Host's widgets share, keep
+   "the assistant". The widget keeps its model and its display mode: in Claude's side panel it
+   reports full screen, and stepping back inline, as Implement does, would take it out of the
+   panel. "New <noun>…" asks for a name and a notation (a select of the seven a designIQ modeler
+   opens, in the SPA's words such as "BPMN process", the widget's own chosen; the heading follows
+   it) and shows the
    path it makes: the open model's folder, with its extension when it is of the chosen notation,
    else that notation's first; a refusal of `widget_create_model` shows the server's message and
    keeps the name. A name that is taken (the file exists, also when another create came
@@ -1601,7 +1616,7 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    canvas beside the form stays live meanwhile; when that save does not go through, the new file
    exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
    other path and root. A new model of another notation passes the same two saves
-   (`createThenHandOff`), then goes to the assistant as a model of another notation does, with
+   (`createThenHandOff`), then goes to Claude as a model of another notation does, with
    a toast "Created `<file>`"; nothing loads here. A switch claims the model as a newly opened widget does, so an older
    modeler higher up in the chat can take a model from a newer one; a local modeler that was
    taken over therefore says "This model is open in another modeler" and sends the user to the
@@ -1665,7 +1680,9 @@ has no widget and no engine, and the guard hook denies Claude's own tools on it.
 its engine (`@designiq/model-engines`, `src/board/`) changes it: model nodes by a listed path,
 notes, groups and arrows, `tidy` and `repair` but no `redraw`, since a board's arrangement is its
 author's. A person still has no designIQ editor for a board here, only a text editor that
-`validate` checks.
+`validate` checks. A modeler's Open… lists a board or a Markdown document with "No modeler yet"
+(2026-12-11), since a widget for either is the decision of its own above, still to be taken, and
+says to ask Claude in the chat to work on it ([Widget changes](#widget-changes) 9).
 
 ## Code layout
 
@@ -2195,9 +2212,11 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   `.mcpb`'s modeler and how does its approval look; does the host declare the message
   capability; is a message sent after awaited work still taken as the user's action: Open…
   sends it after the save, New… of another notation after a save, the create and a second save,
-  so seconds after the click (most likely to fail: New… on a slow folder); while the approval
-  waits, does the host hold the request past the SDK's 60 s timeout, so that the toast says
-  "Could not ask the assistant" although the message goes through later; is the prompt visible
+  so seconds after the click (most likely to fail: New… on a slow folder); does Claude Desktop ask
+  the user to approve every such message, and does it hold the request while the approval waits
+  (since 2026-12-11 the widget waits 600 s for the answer, `HAND_OFF_TIMEOUT_MS`, so the toast says
+  "Could not ask Claude" only once an approval took longer than 10 minutes, where the SDK's 60 s
+  said so while the message could still go through later); is the prompt visible
   while the modeler fills the side panel or the chat area; does the model call the right
   `open_*` tool with the path in the folder in use (an older modeler's folder after a
   `use_folder`), and does the new modeler take the side panel from the one that asked?
