@@ -1848,9 +1848,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       raced against 5 s (`STATE_TIMEOUT_MS`, also the SDK's timeout of the call). A known record
       reads from the record's folder (item 2): when the record shows the model Claude opened, the
       tool input loads (a DMN scenario stays); otherwise the model it showed last, and when that
-      read fails, a toast "Could not reopen `<file>`" ("This modeler showed it last, but it cannot
-      be read now. It shows `<file>`, the model Claude opened here.") and the tool input. An import
-      that fails shows its card, as any load. An unknown id, ids that disagree, a state call
+      read fails, the tool input, and once that settled a toast "Could not reopen `<file>`" ("This
+      modeler showed it last, but it cannot be read now. It shows `<file>`, the model Claude
+      opened here."). When the tool input cannot be read either, the toast keeps its first
+      sentence and the read's card says why (2026-12-11). An import that fails shows its card, as
+      any load. An unknown id, ids that disagree, a state call
       refused, failed or out of time, or no id: the tool input as before, then the `_meta` root
       id. A result that comes after an input opened alone restores only a clean canvas the user
       has not moved in this mount, with no draft beside it either (the DMN Checks card's unsaved

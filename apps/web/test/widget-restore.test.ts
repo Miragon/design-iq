@@ -395,6 +395,29 @@ test("the restored read fails: the restore toast (exact copy), then A with root 
   assert.deepEqual(w.failures, [], "no card: the fallback landed");
 });
 
+test("the restored read fails and so does the fallback's: the toast says only that it could not reopen the model, and the card follows", async () => {
+  const s = server();
+  await firstModeler(s);
+  s.roots[ROOT]!.files.delete(B);
+  s.roots[ROOT]!.files.delete(A);
+  const w = modeler(s);
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w.failures.length === 1, "the fallback's failure");
+  await w.memory.settled();
+  assert.deepEqual(w.chrome.toasts, [
+    {
+      tone: "warning",
+      title: "Could not reopen coffee.owm",
+      detail: "This modeler showed it last, but it cannot be read now.",
+      key: "restore",
+    },
+  ]);
+  assert.match(String(w.failures[0]), /tea\.owm is gone/, "the card names the read that failed");
+  assert.equal(w.lc.document(), undefined, "nothing landed");
+  assert.deepEqual(w.moves(), []);
+});
+
 test("an unknown id, a state call refused for the key, and one that never answers (timer): A as today, nothing written under that id", async () => {
   const cases: Array<[string, ((args: Record<string, unknown>) => unknown) | undefined]> = [
     ["unknown", undefined],
