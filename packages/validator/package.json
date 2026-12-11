@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Platform-owned validator for designIQ content repos — designiq.yml discovery, BPMN/DMN structure and diagram coverage, cross-model references, the schema check of Team Topologies, Context Maps and Value Chains, the strict read of a board, and a parse check for every other notation. Runs against any checkout via --root; never executes content-repo code.",
   "license": "MIT",
+  "funding": "https://github.com/sponsors/Miragon",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Miragon/design-iq.git",
