@@ -718,7 +718,8 @@ export function registerAppOnlyTools(
         if (moved === undefined) {
           throw new Refusal(
             "modeler/not-kept",
-            `${tool}: designIQ could not keep what this modeler shows on this computer; see the server log.`,
+            // the log says why only for the first failed write of a process, and nothing for a record gone meanwhile
+            `${tool}: designIQ could not keep what this modeler shows on this computer.`,
           );
         }
         return stateWire(moved);

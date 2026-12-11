@@ -1551,8 +1551,10 @@ them yet.
   10. the model is a file there, through the path gate (`model_version`'s read): "widget_modeler_moved:
       <path> is no model file in this folder." (`modeler/no-file`).
 
-  A record that cannot be written after the checks is "widget_modeler_moved: designIQ could not
-  keep what this modeler shows on this computer; see the server log." (`modeler/not-kept`).
+  A record that cannot be written after the checks, or that is gone or unreadable by then, is
+  "widget_modeler_moved: designIQ could not keep what this modeler shows on this computer."
+  (`modeler/not-kept`, a code of designIQ local's own). The server log names why only for the
+  first failed write of a process, so the text sends nobody there.
 
 **Not registered:** the todo tools, `mint_ws_ticket`, release and git tools.
 
