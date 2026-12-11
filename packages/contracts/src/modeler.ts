@@ -105,8 +105,8 @@ export function modelerIdOf(
         json = undefined; // a text that only starts like JSON: its lines still count
       }
       if (json !== undefined) {
-        // a JSON text has no line of the server's own: a line in it starts inside a string, after a U+2028 or
-        // U+2029 that JSON leaves as it is (a path or a folder named so), and never names the modeler
+        // a JSON text holds no Modeler line of the server's: its own lines start with a key or a bracket, and any
+        // other starts inside a string, after a U+2028 or U+2029 that JSON leaves as it is (a name holding one)
         take(field(json, "modelerId"));
         continue;
       }
