@@ -1,0 +1,356 @@
+/**
+ * Each open names its modeler, and designIQ keeps on disk what that modeler shows
+ * (src/mcp/open-tools.ts, src/mcp/app-tools.ts, src/adapters/fs/modelers.ts;
+ * docs/local-designiq-design.md#open-hint, #app-only-tools): over stdio, an mcpb open
+ * names a modeler id on its text's last line, in structuredContent and in _meta, and
+ * has written the record before it answers; the plugin kind, a missing widget and a
+ * path or folder with a line break name none. The app-only widget_modeler_state and
+ * widget_modeler_moved read and move a record from another server process of the
+ * same host (Claude Desktop runs the model's calls and the view's in two), behind
+ * the widget key and the checks a move passes. whereami names the folder. Part of
+ * test:portable.
+ *
+ * A failing assertion names the case, never the widget key.
+ */
+import assert from "node:assert/strict";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+import { isModelerId, MODELER_META, modelerIdOf, OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
+import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+
+import { rootIdOf } from "../src/domain/folder.ts";
+import { bpmnProcess, makeRepo } from "./fixtures.ts";
+import { leaks, type Recorded, Session, type SessionOptions, widgetFixture } from "./mcp-session.ts";
+import { tempDir } from "./temp-dir.ts";
+
+const STATE = "widget_modeler_state";
+const MOVED = "widget_modeler_moved";
+const X = "processes/order.bpmn";
+const Y = "processes/billing.bpmn";
+const DMN = "processes/credit.dmn";
+const NOTE = "The user can open other models in this modeler.";
+const DMN_TEXT = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="credit" name="Credit" namespace="x">
+  <decision id="credit" name="Credit"><decisionTable id="t"><output id="o" typeRef="string"/></decisionTable></decision>
+</definitions>
+`;
+
+const recorded: Recorded[] = [];
+const sessions: Session[] = [];
+let repo = "";
+let repoId = "";
+
+async function open(label: string, opts: SessionOptions): Promise<Session> {
+  const s = await Session.open(label, recorded, opts);
+  sessions.push(s);
+  return s;
+}
+
+/** the record files of a state folder */
+const recordsIn = (state: string): string[] =>
+  existsSync(join(state, "modelers")) ? readdirSync(join(state, "modelers")).sort() : [];
+
+const POSIX_ONLY = process.platform === "win32" ? "Windows keeps no line break in a file or folder name" : false;
+
+before(() => {
+  repo = realpathSync.native(
+    makeRepo({ [X]: bpmnProcess("order", "Order"), [Y]: bpmnProcess("billing", "Billing"), [DMN]: DMN_TEXT }),
+  );
+  repoId = rootIdOf(repo);
+});
+
+after(async () => {
+  for (const s of sessions) await s.close().catch(() => undefined);
+});
+
+test("an mcpb open names its id on the last line, in structuredContent.modelerId and in _meta, all equal; the text still starts with Opened; modelerIdOf agrees; the record is on disk when the answer arrives; two opens give two ids", async () => {
+  const state = tempDir("designiq-state-");
+  const ids: string[] = [];
+  for (const [label, ui] of [
+    ["mcpb ui", true],
+    ["mcpb no-ui", false],
+  ] as const) {
+    const s = await open(label, { kind: "mcpb", ui, env: { DESIGNIQ_ROOT: repo, DESIGNIQ_STATE_DIR: state } });
+    const r = await s.call("open_modeler", { path: X });
+    assert.equal(r.isError, false, `${label}: opened`);
+    assert.ok(r.text.startsWith(`Opened ${X} (BPMN 2.0, `), `${label}: the text still starts with Opened`);
+    const lines = r.text.split("\n");
+    const last = lines.at(-1) ?? "";
+    const id = /^Modeler id: (mdl-[A-Z2-7]{10})\. (.*)$/.exec(last);
+    assert.ok(id, `${label}: the last line names the modeler`);
+    assert.equal(id[2], NOTE, `${label}: and says what it means`);
+    assert.equal(lines.at(-2), `Folder: ${repo}`, `${label}: after the folder line`);
+    assert.equal(lines.filter((l) => l.startsWith("Modeler id:")).length, 1, `${label}: one Modeler line`);
+    assert.equal(r.structured?.modelerId, id[1], `${label}: structuredContent.modelerId`);
+    assert.equal(r.structured?.modelerLine, last, `${label}: structuredContent repeats the line`);
+    assert.deepEqual(r.meta, { [OPEN_RESULT_REPO_META]: repoId, [MODELER_META]: id[1] }, `${label}: _meta`);
+    // what a modeler finds after a chat reload, from the text alone and from the whole result
+    assert.deepEqual(modelerIdOf({ content: [{ type: "text", text: r.text }] }), { id: id[1] }, `${label}: text`);
+    assert.deepEqual(
+      modelerIdOf({ content: [{ type: "text", text: r.text }], structuredContent: r.structured, _meta: r.meta }),
+      { id: id[1] },
+      `${label}: every source`,
+    );
+    // the record is written before the answer: the file is there and says what the open named
+    const file = join(state, "modelers", `${id[1]}.json`);
+    assert.ok(existsSync(file), `${label}: the record is on disk`);
+    const record = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    assert.deepEqual(
+      { root: record.root, notation: record.notation, opened: record.opened, shows: record.shows, back: record.back },
+      { root: repo, notation: "bpmn", opened: X, shows: X, back: [] },
+      `${label}: the record`,
+    );
+    assert.equal(record.reportedAt, null, `${label}: the modeler has said nothing yet`);
+    ids.push(id[1]!);
+  }
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const again = await s.call("open_modeler", { path: X });
+  ids.push(String(again.structured?.modelerId));
+  assert.ok(ids.every((id) => isModelerId(id)));
+  assert.equal(new Set(ids).size, ids.length, "every open its own id");
+  assert.deepEqual(recordsIn(state), ids.map((id) => `${id}.json`).sort(), "one record per open");
+  // a refused open names no modeler and writes none
+  const wrong = await s.call("open_decision_modeler", { path: X });
+  assert.ok(wrong.isError && !wrong.text.includes("Modeler id"), "a refused open names none");
+  const missing = await s.call("open_modeler", { path: "processes/missing.bpmn" });
+  assert.ok(missing.isError && !missing.text.includes("Modeler id"), "a missing file names none");
+  assert.equal(recordsIn(state).length, ids.length, "no record for a refused open");
+});
+
+test("the plugin kind, a missing widget file and a path or folder with a line break name no id and write no record", async () => {
+  const none = async (label: string, opts: SessionOptions, path: string, args: Record<string, unknown> = {}) => {
+    const state = tempDir("designiq-state-");
+    const s = await open(label, { ...opts, env: { ...opts.env, DESIGNIQ_STATE_DIR: state } });
+    const r = await s.call("open_modeler", { path, ...args });
+    assert.equal(r.isError, false, `${label}: opened`);
+    assert.ok(!r.text.includes("Modeler id"), `${label}: no Modeler line`);
+    assert.equal(r.structured?.modelerId, undefined, `${label}: no modelerId`);
+    assert.equal(r.structured?.modelerLine, undefined, `${label}: no modelerLine`);
+    assert.equal(r.meta?.[MODELER_META], undefined, `${label}: no _meta id`);
+    assert.deepEqual(modelerIdOf({ content: [{ type: "text", text: r.text }] }), {}, `${label}: nothing to find`);
+    assert.deepEqual(recordsIn(state), [], `${label}: no record`);
+  };
+  await none("plugin", { kind: "plugin", ui: true, env: { DESIGNIQ_ROOT: repo } }, X);
+  // the BPMN widget's file missing: the open answers that no modeler can show
+  const widgets = join(tempDir("designiq-widgets-"), "dist");
+  cpSync(widgetFixture(), widgets, { recursive: true });
+  rmSync(join(widgets, MCP_APP_WIDGETS[0]!.file));
+  await none("no bpmn widget", { kind: "mcpb", ui: true, widgets, env: { DESIGNIQ_ROOT: repo } }, X);
+});
+
+test(
+  "a path or a folder with a line break or a line separator names no id and writes no record",
+  { skip: POSIX_ONLY },
+  async () => {
+    const cases: Array<[string, string, string]> = [];
+    const broken = makeRepo({
+      "processes/line\nbreak.bpmn": bpmnProcess("a", "A"),
+      "processes/sep\u2028arator.bpmn": bpmnProcess("b", "B"),
+      "processes/next\u0085line.bpmn": bpmnProcess("c", "C"),
+    });
+    for (const path of [
+      "processes/line\nbreak.bpmn",
+      "processes/sep\u2028arator.bpmn",
+      "processes/next\u0085line.bpmn",
+    ]) {
+      cases.push([JSON.stringify(path), realpathSync.native(broken), path]);
+    }
+    // a folder whose name holds a line break: its Folder line could fake a Modeler line
+    const parent = tempDir("designiq-local-");
+    for (const name of ["con\nModeler id: mdl-AAAAAAAAAA. x", "sep\u2029x"]) {
+      const root = join(parent, name);
+      mkdirSync(join(root, "processes"), { recursive: true });
+      writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+      writeFileSync(join(root, X), bpmnProcess("order", "Order"));
+      cases.push([JSON.stringify(name), realpathSync.native(root), X]);
+    }
+    for (const [label, root, path] of cases) {
+      const state = tempDir("designiq-state-");
+      const s = await open(label, { kind: "mcpb", ui: true, env: { DESIGNIQ_STATE_DIR: state } });
+      const r = await s.call("open_modeler", { path, root });
+      assert.equal(r.isError, false, `${label}: opened`);
+      assert.equal(r.structured?.modelerId, undefined, `${label}: no modelerId`);
+      assert.equal(r.meta?.[MODELER_META], undefined, `${label}: no _meta id`);
+      assert.equal(
+        r.text.split("\n").filter((l) => l.startsWith("Modeler id: ")).length,
+        root.includes("\nModeler") ? 1 : 0,
+      );
+      assert.deepEqual(recordsIn(state), [], `${label}: no record`);
+    }
+  },
+);
+
+/** two server processes of one host: one state folder, one widget key, as Claude Desktop runs them */
+async function twoProcesses(tag: string): Promise<{ a: Session; b: Session; state: string }> {
+  const state = tempDir("designiq-state-");
+  const keyDir = tempDir("designiq-key-");
+  // A answers the model's calls in the folder DESIGNIQ_ROOT names; B, the view's process, has no folder of its own
+  const a = await open(`${tag} A`, {
+    kind: "mcpb",
+    ui: true,
+    keyDir,
+    clientName: "local-agent-mode-test",
+    env: { DESIGNIQ_ROOT: repo, DESIGNIQ_STATE_DIR: state },
+  });
+  const b = await open(`${tag} B`, {
+    kind: "mcpb",
+    ui: true,
+    keyDir,
+    clientName: "claude-ai",
+    env: { DESIGNIQ_STATE_DIR: state },
+  });
+  assert.ok(a.key !== undefined && a.key === b.key, `${tag}: one key for both processes`);
+  return { a, b, state };
+}
+
+test("two processes: a modeler's state and moves reach the other process through the record", async () => {
+  const { a, b } = await twoProcesses("two");
+  const opened = await a.call("open_modeler", { path: X });
+  const id = String(opened.structured?.modelerId);
+  assert.ok(isModelerId(id), "A names a modeler");
+  const known = await b.app(STATE, { modeler: id, notation: "bpmn" });
+  assert.deepEqual(
+    known,
+    { modeler: id, known: true, root: repo, repo: repoId, notation: "bpmn", opened: X, shows: X, back: [] },
+    "B knows the modeler A opened: A's absolute root and its root id",
+  );
+  // B's first read names the record's root, no root id: B adopts that folder
+  const first = await b.app<{ repo: string; path: string }>("get_model_content", {
+    path: X,
+    root: repo,
+    notation: "bpmn",
+  });
+  assert.equal(first.repo, repoId, "B reads from the record's folder");
+  const moved = await b.app(MOVED, { modeler: id, notation: "bpmn", repo: first.repo, path: Y, via: "open" });
+  assert.deepEqual(
+    moved,
+    { modeler: id, known: true, root: repo, repo: repoId, notation: "bpmn", opened: X, shows: Y, back: [X] },
+    "the move answers the record it wrote",
+  );
+  const seen = await a.app(STATE, { modeler: id, notation: "bpmn" });
+  assert.deepEqual(
+    { shows: seen.shows, back: seen.back, opened: seen.opened },
+    { shows: Y, back: [X], opened: X },
+    "A reads B's move at once",
+  );
+  // the same move again changes nothing (idempotent), and Back returns
+  const again = await b.app(MOVED, { modeler: id, notation: "bpmn", repo: first.repo, path: Y, via: "open" });
+  assert.deepEqual(again.back, [X], "the same move again");
+  const back = await b.app(MOVED, { modeler: id, notation: "bpmn", repo: first.repo, path: X, via: "back" });
+  assert.deepEqual({ shows: back.shows, back: back.back }, { shows: X, back: [] }, "Back pops");
+});
+
+test("widget_modeler_state answers known false for an unknown id and for a record of another notation", async () => {
+  const { a, b } = await twoProcesses("unknown");
+  assert.deepEqual(await b.app(STATE, { modeler: "mdl-ZZZZZZZZZZ", notation: "bpmn" }), {
+    modeler: "mdl-ZZZZZZZZZZ",
+    known: false,
+  });
+  const opened = await a.call("open_decision_modeler", { path: DMN });
+  const id = String(opened.structured?.modelerId);
+  assert.ok(isModelerId(id), "a decision modeler's id");
+  assert.equal((await b.app(STATE, { modeler: id, notation: "dmn" })).known, true, "its own notation: known");
+  assert.deepEqual(await b.app(STATE, { modeler: id, notation: "bpmn" }), { modeler: id, known: false });
+  // what is no modeler id, or a notation no modeler opens, is refused
+  const bad = await b.call(STATE, { modeler: "../state", notation: "bpmn" });
+  assert.ok(bad.isError, "no modeler id: refused");
+  assert.equal(bad.text, "Refused: that is not a modeler id (mdl- and ten characters A to Z or 2 to 7).");
+  const markdown = await b.call(STATE, { modeler: id, notation: "markdown" });
+  assert.ok(markdown.isError && /no designIQ modeler opens that notation/.test(markdown.text), "markdown: refused");
+  const keyless = await b.call(STATE, { modeler: id, notation: "dmn" }, { key: false });
+  assert.ok(keyless.isError && /needs its key/.test(keyless.text), "no key: refused first");
+  assert.ok(!keyless.raw.includes(DMN), "a refused call names no path");
+});
+
+test("widget_modeler_moved refuses: no key (widget/key-required first), another id shape, a path of another notation, a control-character path, no repo (folder/repo-required), an unknown id, another folder, a file that does not exist; nothing written", async () => {
+  const { a, b, state } = await twoProcesses("refusals");
+  const id = String((await a.call("open_modeler", { path: X })).structured?.modelerId);
+  const file = join(state, "modelers", `${id}.json`);
+  const before = readFileSync(file, "utf8");
+  const first = await b.app<{ repo: string }>("get_model_content", { path: X, root: repo, notation: "bpmn" });
+  // another folder B has used: a modeler never changes folder
+  const other = realpathSync.native(makeRepo({ [Y]: bpmnProcess("billing", "Billing") }));
+  const otherRead = await b.app<{ repo: string }>("get_model_content", { path: Y, root: other, notation: "bpmn" });
+  const ok = { modeler: id, notation: "bpmn", repo: first.repo, path: Y, via: "open" };
+  const cases: Array<[string, Record<string, unknown>, string | RegExp, { key?: false }?]> = [
+    ["no key, and nothing else right", { ...ok, modeler: "x", path: "a.dmn" }, /needs its key/, { key: false }],
+    ["another id shape", { ...ok, modeler: "mdl-aaaaaaaaaa" }, /^Refused: that is not a modeler id/],
+    ["a notation no modeler opens", { ...ok, notation: "markdown" }, /no designIQ modeler opens that notation/],
+    ["a path of another notation", { ...ok, path: DMN }, /is not a process file; this modeler opens bpmn models only/],
+    [
+      "a control-character path",
+      { ...ok, path: "processes/a\nb.bpmn" },
+      "Refused: a modeler keeps no path with a control character, a backslash, a leading slash or an empty or .. " +
+        "segment, nor one longer than 1,000 characters.",
+    ],
+    ["a path past 1,000 characters", { ...ok, path: `processes/${"a".repeat(1000)}.bpmn` }, /keeps no path/],
+    ["an unknown id", { ...ok, modeler: "mdl-ZZZZZZZZZZ" }, `${MOVED}: this computer knows no modeler with that id.`],
+    [
+      "a record of another notation",
+      { ...ok, notation: "dmn", path: DMN },
+      `${MOVED}: that modeler opens another notation.`,
+    ],
+    ["no repo", { modeler: id, notation: "bpmn", path: Y, via: "open" }, /needs the modeler's folder/],
+    [
+      "a root id this process never used",
+      { ...ok, repo: "elsewhere@12345678" },
+      /is not one this designIQ server has open/,
+    ],
+    ["another folder", { ...ok, repo: otherRead.repo }, `${MOVED}: this modeler shows models of another folder.`],
+    [
+      "a file that does not exist",
+      { ...ok, path: "processes/gone.bpmn" },
+      `${MOVED}: processes/gone.bpmn is no model file in this folder.`,
+    ],
+    [
+      "a path outside the models folder",
+      { ...ok, path: "outside.bpmn" },
+      /^Refused: outside\.bpmn is outside the models folder/,
+    ],
+  ];
+  for (const [label, args, words, opts] of cases) {
+    const r = await b.call(MOVED, args, opts);
+    assert.ok(r.isError, `${label}: refused`);
+    if (typeof words === "string") assert.equal(r.text, words, `${label}: its words`);
+    else assert.match(r.text, words, `${label}: its words`);
+    assert.equal(readFileSync(file, "utf8"), before, `${label}: nothing written`);
+  }
+  // the right call moves
+  const moved = await b.app(MOVED, ok);
+  assert.equal(moved.shows, Y, "the move itself");
+});
+
+test("whereami names the modeler records folder and count in the mcpb kind, not in the plugin kind", async () => {
+  const state = tempDir("designiq-state-");
+  const desk = await open("whereami mcpb", {
+    kind: "mcpb",
+    ui: true,
+    env: { DESIGNIQ_ROOT: repo, DESIGNIQ_STATE_DIR: state },
+  });
+  const dir = join(state, "modelers");
+  const empty = await desk.call("whereami");
+  assert.match(empty.text, new RegExp(`^modeler records: ${escape(dir)} \\(0\\)$`, "m"), "none yet");
+  assert.deepEqual(empty.structured?.modelers, { dir, count: 0 });
+  await desk.call("open_modeler", { path: X });
+  await desk.call("open_modeler", { path: Y });
+  const two = await desk.call("whereami");
+  assert.match(two.text, new RegExp(`^modeler records: ${escape(dir)} \\(2\\)$`, "m"), "two opens, two records");
+  assert.deepEqual(two.structured?.modelers, { dir, count: 2 });
+  const plugin = await open("whereami plugin", {
+    kind: "plugin",
+    env: { DESIGNIQ_ROOT: repo, DESIGNIQ_STATE_DIR: state },
+  });
+  const where = await plugin.call("whereami");
+  assert.doesNotMatch(where.text, /modeler records/, "plugin: no line");
+  assert.equal(where.structured?.modelers, null, "plugin: none");
+});
+
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+test("no model-visible result carries the widget key; ids are no secret", () => {
+  const keys = [...new Set(sessions.flatMap((s) => (s.key ? [s.key] : [])))];
+  assert.ok(keys.length > 0, "the sweep knows the keys");
+  assert.deepEqual(leaks(recorded, keys, true), [], "the key in a result");
+});
