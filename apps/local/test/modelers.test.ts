@@ -413,11 +413,12 @@ test("mint prunes: 90 days, 200 by mtime, never one changed within the hour (re-
   // temp files: past an hour gone, within it kept
   const staleTemp = plant(".mdl-OOOOOOOOOA.json.0b6f1c3e-0000-4000-8000-000000000001.tmp", ago(2 * 3600_000), "x");
   const liveTemp = plant(".mdl-OOOOOOOOOD.json.0b6f1c3e-0000-4000-8000-000000000002.tmp", ago(60_000), "x");
-  // names designIQ does not write: never touched, however old
+  // names designIQ does not write: never touched, however old (no two differ by letter case alone, which APFS and
+  // NTFS keep as one file)
   const foreign = [
     "notes.txt",
     "mdl-aaaaaaaaaa.json",
-    "MDL-AAAAAAAAAA.json",
+    "MDL-BBBBBBBBBB.json",
     "mdl-AAAAAAAAAA.json.bak",
     ".mdl-x.tmp",
     "state.json",
