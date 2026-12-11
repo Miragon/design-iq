@@ -187,6 +187,31 @@ test("a switch the canvas holds back: the line stays and a toast says why", asyn
   w.close();
 });
 
+test("the line takes its 32px only while it shows: a state card or a gone file's panel hides it, and the room goes with it", async () => {
+  const w = await chromeOf("miragon");
+  const app = w.document.getElementById("app")!;
+  const room = (): string[] => ["--under-row", "--panel-top"].map((k) => app.style.getPropertyValue(k));
+  const plain = room();
+  const view = { file: "tea.owm", path: "models/tea.owm", onOpen: () => {} };
+  w.chrome.setOrigin(view);
+  const shown = room();
+  assert.deepEqual(
+    shown.map((v, i) => parseFloat(v) - parseFloat(plain[i]!)),
+    [32, 32],
+    "the line's room",
+  );
+  app.dataset.gone = "";
+  w.chrome.setDocument({ repo: REPO, path: "models/coffee.owm" });
+  assert.deepEqual(room(), plain, "a gone file's panel starts under the corner row");
+  delete app.dataset.gone;
+  w.chrome.setDocument({ repo: REPO, path: "models/coffee.owm" });
+  assert.deepEqual(room(), shown, "back with the line");
+  w.chrome.showState({ kind: "no-input" });
+  w.chrome.setDocument({ repo: REPO, path: "models/coffee.owm" });
+  assert.deepEqual(room(), plain, "under a state card");
+  w.close();
+});
+
 test("absent outside local mode", async () => {
   const w = await chromeOf("bpmn", { local: false });
   assert.equal(w.line().hidden, true);
