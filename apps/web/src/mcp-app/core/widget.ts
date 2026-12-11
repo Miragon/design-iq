@@ -392,6 +392,8 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       memory: mem,
       toast: (t) => chrome.toast(t),
       loadFailed: (err) => showLoadFailure(chrome, err),
+      // the draft a switch waits for (the DMN Checks card's test case): a late result restores nothing over it
+      draft: () => host.draft?.(),
     });
     originLine({
       memory: mem,

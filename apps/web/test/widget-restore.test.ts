@@ -140,8 +140,12 @@ afterEach(() => {
   for (const lc of made.splice(0)) lc.refuse();
 });
 
-/** one modeler as core/widget.ts composes it in local mode, on its own App */
-function modeler(s: Server, o: { state?: (args: Record<string, unknown>) => unknown } = {}) {
+/** one modeler as core/widget.ts composes it in local mode, on its own App; `draft`: the notation's extras hold
+ *  an unsaved draft beside the canvas (the DMN Checks card's test case, SwitchHost.draft) */
+function modeler(
+  s: Server,
+  o: { state?: (args: Record<string, unknown>) => unknown; draft?: () => string | undefined } = {},
+) {
   const f = fakeApp();
   s.serve(f);
   if (o.state) f.reply("widget_modeler_state", o.state);
@@ -172,6 +176,7 @@ function modeler(s: Server, o: { state?: (args: Record<string, unknown>) => unkn
     flushNow: () => lc.flushNow(),
     state: () => lc.state(),
     document: () => lc.document(),
+    ...(o.draft ? { draft: o.draft } : {}),
     load: (input) => {
       memory.navigated();
       return lc.load(input);
@@ -192,6 +197,7 @@ function modeler(s: Server, o: { state?: (args: Record<string, unknown>) => unkn
     toast: chrome.port.toast,
     loadFailed: (err) => void failures.push(err),
     timers,
+    ...(o.draft ? { draft: o.draft } : {}),
   });
   const gate = openGate({ timers, onOpen: restore.open, onJoin: restore.join, onLate: restore.late });
   const shown: Array<OriginView | undefined> = [];
@@ -485,6 +491,26 @@ test("a late result restores only a clean canvas the user has not moved; else it
     assert.deepEqual(w.moves(), []);
     assert.equal(w.memory.id(), undefined);
   }
+});
+
+test("a late result restores nothing over a draft beside the canvas (the DMN Checks card's unsaved test case): it adopts the id and writes the model shown via open", async () => {
+  const s = server();
+  await firstModeler(s);
+  const checks: { draft?: string } = {};
+  const w = modeler(s, { draft: () => checks.draft });
+  w.gate.input({ path: A, root: ROOT });
+  w.timers.advance(5000);
+  await until(() => shows(w, A), "A");
+  checks.draft = "The test case you are writing is not saved yet, so this model stays open.";
+  assert.deepEqual(await switchModel(w.host, { repo: REPO, path: C }), { ok: false, reason: checks.draft });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w.moves().length === 1, "the adopted id's write");
+  await w.memory.settled();
+  assert.ok(shows(w, A), "the canvas and the draft beside it stay");
+  assert.ok(!w.names().includes(`get_model_content ${B}`), "nothing restored over the draft");
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "open" }]);
+  assert.equal(w.memory.id(), ID);
+  assert.deepEqual(s.records.get(ID)?.back, [B]);
 });
 
 test("Reload, the change probe and a bindRepo reload write nothing", async () => {

@@ -1853,8 +1853,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       that fails shows its card, as any load. An unknown id, ids that disagree, a state call
       refused, failed or out of time, or no id: the tool input as before, then the `_meta` root
       id. A result that comes after an input opened alone restores only a clean canvas the user
-      has not moved in this mount; otherwise it adopts the id when the canvas reads from the
-      record's folder, and writes the model shown as an `open`.
+      has not moved in this mount, with no draft beside it either (the DMN Checks card's unsaved
+      test case, which holds a switch too; 2026-12-11); otherwise it adopts the id when the canvas
+      reads from the record's folder, and writes the model shown as an `open`.
     - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
       of a mount writes `shown`; a later one writes only when its path changed, as the move it
       was (the origin line and a switch `open`, Back `back` later). Reload, Try again, the change
