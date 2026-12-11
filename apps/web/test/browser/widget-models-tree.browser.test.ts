@@ -482,7 +482,7 @@ function fakeHost(o: { refuse?: boolean } = {}) {
 const toastText = (): string =>
   [...document.querySelectorAll<HTMLElement>(".toast")].map((t) => t.textContent ?? "").join(" | ");
 
-test("a model of another notation: the row says what choosing it does; Enter saves, asks the assistant through the host with its path, closes the panel and a toast says so", async () => {
+test("a model of another notation: the row says what choosing it does; Enter saves, asks Claude through the host with its path, closes the panel and a toast says so", async () => {
   const host = fakeHost();
   now = scenario({ handOff: (to) => host.actions.handOff(to) });
   await showOpen();
@@ -499,7 +499,7 @@ test("a model of another notation: the row says what choosing it does; Enter sav
   await expect.poll(() => $("#models").hidden).toBe(true);
   expect(host.flushes(), "the canvas saved first").toBe(1);
   expect(host.messages).toEqual([{ role: "user", text: "Open `processes/order.bpmn` in its designIQ modeler." }]);
-  await expect.poll(() => toastText()).toContain("Asked the assistant to open order.bpmn");
+  await expect.poll(() => toastText()).toContain("Asked Claude to open order.bpmn");
   expect(toastText()).toContain("Your chat client may ask you to approve the message first.");
   expect(
     now.calls.some((c) => c.startsWith("open")),
@@ -507,7 +507,7 @@ test("a model of another notation: the row says what choosing it does; Enter sav
   ).toBe(false);
 });
 
-test("a host that refuses the message: the toast says how to ask the assistant instead; a canvas that does not save keeps the panel and says why", async () => {
+test("a host that refuses the message: the toast says how to ask Claude instead; a canvas that does not save keeps the panel and says why", async () => {
   const host = fakeHost({ refuse: true });
   now = scenario({ handOff: (to) => host.actions.handOff(to) });
   await showOpen();
@@ -515,7 +515,7 @@ test("a host that refuses the message: the toast says how to ask the assistant i
   await expect.poll(() => view()).toEqual(["v sales1", "  Discount, decision"]);
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => toastText()).toContain("Your client refused the message");
-  expect(toastText()).toContain("Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.");
+  expect(toastText()).toContain("Ask Claude to open processes/sales/discount.dmn in its designIQ modeler.");
   expect(host.messages).toHaveLength(1);
 
   const reason = "Your last change could not be saved, so this model stays open.";
@@ -545,7 +545,7 @@ test("a model whose path holds a hidden character: nothing is saved or sent, the
   expect([host.messages, host.flushes()]).toEqual([[], 0]);
 });
 
-test("New… of another notation: the notation's choice and the path it makes; created by the server, then handed to the assistant", async () => {
+test("New… of another notation: the notation's choice and the path it makes; created by the server, then handed to Claude", async () => {
   const host = fakeHost();
   now = scenario({ create: (path, notation) => host.actions.create(path, notation) });
   panel.showNew();
@@ -564,5 +564,5 @@ test("New… of another notation: the notation's choice and the path it makes; c
     { role: "user", text: "Open `processes/maps/Order intake.bpmn` in its designIQ modeler." },
   ]);
   await expect.poll(() => toastText()).toContain("Created Order intake.bpmn");
-  expect(toastText()).toContain("Asked the assistant to open it in its own designIQ modeler.");
+  expect(toastText()).toContain("Asked Claude to open it in its own designIQ modeler.");
 });
