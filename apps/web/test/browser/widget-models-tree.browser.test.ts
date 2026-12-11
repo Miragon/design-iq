@@ -486,32 +486,36 @@ function fakeHost(o: { refuse?: boolean } = {}) {
 const toastText = (): string =>
   [...document.querySelectorAll<HTMLElement>(".toast")].map((t) => t.textContent ?? "").join(" | ");
 
+/** the text of the line under the tree that shows, undefined while none does; never two at once */
+function shownHint(): string | undefined {
+  const shown = [...document.querySelectorAll<HTMLElement>(".models-hint")].filter((line) => !line.hidden);
+  expect(shown.length, "one line under the tree at most").toBeLessThanOrEqual(1);
+  return shown[0]?.textContent ?? undefined;
+}
+
 test("a Markdown document and a board say No modeler yet; choosing one sends nothing and the line under the tree says to ask Claude in the chat", async () => {
   const host = fakeHost();
   now = scenario({ handOff: (to) => host.actions.handOff(to) });
   await showOpen();
-  const hint = $("#models-hint");
   const row = (label: string): HTMLElement =>
     items().find((li) => li.querySelector(".tree-label")?.textContent === label)!;
   for (const label of ["Release notes", "wall"]) {
     expect(row(label).querySelector(".models-tag")?.textContent, label).toBe("No modeler yet");
     expect(row(label).getAttribute("aria-disabled"), label).toBe("true");
-    expect(row(label).getAttribute("aria-describedby"), "a screen reader hears the hint with the row").toBe(
-      "models-hint",
-    );
+    await expect
+      .element(row(label), { message: "a screen reader hears the hint with the row" })
+      .toHaveAccessibleDescription(NO_MODELER_HINT);
   }
   // by key: the board is the last row, Enter and Space choose nothing there
   await userEvent.keyboard("{ArrowDown}{End}");
   expect(active()).toBe("wall");
-  expect(hint.hidden).toBe(false);
-  expect(hint.textContent).toBe(NO_MODELER_HINT);
+  expect(shownHint()).toBe(NO_MODELER_HINT);
   await userEvent.keyboard("{Enter}");
   await userEvent.keyboard(" ");
   // by click: Playwright clicks no element that says it is disabled unless forced, the user's mouse does
   await userEvent.click(row("Release notes"), { force: true });
   expect(active(), "the click makes the row active").toBe("Release notes");
-  expect(hint.hidden).toBe(false);
-  expect(hint.textContent).toBe(NO_MODELER_HINT);
+  expect(shownHint()).toBe(NO_MODELER_HINT);
   await userEvent.keyboard("{Enter}");
   await tick(30);
   expect($("#models").hidden, "the panel stays open").toBe(false);
@@ -537,9 +541,8 @@ test("the hint follows the active row: a hand-off row, a board row, a row this m
       ),
   });
   await showOpen();
-  const hint = $("#models-hint");
   expect(active()).toBe("Tea shop");
-  expect(hint.hidden, "the open model: no hint").toBe(true);
+  expect(shownHint(), "the open model: no hint").toBeUndefined();
   await userEvent.keyboard("{ArrowDown}{Home}");
   const steps: Array<[string, string | undefined]> = [
     ["Order", HAND_OFF_HINT],
@@ -549,26 +552,47 @@ test("the hint follows the active row: a hand-off row, a board row, a row this m
   for (const [i, [label, text]] of steps.entries()) {
     if (i > 0) await userEvent.keyboard("{ArrowDown}");
     expect(active()).toBe(label);
-    expect(hint.hidden, label).toBe(text === undefined);
-    if (text !== undefined) expect(hint.textContent, label).toBe(text);
+    expect(shownHint(), label).toBe(text);
     const at = tree().getAttribute("aria-activedescendant");
     expect(at, label).toBe(items().find((li) => li.querySelector(".tree-label")?.textContent === label)!.id);
     expect(filter().getAttribute("aria-activedescendant"), "the field points to the active row too").toBe(at);
   }
 });
 
+test("a row of another notation and one with no modeler yet are each described by what choosing them does, whichever row is active", async () => {
+  await showOpen();
+  const row = (label: string): HTMLElement =>
+    items().find((li) => li.querySelector(".tree-label")?.textContent === label)!;
+  /** what a screen reader hears after a row's name, the browser's own reading */
+  async function described(when: string): Promise<void> {
+    await expect.element(row("Order"), { message: when }).toHaveAccessibleDescription(HAND_OFF_HINT);
+    await expect.element(row("Release notes"), { message: when }).toHaveAccessibleDescription(NO_MODELER_HINT);
+    await expect.element(row("wall"), { message: when }).toHaveAccessibleDescription(NO_MODELER_HINT);
+    // a model this modeler opens in place: its path on hover, nothing of Claude
+    await expect.element(row("Coffee"), { message: when }).toHaveAccessibleDescription("processes/maps/coffee.owm");
+  }
+  expect(active()).toBe("Tea shop");
+  await described("the open model is active");
+  await userEvent.keyboard("{ArrowDown}{End}");
+  expect(active()).toBe("wall");
+  await described("the board is active");
+  await userEvent.keyboard("{ArrowUp}");
+  expect(active()).toBe("Order");
+  await described("the process is active");
+});
+
 test("a model of another notation: the row says what choosing it does; Enter saves, asks Claude through the host with its path, closes the panel and a toast says so", async () => {
   const host = fakeHost();
   now = scenario({ handOff: (to) => host.actions.handOff(to) });
   await showOpen();
-  const hint = $("#models-hint");
-  expect(hint.hidden, "the open model is active: no hint").toBe(true);
+  expect(shownHint(), "the open model is active: no hint").toBeUndefined();
   await userEvent.keyboard("{ArrowDown}{End}{ArrowUp}");
   expect(active()).toBe("Order");
-  expect(hint.hidden).toBe(false);
-  expect(hint.textContent).toBe(HAND_OFF_HINT);
+  expect(shownHint()).toBe(HAND_OFF_HINT);
   const order = items().find((li) => li.title === "processes/order.bpmn")!;
-  expect(order.getAttribute("aria-describedby"), "a screen reader hears it with the row").toBe("models-hint");
+  await expect
+    .element(order, { message: "a screen reader hears it with the row" })
+    .toHaveAccessibleDescription(HAND_OFF_HINT);
   expect(order.getAttribute("aria-disabled")).toBeNull();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => $("#models").hidden).toBe(true);
