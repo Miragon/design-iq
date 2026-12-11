@@ -252,7 +252,7 @@ test("the size budget: packed below 6,000,000 bytes, each ui:// resource below 2
 });
 
 test(
-  "initialize and tools/list: the model-visible tools the manifest lists, the ten app-only ones, seven widgets",
+  "initialize and tools/list: the model-visible tools the manifest lists (modeler_state too), the ten app-only ones, seven widgets",
   { skip: SKIP },
   async () => {
     assert.equal(s.client.getServerVersion()?.name, "designiq-local");
@@ -274,6 +274,12 @@ test(
       manifest.tools.find((t) => t.name === "whereami")?.description ?? "",
       /^What this Miragon Design server sees and which folder it uses as the content repository/,
       "the install dialog names the server as the user sees it",
+    );
+    assert.equal(
+      manifest.tools.find((t) => t.name === "modeler_state")?.description,
+      "Which model each designIQ modeler beside the chat shows now, by the modeler ids the open_* results name, or " +
+        "without ids the modelers used most recently on this computer",
+      "the install dialog lists modeler_state",
     );
     assert.equal(s.resources.size, 7, "seven widget resources");
     assert.match(s.key ?? "", /^[0-9a-f]{64}$/, "the widget key from the resources");

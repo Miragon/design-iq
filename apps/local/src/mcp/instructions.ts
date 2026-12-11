@@ -2,13 +2,16 @@
  * The server instructions designIQ local sends at initialize: what it is, which tool
  * for which task, and the sentence that keeps Claude's own file tools off model
  * files, which carries the hard rule where no guard hook runs (ADR 0010 decision 2,
- * layer 2). One text for both kinds: it names no app-only tool, and the open_* tools
- * exist in both (their result says whether a modeler can show).
+ * layer 2). It names no app-only tool, and the open_* tools exist in both kinds (their
+ * result says whether a modeler can show). One text per kind: the mcpb kind, which keeps
+ * the modelers' records, adds what the open result's Modeler line means and when to ask
+ * `modeler_state` (INSTRUCTIONS_WITH_MODELERS); the plugin kind shows no modeler and
+ * gets the text without it (INSTRUCTIONS).
  *
  * It names every model-visible tool by the task it serves; test/server.test.ts pins
- * every name in it against tools/list. Which notation changes with which tool is
- * generated from the registry and the text lane (domain/edit-lanes.ts), so an
- * engine that lands is named here without an edit.
+ * every name in each kind's text against that kind's tools/list. Which notation
+ * changes with which tool is generated from the registry and the text lane
+ * (domain/edit-lanes.ts), so an engine that lands is named here without an edit.
  */
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byId } from "@designiq/notations";
@@ -54,9 +57,12 @@ function changeParagraph(edit: readonly string[]): string {
   ].join(" ");
 }
 
-/** the instructions for a server whose edit_model changes `edit` (the registry's EDIT_NOTATIONS, or a test's) */
-export function instructionsFor(edit: readonly string[]): string {
-  return [...INTRO, changeParagraph(edit), ...OUTRO].join("\n\n");
+/**
+ * the instructions for a server whose edit_model changes `edit` (the registry's EDIT_NOTATIONS, or a test's);
+ * `modelers`: it keeps the modelers' records and has modeler_state (the mcpb kind)
+ */
+export function instructionsFor(edit: readonly string[], { modelers = false }: { modelers?: boolean } = {}): string {
+  return [...INTRO, changeParagraph(edit), ...outro(modelers)].join("\n\n");
 }
 
 const INTRO = [
@@ -88,13 +94,34 @@ const INTRO = [
     "file's text. For a whole folder of models, call `use_folder` with it instead.",
 ];
 
-const OUTRO = [
-  `To show a model to the user, open it in its modeler: ${OPEN_TOOLS}. The modeler loads and saves the file ` +
-    "itself and you get one line back, which says whether a modeler can show here; if the user sees none, say so.",
-  "Model files never pass through this conversation whole. Never use your own Read, Edit, Write, Grep or Bash, " +
-    "or any other file tool, on a model file or on a decision's .tests.yaml in the models folder: use the designIQ " +
-    "tools above. The one exception is a Markdown document, which your own Edit may change.",
-];
+/**
+ * How a model is shown, what the open result names and the rule on Claude's own file tools; with `modelers` (the mcpb
+ * kind) the open's answer names the modeler's id, and a paragraph says when to ask modeler_state what it shows.
+ */
+function outro(modelers: boolean): string[] {
+  return [
+    `To show a model to the user, open it in its modeler: ${OPEN_TOOLS}. The modeler loads and saves the file ` +
+      "itself and you get one line back, which says whether a modeler can show here" +
+      `${modelers ? " and names the modeler's id" : ""}; if the user sees none, say so.`,
+    ...(modelers ? [MODELERS] : []),
+    "Model files never pass through this conversation whole. Never use your own Read, Edit, Write, Grep or Bash, " +
+      "or any other file tool, on a model file or on a decision's .tests.yaml in the models folder: use the designIQ " +
+      "tools above. The one exception is a Markdown document, which your own Edit may change.",
+  ];
+}
 
-/** the instructions designIQ local sends: edit_model changes the registry's EDIT_NOTATIONS */
+/** the mcpb kind's paragraph on the modeler id and modeler_state; argument names stay out of backticks */
+const MODELERS =
+  'Each open result names its modeler on a line "Modeler id: mdl-…". The user can open other models in a modeler ' +
+  "after you opened one, and after a chat reload a modeler shows the model it showed last, so an open result in " +
+  "this conversation may name another model than the modeler shows. Before you read, change or discuss the model " +
+  'the user has open ("this model", "the model in the modeler"), call `modeler_state` with the ids from this ' +
+  "conversation's open results and work on the model it says the modeler shows. Without ids it lists the modelers " +
+  "used most recently on this computer, from any conversation: when more than one could be meant, take the one " +
+  "used most recently if the user was just working in it, else ask the user which.";
+
+/** the instructions of the plugin kind, which shows no modeler: edit_model changes the registry's EDIT_NOTATIONS */
 export const INSTRUCTIONS = instructionsFor(EDIT_NOTATIONS);
+
+/** the instructions of the mcpb kind, which keeps the modelers' records and has modeler_state */
+export const INSTRUCTIONS_WITH_MODELERS = instructionsFor(EDIT_NOTATIONS, { modelers: true });

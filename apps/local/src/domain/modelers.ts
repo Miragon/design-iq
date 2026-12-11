@@ -13,6 +13,10 @@
  * "/"-separated, of the record's notation), `back` the models its Back returns to and
  * `visits` the models it showed, both newest first and at most twenty.
  *
+ * What modeler_state tells Claude of a record (stateRow, stateLine): the id, the
+ * notation, what it shows, what it was opened with, when it was used last and its
+ * folder, never a file's text.
+ *
  * Pure: the bytes of a new id, the record's JSON, the path flavour (path.posix,
  * path.win32) and the times come in, so a test on Linux reads Windows roots too.
  */
@@ -27,7 +31,7 @@ import {
   VISITS_MAX,
 } from "@designiq/contracts/modeler";
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
-import { byExtension } from "@designiq/notations";
+import { byExtension, byId } from "@designiq/notations";
 import { modelPathRefusal } from "@designiq/notations/paths";
 
 import type { PlatformPath } from "./places.ts";
@@ -226,3 +230,78 @@ export function recordText(r: ModelerRecord): string {
 export function sameRoot(a: string, b: string, caseInsensitive: boolean): boolean {
   return caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
+
+/** what modeler_state tells Claude of one record, in its text and as a row of its structuredContent */
+export interface ModelerStateRow {
+  readonly id: string;
+  readonly known: true;
+  readonly notation: string;
+  /** the notation's label ("BPMN 2.0") */
+  readonly label: string;
+  /** the folder's absolute path */
+  readonly root: string;
+  /** the model the open call named */
+  readonly opened: string;
+  /** the model the modeler showed last */
+  readonly shows: string;
+  /** whether the modeler said what it shows since the open: one that never did may not show in its client */
+  readonly reported: boolean;
+  /** when it was used last (ISO): its last word, else the open */
+  readonly lastUsed: string;
+}
+
+export function stateRow(record: ModelerRecord): ModelerStateRow {
+  return {
+    id: record.modeler,
+    known: true,
+    notation: record.notation,
+    label: byId(record.notation)?.label ?? record.notation,
+    root: record.root,
+    opened: record.opened,
+    shows: record.shows,
+    reported: record.reportedAt !== null,
+    lastUsed: record.reportedAt ?? record.openedAt,
+  };
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/**
+ * how long ago, in words: "just now" (below a minute, or a time ahead of the clock), "N min ago" (below an hour),
+ * "N h ago" (below 48 hours), "N days ago"
+ */
+export function ageWords(ms: number): string {
+  if (!(ms >= MINUTE_MS)) return "just now";
+  if (ms < HOUR_MS) return `${Math.floor(ms / MINUTE_MS)} min ago`;
+  if (ms < 48 * HOUR_MS) return `${Math.floor(ms / HOUR_MS)} h ago`;
+  return `${Math.floor(ms / (24 * HOUR_MS))} days ago`;
+}
+
+/**
+ * modeler_state's line on one modeler, its age measured at `now`: what it shows and what it was opened with, or that
+ * it has shown nothing since the open (it may not show in that client), when it was used last and its folder
+ */
+export function stateLine(row: ModelerStateRow, now: Date): string {
+  const age = ageWords(now.getTime() - Date.parse(row.lastUsed));
+  const head = `${row.id} (${row.label})`;
+  const folder = `Folder: ${row.root}`;
+  if (!row.reported && row.shows === row.opened) {
+    return (
+      `${head} was opened with ${row.opened} ${age} and has not shown a model since: it may not show in this ` +
+      `client, so ask the user what they see. ${folder}`
+    );
+  }
+  if (row.shows === row.opened) {
+    return `${head} shows ${row.shows}, the model it was opened with. Last used ${age}. ${folder}`;
+  }
+  return (
+    `${head} shows ${row.shows}; it was opened with ${row.opened}, and the user opened the other model since. ` +
+    `Last used ${age}. ${folder}`
+  );
+}
+
+/** modeler_state's line on an id this computer keeps no readable record of */
+export const unknownLine = (id: string): string =>
+  `${id} is not known on this computer: it was opened on another computer, or not used for ${MODELER_MAX_AGE_DAYS} ` +
+  "days. Ask the user which model they mean.";
