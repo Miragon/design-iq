@@ -631,7 +631,8 @@ export function registerAppOnlyTools(
 
   const modelers = deps.modelers;
   if (modelers === undefined) return;
-  // what a modeler's record changes: designIQ's own state, no file of the user's; the same move again changes nothing
+  // what a modeler's record changes: designIQ's own state, no file of the user's; the same move again leaves what it
+  // shows and its Back as they are (only its times move)
   const STATE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
   const modelerArgs = {
     widgetKey: appArgs.widgetKey,
