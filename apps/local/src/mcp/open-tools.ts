@@ -21,7 +21,7 @@
  *
  * Where a modeler may show (may-show, may-not-show), the open names it: a new modeler
  * id (@designiq/contracts/modeler) on the text's last line, "Modeler id: <id>. <note>",
- * which Claude replays on a chat reload, and as structuredContent.modelerId and
+ * which Claude is expected to replay on a chat reload, and as structuredContent.modelerId and
  * _meta["designiq/modeler"]. Its record (ports/modelers.ts: the folder, the model, what
  * the modeler shows) is written before the answer, since the host mounts the modeler
  * after it, maybe in its other server process. No id when the record cannot be
