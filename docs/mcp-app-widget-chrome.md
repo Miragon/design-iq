@@ -42,7 +42,7 @@ runners-up's ideas; the measurements quoted below come from the built widgets in
 | ------------------------- | ------------------- | ----------------------- | --------------------------------------------------------------------------------------------------- |
 | `I` inset                 | 12 + safe area      | 16 + safe area          | per side                                                                                            |
 | corner control height     | 36                  | 36                      | radius md 12, weight 600, shadow-1                                                                  |
-| under-row top `U`         | I + 44 → 56         | 60                      | left palette, panels, Miragon tier-2 palette                                                        |
+| under-row top `U`         | I + 44 → 56         | 60                      | left palette, panels, Miragon tier-2 palette; +32 while designIQ local's origin line shows (§3)     |
 | bottom row height         | 32                  | 32                      | pill, zoom group                                                                                    |
 | lane bottom `L`           | I + 44 → 56         | 60                      | toasts, decision cards, panel bottom edge                                                           |
 | lane max height           | H − L − U → H − 112 | H − 120                 | never up to the corner row; over an open sheet, less its head + 8 (§5.1, §7)                        |
