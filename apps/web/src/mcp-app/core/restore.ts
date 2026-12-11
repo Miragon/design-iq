@@ -92,12 +92,14 @@ export function planOpen(facts: OpenFacts, state: WidgetModelerStateWire | undef
   };
 }
 
-/** the toast when the record's model cannot be read: the modeler shows what Claude opened instead */
-export function restoreFailed(shows: string, opened: string): ToastSpec {
+/** the toast when the record's model cannot be read: the modeler shows what Claude opened instead (`opened`),
+ *  or, when that read failed too, nothing it could name (the failed load's card says why) */
+export function restoreFailed(shows: string, opened?: string): ToastSpec {
+  const why = "This modeler showed it last, but it cannot be read now.";
   return {
     tone: "warning",
     title: `Could not reopen ${fileOf(shows)}`,
-    detail: `This modeler showed it last, but it cannot be read now. It shows ${fileOf(opened)}, the model Claude opened here.`,
+    detail: opened === undefined ? why : `${why} It shows ${fileOf(opened)}, the model Claude opened here.`,
     key: "restore",
   };
 }
@@ -180,12 +182,16 @@ export function createRestore(deps: RestoreDeps): Restore {
     } catch (err) {
       const fallback = plan.fallback;
       if (!(err instanceof LoadError && err.stage === "read" && fallback)) return deps.loadFailed(err);
-      deps.toast(restoreFailed(load.path ?? "", fallback.path ?? ""));
+      let failed: { err: unknown } | undefined;
       try {
         await lifecycle.load(fallback);
       } catch (again) {
-        deps.loadFailed(again);
+        failed = { err: again };
       }
+      // said once the fallback settled: it names the model shown only when the canvas shows it
+      const shown = lifecycle.document()?.path;
+      deps.toast(restoreFailed(load.path ?? "", shown !== undefined && shown === fallback.path ? shown : undefined));
+      if (failed) deps.loadFailed(failed.err);
     }
   }
 
