@@ -11,35 +11,41 @@
  *    down to the open model, which show open with it marked "Open now" and
  *    active; any other folder is asked for when it first opens. A row shows
  *    the notation's icon and the model's name (its file name too where two
- *    of a folder share one); Markdown documents and boards say "No modeler
- *    here" and do nothing; a model of another notation a designIQ modeler
- *    opens is handed to the assistant (the line under the tree says so
- *    while it is active). The filter field (a WAI-ARIA combobox whose popup
- *    is the tree, aria-activedescendant on both) keeps the focus while typed
- *    in: ↓/↑ go into the tree, Enter chooses the active row. In the tree: ↓/↑,
- *    → and ← (open, enter, close a folder, or go to its folder), Home/End,
- *    Enter and Space choose, type-ahead; Escape closes the panel and the
- *    focus goes back to the menu button. A folder holding more than its
- *    answer says "Showing <shown> of <total>. Type to filter." The filter
- *    narrows the rows at hand at once (the server's word rule, every word
- *    in the path or the name) and, once the typing pauses (debounceMs), asks
- *    widget_list_models across notations with its text, unless every folder
- *    is in and none holds more than its answer: the matches show under their
- *    folders, every folder open. Only the newest request's answer is shown,
- *    a failed one is asked again when typed again, and a text typed while
- *    the models folder loads counts once it arrives.
+ *    of a folder share one), and says beforehand what choosing it does: a
+ *    model of another notation a designIQ modeler opens says "Opens through
+ *    Claude" and is handed to Claude; a Markdown document or a board says
+ *    "No modeler yet" and sends nothing. While either is active, the line
+ *    under the tree says what to expect: the hand-off, or to ask Claude in
+ *    the chat. Each kind has its own line with its own text, the description
+ *    of every row of that kind, active or not. The filter field (a WAI-ARIA
+ *    combobox whose popup is the tree, aria-activedescendant on both) keeps
+ *    the focus while typed in: ↓/↑ go into the tree, Enter chooses the
+ *    active row. In the tree: ↓/↑, → and ← (open, enter, close a folder, or
+ *    go to its folder), Home/End, Enter and Space choose, type-ahead; Escape
+ *    closes the panel and the focus goes back to the menu button. A folder
+ *    holding more than its answer says "Showing <shown> of <total>. Type to
+ *    filter." The filter narrows the rows at hand at once (the server's word
+ *    rule, every word in the path or the name) and, once the typing pauses
+ *    (debounceMs), asks widget_list_models across notations with its text,
+ *    unless every folder is in and none holds more than its answer: the
+ *    matches show under their folders, every folder open. Only the newest
+ *    request's answer is shown, a failed one is asked again when typed
+ *    again, and a text typed while the models folder loads counts once it
+ *    arrives.
  *  - New <noun>…: a name and a notation (the seven a designIQ modeler
  *    opens, the widget's own chosen), the new model's path beside it (the
  *    open model's folder, the extension of the open model when it is of the
  *    chosen notation, else that notation's first); the heading follows the
  *    choice. The server's refusal shows its words and the typed name stays.
  *    A model of the widget's notation opens in place, one of another
- *    notation is handed to the assistant once created.
+ *    notation is handed to Claude once created.
  *
  * What a choice does is the composition's (core/widget.ts): `open`,
  * `handOff` and `create` resolve with the reason the model stays open, or
  * undefined when the switch or the hand-off went ahead, and the panel closes
  * then.
+ * The copy says Claude: only Claude Desktop starts the desktop extension
+ * whose modelers have this panel (local mode).
  * Colours from chrome.css and models.css on the ui-kit aliases.
  */
 import type { WidgetFolderWire, WidgetListModelsWire } from "@designiq/contracts/live-host";
@@ -53,6 +59,7 @@ import {
   browseRows,
   filterModels,
   type FolderState,
+  type ModelAction,
   MODELER_NOTATIONS,
   moreNote,
   searchRows,
@@ -79,10 +86,10 @@ export interface ModelsPanelDeps {
   debounceMs?: number;
   /** open the listed model `path` (of its answer's `repo` and `root`); the reason when the model stays open */
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
-  /** ask the assistant to open the listed model `path` of another notation in its own modeler; the reason when the
+  /** ask Claude to open the listed model `path` of another notation in its own modeler; the reason when the
    *  canvas holds work that does not save */
   handOff(to: { path: string; notation: string }): Promise<string | undefined>;
-  /** create `path` of `notation` and open it (in place for the widget's own, else through the assistant); the
+  /** create `path` of `notation` and open it (in place for the widget's own, else through Claude); the
    *  reason (the server's refusal) when not */
   create(path: string, notation: string): Promise<string | undefined>;
   /** where the focus goes back on close (null: nowhere, a card takes it);
@@ -114,6 +121,23 @@ const asQuery = (text: string): string => text.trim().replace(/\s+/g, " ");
 
 /** how long type-ahead keeps what was typed */
 const TYPE_AHEAD_MS = 500;
+
+/** what choosing a model row does, said on the row before anyone chooses it; a row of the widget's own notation
+ *  opens in place and says nothing */
+const TAGS: Readonly<Partial<Record<ModelAction, string>>> = {
+  current: "Open now",
+  "hand-off": "Opens through Claude",
+  none: "No modeler yet",
+};
+
+/** the line under the tree while such a row is active, and the description of every such row, active or not */
+const HINTS: Readonly<Partial<Record<ModelAction, string>>> = {
+  "hand-off": "Choosing it asks Claude in the chat to open it in its own designIQ modeler.",
+  none: "No designIQ modeler opens it yet. To work on it, ask Claude in the chat.",
+};
+
+/** the id of the line a row of `action` is described by */
+const hintId = (action: string): string => `models-hint-${action}`;
 
 export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   const { chrome, notation, noun } = deps;
@@ -166,7 +190,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
 
   // ── Open… ──
   // a combobox over the tree (ARIA 1.2): the field points to the active row too, so a screen reader hears the row
-  // Enter in it chooses and that row's description (a model of another notation goes to the assistant)
+  // Enter in it chooses and that row's description (a model of another notation goes to Claude, one no modeler
+  // opens yet is Claude's to work on in the chat)
   const filter = h("input", {
     id: "models-filter",
     class: "input",
@@ -183,18 +208,19 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   });
   const tree = h("ul", { id: "models-tree", role: "tree", tabindex: "0", "aria-label": "Models in this folder" });
   const note = h("p", { class: "models-note", role: "status" });
-  // what choosing the active row does, when it is a model of another notation (its row's description too)
-  const hint = h(
-    "p",
-    { id: "models-hint", class: "models-hint", hidden: "" },
-    "Choosing it asks the assistant to open it in its own designIQ modeler.",
-  );
+  // what choosing the active row does, when it is a model of another notation or one no modeler opens yet: one line
+  // per kind with its own text (HINTS), the description of each row of that kind whichever row is active, and shown
+  // while one of them is
+  const hints = Object.entries(HINTS).map(([action, text]) => ({
+    action,
+    line: h("p", { id: hintId(action), class: "models-hint", hidden: "" }, text),
+  }));
   const pick = h(
     "div",
     { class: "models-open" },
     h("div", { class: "models-row" }, filter),
     h("div", { class: "panel-scroll" }, tree, note),
-    hint,
+    ...hints.map((hint) => hint.line),
   );
   // ── New <noun>… ──
   const name = h("input", {
@@ -329,8 +355,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     } else if (row.kind === "model") {
       li.title = row.path;
       if (!actionable(row)) li.setAttribute("aria-disabled", "true");
-      if (row.action === "hand-off") li.setAttribute("aria-describedby", "models-hint");
-      const tag = row.action === "current" ? "Open now" : row.action === "none" ? "No modeler here" : undefined;
+      if (HINTS[row.action] !== undefined) li.setAttribute("aria-describedby", hintId(row.action));
+      const tag = TAGS[row.action];
       li.append(
         h("span", { class: "tree-icon" }, icon(notationIcon(row.notation))),
         h("span", { class: "tree-label" }, row.label),
@@ -346,7 +372,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       active = i;
       activeKey = row.key;
       touched = true;
-      paintActive();
+      // the line under the tree may show now and take room from the rows: the row clicked stays in view
+      paintActive(true);
       if (row.kind === "folder") toggle(row);
       else if (actionable(row)) void choose(row);
     });
@@ -359,7 +386,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       li.setAttribute("aria-selected", String(i === active));
     });
     const row = rows[active];
-    hint.hidden = row?.kind !== "model" || row.action !== "hand-off";
+    const shows = row?.kind === "model" ? row.action : undefined;
+    for (const hint of hints) hint.line.hidden = hint.action !== shows;
     if (active < 0) {
       tree.removeAttribute("aria-activedescendant");
       filter.removeAttribute("aria-activedescendant");
@@ -375,7 +403,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     rows = computeRows();
     tree.replaceChildren(...rows.map(rowNode));
     if (query() !== "" && !touched) {
-      // the filter chooses its first match this modeler opens in place, else the first it hands to the assistant;
+      // the filter chooses its first match this modeler opens in place, else the first it hands to Claude;
       // Enter in the field chooses it
       const inPlace = rows.findIndex((r) => r.kind === "model" && r.action === "switch");
       active = inPlace >= 0 ? inPlace : rows.findIndex(actionable);
@@ -509,7 +537,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     render();
   }
 
-  /** a model of the widget's notation opens in place, one of another notation through the assistant */
+  /** a model of the widget's notation opens in place, one of another notation through Claude */
   async function choose(row: TreeRow): Promise<void> {
     if (busy || !actionable(row) || row.kind !== "model") return;
     busy = true;

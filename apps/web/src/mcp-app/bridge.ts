@@ -236,13 +236,19 @@ export const widgetListModels = (
   ref: Omit<WidgetListModelsArgs, "widgetKey">,
 ): Promise<WidgetListModelsWire> => call(app, "widget_list_models", { ...ref });
 
-/** designIQ local: ask the assistant, as the user, to open a model of another
+/** how long a hand-off's ui/message may wait for its answer: the host may hold the request while it asks the
+ *  user to approve the message, and the SDK's own 60 s would end it first and say "Request timed out" although the
+ *  message still goes through. Ten minutes; "Ask the assistant" keeps the SDK's timeout */
+export const HAND_OFF_TIMEOUT_MS = 600_000;
+
+/** designIQ local: ask Claude, as the user, to open a model of another
  *  notation in its own modeler (ui/message; the text is core/switch.ts
- *  handOffText, a path and never a file's text). Sent whether or not the host
+ *  handOffText, a path and never a file's text), waiting up to
+ *  HAND_OFF_TIMEOUT_MS for the user's approval. Sent whether or not the host
  *  declares the message capability, as Implement on a todo is: a host that
  *  cannot take it refuses (isError) or fails, and the widget says so */
 export const askAssistant = (app: App, text: string): Promise<{ isError?: boolean }> =>
-  app.sendMessage({ role: "user", content: [{ type: "text", text }] });
+  app.sendMessage({ role: "user", content: [{ type: "text", text }] }, { timeout: HAND_OFF_TIMEOUT_MS });
 
 /** designIQ local: one folder of the widget's models folder for the "Open…"
  *  tree, the models folder itself without `folder`: its folders with how many
