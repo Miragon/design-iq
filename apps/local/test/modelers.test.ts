@@ -1,0 +1,553 @@
+/**
+ * The modelers' records (src/domain/modelers.ts, src/adapters/fs/modelers.ts,
+ * docs/local-designiq-design.md#the-designiq-workspace-and-recent-folders): one
+ * small JSON file per modeler id beside the state file, paths and times only,
+ * written before the open call answers so the other process of a host finds it at
+ * once, read fresh on every call, a corrupt, oversized, unreadable or newer record
+ * read as unknown and never written over, pruned on each mint (90 days, 200 by
+ * mtime, never one changed within the hour), 0600 in a 0700 folder on POSIX, no
+ * mode and a held rename tried again on Windows. Part of test:portable.
+ */
+import assert from "node:assert/strict";
+import fs, {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { join, posix, win32 } from "node:path";
+import { mock, test } from "node:test";
+
+import { BACK_MAX, isModelerId, VISITS_MAX } from "@designiq/contracts/modeler";
+
+import { fsModelers } from "../src/adapters/fs/modelers.ts";
+import {
+  applyMove,
+  mintModelerId,
+  MODELER_MAX_AGE_DAYS,
+  type ModelerRecord,
+  MODELERS_MAX,
+  newRecord,
+  parseRecord,
+  PRUNE_SPARE_MS,
+  RECORD_MAX_BYTES,
+  TEMP_MAX_AGE_MS,
+} from "../src/domain/modelers.ts";
+import { startContenders } from "./contenders.ts";
+import { fault } from "./fs-fault.ts";
+import { tempDir } from "./temp-dir.ts";
+
+const ROOT = "/Users/ana/designIQ";
+const A = "processes/order-to-cash.bpmn";
+const B = "processes/billing.bpmn";
+const C = "processes/finance/invoice.bpmn";
+const NOW = new Date("2026-12-11T12:00:00.000Z");
+const DAY = 24 * 3600 * 1000;
+
+/** a modelers folder that does not exist yet, below a fresh temp folder, and the log lines the adapter wrote */
+function store(opts: Parameters<typeof fsModelers>[2] = {}): {
+  dir: string;
+  lines: string[];
+  modelers: ReturnType<typeof fsModelers>;
+} {
+  const dir = join(tempDir("designiq-modelers-"), "designIQ", "modelers");
+  const lines: string[] = [];
+  return { dir, lines, modelers: fsModelers(dir, (line) => lines.push(line), opts) };
+}
+
+/** the record files in `dir`, sorted */
+const records = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).sort() : []);
+
+/** a record as designIQ writes it, for a test to plant */
+function planted(id: string, over: Record<string, unknown> = {}): string {
+  return `${JSON.stringify({ ...newRecord({ id, root: ROOT, notation: "bpmn", path: A, at: NOW.toISOString() }), ...over }, null, 2)}\n`;
+}
+
+/** sets a file's mtime (and atime) to `at` */
+const touch = (file: string, at: Date): void => utimesSync(file, at, at);
+
+test("mintModelerId: each of the 32 characters reachable", () => {
+  const seen = new Set<string>();
+  for (let b = 0; b < 256; b++) {
+    const id = mintModelerId(new Uint8Array(10).fill(b));
+    assert.ok(isModelerId(id), `${b}: ${id}`);
+    for (const ch of id.slice(4)) seen.add(ch);
+  }
+  assert.deepEqual([...seen].sort().join(""), "234567ABCDEFGHIJKLMNOPQRSTUVWXYZ", "every base32 character");
+  // each byte masked with 31, in order: the low five bits pick the character
+  assert.equal(mintModelerId(Uint8Array.from([0, 1, 25, 26, 31, 32, 63, 255, 224, 7])), "mdl-ABZ27A77AH");
+  assert.throws(() => mintModelerId(new Uint8Array(9)), /ten bytes/);
+});
+
+test("mint writes the record before it returns; a second adapter on the same folder reads it at once", () => {
+  const { dir, modelers, lines } = store({ now: () => NOW });
+  assert.equal(modelers.dir, dir);
+  assert.equal(modelers.count(), 0, "no folder yet: none");
+  assert.deepEqual(modelers.latest(5), []);
+  const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A });
+  assert.ok(id !== undefined && isModelerId(id), "an id");
+  assert.deepEqual(records(dir), [`${id}.json`], "one file, named by the id");
+  const other = fsModelers(dir, () => undefined);
+  const record = other.get(id);
+  assert.deepEqual(record, {
+    version: 1,
+    modeler: id,
+    root: ROOT,
+    notation: "bpmn",
+    opened: A,
+    openedAt: NOW.toISOString(),
+    shows: A,
+    reportedAt: null,
+    back: [],
+    visits: [{ path: A, at: NOW.toISOString() }],
+  } satisfies ModelerRecord);
+  // the file holds the record and nothing else: paths and times only
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8")), record);
+  // a move in the other adapter is what the first reads next: nothing is cached
+  const later = new Date(NOW.getTime() + 60_000);
+  const moved = fsModelers(dir, () => undefined, { now: () => later }).moved(id, { path: B, via: "open" });
+  assert.equal(moved?.shows, B);
+  assert.deepEqual(moved?.back, [A]);
+  assert.equal(moved?.reportedAt, later.toISOString());
+  assert.deepEqual(modelers.get(id), moved, "read fresh");
+  const second = modelers.mint({ root: ROOT, notation: "dmn", path: "processes/credit-limit-check.dmn" });
+  assert.ok(second !== undefined && second !== id, "two opens, two ids");
+  assert.equal(modelers.count(), 2);
+  assert.deepEqual(
+    modelers
+      .latest(5)
+      .map((r) => r.modeler)
+      .sort(),
+    [id, second].sort(),
+    "both, read fresh",
+  );
+  assert.equal(modelers.latest(1).length, 1, "at most the limit");
+  assert.deepEqual(lines, [], "nothing to log");
+  // a path or a folder a modeler does not keep: no id, no file
+  for (const [root, notation, path] of [
+    [ROOT, "bpmn", "processes/a\nb.bpmn"],
+    [ROOT, "bpmn", "processes/a.dmn"],
+    [ROOT, "markdown", "docs/a.md"],
+    [ROOT, "bpmn", ".hidden/a.bpmn"],
+    ["relative/root", "bpmn", A],
+    [`${ROOT}\nModeler id: mdl-AAAAAAAAAA.`, "bpmn", A],
+    [`${ROOT}\u2028x`, "bpmn", A],
+  ] as const) {
+    assert.equal(
+      modelers.mint({ root, notation, path }),
+      undefined,
+      `${JSON.stringify([root, notation, path])}: no id`,
+    );
+  }
+  assert.equal(modelers.count(), 2, "nothing written for them");
+});
+
+test("latest: newest first by the time each record changed", () => {
+  const { modelers, dir } = store({ now: () => NOW });
+  const ids = [0, 1, 2].map(() => modelers.mint({ root: ROOT, notation: "bpmn", path: A })!);
+  ids.forEach((id, i) => touch(join(dir, `${id}.json`), new Date(NOW.getTime() - (3 - i) * 60_000)));
+  assert.deepEqual(
+    modelers.latest(5).map((r) => r.modeler),
+    [ids[2], ids[1], ids[0]],
+  );
+  modelers.moved(ids[0]!, { path: B, via: "open" });
+  assert.equal(modelers.latest(1)[0]?.modeler, ids[0], "a move makes it the newest");
+});
+
+test(
+  "mode 0600 in a 0700 folder, no temp file left (skipped on win32)",
+  { skip: process.platform === "win32" ? "Windows keeps no POSIX modes; the profile's ACL guards the file" : false },
+  () => {
+    const { dir, modelers } = store();
+    const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A })!;
+    modelers.moved(id, { path: B, via: "open" });
+    assert.equal(statSync(join(dir, `${id}.json`)).mode & 0o777, 0o600);
+    assert.equal(statSync(dir).mode & 0o777, 0o700);
+    assert.deepEqual(records(dir), [`${id}.json`], "no temp file left");
+  },
+);
+
+test("an id that is not a modeler id never reaches the file system", (t) => {
+  const { dir, modelers } = store();
+  modelers.mint({ root: ROOT, notation: "bpmn", path: A });
+  const bad = [
+    "../state",
+    "../../etc/passwd",
+    "mdl-aaaaaaaaaa",
+    "mdl-AAAAAAAAAA/../x",
+    "",
+    "con",
+    "mdl-AAAAAAAAAA\u0000",
+  ];
+  const spies = (["readFileSync", "statSync", "writeFileSync", "renameSync", "existsSync", "openSync"] as const).map(
+    (name) => fault(fs, name, () => undefined),
+  );
+  t.after(() => spies.forEach((s) => s.restore()));
+  for (const id of bad) {
+    assert.equal(modelers.get(id), undefined, `${JSON.stringify(id)}: unknown`);
+    assert.equal(modelers.moved(id, { path: B, via: "open" }), undefined, `${JSON.stringify(id)}: no move`);
+  }
+  spies.forEach((s) => s.restore());
+  for (const s of spies) assert.equal(s.calls(), 0, "no file call for an id that is no modeler id");
+  assert.equal(records(dir).length, 1);
+});
+
+test("a corrupt record reads as unknown and the next mint does not touch it; one above 256 KiB, unreadable or of version 2 keeps its bytes after moved", () => {
+  const { dir, modelers, lines } = store({ now: () => NOW });
+  mkdirSync(dir, { recursive: true });
+  const corrupt = [
+    ["mdl-CCCCCCCCCA", "{not json"],
+    ["mdl-CCCCCCCCCB", "[]"],
+    ["mdl-CCCCCCCCCC", planted("mdl-CCCCCCCCCC", { root: "relative/root" })],
+    ["mdl-CCCCCCCCCD", planted("mdl-CCCCCCCCCD", { modeler: "mdl-DDDDDDDDDD" })],
+    ["mdl-CCCCCCCCCE", planted("mdl-CCCCCCCCCE", { version: "1" })],
+  ] as const;
+  for (const [id, text] of corrupt) writeFileSync(join(dir, `${id}.json`), text);
+  for (const [id] of corrupt) assert.equal(modelers.get(id), undefined, `${id}: unknown`);
+  assert.equal(lines.length, 1, "one log line, however many it read");
+  assert.match(lines[0]!, /modeler record .*mdl-CCCCCCCCCA\.json is not designIQ's format/);
+  assert.ok(!lines[0]!.includes("not json"), "the log names no file text");
+  const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A });
+  assert.ok(id !== undefined);
+  for (const [cid, text] of corrupt) {
+    assert.equal(readFileSync(join(dir, `${cid}.json`), "utf8"), text, `${cid}: the mint left it`);
+    assert.equal(modelers.moved(cid, { path: B, via: "open" }), undefined, `${cid}: no move`);
+    assert.equal(readFileSync(join(dir, `${cid}.json`), "utf8"), text, `${cid}: the move left it`);
+  }
+
+  // a record of a newer designIQ, one larger than designIQ writes, one it cannot read: kept byte for byte
+  const newer = "mdl-NNNNNNNNNA";
+  const newerText = planted(newer, { version: 2, extra: "a newer field" });
+  writeFileSync(join(dir, `${newer}.json`), newerText);
+  const big = "mdl-NNNNNNNNNB";
+  const bigText = planted(big, { pad: "x".repeat(RECORD_MAX_BYTES) });
+  writeFileSync(join(dir, `${big}.json`), bigText);
+  const folder = "mdl-NNNNNNNNNC";
+  mkdirSync(join(dir, `${folder}.json`));
+  const fresh = fsModelers(dir, (line) => lines.push(line), { now: () => NOW });
+  for (const [nid, text] of [
+    [newer, newerText],
+    [big, bigText],
+  ] as const) {
+    assert.equal(fresh.get(nid), undefined, `${nid}: unknown`);
+    assert.equal(fresh.moved(nid, { path: B, via: "open" }), undefined, `${nid}: no move`);
+    assert.equal(readFileSync(join(dir, `${nid}.json`), "utf8"), text, `${nid}: its bytes stay`);
+  }
+  assert.equal(fresh.get(folder), undefined, "a folder in its place: unknown");
+  assert.equal(fresh.moved(folder, { path: B, via: "open" }), undefined);
+  assert.ok(statSync(join(dir, `${folder}.json`)).isDirectory(), "nothing written over it");
+  assert.equal(lines.length, 2, "one more line, for the new adapter (process)");
+  assert.match(lines[1]!, /modeler record .* was written by a newer designIQ \(version 2\); it is left as it is/);
+  assert.equal(RECORD_MAX_BYTES, 256 * 1024);
+});
+
+test(
+  "POSIX: a record this user may not read is unknown and keeps its bytes",
+  {
+    skip:
+      process.platform === "win32" || process.getuid?.() === 0
+        ? "file modes do not keep this user out (Windows, root)"
+        : false,
+  },
+  () => {
+    const { dir, modelers, lines } = store();
+    const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A })!;
+    const before = readFileSync(join(dir, `${id}.json`), "utf8");
+    chmodSync(join(dir, `${id}.json`), 0o000);
+    try {
+      assert.equal(modelers.get(id), undefined);
+      assert.equal(modelers.moved(id, { path: B, via: "open" }), undefined);
+    } finally {
+      chmodSync(join(dir, `${id}.json`), 0o600);
+    }
+    assert.equal(readFileSync(join(dir, `${id}.json`), "utf8"), before, "kept");
+    assert.match(lines[0] ?? "", /modeler record .* unreadable \(EACCES\); it is left as it is/);
+  },
+);
+
+test("parseRecord drops what designIQ did not write (relative or control-character root, .., a backslash, a notation no modeler opens, a back entry of another notation); Windows roots with path.win32", () => {
+  const id = "mdl-7KQ2ZX4WPA";
+  const base = newRecord({ id, root: ROOT, notation: "bpmn", path: A, at: NOW.toISOString() });
+  const text = (over: Record<string, unknown>): string => JSON.stringify({ ...base, ...over });
+  const ok = (over: Record<string, unknown>, p = posix) => {
+    const parsed = parseRecord(text(over), p);
+    assert.ok(parsed.ok, `${JSON.stringify(over).slice(0, 80)}: reads`);
+    return parsed.record;
+  };
+  const corrupt = (over: Record<string, unknown>, label: string, p = posix): void => {
+    assert.deepEqual(parseRecord(text(over), p), { ok: false, why: "corrupt" }, label);
+  };
+  assert.deepEqual(ok({}), base, "what designIQ writes reads back whole");
+  assert.deepEqual(base.back, []);
+  assert.equal(base.reportedAt, null);
+  // what makes a record corrupt: a bad root, notation, opened or shows (or the record's own frame)
+  corrupt({ root: "relative/root" }, "a relative root");
+  corrupt({ root: `${ROOT}\nx` }, "a root with a line break");
+  corrupt({ root: `${ROOT}\u0085x` }, "a root with a C1 control");
+  corrupt({ root: `${ROOT}\u2029x` }, "a root with a paragraph separator");
+  corrupt({ root: `/${"r".repeat(4096)}` }, "a root past 4,096 characters");
+  corrupt({ root: 7 }, "a root that is no string");
+  corrupt({ notation: "markdown", opened: "a.md", shows: "a.md" }, "a notation no modeler opens");
+  corrupt({ notation: "nothing" }, "no notation");
+  corrupt({ opened: "processes/../a.bpmn" }, "an opened path with ..");
+  corrupt({ shows: "processes\\a.bpmn" }, "a shows path with a backslash");
+  corrupt({ shows: "/processes/a.bpmn" }, "an absolute shows path");
+  corrupt({ shows: "processes/a.dmn" }, "a shows path of another notation");
+  corrupt({ opened: ".git/a.bpmn" }, "a hidden segment");
+  corrupt({ shows: "" }, "an empty shows");
+  corrupt({ modeler: "mdl-short" }, "a modeler that is no id");
+  corrupt({ openedAt: "yesterday" }, "an openedAt that is no time");
+  corrupt({ version: 0 }, "version 0");
+  assert.deepEqual(parseRecord(text({ version: 2 }), posix), { ok: false, why: "newer", version: 2 }, "version 2");
+  assert.deepEqual(parseRecord("[]", posix), { ok: false, why: "corrupt" });
+  assert.deepEqual(parseRecord("null", posix), { ok: false, why: "corrupt" });
+  assert.deepEqual(parseRecord("{", posix), { ok: false, why: "corrupt" });
+  // what is dropped: a bad entry of back or visits, any field designIQ does not write
+  const r = ok({
+    shows: B,
+    back: [
+      A,
+      "processes/a.dmn",
+      "../x.bpmn",
+      "processes\\b.bpmn",
+      7,
+      `processes/c\u2028.bpmn`,
+      B,
+      A,
+      C,
+      ...Array.from({ length: 30 }, (_, i) => `p/m${i}.bpmn`),
+    ],
+    visits: [
+      { path: B, at: NOW.toISOString() },
+      { path: "processes/a.dmn", at: NOW.toISOString() },
+      { path: A, at: "not a time" },
+      { path: A, at: NOW.toISOString() },
+      { path: B, at: NOW.toISOString() },
+      "x",
+      ...Array.from({ length: 30 }, (_, i) => ({ path: `p/v${i}.bpmn`, at: NOW.toISOString() })),
+    ],
+    reportedAt: "not a time",
+    extra: "a field designIQ does not write",
+  });
+  assert.deepEqual(r.back.slice(0, 3), [A, C, "p/m0.bpmn"], "back: own notation, kept paths, once, never shows");
+  assert.equal(r.back.length, BACK_MAX, "back: at most 20");
+  assert.deepEqual(
+    r.visits.slice(0, 3).map((v) => v.path),
+    [B, A, "p/v0.bpmn"],
+    "visits: own notation, times only, once",
+  );
+  assert.equal(r.visits.length, VISITS_MAX, "visits: at most 20");
+  assert.equal(r.reportedAt, null, "a reportedAt that is no time reads as never");
+  assert.ok(!("extra" in r), "no field designIQ does not write");
+  assert.deepEqual(ok({ back: "x", visits: null }).back, [], "back that is no list: empty");
+  // Windows roots: absolute by path.win32, relative ones not
+  for (const root of ["C:\\Users\\ana\\designIQ", "\\\\server\\share\\designIQ", "D:/models"]) {
+    assert.equal(ok({ root }, win32).root, root, `${root}: a Windows root`);
+  }
+  for (const root of ["Users\\ana", "C:relative"]) corrupt({ root }, `${root}: relative on Windows`, win32);
+  corrupt({ root: "C:\\Users\\ana" }, "a Windows root is no POSIX root");
+});
+
+test("applyMove moves the history by nextHistory and says when", () => {
+  const at = NOW.toISOString();
+  const later = new Date(NOW.getTime() + 1000).toISOString();
+  const r = newRecord({ id: "mdl-7KQ2ZX4WPA", root: ROOT, notation: "bpmn", path: A, at });
+  const moved = applyMove(r, { via: "open", path: B, at: later });
+  assert.deepEqual(
+    { shows: moved.shows, back: moved.back, reportedAt: moved.reportedAt, opened: moved.opened },
+    { shows: B, back: [A], reportedAt: later, opened: A },
+  );
+  assert.deepEqual(moved.visits[0], { path: B, at: later });
+  assert.equal(r.shows, A, "the record given is not changed");
+});
+
+test("mint prunes: 90 days, 200 by mtime, never one changed within the hour (re-stat), temp files older than an hour, foreign names untouched", (t) => {
+  assert.equal(MODELER_MAX_AGE_DAYS, 90);
+  assert.equal(MODELERS_MAX, 200);
+  assert.equal(PRUNE_SPARE_MS, 3_600_000);
+  assert.equal(TEMP_MAX_AGE_MS, 3_600_000);
+  const { dir, modelers } = store({ now: () => NOW });
+  mkdirSync(dir, { recursive: true });
+  const ago = (ms: number): Date => new Date(NOW.getTime() - ms);
+  const plant = (name: string, at: Date, text = planted(name.replace(/\.json$/, ""))): string => {
+    writeFileSync(join(dir, name), text);
+    touch(join(dir, name), at);
+    return name;
+  };
+  // past 90 days: gone; just inside: kept
+  const old = plant("mdl-OOOOOOOOOA.json", ago(91 * DAY));
+  const oldCorrupt = plant("mdl-OOOOOOOOOB.json", ago(100 * DAY), "{not json");
+  const inside = plant("mdl-OOOOOOOOOC.json", ago(89 * DAY));
+  // temp files: past an hour gone, within it kept
+  const staleTemp = plant(".mdl-OOOOOOOOOA.json.0b6f1c3e-0000-4000-8000-000000000001.tmp", ago(2 * 3600_000), "x");
+  const liveTemp = plant(".mdl-OOOOOOOOOD.json.0b6f1c3e-0000-4000-8000-000000000002.tmp", ago(60_000), "x");
+  // names designIQ does not write: never touched, however old
+  const foreign = [
+    "notes.txt",
+    "mdl-aaaaaaaaaa.json",
+    "MDL-AAAAAAAAAA.json",
+    "mdl-AAAAAAAAAA.json.bak",
+    ".mdl-x.tmp",
+    "state.json",
+  ].map((name) => plant(name, ago(400 * DAY), "kept"));
+  // a record past 90 days by its first stat that the other process renames into place right before the removal
+  const raced = plant("mdl-RRRRRRRRRA.json", ago(120 * DAY));
+  const restat = racedStat(join(dir, raced), NOW);
+  t.after(() => restat.restore());
+  const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A })!;
+  restat.restore();
+  const left = records(dir);
+  assert.ok(left.includes(`${id}.json`), "the new record");
+  assert.ok(!left.includes(old) && !left.includes(oldCorrupt), "past 90 days: removed, a corrupt one too");
+  assert.ok(left.includes(inside), "89 days: kept");
+  assert.ok(!left.includes(staleTemp), "a temp file past an hour: removed");
+  assert.ok(left.includes(liveTemp), "a temp file within the hour: kept");
+  for (const name of foreign) assert.ok(left.includes(name), `${name}: a foreign name stays`);
+  assert.ok(left.includes(raced), "changed within the hour at its second stat: kept");
+  assert.ok(restat.restatted(), "the record was stat'ed again before its removal");
+
+  // above 200 records the oldest by mtime go, never one changed within the hour
+  const { dir: full, modelers: crowded } = store({ now: () => NOW });
+  mkdirSync(full, { recursive: true });
+  const names = Array.from({ length: MODELERS_MAX + 5 }, (_, i) => {
+    const name = `${mintModelerId(Uint8Array.from([i & 31, i >> 5, 9, 9, 9, 9, 9, 9, 9, 9]))}.json`;
+    writeFileSync(join(full, name), planted(name.replace(/\.json$/, "")));
+    // the first three changed within the hour, the rest from two hours on, older and older
+    touch(join(full, name), i < 3 ? ago(60_000 * (i + 1)) : ago(2 * 3600_000 + i * 60_000));
+    return name;
+  });
+  assert.equal(new Set(names).size, names.length, "fixture: distinct ids");
+  const fresh = crowded.mint({ root: ROOT, notation: "bpmn", path: A })!;
+  const kept = records(full);
+  assert.equal(kept.length, MODELERS_MAX, "200 records");
+  assert.ok(kept.includes(`${fresh}.json`), "the new one");
+  for (const name of names.slice(0, 3)) assert.ok(kept.includes(name), `${name}: changed within the hour, kept`);
+  for (const name of names.slice(-6)) assert.ok(!kept.includes(name), `${name}: among the oldest, removed`);
+  assert.equal(crowded.count(), MODELERS_MAX);
+
+  // an error while pruning is swallowed: the mint still answers
+  const denied = fault(fs, "rmSync", () => "EPERM");
+  t.after(() => denied.restore());
+  plant("mdl-OOOOOOOOOE.json", ago(91 * DAY));
+  const still = modelers.mint({ root: ROOT, notation: "bpmn", path: B });
+  denied.restore();
+  assert.ok(still !== undefined, "pruning that fails takes nothing from the mint");
+  assert.ok(denied.calls() > 0, "fixture: a removal was tried");
+});
+
+/**
+ * statSync, where its second call for `file` finds it changed just now: the other process renamed a fresh record
+ * into place between the listing's stat and the removal's
+ */
+function racedStat(file: string, now: Date): { restore(): void; restatted(): boolean } {
+  const original = fs.statSync;
+  let seen = 0;
+  const spy = mock.method(fs, "statSync", function (this: unknown, ...args: unknown[]) {
+    if (args[0] === file && ++seen === 1) {
+      const first = (original as (...a: unknown[]) => fs.Stats).apply(this, args);
+      touch(file, now);
+      return first;
+    }
+    return (original as (...a: unknown[]) => unknown).apply(this, args);
+  } as never);
+  syncBuiltinESMExports();
+  return {
+    restatted: () => seen >= 2,
+    restore() {
+      (spy as unknown as { mock: { restore(): void } }).mock.restore();
+      syncBuiltinESMExports();
+    },
+  };
+}
+
+test("a folder that takes no file: no id, one log line, nothing thrown", (t) => {
+  // a modelers folder below a plain file
+  const plain = join(tempDir("designiq-modelers-"), "plain");
+  writeFileSync(plain, "a file, not a folder\n");
+  const lines: string[] = [];
+  const blocked = fsModelers(join(plain, "modelers"), (line) => lines.push(line));
+  assert.equal(blocked.mint({ root: ROOT, notation: "bpmn", path: A }), undefined, "no id");
+  assert.equal(blocked.mint({ root: ROOT, notation: "bpmn", path: B }), undefined, "again none");
+  assert.equal(blocked.count(), 0);
+  assert.deepEqual(blocked.latest(5), []);
+  assert.equal(blocked.get("mdl-AAAAAAAAAA"), undefined);
+  assert.equal(lines.length, 1, "one line per process");
+  assert.match(
+    lines[0]!,
+    /^modeler records in .*plain[/\\]modelers not written \(E[A-Z]+\); modelers remember nothing until they can be$/,
+  );
+  // a disk that refuses the write (full, read-only): the same, and no temp file left
+  const { dir, modelers, lines: full } = store();
+  mkdirSync(dir, { recursive: true });
+  const refused = fault(fs, "writeFileSync", () => "ENOSPC");
+  t.after(() => refused.restore());
+  assert.equal(modelers.mint({ root: ROOT, notation: "bpmn", path: A }), undefined);
+  refused.restore();
+  assert.match(full[0] ?? "", /not written \(ENOSPC\)/);
+  assert.deepEqual(records(dir), [], "no file, no temp file");
+  // a move that cannot be written answers no record and leaves the one on disk
+  const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A })!;
+  const renameRefused = fault(fs, "renameSync", () => "EACCES");
+  t.after(() => renameRefused.restore());
+  assert.equal(modelers.moved(id, { path: B, via: "open" }), undefined);
+  renameRefused.restore();
+  assert.equal(modelers.get(id)?.shows, A, "the record as it was");
+  assert.deepEqual(records(dir), [`${id}.json`], "no temp file left");
+  assert.equal(full.length, 1, "still one line for this adapter");
+});
+
+test("on win32 no mode is set and a held rename is retried", (t) => {
+  const { dir, modelers, lines } = store({ platform: "win32" });
+  const made = fault(fs, "mkdirSync", () => undefined);
+  const written = fault(fs, "writeFileSync", () => undefined);
+  const chmod = fault(fs, "chmodSync", () => undefined);
+  const held = fault(fs, "renameSync", (n) => (n <= 2 ? "EPERM" : undefined));
+  t.after(() => [made, written, chmod, held].forEach((f) => f.restore()));
+  const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A });
+  [made, written, chmod, held].forEach((f) => f.restore());
+  assert.ok(id !== undefined, "minted");
+  assert.equal(held.calls(), 3, "two refused, the third done");
+  assert.equal(chmod.calls(), 0, "no chmod");
+  for (const args of [...made.args(), ...written.args()]) {
+    const options = args.find((a) => typeof a === "object" && a !== null && !Buffer.isBuffer(a)) as
+      { mode?: unknown } | undefined;
+    assert.equal(options?.mode, undefined, "no mode on win32");
+  }
+  assert.deepEqual(records(dir), [`${id}.json`], "no temp file left");
+  assert.deepEqual(lines, []);
+  // elsewhere a refused rename is one log line and no id
+  const { modelers: posixModelers, lines: posixLines, dir: posixDir } = store({ platform: "linux" });
+  const refused = fault(fs, "renameSync", () => "EPERM");
+  t.after(() => refused.restore());
+  assert.equal(posixModelers.mint({ root: ROOT, notation: "bpmn", path: A }), undefined);
+  refused.restore();
+  assert.equal(refused.calls(), 1);
+  assert.match(posixLines[0] ?? "", /not written \(EPERM\)/);
+  assert.deepEqual(records(posixDir), [], "no temp file left");
+});
+
+test("two forked contenders move one record 200 times: every read parses, the last writer wins", async (t) => {
+  const { dir, modelers } = store();
+  const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A })!;
+  const contenders = await startContenders(2);
+  t.after(() => contenders.stop());
+  for (let round = 0; round < 200; round++) {
+    const paths = [`p/one-${round}.bpmn`, `p/two-${round}.bpmn`];
+    const reports = await contenders.round(
+      paths.map((path) => ({ kind: "modeler-move", round, dir, id, path }) as const),
+    );
+    for (const [i, r] of reports.entries()) {
+      assert.ok(r.kind === "modeler-move" && r.shows === paths[i], `round ${round}: contender ${i} read and moved`);
+    }
+    const now = modelers.get(id);
+    assert.ok(now !== undefined, `round ${round}: the record parses`);
+    assert.ok(paths.includes(now.shows), `round ${round}: one of the two moves is the last`);
+    assert.ok(!now.back.includes(now.shows), `round ${round}: shows is never in back`);
+  }
+  assert.deepEqual(records(dir), [`${id}.json`], "no temp file left");
+});

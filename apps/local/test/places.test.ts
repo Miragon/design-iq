@@ -3,13 +3,21 @@
  * (src/domain/places.ts, docs/local-designiq-design.md#the-designiq-workspace-and-recent-folders):
  * the designIQ workspace in the home folder, refused where the home folder lies in a
  * folder OneDrive or iCloud Drive syncs or below Documents, Desktop or Downloads, and
- * the state file per platform. The path flavour comes in, so Linux checks Windows too.
+ * the state file per platform, and the modelers' records beside it. The path flavour comes
+ * in, so Linux checks Windows too.
  */
 import assert from "node:assert/strict";
 import { posix, win32 } from "node:path";
 import { test } from "node:test";
 
-import { caseInsensitive, defaultWorkspace, type PlacesInput, stateFile } from "../src/domain/places.ts";
+import {
+  caseInsensitive,
+  defaultWorkspace,
+  MODELERS_DIR_NAME,
+  modelersDir,
+  type PlacesInput,
+  stateFile,
+} from "../src/domain/places.ts";
 
 const mac = (home: string, env: PlacesInput["env"] = {}): PlacesInput => ({
   platform: "darwin",
@@ -125,6 +133,41 @@ test("DESIGNIQ_STATE_DIR wins on every platform", () => {
     "/home/me/.local/state/designiq/state.json",
     "a blank value counts as unset",
   );
+});
+
+test("modelersDir lies beside the state file", () => {
+  assert.equal(MODELERS_DIR_NAME, "modelers");
+  assert.equal(modelersDir(mac("/Users/me")), "/Users/me/Library/Application Support/designIQ/modelers");
+  assert.equal(modelersDir(windows("C:\\Users\\me", { LOCALAPPDATA: "E:\\Local" })), "E:\\Local\\designIQ\\modelers");
+  assert.equal(
+    modelersDir(windows("C:\\Users\\me")),
+    "C:\\Users\\me\\AppData\\Local\\designIQ\\modelers",
+    "without LOCALAPPDATA: <home>\\AppData\\Local",
+  );
+  assert.equal(modelersDir(linux("/home/me")), "/home/me/.local/state/designiq/modelers");
+  assert.equal(modelersDir(linux("/home/me", { XDG_STATE_HOME: "/var/state/me" })), "/var/state/me/designiq/modelers");
+  assert.equal(
+    modelersDir(linux("/home/me", { DESIGNIQ_STATE_DIR: "/tmp/s", XDG_STATE_HOME: "/x" })),
+    "/tmp/s/modelers",
+    "DESIGNIQ_STATE_DIR first",
+  );
+  assert.equal(
+    modelersDir(windows("C:\\Users\\me", { DESIGNIQ_STATE_DIR: "C:\\Temp\\s", LOCALAPPDATA: "E:\\Local" })),
+    "C:\\Temp\\s\\modelers",
+  );
+  assert.equal(
+    modelersDir(mac("/Users/me", { DESIGNIQ_STATE_DIR: "relative/state" })),
+    "/Users/me/Library/Application Support/designIQ/modelers",
+    "a relative DESIGNIQ_STATE_DIR is ignored",
+  );
+  assert.equal(
+    modelersDir(linux("/home/me", { XDG_STATE_HOME: "relative/state" })),
+    "/home/me/.local/state/designiq/modelers",
+    "a relative XDG_STATE_HOME is ignored",
+  );
+  for (const input of [mac("/Users/me"), windows("C:\\Users\\me"), linux("/home/me")]) {
+    assert.equal(input.path.dirname(modelersDir(input)), input.path.dirname(stateFile(input)), input.platform);
+  }
 });
 
 test("folder names compare without case on macOS and Windows", () => {
