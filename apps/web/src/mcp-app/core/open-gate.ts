@@ -14,10 +14,13 @@
  *  - A result with an id opens at once, with the input when it came first.
  *  - A result without an id (none, or ids that disagree) waits for the input
  *    and opens with it; alone it holds nothing.
- *  - An input waits RESULT_GRACE_MS for the result, then opens alone.
+ *  - An input waits RESULT_GRACE_MS for the result, then opens alone: its
+ *    read names no folder unless Claude passed one.
  *  - The first input after an open that had none joins it (onJoin); a
  *    re-delivered input is ignored. The first result after an open that had
- *    none is a late result (onLate), at most once.
+ *    none is a late result (onLate), at most once: it may restore a record,
+ *    or read a lone input that loaded nothing again from the folder it names
+ *    (core/restore.ts).
  *  - A refused open opens nothing, then or later.
  *
  * `holds()` is wireApp's: while an input waits for its result, or an open

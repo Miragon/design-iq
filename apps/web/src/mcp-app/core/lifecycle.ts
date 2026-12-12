@@ -443,6 +443,11 @@ export interface WidgetLifecycle<E extends WidgetEngine> {
   lastInput(): ModelInput | undefined;
   /** true once tool input arrived (set at load START) — wireApp's no-input guard */
   hasLoaded(): boolean;
+  /** a load runs: from its start until it settles, landed (its live upgrade tried, where there is one) or
+   *  failed; a newer load's start takes its place. Unlike the pill's loading, which a failed load leaves set, a
+   *  failed load is no longer in flight. designIQ local: a late open result reads nothing over a load the user
+   *  started (Try again, core/restore.ts) */
+  loadInFlight(): boolean;
   /** the document a save may PUT against — undefined until the load's import landed */
   document(): DocRef | undefined;
   /** the document the widget shows or is loading — the deep-link target;
@@ -508,6 +513,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   let dirty = false; // authoritative unsaved-changes flag (the pill mirrors it)
   let editSeq = 0; // bumps on every canvas edit — save() detects mid-flight edits
   let liveEpoch = 0; // bumps on every load() — stale async continuations bail out
+  let settledEpoch = 0; // the epoch of the newest load that landed or failed: loadInFlight() while it lags
   let upgradingLive = false; // single-flight guard for upgradeToLive
   let releaseClaim: (() => void) | undefined; // undo of the current claimDocument
   let bound: string | undefined; // designIQ local: the root id the open result named (bindRepo)
@@ -755,7 +761,20 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     chrome.setEmpty?.(true);
   }
 
+  /** loadNow, kept as the load in flight until it settles (loadInFlight): loadNow bumps the epoch before its
+   *  first await, so `epoch` is its own, and only the newest load's end counts (a superseded load's end leaves the
+   *  newer one in flight) */
   async function load(delivered: ModelInput): Promise<void> {
+    const running = loadNow(delivered);
+    const epoch = liveEpoch;
+    try {
+      await running;
+    } finally {
+      if (epoch === liveEpoch) settledEpoch = epoch;
+    }
+  }
+
+  async function loadNow(delivered: ModelInput): Promise<void> {
     // defensive against out-of-contract hosts re-delivering tool input: this
     // load owns the widget from here. Bump the epoch (stale async continuations
     // — pending upgrades, decision actions, an OLDER load — bail out on it),
@@ -1529,6 +1548,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     refuse,
     lastInput: () => input,
     hasLoaded: () => input !== undefined,
+    loadInFlight: () => !inactive && settledEpoch !== liveEpoch,
     document: () => ref,
     linkTarget: () => loaded,
     engine: () => engine,

@@ -39,6 +39,12 @@
  * the user has not moved in this mount, and otherwise only adopts the id,
  * when the canvas reads from the record's folder (a load in flight decides
  * once it lands), and writes the model it shows (core/modeler-memory.ts).
+ * Such a result that no record decides binds the `_meta` root id, and
+ * first reads the lone input again from the folder it names when that
+ * input loaded nothing (its read failed: several recent folders, say), with
+ * the plan planOpen makes without a record: only over a clean canvas that
+ * runs no load (the user's Try again), the user has not moved, an input
+ * without Claude's root and no `folderGone`.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -135,6 +141,8 @@ export interface RestoreLifecycle {
   bindRepo(repo: string): Promise<void>;
   document(): DocRef | undefined;
   state(): LifecycleState;
+  /** a load runs (the user's Try again, say): a late result reads nothing over it */
+  loadInFlight(): boolean;
 }
 
 export interface RestoreDeps {
@@ -230,6 +238,19 @@ export function createRestore(deps: RestoreDeps): Restore {
     if (unanswered && modeler !== undefined) memory.follow(modeler);
   }
 
+  /**
+   * A late result's read of a lone input that loaded nothing (its read failed: with several recent folders the
+   * process that answered it found none of its own): the input from the folder the result names, with the bind a
+   * plan without a record has. Only over a canvas that shows no model, holds no work and runs no load (the user's
+   * Try again), that the user has not moved, and for an input that names no root of Claude's; undefined otherwise.
+   */
+  function reread(r: OpenResult): OpenPlan | undefined {
+    if (!input || input.root !== undefined || r.folder === undefined) return undefined;
+    if (lifecycle.document() !== undefined || lifecycle.loadInFlight() || memory.hasNavigated()) return undefined;
+    if (!clean(lifecycle.state(), deps.draft?.())) return undefined;
+    return planOpen({ input, ...(r.repo !== undefined ? { repo: r.repo } : {}), folder: r.folder }, undefined);
+  }
+
   return {
     open(o) {
       input ??= o.input;
@@ -267,17 +288,30 @@ export function createRestore(deps: RestoreDeps): Restore {
       const bind = (): void => {
         if (r.repo !== undefined) lifecycle.bindRepo(r.repo).catch(deps.loadFailed);
       };
-      if (modeler === undefined) return bind();
+      /** no record decides (no id, ids that disagree, no answer, known false): a lone input that loaded nothing is
+       *  read again from the folder the result names (reread), unless that folder is gone; else the root id is bound */
+      const unrecorded = async (state: WidgetModelerStateWire | undefined): Promise<void> => {
+        // no answer is no unknown record: the landings go to the id (follow), and the record learns what the canvas
+        // shows, the model read again or the one it shows already
+        const unanswered = modeler !== undefined && state === undefined;
+        const facts: OpenFacts = modeler !== undefined ? { modeler } : {};
+        const plan = folderGone(facts, state) ? undefined : reread(r);
+        if (plan) {
+          remember(plan, modeler, unanswered);
+          opening = run(plan);
+          return opening;
+        }
+        if (unanswered) {
+          memory.follow(modeler);
+          const doc = lifecycle.document();
+          if (doc) memory.moveTo(doc, "shown");
+        }
+        bind();
+      };
+      if (modeler === undefined) return unrecorded(undefined);
       const state = await stateOf(modeler);
       const record = recordFor({ modeler }, state);
-      if (!record && state === undefined) {
-        // no answer is no unknown record: the canvas stays, and the record learns what it shows (follow)
-        memory.follow(modeler);
-        const doc = lifecycle.document();
-        if (doc) memory.moveTo(doc, "shown");
-        return bind();
-      }
-      if (!record) return bind();
+      if (!record) return unrecorded(state);
       const doc = lifecycle.document();
       if (clean(lifecycle.state(), deps.draft?.()) && !memory.hasNavigated()) {
         memory.adopt(modeler, record);
