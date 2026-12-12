@@ -19,19 +19,20 @@
  * first read (ContentWire.repo); the result's _meta["designiq/repo"] carries it too, as
  * a bonus for hosts that pass result _meta on.
  *
- * Where a modeler may show (may-show, may-not-show), the open names it: a new modeler
- * id (@designiq/contracts/modeler) on the text's last line, "Modeler id: <id>. <note>",
- * which Claude is expected to replay on a chat reload, and as structuredContent.modelerId and
- * _meta["designiq/modeler"]. The note tells Claude to ask modeler_state (modeler-tools.ts)
- * with that id which model the modeler shows before it works on the one the user has
- * open: the user may have opened another since. Its record (ports/modelers.ts: the folder, the model, what
- * the modeler shows) is written before the answer, since the host mounts the modeler
- * after it, maybe in its other server process. No id when the record cannot be
- * written, nor for a path a modeler does not keep or a folder whose path holds a
- * control character or a line separator. Such a path or folder shows as a JSON
- * string (oneLine of domain/modelers.ts), so no line of the text starts inside it
- * and no line is ever a Modeler line but the server's own. The tools stay read-only:
- * they write designIQ's own state, as every folder resolve does, never a file of the user's.
+ * Where a modeler may show (may-show, may-not-show), the open names it: a new modeler id
+ * (@designiq/contracts/modeler) on the text's last line, "Modeler id: <id>. <note>",
+ * which Claude is expected to replay on a chat reload, and as
+ * structuredContent.modelerId and _meta["designiq/modeler"]. The note tells Claude to
+ * ask modeler_state (modeler-tools.ts) with that id which model the modeler shows before
+ * it works on the one the user has open: the user may have opened another since. Its
+ * record (ports/modelers.ts: the folder, the model, what the modeler shows) is written
+ * before the answer, since the host mounts the modeler after it, maybe in its other
+ * server process. No id when the record cannot be written, nor for a path a modeler does
+ * not keep or a folder whose path holds a control character or a line separator. Such a
+ * path or folder shows as a JSON string (oneLine of domain/modelers.ts), so no line of
+ * the text starts inside it and no line is ever a Modeler line but the server's own. The
+ * tools stay read-only: they write designIQ's own state, as every folder resolve does,
+ * never a file of the user's.
  *
  * Registration never depends on the declared capability. In the mcpb kind an open_*
  * tool with a served widget names its `ui://` resource; in the plugin kind (no

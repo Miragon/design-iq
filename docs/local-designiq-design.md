@@ -1396,12 +1396,12 @@ for its record before it opens anything when the result comes in time; a result 
 tool input opened alone is asked for afterwards ([Widget changes](#widget-changes) 10).
 
 **`modeler_state`** (2026-12-11), model-visible, `mcpb` kind only. The note on the Modeler line
-names it: the user can open other models in a modeler, and after a chat reload a modeler shows
-the model it showed last ([Widget changes](#widget-changes) 10), so an open result in the
-conversation may name another model than the modeler shows. The modeler's own note on a switch reaches the model only
-where the host passes `ui/update-model-context` on, which Claude Desktop is reported not to do
-([claude-ai-mcp#826][cam826]), so Claude asks the server, which reads the record the modeler's
-own calls moved, fresh, in whichever of the host's two server processes answers.
+names it: the user can open other models in a modeler, and after a chat reload a modeler shows the
+model it showed last ([Widget changes](#widget-changes) 10), so an open result in the conversation
+may name another model than the modeler shows. The modeler's own note on a switch reaches the
+model only where the host passes `ui/update-model-context` on, which Claude Desktop is reported
+not to do ([claude-ai-mcp#826][cam826]), so Claude asks the server, which reads the record the
+modeler's own calls moved, fresh, in whichever of the host's two server processes answers.
 
 - Input `{ids?}`, at most 20 ids of at most 40 characters each (the schema refuses more). With
   ids, one line per id in the order given, each id once. Without ids, or with an empty list, the
