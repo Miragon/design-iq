@@ -47,10 +47,13 @@ const END =
 const HEADER =
   "The designIQ modelers used most recently on this computer, newest first, from any conversation (ask about " +
   "this conversation's own by their ids):";
-const NONE = "No designIQ modeler on this computer has been opened in the last 90 days.";
+const NONE =
+  "designIQ keeps no record of a modeler on this computer: none was opened here in the last 90 days, or none could " +
+  "be recorded.";
+const NONE_READABLE = "designIQ keeps records of modelers on this computer, but none of them can be read.";
 const UNKNOWN = (id: string): string =>
-  `${id} is not known on this computer: it was opened on another computer, or not used for 90 days. Ask the user ` +
-  "which model they mean.";
+  `${id} is not known on this computer: it was opened on another computer, its record was removed as old, or the ` +
+  "record cannot be read. Ask the user which model they mean.";
 const DESCRIPTION =
   "designIQ modelers: which model each designIQ modeler beside the chat shows now, by the modeler ids the open_* " +
   "results name, or without ids the modelers used most recently on this computer. The user can open other models " +
@@ -549,6 +552,27 @@ test("by ids: a newer modeler of the same model, opened after this one's last us
     // without ids: no note, both are listed
     const recent = await desk.call();
     assert.ok(!recent.text.includes("Since then"), "the recent list names each modeler on its own line");
+  } finally {
+    await desk.close();
+  }
+});
+
+test("a record designIQ keeps but cannot read: the unknown line and the empty wording hold for it too", async () => {
+  const dir = join(tempDir("designiq-state-"), "modelers");
+  const modelers = fsModelers(dir, () => undefined);
+  const desk = await inProcess({ modelers });
+  try {
+    const id = modelers.mint({ root: realpathSync.native(tempDir("designiq-a-")), notation: "bpmn", path: X });
+    assert.ok(id !== undefined, "fixture: minted");
+    // a newer designIQ's record: kept, never written over, not read
+    const file = join(dir, `${id}.json`);
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version: 2 }));
+    assert.equal((await desk.call({ ids: [id] })).text, `${UNKNOWN(id)}\n${END}`, "by its id: unknown, for any reason");
+    assert.equal(
+      (await desk.call()).text,
+      `${NONE_READABLE}\n${END}`,
+      "without ids: none of the kept ones can be read",
+    );
   } finally {
     await desk.close();
   }

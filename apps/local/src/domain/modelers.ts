@@ -355,7 +355,21 @@ export function stateLine(row: ModelerStateRow, now: Date): string {
   );
 }
 
-/** modeler_state's line on an id this computer keeps no readable record of */
+/**
+ * modeler_state's line on an id this computer keeps no readable record of: none (another computer's, or pruned as
+ * old: unused for MODELER_MAX_AGE_DAYS or the oldest above MODELERS_MAX), or one it cannot read (corrupt, too large,
+ * unreadable, a newer designIQ's)
+ */
 export const unknownLine = (id: string): string =>
-  `${id} is not known on this computer: it was opened on another computer, or not used for ${MODELER_MAX_AGE_DAYS} ` +
-  "days. Ask the user which model they mean.";
+  `${id} is not known on this computer: it was opened on another computer, its record was removed as old, or the ` +
+  "record cannot be read. Ask the user which model they mean.";
+
+/**
+ * modeler_state's answer without ids when it has no record to list: `kept` whether the folder holds records at all,
+ * which then all cannot be read
+ */
+export const noModelerLine = (kept: boolean): string =>
+  kept
+    ? "designIQ keeps records of modelers on this computer, but none of them can be read."
+    : `designIQ keeps no record of a modeler on this computer: none was opened here in the last ` +
+      `${MODELER_MAX_AGE_DAYS} days, or none could be recorded.`;
