@@ -47,6 +47,7 @@ test("a local widget's menu opens with Open… and New <noun>…; choosing one r
     const w = await chromeOf(kind, {
       models: {
         open: () => void chosen.push("open"),
+        openAt: (folder) => void chosen.push(`open at ${folder}`),
         create: () => void chosen.push("create"),
         back: () => void chosen.push("back"),
         previous: () => undefined,
@@ -63,13 +64,21 @@ test("a local widget's menu opens with Open… and New <noun>…; choosing one r
   }
 });
 
-test("the Live Host's widgets: no Open… and no New … in the menu", async () => {
+test("the Live Host's widgets: no Open… and no New … in the menu, and the path is text", async () => {
   for (const kind of ["miragon", "bpmn", "dmn"] as const) {
     const w = await chromeOf(kind, {}, { local: false });
     w.trigger.click();
     assert.equal(w.item("open-model"), null, kind);
     assert.equal(w.item("new-model"), null, kind);
     assert.ok(!w.labels().some((l) => /^(Open…|New )/.test(l)), kind);
+    // the header's path stays one line of text: no folder to choose
+    const path = w.document.querySelector<HTMLElement>("#menu .menu-head .path")!;
+    assert.deepEqual(
+      [path.localName, path.textContent, path.childElementCount],
+      ["span", "processes/one.owm", 0],
+      kind,
+    );
+    assert.equal(w.document.querySelector('#menu [data-key^="folder:"]'), null, kind);
     w.close();
   }
 });
@@ -163,6 +172,7 @@ async function panelOf(
   const w = await chromeOf("miragon", {
     models: {
       open: () => late.panel?.showOpen(),
+      openAt: (folder) => late.panel?.showOpen(folder),
       create: () => late.panel?.showNew(),
       back() {},
       previous: () => undefined,
@@ -439,6 +449,171 @@ test("the group folds with the arrow keys without a server call", async () => {
   p.type(p.filter(), "");
   assert.equal(texts()[0], "Recent2");
   p.close();
+});
+
+/** MIXED with a folder in a folder: maps/flows/old */
+const NESTED: Model[] = [...MIXED, { path: "maps/flows/old/first.bpmn", notation: "bpmn", name: "First" }];
+
+test("showOpen(at) opens the folders down to at with it active; the models folder opens the top", async () => {
+  const p = await panelOf({ models: NESTED });
+  p.panel.showOpen("maps/flows/old");
+  await tick();
+  assert.deepEqual(
+    p.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows3", false],
+      ["old1", true],
+      ["First, processOpens through Claude", false],
+      ["Notes, documentNo modeler yet", false],
+      ["Order, processOpens through Claude", false],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+    "the folders down to it open, it is the active row, the open model's place as before",
+  );
+  assert.deepEqual(p.calls, ["folder", "folder maps/flows", "folder maps/flows/old"]);
+  const old = p.$<HTMLElement>('#models-tree [title="maps/flows/old"]')!;
+  assert.equal(old.getAttribute("aria-expanded"), "true");
+  assert.equal(p.filter().getAttribute("aria-activedescendant"), old.id, "the field points to it");
+  assert.equal(p.tree().getAttribute("aria-activedescendant"), old.id);
+  assert.equal(p.document.activeElement, p.filter(), "the filter takes the focus, as with Open…");
+  assert.equal(p.$("#models-h")!.textContent, "Open a model");
+  // Enter in the field folds it, as on any folder; ↓ into the tree starts at it
+  p.key(p.filter(), "Enter");
+  assert.equal(p.$('#models-tree [title="maps/flows/old"]')!.getAttribute("aria-expanded"), "false");
+
+  // the models folder itself: the top, no folder opened, its first row active
+  p.calls.length = 0;
+  p.panel.showOpen("maps");
+  await tick();
+  assert.deepEqual(
+    p.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows3", true],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+  );
+  assert.deepEqual(p.calls, ["folder"], "the listing asked afresh, no folder below it");
+  // a folder outside the models folder (a model Claude opened there): the top too
+  p.panel.showOpen("docs");
+  await tick();
+  assert.deepEqual([p.items()[0]!.text, p.items()[0]!.selected], ["flows3", true]);
+  assert.deepEqual(p.calls, ["folder", "folder"]);
+  p.close();
+
+  // Recent stays first: a folder below it is active, the models folder's top is Recent's first row
+  const r = await panelOf({
+    models: NESTED,
+    recent: [{ path: "maps/tea.owm", notation: "wardley", name: "Tea shop" }],
+  });
+  r.panel.showOpen("maps/flows");
+  await tick();
+  assert.deepEqual(
+    r.items().map((i) => [i.text, i.selected]),
+    [
+      ["Recent1", false],
+      ["Tea shop, Wardley Map", false],
+      ["flows3", true],
+      ["old1", false],
+      ["Notes, documentNo modeler yet", false],
+      ["Order, processOpens through Claude", false],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+  );
+  r.panel.showOpen("maps");
+  await tick();
+  assert.deepEqual(
+    r
+      .items()
+      .slice(0, 3)
+      .map((i) => [i.text, i.selected]),
+    [
+      ["Recent1", false],
+      ["Tea shop, Wardley Map", true],
+      ["flows3", false],
+    ],
+  );
+  r.close();
+});
+
+test("showOpen(at) at a folder the tree does not list: the callout says so and the tree opens at its top", async () => {
+  // gone since, or holding no model the tree lists: the server answers it empty, without a refusal
+  // (apps/local widget-folder.test.ts), as serverFolder does
+  const g = await panelOf({ models: NESTED });
+  g.panel.showOpen("maps/gone");
+  await tick();
+  assert.deepEqual(g.calls, ["folder", "folder maps/gone"]);
+  assert.equal(g.$(".models-error")!.hidden, false);
+  assert.equal(g.$(".models-error")!.textContent, "The tree lists no model in maps/gone.");
+  assert.deepEqual(
+    g.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows3", true],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+    "the top: its first row active",
+  );
+  assert.equal(g.filter().getAttribute("aria-activedescendant"), g.items()[0]!.id, "Enter in the field reaches it");
+  // the same answer from the server's refusal: its words, and the top
+  g.close();
+  const refused = await panelOf({
+    models: NESTED,
+    slow: (call) => (call === "folder maps/gone" ? Promise.reject(new Error("no such folder")) : Promise.resolve()),
+  });
+  refused.panel.showOpen("maps/gone");
+  await tick();
+  assert.equal(refused.$(".models-error")!.textContent, "Could not list the models in maps/gone: no such folder");
+  assert.equal(refused.items()[0]!.selected, true);
+  refused.close();
+
+  // below a folder that is there, with Recent: its folder shows open, Recent's first row is active
+  const r = await panelOf({
+    models: NESTED,
+    recent: [{ path: "maps/tea.owm", notation: "wardley", name: "Tea shop" }],
+  });
+  r.panel.showOpen("maps/flows/gone");
+  await tick();
+  assert.deepEqual(r.calls, ["folder", "folder maps/flows", "folder maps/flows/gone"]);
+  assert.equal(r.$(".models-error")!.textContent, "The tree lists no model in maps/flows/gone.");
+  assert.deepEqual(
+    r
+      .items()
+      .slice(0, 4)
+      .map((i) => [i.text, i.selected]),
+    [
+      ["Recent1", false],
+      ["Tea shop, Wardley Map", true],
+      ["flows3", false],
+      ["old1", false],
+    ],
+  );
+  // a folder the tree finds again clears it, as a new Open… does
+  r.panel.showOpen("maps/flows");
+  await tick();
+  assert.equal(r.$(".models-error")!.hidden, true);
+  r.close();
+
+  // left out of its folder's answer, which holds more than it lists: the filter finds its models
+  const c = await panelOf({ models: NESTED, cap: 1 });
+  c.panel.showOpen("maps/teams");
+  await tick();
+  assert.deepEqual(c.calls, ["folder", "folder maps/teams"]);
+  assert.equal(c.$(".models-error")!.textContent, "maps/teams is not among the folders shown. Type to filter.");
+  assert.deepEqual(
+    c.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows3", true],
+      ["Showing 1 of 4. Type to filter.", false],
+    ],
+  );
+  c.close();
 });
 
 test("the filter is a combobox over the tree: a screen reader hears the row Enter in the field chooses, and what it does", async () => {
@@ -906,6 +1081,7 @@ test("a gone file's card: what happened, Open another model and New <noun>…; b
   const w = await chromeOf("miragon", {
     models: {
       open: () => void chosen.push("open"),
+      openAt: (folder) => void chosen.push(`open at ${folder}`),
       create: () => void chosen.push("create"),
       back: () => void chosen.push("back"),
       previous: () => undefined,

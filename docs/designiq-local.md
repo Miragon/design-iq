@@ -269,6 +269,14 @@ A modeler stays open while you move on to another model. Its menu starts with th
   in this modeler". Back keeps its list after a reload of the chat too, as the modeler keeps the
   model it shows ([After a reload of the chat](#after-a-reload-of-the-chat)). It has no keyboard
   shortcut yet: in the open menu, type B.
+- **The path** at the top of the menu, such as `processes/finance/invoice.bpmn`, opens Open… at
+  one of its folders (since 2026-12-11): click a folder, or reach it in the open menu with Home or
+  the up arrow key. The tree then shows with that folder open and selected, Recent still above
+  it; the models folder itself, or a folder outside it, opens the tree at its top. When the tree
+  does not list the folder, because it was moved or deleted since, holds no model the tree lists,
+  or sits in a folder that holds more than the tree shows, the tree opens at its top too and says
+  why. While Claude's change waits for your decision on its card, the folders are greyed out, as
+  Open… is.
 
 Before it opens the other model, with Open…, New… or Back alike, the modeler saves the one you
 worked on. When that save does not go through (no connection, a change of Claude's that waits for

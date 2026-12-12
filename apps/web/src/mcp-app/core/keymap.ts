@@ -67,8 +67,10 @@ export function chromeKeyAction(e: KeyLike, state: ChromeKeyState): ChromeKey | 
   return decision.action === "closeMenu" ? undefined : decision.action;
 }
 
-/** the menu trigger: ↓ opens on the first enabled item, ↑ on the last
- *  (Enter and Space click the button — the first item too) */
+/** the menu trigger: ↓ opens on the first enabled command, ↑ on the last item
+ *  (Enter and Space click the button, which opens on that command too). A
+ *  folder of designIQ local's path above the commands is passed over
+ *  (chrome/menu.ts open) */
 export function triggerOpen(key: string): "first" | "last" | undefined {
   if (key === "ArrowDown") return "first";
   if (key === "ArrowUp") return "last";
