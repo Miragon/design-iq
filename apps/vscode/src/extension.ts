@@ -655,8 +655,12 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
       );
     }
     // minimal diff into the shared Y.Text (concept sync rule 2) — a full replace
-    // would clobber concurrent remote edits; no-ops when the content matches
-    updateText(doc.ytext, new TextDecoder().decode(content));
+    // would clobber concurrent remote edits; no-ops when the content matches.
+    // A bound document merges what it changed with what the room has and the
+    // document not yet (LiveBinding.save)
+    const text = new TextDecoder().decode(content);
+    if (binding) binding.save(text);
+    else updateText(doc.ytext, text);
     await this.confirmation(name, doc);
   }
 

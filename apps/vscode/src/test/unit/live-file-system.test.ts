@@ -28,6 +28,7 @@ export class EventEmitter {
   dispose() {}
 }
 export const FileChangeType = { Changed: 1, Created: 2, Deleted: 3 };
+export const EndOfLine = { LF: 1, CRLF: 2 };
 export const FileType = { File: 1 };
 export const FilePermission = { Readonly: 1 };
 export const workspace = {
@@ -933,4 +934,263 @@ test("a sign-in while an open with the old credential is still on its way opens 
   await binding;
   await settle();
   assert.equal(fresh.content.toString(), "<definitions /> mine", "what the ended session held reached the room");
+});
+
+/** a peer's change of the room's text, as the host brings it to the session */
+function peerReplaces(s: ScriptedSession, from: string, to: string): void {
+  const at = s.content.toString().indexOf(from);
+  assert.ok(at >= 0, `the room holds ${from}`);
+  s.content.doc!.transact(() => {
+    s.content.delete(at, from.length);
+    s.content.insert(at, to);
+  }, HOST);
+}
+/** another extension's edit of the open document (the Miragon modeler's WorkspaceEdit) */
+function foreignReplaces(editor: ReturnType<typeof textDocument>, from: string, to: string): void {
+  const at = editor.text.indexOf(from);
+  assert.ok(at >= 0, `the document holds ${from}`);
+  editor.apply(at, at + from.length, to);
+}
+/** VS Code's applyEdit, replaced for one test */
+function replaceApplyEdit(t: { after(fn: () => void): void }, applyEdit: (edit: unknown) => Promise<boolean>) {
+  const workspace = vscode.workspace as unknown as { applyEdit: (edit: unknown) => Promise<boolean> };
+  const original = workspace.applyEdit;
+  workspace.applyEdit = applyEdit;
+  t.after(() => void (workspace.applyEdit = original));
+  return (edit: unknown) => original.call(workspace, edit);
+}
+const THREE_LINES = "<a />\n<b />\n<c />\n";
+
+test("a peer's change VS Code refuses, because another extension wrote first, reaches the document after that write: neither is lost", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  let calls = 0;
+  const apply = replaceApplyEdit(t, async (edit) => {
+    if (calls++ > 0) return apply(edit);
+    // the modeler's write reaches VS Code a moment before the binding's edit, which VS Code then refuses as stale
+    foreignReplaces(editor, "<c />", "<C />");
+    return false;
+  });
+
+  peerReplaces(s, "<a />", "<A />");
+  await settle();
+  assert.equal(editor.text, "<A />\n<b />\n<C />\n", "the document has the peer's change and the modeler's");
+  assert.equal(s.content.toString(), "<A />\n<b />\n<C />\n", "the room has both");
+
+  // the save that follows writes the document, which now matches the room
+  const saving = fs.writeFile(uri, encoded(editor.text));
+  receive(room, s);
+  await saving;
+  assert.equal(room.getText("content").toString(), "<A />\n<b />\n<C />\n", "the peer's change stays in the room");
+});
+
+test("a save while a peer's change is still on its way to the document does not write the document over the room", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  let release: (() => void) | undefined;
+  const apply = replaceApplyEdit(t, (edit) => {
+    if (release) return apply(edit); // only the first edit is held
+    const version = editor.version;
+    return new Promise((resolve) => {
+      // as VS Code: an edit made for an older version of the document is refused
+      release = () => resolve(editor.version === version ? apply(edit) : false);
+    });
+  });
+
+  peerReplaces(s, "<a />", "<A />");
+  await settle();
+  assert.ok(release, "the binding's edit is on its way");
+  editor.type("<d />\n"); // what is typed meanwhile is ignored as the inbound edit, as today
+  const saving = fs.writeFile(uri, encoded(editor.text)); // the document lacks the peer's change
+  await settle();
+  receive(room, s);
+  await saving;
+  assert.match(s.content.toString(), /^<A \/>\n/, "the peer's change stays in the room");
+  release!();
+  await settle();
+  assert.equal(editor.text, s.content.toString(), "document and room agree");
+  assert.match(editor.text, /^<A \/>\n/, "the document has the peer's change");
+});
+
+test("a refused peer's change of the line another extension wrote first gives way to the document's text, as typing does", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  let calls = 0;
+  const apply = replaceApplyEdit(t, async (edit) => {
+    if (calls++ > 0) return apply(edit);
+    foreignReplaces(editor, "<b />", "<mine />");
+    return false;
+  });
+
+  peerReplaces(s, "<b />", "<theirs />");
+  await settle();
+  assert.equal(editor.text, "<a />\n<mine />\n<c />\n", "the document keeps what was written into it");
+  assert.equal(s.content.toString(), editor.text, "document and room agree");
+});
+
+test("a save whose snapshot predates a peer's change the document already has does not take that change back", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  const snapshot = editor.text; // VS Code takes the save's snapshot before it writes
+  peerReplaces(s, "<a />", "<A />");
+  await settle();
+  assert.equal(editor.text, "<A />\n<b />\n<c />\n", "the pull landed before the write");
+  const saving = fs.writeFile(uri, encoded(snapshot));
+  await settle();
+  receive(room, s);
+  await saving;
+  assert.equal(s.content.toString(), "<A />\n<b />\n<c />\n", "the peer's change stays in the room");
+});
+
+test("a document whose line breaks VS Code normalises still comes clean after a peer's change", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  const apply = replaceApplyEdit(t, (edit) => {
+    // as VS Code: inserted text takes the document's line breaks
+    const change = (edit as { changes: Array<{ text: string }> }).changes[0]!;
+    change.text = change.text.replace(/\r\n|\r/g, "\n");
+    return apply(edit);
+  });
+  peerReplaces(s, "<b />\n", "<B />\r\n");
+  await settle();
+  receive(room, s);
+  await pastTheSave();
+  assert.equal(editor.isDirty, false, "saved: a live document has no unsaved state of its own");
+});
+
+test("a pull refused round after round because another writer keeps landing first still brings the peer's change once it stops", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  let calls = 0;
+  const apply = replaceApplyEdit(t, async (edit) => {
+    if (calls++ >= 8) return apply(edit);
+    editor.apply(editor.text.length, editor.text.length, `<w${calls} />\n`); // a write of the modeler's, every time first
+    return false;
+  });
+
+  peerReplaces(s, "<a />", "<A />");
+  await settle();
+  await settle();
+  assert.match(editor.text, /^<A \/>\n/, "the document has the peer's change");
+  assert.equal(s.content.toString(), editor.text, "document and room agree");
+  editor.type("<typed />\n");
+  assert.match(s.content.toString(), /^<A \/>\n/, "typing afterwards keeps the peer's change in the room");
+});
+
+test("a peer's line breaks the document does not use bring no endless pulls: VS Code's save comes clean once", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  const apply = replaceApplyEdit(t, (edit) => {
+    const change = (edit as { changes: Array<{ text: string }> }).changes[0]!;
+    change.text = change.text.replace(/\r\n|\r/g, "\n"); // as VS Code: inserted text takes the document's line breaks
+    return apply(edit);
+  });
+  peerReplaces(s, "<b />\n", "<B />\r\n");
+  await settle();
+  assert.equal(editor.text, "<a />\n<B />\n<c />\n");
+  receive(room, s);
+  const edits = vscode.workspace.edits.length;
+  for (let save = 0; save < 3; save++) await fs.writeFile(uri, encoded(editor.text)); // as VS Code's saves
+  await settle();
+  assert.equal(vscode.workspace.edits.length, edits, "no save pulls the document again");
+});
+
+test("another extension's write to an open bound document replaces the room's text, as before", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  const writing = fs.writeFile(uri, encoded("<x />\n"));
+  await settle();
+  receive(room, s);
+  await writing;
+  await settle();
+  assert.equal(s.content.toString(), "<x />\n");
+  assert.equal(editor.text, "<x />\n", "the document follows the room");
+});
+
+test("a pull whose session ends while a peer's next change waits stops instead of calling itself again", async (t) => {
+  const { fs } = fileSystem();
+  resetAfter(t, fs);
+  const room = hostRoom(THREE_LINES);
+  const editor = textDocument(ROOM, THREE_LINES);
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, room);
+  await opening;
+  let release: (() => void) | undefined;
+  const apply = replaceApplyEdit(t, (edit) => {
+    if (release) return apply(edit);
+    return new Promise((resolve) => {
+      release = () => resolve(apply(edit));
+    });
+  });
+  peerReplaces(s, "<a />", "<A />");
+  await settle();
+  const failures: unknown[] = [];
+  const failed = (reason: unknown) => void failures.push(reason);
+  process.on("unhandledRejection", failed);
+  t.after(() => void process.off("unhandledRejection", failed));
+  peerReplaces(s, "<c />", "<C />"); // waits for the pull in flight
+  s.refuse(SESSION_EXPIRED); // the binding is held
+  release!();
+  await settle();
+  await settle();
+  assert.deepEqual(failures, [], "no RangeError: maximum call stack size exceeded");
+  assert.notEqual(fs.syncState(ROOM), "live", "held until a sign-in");
 });
