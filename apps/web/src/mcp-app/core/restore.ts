@@ -50,7 +50,10 @@
  * result without one reads again): only over a clean canvas the user has
  * not moved, and for an input without Claude's root. A load the user
  * started (Try again on the card) is waited for first, and decides by its
- * outcome (lifecycle.settled).
+ * outcome (lifecycle.settled). Once the user moved in this mount, or with a
+ * draft beside the model shown, it binds nothing either, as a result with a
+ * record: the bind would read that model again by a root id the view's
+ * process may never have used.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -300,7 +303,7 @@ export function createRestore(deps: RestoreDeps): Restore {
       };
       /** no record decides (no id, ids that disagree, no answer, known false): a lone input that loaded nothing or
        *  landed from another folder is read again from the folder the result names (reread); else the root id is
-       *  bound */
+       *  bound, unless the user moved or a draft sits beside the model shown */
       const unrecorded = async (state: WidgetModelerStateWire | undefined): Promise<void> => {
         // no answer is no unknown record: the landings go to the id (follow), and the record learns what the canvas
         // shows, the model read again or the one it shows already
@@ -319,6 +322,10 @@ export function createRestore(deps: RestoreDeps): Restore {
           const doc = lifecycle.document();
           if (doc) memory.moveTo(doc, "shown");
         }
+        // the user moved, or a draft sits beside the model shown: reread left the canvas as it is, and so does the
+        // bind, as on the record path. It would read the model shown again by a root id the view's process may never
+        // have used (a card over the user's choice), and its load would drop the draft
+        if (memory.hasNavigated() || (deps.draft?.() !== undefined && lifecycle.document() !== undefined)) return;
         bind();
       };
       if (modeler === undefined) return unrecorded(undefined);

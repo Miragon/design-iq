@@ -1903,7 +1903,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       folder it names, exactly, then binds the root id, as the open plans it without a record
       (2026-12-12). Only over a canvas that holds no work, that the user has not moved, and for
       an input without Claude's `root`; otherwise it binds the root id alone, as before, and
-      never into the input of a Try again still reading.
+      never into the input of a Try again still reading. Once the user moved in this mount, or
+      with a draft beside the model shown, it binds nothing either, as a late result with a
+      record: the bind would read the model shown again by a root id the view's process may never
+      have used, which puts a card in place of the user's choice, and its load would drop the
+      draft (2026-12-12).
     - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
       of a mount writes `shown`; a later one writes only when its path changed, as the move it
       was (the origin line and a switch `open`, Back `back` later). Reload, Try again, the change
