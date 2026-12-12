@@ -441,6 +441,109 @@ test("the group folds with the arrow keys without a server call", async () => {
   p.close();
 });
 
+/** MIXED with a folder in a folder: maps/flows/old */
+const NESTED: Model[] = [...MIXED, { path: "maps/flows/old/first.bpmn", notation: "bpmn", name: "First" }];
+
+test("showOpen(at) opens the folders down to at with it active; the models folder opens the top", async () => {
+  const p = await panelOf({ models: NESTED });
+  p.panel.showOpen("maps/flows/old");
+  await tick();
+  assert.deepEqual(
+    p.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows3", false],
+      ["old1", true],
+      ["First, processOpens through Claude", false],
+      ["Notes, documentNo modeler yet", false],
+      ["Order, processOpens through Claude", false],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+    "the folders down to it open, it is the active row, the open model's place as before",
+  );
+  assert.deepEqual(p.calls, ["folder", "folder maps/flows", "folder maps/flows/old"]);
+  const old = p.$<HTMLElement>('#models-tree [title="maps/flows/old"]')!;
+  assert.equal(old.getAttribute("aria-expanded"), "true");
+  assert.equal(p.filter().getAttribute("aria-activedescendant"), old.id, "the field points to it");
+  assert.equal(p.tree().getAttribute("aria-activedescendant"), old.id);
+  assert.equal(p.document.activeElement, p.filter(), "the filter takes the focus, as with Open…");
+  assert.equal(p.$("#models-h")!.textContent, "Open a model");
+  // Enter in the field folds it, as on any folder; ↓ into the tree starts at it
+  p.key(p.filter(), "Enter");
+  assert.equal(p.$('#models-tree [title="maps/flows/old"]')!.getAttribute("aria-expanded"), "false");
+
+  // the models folder itself: the top, no folder opened, its first row active
+  p.calls.length = 0;
+  p.panel.showOpen("maps");
+  await tick();
+  assert.deepEqual(
+    p.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows3", true],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+  );
+  assert.deepEqual(p.calls, ["folder"], "the listing asked afresh, no folder below it");
+  // a folder outside the models folder (a model Claude opened there): the top too
+  p.panel.showOpen("docs");
+  await tick();
+  assert.deepEqual([p.items()[0]!.text, p.items()[0]!.selected], ["flows3", true]);
+  assert.deepEqual(p.calls, ["folder", "folder"]);
+  p.close();
+
+  // Recent stays first: a folder below it is active, the models folder's top is Recent's first row
+  const r = await panelOf({
+    models: NESTED,
+    recent: [{ path: "maps/tea.owm", notation: "wardley", name: "Tea shop" }],
+  });
+  r.panel.showOpen("maps/flows");
+  await tick();
+  assert.deepEqual(
+    r.items().map((i) => [i.text, i.selected]),
+    [
+      ["Recent1", false],
+      ["Tea shop, Wardley Map", false],
+      ["flows3", true],
+      ["old1", false],
+      ["Notes, documentNo modeler yet", false],
+      ["Order, processOpens through Claude", false],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+  );
+  r.panel.showOpen("maps");
+  await tick();
+  assert.deepEqual(
+    r
+      .items()
+      .slice(0, 3)
+      .map((i) => [i.text, i.selected]),
+    [
+      ["Recent1", false],
+      ["Tea shop, Wardley Map", true],
+      ["flows3", false],
+    ],
+  );
+  r.close();
+
+  // a folder that is gone since: the callout says so, the models folder shows
+  const g = await panelOf({
+    models: NESTED,
+    slow: (call) => (call === "folder maps/gone" ? Promise.reject(new Error("no such folder")) : Promise.resolve()),
+  });
+  g.panel.showOpen("maps/gone");
+  await tick();
+  assert.equal(g.$(".models-error")!.hidden, false);
+  assert.equal(g.$(".models-error")!.textContent, "Could not list the models in maps/gone: no such folder");
+  assert.equal(g.items()[0]!.text, "flows3");
+  assert.equal(g.tree().getAttribute("aria-activedescendant"), null, "no row to make active");
+  g.close();
+});
+
 test("the filter is a combobox over the tree: a screen reader hears the row Enter in the field chooses, and what it does", async () => {
   const p = await panelOf({ models: MIXED, debounceMs: 5 });
   p.panel.showOpen();

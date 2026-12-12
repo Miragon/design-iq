@@ -16,7 +16,11 @@
  *    one, each with its folder beside its name (none for a model directly
  *    in the models folder); it folds as a folder does, without a server
  *    call. Its first row is active, the list scrolled to the top; without
- *    Recent the open model is the active row. A row shows
+ *    Recent the open model is the active row. Open… at a folder (a folder of
+ *    the menu's path, showOpen(at)) opens the folders down to that one
+ *    instead, with it the active row and in view, Recent still above; at the
+ *    models folder itself or a folder outside it, the top: no folder opens,
+ *    the first row is active (Recent's when it has one). A row shows
  *    the notation's icon and the model's name (its file name too where two
  *    of a folder share one), and says beforehand what choosing it does: a
  *    model of another notation a designIQ modeler opens says "Opens through
@@ -108,8 +112,8 @@ export interface ModelsPanelDeps {
 }
 
 export interface ModelsPanel {
-  /** the tree: lists the folder afresh */
-  showOpen(): void;
+  /** the tree: lists the folder afresh; `at`, a repo-relative folder: opened down to it, with it active */
+  showOpen(at?: string): void;
   /** the name form */
   showNew(): void;
   close(): void;
@@ -479,8 +483,9 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   const toggle = (row: Foldable): void => setExpanded(row, !row.expanded);
 
   /** the models folder, then the folders down to the open model, which show open; the first Recent row active,
-   *  else the open model */
-  async function load(): Promise<void> {
+   *  else the open model. `at` (Open… at a folder): the folders down to it instead, it active; the top when it is
+   *  the models folder or lies outside it */
+  async function load(at?: string): Promise<void> {
     const epoch = ++loadEpoch;
     listEpoch++;
     if (typing !== undefined) clearTimeout(typing);
@@ -494,7 +499,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     failedFor = undefined;
     touched = false;
     const current = deps.current();
-    activeKey = current === undefined ? undefined : `model:${current}`;
+    activeKey = at !== undefined ? `folder:${at}` : current === undefined ? undefined : `model:${current}`;
     browseKey = undefined;
     render();
     let answer: WidgetFolderWire;
@@ -510,15 +515,18 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     if (epoch !== loadEpoch) return;
     root = answer;
     const recent = recentModels(answer, here());
-    if (recent.length > 0) {
-      // Recent above the tree: its first row, the list at its top, so the group shows whole above it
-      activeKey = `recent:${recent[0]!.path}`;
-      // a text typed while the folder loaded kept the open model as the row to return to: a cleared filter
-      // comes back to Recent's first row instead
+    // the folders that open: down to the open model, or to `at` itself
+    const down = at === undefined ? ancestorsOf(current, answer.folder) : ancestorsOf(`${at}/_`, answer.folder);
+    // Open…: Recent above the tree, its first row; Open… at the models folder itself or one outside it: the top,
+    // Recent's first row or else the tree's. The list at its top, so the group shows whole above it
+    if (at === undefined ? recent.length > 0 : down.length === 0) {
+      activeKey =
+        recent.length > 0 ? `recent:${recent[0]!.path}` : browseRows(answer, folders, here(), recentOpen)[0]?.key;
+      // a text typed while the folder loaded kept the row active before as the one to return to: a cleared
+      // filter comes back to this row instead
       if (searching) browseKey = activeKey;
       scroller.scrollTop = 0;
     }
-    const down = ancestorsOf(current, answer.folder);
     for (const path of down) folders.set(path, { loading: true, expanded: true });
     // a text typed while the folder loaded counts as typed now
     if (query() !== "") filtered();
@@ -700,7 +708,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   }
 
   // ── the panel ──
-  function setMode(next: Mode): void {
+  /** `at`: Open… at that folder (load) */
+  function setMode(next: Mode, at?: string): void {
     mode = next;
     // the tree's requests still out and its typing's pause belong to the mode left: their answers are dropped
     listEpoch++;
@@ -715,7 +724,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     if (next === "open") {
       filter.value = "";
       searching = false;
-      void load();
+      void load(at);
     } else pickNotation(notation);
   }
 
@@ -736,15 +745,15 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   });
   close.onclick = () => handle.close();
 
-  function show(next: Mode): void {
+  function show(next: Mode, at?: string): void {
     if (busy) return;
-    setMode(next);
+    setMode(next, at);
     if (handle.isOpen()) field().focus({ preventScroll: true });
     else handle.open();
   }
 
   return {
-    showOpen: () => show("open"),
+    showOpen: (at) => show("open", at),
     showNew: () => show("new"),
     close: () => handle.close(),
     isOpen: () => handle.isOpen(),
