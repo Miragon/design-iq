@@ -294,8 +294,9 @@ export interface MenuContext {
   mac?: boolean;
 }
 
-/** why an entry waits while a decision card owns the next step (Save now; Open…, New <noun>…, Back and the path's
- *  folders, which save the canvas first) */
+/** why an entry waits while a decision card owns the next step: Save now, and Open…, New <noun>…, Back and the
+ *  path's folders, whose switch to another model saves the canvas first (Back's at once, the others' once a model
+ *  is chosen in the panel they open) */
 const WAIT_HINT = "Decide on the open question first";
 
 /** where Back goes, as the menu names it */
@@ -337,8 +338,8 @@ export function buildMenu(ctx: MenuContext): MenuGroup[] {
   if (ctx.deepLink) document.push({ id: "open", label: "Open in designIQ", icon: "external-link", role: "menuitem" });
   if (!ctx.inactive) {
     // designIQ local: another model of this notation, a new one, or the one
-    // it showed before, in this widget. All three save the canvas first, so
-    // they wait for an open decision
+    // it showed before, in this widget. The switch each leads to saves the
+    // canvas first, so they wait for an open decision
     if (ctx.models) {
       const wait = ctx.paused ? { disabled: true, hint: WAIT_HINT } : {};
       const entry = (id: "open-model" | "new-model", label: string, icon: MenuIcon): MenuItem => ({
