@@ -2151,10 +2151,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       `chrome/menu.ts`, `models-panel.ts` `showOpen(at)`). The menu's header shows the model's
       repo-relative path, and in local mode its folders are menu items: link-styled buttons in
       the path's mono (`--link`, underlined on hover and focus), each named "Show the folder
-      `<path>`" with its repo-relative folder, in a group "Path"; the "/" between them is hidden
-      from screen readers and the file name is muted text. They sit above the commands in the
-      menu's roving focus (Home reaches the first, ↑ from the first command the last, the
-      type-ahead finds them by their own names), but the menu still opens on its first command.
+      `<path>`" with its repo-relative folder and `aria-haspopup="dialog"` as Open…, in a group
+      "Path"; the "/" between them is hidden from screen readers and the file name is muted
+      text. They sit above the commands in the menu's roving focus (Home reaches the first, ↑
+      from the first command the last, the type-ahead finds them by their own names), but the
+      menu still opens on its first command.
       Choosing one closes the menu and opens Open… at that folder (`ChromeActions.models.openAt`):
       the models folder's answer, then the folders down to that one, which show open, with it
       the active row and scrolled into view; Recent stays above the tree. The models folder
