@@ -1433,10 +1433,13 @@ own calls moved, fresh, in whichever of the host's two server processes answers.
   open with `root`, another conversation's modeler), and a path alone would read the model of that
   name there.
 
-- `structuredContent` repeats each row:
-  `{listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
+- `structuredContent` repeats the text and each row:
+  `{text, listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
   `{id, known: true, notation, label, root, opened, shows, reported, lastUsed}`, with `lastUsed`
-  an ISO time and `reported` whether the modeler has said what it shows since the open.
+  an ISO time and `reported` whether the modeler has said what it shows since the open. `text`
+  (2026-12-11) is the answer's text whole, as `get_outline`'s: a client that hands the model
+  `structuredContent` instead of the text ([Structured content](#structured-content)) keeps the
+  header, each line's caveat and advice and the closing note.
 - It reads the records and nothing else (`ports/modelers.ts`): no folder is resolved, no model
   file read and no `FolderState` changed. Annotations of a read.
 - It is registered only in the `mcpb` kind with its widgets and its records
