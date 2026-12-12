@@ -24,8 +24,8 @@
  * while it shows, ORIGIN_GAP below the corner row: everything under the row
  * (the left palette, a tier-2 palette, the panels, the fit) starts
  * ORIGIN_H + ORIGIN_GAP lower, and the steps above do not change for it. The
- * menu keeps its place under its button (menuTop) and covers the line while
- * it is open.
+ * menu keeps its place under its button (menuTop), and the line hides while
+ * the menu is open (chrome.css), its room kept.
  *
  * The lane (toasts, decision cards) never overlaps an open panel (WCAG
  * 2.4.11: no focused control in a panel sits under a toast). Beside an open

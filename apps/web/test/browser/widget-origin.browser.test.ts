@@ -158,3 +158,27 @@ for (const kind of ["bpmn", "miragon"] as const) {
     });
   }
 }
+
+test("the open menu takes the line's place: no strip above it and no end beside it to click, and the line is back once the menu closes", async () => {
+  const { app } = await mount("bpmn", 600);
+  const line = app.querySelector<HTMLElement>("#origin")!;
+  const button = line.querySelector<HTMLButtonElement>("button")!;
+  const menu = app.querySelector<HTMLElement>("#menu")!;
+  app.querySelector<HTMLButtonElement>("#menu-trigger")!.click();
+  await frame();
+  expect(menu.hidden, "fixture: the menu is open").toBe(false);
+  const lineBox = button.getBoundingClientRect();
+  const menuBox = menu.getBoundingClientRect();
+  expect(lineBox.right, "fixture: the long name runs past the menu").toBeGreaterThan(menuBox.right + 20);
+  // the strip of the line above the menu's top, and its end right of the menu
+  for (const [x, y] of [
+    [lineBox.left + 40, lineBox.top + 2],
+    [menuBox.right + 10, lineBox.top + 14],
+  ] as const) {
+    expect(button.contains(document.elementFromPoint(x, y)), `nothing of the line at ${x},${y}`).toBe(false);
+  }
+  app.querySelector<HTMLButtonElement>("#menu-trigger")!.click();
+  await frame();
+  expect(menu.hidden, "the trigger closes it again").toBe(true);
+  expect(getComputedStyle(line).visibility, "the line is back").toBe("visible");
+});
