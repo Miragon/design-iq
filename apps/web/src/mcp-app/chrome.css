@@ -195,6 +195,12 @@ textarea {
   text-overflow: ellipsis;
 }
 
+/* the open menu takes the line's place (core/layout.ts menuTop): no strip of it
+   above the menu and no end of it beside the menu to click */
+#app:has(#menu:not([hidden])) .origin {
+  visibility: hidden;
+}
+
 /* layout-dom.ts measures clones of #tl / #tr here, at their natural width */
 .measure {
   position: fixed;
@@ -617,7 +623,7 @@ textarea {
   animation: pop var(--cd-motion-fast) var(--cd-ease-out);
 }
 
-/* under its button, over the origin line while that shows (core/layout.ts menuTop) */
+/* under its button, in the origin line's place while that shows, which hides (core/layout.ts menuTop) */
 .menu {
   top: var(--menu-top, var(--under-row));
   left: var(--inset-l);
