@@ -97,7 +97,8 @@ export function originLine(deps: OriginDeps): () => void {
         deps.discard() ? { discard: true } : {},
       );
       if (verdict.ok) deps.switched?.(verdict.doc);
-      else
+      // a newer load took the widget: its own landing speaks, not a Stayed on over another model
+      else if (!verdict.superseded)
         deps.toast({ tone: "warning", title: `Stayed on ${fileOf(doc.path)}`, detail: verdict.reason, key: "origin" });
     } catch (err) {
       deps.loadFailed(err);

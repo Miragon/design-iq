@@ -413,6 +413,32 @@ test("the origin line's button opens what Claude opened: checks the version, swi
   assert.deepEqual(s.records.get(ID)?.back, [B]);
 });
 
+test("the origin line's switch that a newer load overtakes says nothing: no Stayed on over the model that landed", async () => {
+  const s = server();
+  await firstModeler(s);
+  const w = modeler(s);
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, B) && w.moves().length === 1, "widget 2 on B");
+  const release = s.hold(A);
+  const from = w.f.calls.length;
+  w.shown.at(-1)!.onOpen();
+  await until(() => w.names().slice(from).includes(`get_model_content ${A}`), "the origin switch's read of A");
+  // another switch whose load starts later (New…, Back or Open… after their own round trips) takes the widget
+  assert.equal((await switchModel(w.host, { repo: REPO, path: C })).ok, true);
+  await until(() => shows(w, C), "C");
+  release();
+  await tick(20);
+  await w.memory.settled();
+  assert.ok(shows(w, C), "the newer load took the widget");
+  assert.deepEqual(
+    w.chrome.toasts.filter((t) => t.key === "origin"),
+    [],
+    "no Stayed on coffee.owm over a canvas that shows water.owm",
+  );
+  assert.deepEqual(w.failures, []);
+});
+
 test("the restored read fails: the restore toast (exact copy), then A with root R exactly", async () => {
   const s = server();
   await firstModeler(s);
