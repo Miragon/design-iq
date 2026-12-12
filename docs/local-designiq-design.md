@@ -2081,8 +2081,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       ([Pending checks](#pending-checks)).
 11. **Navigation like an editor** (2026-12-11), local mode only: the menu's Back
     (`core/models-actions.ts` `back`, `core/menu-model.ts`), a browser's Back without Forward over
-    the models the modeler showed before, and Open…'s Recent, the models shown recently in the
-    folder.
+    the models the modeler showed before, Open…'s Recent, the models shown recently in the
+    folder, and the folders of the menu's path, each of which opens Open… at that folder.
     - **The entry.** Always there in local mode, after "Open…" and "New <noun>…" (after "Open…" in
       a viewer), so the menu keeps its shape: "Back to `<stem>`" with Lucide `arrow-left` and the
       model's path as its title, for the newest model of the modeler's `back`, or a disabled "Back"
@@ -2147,6 +2147,24 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       opens: the user's own, paths only. A
       model of another folder never counts, nor one that is gone or no longer in the listing,
       and a chat on another computer, or a folder no modeler showed yet, shows none.
+    - **The path's folders** (2026-12-11, `core/menu-model.ts` `menuHeader` and `pathFolders`,
+      `chrome/menu.ts`, `models-panel.ts` `showOpen(at)`). The menu's header shows the model's
+      repo-relative path, and in local mode its folders are menu items: link-styled buttons in
+      the path's mono (`--link`, underlined on hover and focus), each named "Show the folder
+      `<path>`" with its repo-relative folder, in a group "Path"; the "/" between them is hidden
+      from screen readers and the file name is muted text. They sit above the commands in the
+      menu's roving focus (Home reaches the first, ↑ from the first command the last, the
+      type-ahead finds them by their own names), but the menu still opens on its first command.
+      Choosing one closes the menu and opens Open… at that folder (`ChromeActions.models.openAt`):
+      the models folder's answer, then the folders down to that one, which show open, with it
+      the active row and scrolled into view; Recent stays above the tree. The models folder
+      itself, or a folder outside it (a model Claude opened there), opens the tree at its top:
+      no folder opens, and the first row is active, Recent's first when it has one. A folder that
+      cannot be listed (moved or deleted since) shows the tree's callout "Could not list the
+      models in `<path>`: …". Nothing reaches Claude: the tree asks the app-only
+      `widget_list_folder`, as Open… does. The folders are offered while Open… is, so a
+      superseded modeler shows its path as text, and under a decision card they are disabled
+      with "Decide on the open question first". The Live Host's widgets keep the path as text.
     - **What it does not cover.** No Forward and no chord yet. Two views of one result share one
       record, so their moves interleave in one stack (item 10: the last move wins).
 
@@ -2701,7 +2719,13 @@ Phase 1 ships these in CI:
   in the widget the group's rows and keys (`widget-tree.test.ts`), its first row active and
   its folding without a server call (`widget-models-dom.test.ts`) and, in Chromium, the group
   above the tree, Home, the filter and its rows' switch and hand-off
-  (`widget-models-tree.browser.test.ts`).
+  (`widget-models-tree.browser.test.ts`). The path's folders (2026-12-11): the header's
+  segments and when its folders are offered (`widget-menu-model.test.ts`), the folders as named
+  menu items, the first focus on the first command, ↑ to the last folder and a folder's click
+  to `openAt`, waiting under a decision card (`widget-menu-dom.test.ts`), Open… at a folder, at
+  the models folder and at a folder that is gone (`widget-models-dom.test.ts`) and, in
+  Chromium, a folder chosen in the menu shown open, active and in view at 400 px, its link
+  style and a long path wrapping inside the menu (`widget-models-tree.browser.test.ts`).
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
   file is still denied; the guard is held to a latency budget.
 - **The instruction-drift test** against `tools/list` and the server instructions, per kind
