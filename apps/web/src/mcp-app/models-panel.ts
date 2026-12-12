@@ -20,7 +20,11 @@
  *    the menu's path, showOpen(at)) opens the folders down to that one
  *    instead, with it the active row and in view, Recent still above; at the
  *    models folder itself or a folder outside it, the top: no folder opens,
- *    the first row is active (Recent's when it has one). A row shows
+ *    the first row is active (Recent's when it has one). A folder the
+ *    answers do not list (gone since, holding no model the listing names,
+ *    or left out of an answer that holds more) gives way to the top too,
+ *    once the folders down to it have answered, and the callout says why.
+ *    A row shows
  *    the notation's icon and the model's name (its file name too where two
  *    of a folder share one), and says beforehand what choosing it does: a
  *    model of another notation a designIQ modeler opens says "Opens through
@@ -70,6 +74,7 @@ import {
   browseRows,
   filterModels,
   type FolderState,
+  listsFolder,
   type ModelAction,
   MODELER_NOTATIONS,
   moreNote,
@@ -484,7 +489,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
 
   /** the models folder, then the folders down to the open model, which show open; the first Recent row active,
    *  else the open model. `at` (Open… at a folder): the folders down to it instead, it active; the top when it is
-   *  the models folder or lies outside it */
+   *  the models folder or lies outside it, and once the answers are in when they do not list it, with a line why */
   async function load(at?: string): Promise<void> {
     const epoch = ++loadEpoch;
     listEpoch++;
@@ -520,8 +525,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     // Open…: Recent above the tree, its first row; Open… at the models folder itself or one outside it: the top,
     // Recent's first row or else the tree's. The list at its top, so the group shows whole above it
     if (at === undefined ? recent.length > 0 : down.length === 0) {
-      activeKey =
-        recent.length > 0 ? `recent:${recent[0]!.path}` : browseRows(answer, folders, here(), recentOpen)[0]?.key;
+      activeKey = topKey();
       // a text typed while the folder loaded kept the row active before as the one to return to: a cleared
       // filter comes back to this row instead
       if (searching) browseKey = activeKey;
@@ -532,6 +536,33 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     if (query() !== "") filtered();
     else render();
     await Promise.all(down.map((path) => loadFolder(path)));
+    if (at === undefined || down.length === 0 || epoch !== loadEpoch || listsFolder(answer, folders, at)) return;
+    // Open… at a folder the answers do not list: the top, as at the models folder, and why. A folder whose answer
+    // failed said so already
+    if (down.every((path) => folders.get(path)?.answer !== undefined)) {
+      const own = folders.get(at)!.answer!;
+      const holds = own.folders.length + own.models.length + own.moreFolders + own.more > 0;
+      // gone since, or holding no model the tree lists, the server answers empty; else an answer above left it out
+      say(holds ? `${at} is not among the folders shown. Type to filter.` : `The tree lists no model in ${at}.`);
+    }
+    // the folder's row stays the one to go to until a key, a click or the filter moved on
+    const was = `folder:${at}`;
+    if (searching) {
+      if (browseKey === was) browseKey = topKey();
+    } else if (activeKey === was) {
+      activeKey = topKey();
+      scroller.scrollTop = 0;
+    }
+    render();
+  }
+
+  /** the tree's top: Recent's first row while the group shows open, else the tree's first */
+  function topKey(): string | undefined {
+    if (!root) return undefined;
+    const recent = recentModels(root, here());
+    return recent.length > 0 && recentOpen
+      ? `recent:${recent[0]!.path}`
+      : browseRows(root, folders, here(), recentOpen)[0]?.key;
   }
 
   /** the field's text changed: the rows at hand at once, the server once the typing pauses */

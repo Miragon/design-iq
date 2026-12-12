@@ -17,6 +17,7 @@ import {
   filterModels,
   type FolderState,
   hasModeler,
+  listsFolder,
   modelAction,
   searchRows,
   treeKey,
@@ -296,6 +297,27 @@ test("the folders down to the open model, below the models folder: opened when t
   assert.deepEqual(ancestorsOf("maps/tea.owm", "."), ["maps"]);
   assert.deepEqual(ancestorsOf("elsewhere/tea.owm", "processes"), [], "outside the models folder: none");
   assert.deepEqual(ancestorsOf(undefined, "processes"), []);
+});
+
+test("listsFolder: each folder down to it named in the answer of the one above; not one gone, left out or below one not in", () => {
+  const OLD = answer("processes/maps/old", [], [m("processes/maps/old/first.owm", "wardley")]);
+  const folders = new Map<string, FolderState>([
+    ["processes/maps", { answer: MAPS, loading: false, expanded: true }],
+    ["processes/maps/old", { answer: OLD, loading: false, expanded: true }],
+  ]);
+  assert.equal(listsFolder(ROOT, folders, "processes/maps"), true);
+  assert.equal(listsFolder(ROOT, folders, "processes/maps/old"), true);
+  assert.equal(listsFolder(ROOT, new Map(), "processes/maps"), true, "the models folder's answer names it");
+  // gone since, or holding no model the tree lists: the answer above names it not
+  assert.equal(listsFolder(ROOT, folders, "processes/gone"), false);
+  assert.equal(listsFolder(ROOT, folders, "processes/maps/gone"), false);
+  assert.equal(listsFolder(ROOT, folders, "processes/maps/old/gone"), false);
+  // left out of an answer that holds more than it lists
+  const cut = answer("processes", [["processes/maps", 3]], [], { moreFolders: 1, more: 3 });
+  assert.equal(listsFolder(cut, folders, "processes/sales"), false);
+  assert.equal(listsFolder(cut, folders, "processes/maps/old"), true);
+  // below a folder whose answer is not in (it failed)
+  assert.equal(listsFolder(ROOT, new Map(), "processes/maps/old"), false);
 });
 
 test("the filter's rule, the server's: every word in the path or the name, any case; a model listed twice counts once", () => {

@@ -2159,9 +2159,16 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       the models folder's answer, then the folders down to that one, which show open, with it
       the active row and scrolled into view; Recent stays above the tree. The models folder
       itself, or a folder outside it (a model Claude opened there), opens the tree at its top:
-      no folder opens, and the first row is active, Recent's first when it has one. A folder that
-      cannot be listed (moved or deleted since) shows the tree's callout "Could not list the
-      models in `<path>`: …". Nothing reaches Claude: the tree asks the app-only
+      no folder opens, and the first row is active, Recent's first when it has one. A folder the
+      answers do not list (`core/tree.ts` `listsFolder`: each folder down to it named in the
+      answer above) opens the tree at its top too, once the folders down to it have answered,
+      with a line in the tree's callout: "The tree lists no model in `<path>`." when its own
+      answer is empty (`widget_list_folder` answers a folder that is gone since, or holds no
+      model the listing names, empty and without a refusal), or "`<path>` is not among the
+      folders shown. Type to filter." when an answer above holds more than it lists and left it
+      out. A folder whose request failed keeps the callout "Could not list the models in
+      `<path>`: …" instead. A row the user made active meanwhile, by a key, a click or the
+      filter, stays active. Nothing reaches Claude: the tree asks the app-only
       `widget_list_folder`, as Open… does. The folders are offered while Open… is, so a
       superseded modeler shows its path as text, and under a decision card they are disabled
       with "Decide on the open question first". The Live Host's widgets keep the path as text.
@@ -2722,8 +2729,10 @@ Phase 1 ships these in CI:
   (`widget-models-tree.browser.test.ts`). The path's folders (2026-12-11): the header's
   segments and when its folders are offered (`widget-menu-model.test.ts`), the folders as named
   menu items, the first focus on the first command, ↑ to the last folder and a folder's click
-  to `openAt`, waiting under a decision card (`widget-menu-dom.test.ts`), Open… at a folder, at
-  the models folder and at a folder that is gone (`widget-models-dom.test.ts`) and, in
+  to `openAt`, waiting under a decision card (`widget-menu-dom.test.ts`), whether the answers
+  list a folder (`widget-tree.test.ts`), Open… at a folder, at the models folder, at a folder
+  the server answers empty or refuses and at one an answer above left out
+  (`widget-models-dom.test.ts`) and, in
   Chromium, a folder chosen in the menu shown open, active and in view at 400 px, its link
   style and a long path wrapping inside the menu (`widget-models-tree.browser.test.ts`).
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
