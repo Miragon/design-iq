@@ -1095,6 +1095,78 @@ test("a late result rereads nothing over a lone input whose canvas the user move
   }
 });
 
+/** the late results without a deciding record that bind the `_meta` root id: no id, and an id with no record */
+const UNRECORDED: Array<[string, string]> = [
+  ["no id", withoutId(openText(ID))],
+  ["an id designIQ keeps no record of", openText(ID)],
+];
+
+/** a lone input that landed from the view process's own folder, where B is a model too */
+async function landedElsewhere(name: string, o: Parameters<typeof modeler>[1] = {}) {
+  const s = server();
+  s.roots[ELSEWHERE]!.files.add(B);
+  const w = modeler(s, o);
+  w.gate.input({ path: A });
+  w.timers.advance(RESULT_GRACE_MS);
+  await until(() => shows(w, A), `${name}: the lone read landed`);
+  assert.equal(w.lc.document()?.repo, ELSEWHERE_REPO, `${name}: fixture: from the view process's own folder`);
+  return { s, w };
+}
+
+/** the canvas shows `path` of the view process's own folder, read once, with no card */
+function stays(w: ReturnType<typeof modeler>, path: string, readsSoFar: number, name: string): void {
+  assert.equal(reads(w).length, readsSoFar, `${name}: ${path} is not read again`);
+  assert.deepEqual([w.lc.document()?.path, w.lc.document()?.repo], [path, ELSEWHERE_REPO], `${name}: ${path} stays`);
+  assert.deepEqual(w.failures, [], `${name}: no card`);
+}
+
+test("a late result that names no record binds no root id over the user's move: the model the user opened from the view process's own folder stays, and a Reload reads it there", async () => {
+  for (const [kind, text] of UNRECORDED) {
+    const name = `${kind}, the user's switch landed`;
+    const { w } = await landedElsewhere(name);
+    // Open… lists the folder the canvas reads from: B of that folder
+    await w.host.load({ repo: ELSEWHERE_REPO, path: B });
+    assert.ok(shows(w, B), `${name}: fixture: B shows`);
+    w.result({ content: [{ type: "text", text }], _meta: { "designiq/repo": REPO } });
+    await tick(30);
+    await w.memory.settled();
+    stays(w, B, 2, name);
+    assert.deepEqual(w.binds, [], `${name}: nothing bound into the user's choice`);
+    await w.lc.reload();
+    assert.deepEqual(reads(w).at(-1), { path: B, repo: ELSEWHERE_REPO, notation: "wardley" }, `${name}: a Reload`);
+  }
+});
+
+test("a late result that names no record binds no root id over the user's switch still loading: it waits for it (settled), then leaves the model it landed on", async () => {
+  for (const [kind, text] of UNRECORDED) {
+    const name = `${kind}, the user's switch still loading`;
+    const { s, w } = await landedElsewhere(name);
+    const release = s.hold(B);
+    const switching = w.host.load({ repo: ELSEWHERE_REPO, path: B });
+    await until(() => reads(w).length === 2, `${name}: the switch's read`);
+    w.result({ content: [{ type: "text", text }], _meta: { "designiq/repo": REPO } });
+    await tick(30);
+    release();
+    await switching;
+    await tick(30);
+    await w.memory.settled();
+    stays(w, B, 2, name);
+    assert.deepEqual(w.binds, [], `${name}: nothing bound into the user's choice`);
+  }
+});
+
+test("a late result that names no record binds no root id under a draft beside the model shown (the DMN Checks card's unsaved test case): a load would drop it", async () => {
+  for (const [kind, text] of UNRECORDED) {
+    const name = `${kind}, a draft`;
+    const { w } = await landedElsewhere(name, { draft: () => "The test case you are writing is not saved yet." });
+    w.result({ content: [{ type: "text", text }], _meta: { "designiq/repo": REPO } });
+    await tick(30);
+    await w.memory.settled();
+    stays(w, A, 1, name);
+    assert.deepEqual(w.binds, [], `${name}: nothing bound under the draft`);
+  }
+});
+
 test("a late result restores only a clean canvas the user has not moved; else it adopts the id when the repo matches and writes the current model via open", async () => {
   // clean and not moved: the record's model, from its folder
   {
