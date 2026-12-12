@@ -1621,7 +1621,7 @@ implement them later.
   spelling (the exact one first, then without case on macOS and Windows, so a case-sensitive
   volume's twin in another case never stands in) and with their names, at most six (`RECENT_MAX`).
   Their rows count into the 100,000 bytes first, so the folder's own rows give way to them and
-  are counted in `more`; none, and the answer has no `recent`. Each Open… reads the records
+  are counted in `moreFolders` and `more`; none, and the answer has no `recent`. Each Open… reads the records
   newest first until it has 50 of this folder's, at worst every record kept (the pruning leaves
   200 besides those changed within the hour), usually about 1 KB each and at most 256 KiB.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
