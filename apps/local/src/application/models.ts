@@ -13,7 +13,8 @@
  *                 text, the modeler's "Open…");
  *   listWidgetFolder widget_list_folder → WidgetFolderWire (one folder: its folders with
  *                 their counts, its models' paths, notations and names; no text, the
- *                 "Open…" tree);
+ *                 "Open…" tree; the models folder's also the models shown there
+ *                 recently, its Recent);
  *                 widget_create_model is createModel
  * Model-visible (outlines, counts, ids, names and sanitized diagnostics only):
  *   saveModelText the text lane's save (edit_text): the write path with lint
@@ -64,6 +65,7 @@ import {
   WIDGET_LIST_CAP,
   WIDGET_LIST_MAX_BYTES,
 } from "../domain/model-list.ts";
+import { RECENT_MAX } from "../domain/modelers.ts";
 import { ITEM_TEXT_CAP } from "../domain/outline/types.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { diagnosticLine, diagnosticLines, sanitizeFindings } from "../domain/sanitize.ts";
@@ -431,17 +433,30 @@ export async function listWidgetModels(
  * models. At most WIDGET_LIST_CAP rows, folders first, and WIDGET_LIST_MAX_BYTES
  * of JSON; `moreFolders` and `more` count what is left out. Only a listed model
  * is read, for its name.
+ *
+ * Recent, the models folder's only (no `folder`): of `opts.recent` (paths,
+ * newest first: the visits of this folder's modelers, domain/modelers.ts
+ * recentPaths), the ones the listing holds, in its spelling (compared without
+ * case where the disk does, `opts.caseInsensitive`), each once and with its
+ * name, at most RECENT_MAX. Their rows count into the bytes first, so the
+ * folder's own rows give way to them; none, and the answer has no `recent`.
  */
-export async function listWidgetFolder(ctx: RepoContext, folder: string | undefined): Promise<WidgetFolderWire> {
+export async function listWidgetFolder(
+  ctx: RepoContext,
+  folder: string | undefined,
+  opts: { recent?: readonly string[]; caseInsensitive?: boolean } = {},
+): Promise<WidgetFolderWire> {
   const scope = folder !== undefined ? listFolder(folder, ctx.repo.models) : ctx.repo.models;
   const listing = await ctx.store.list(ctx.repo);
   const contents = folderContents(listing.models, scope, ctx.repo.models);
   const folders: WidgetFolderEntryWire[] = [];
   const models: WidgetModelWire[] = [];
+  const recent: WidgetModelWire[] = [];
   // a folder the tree could not open is left out too
   let moreFolders = contents.refused;
   let more = 0;
   let full = false;
+  const withRecent = folder === undefined && (opts.recent?.length ?? 0) > 0;
   // the answer without rows, with room for the digits of both counts
   let used = utf8Bytes(
     JSON.stringify({
@@ -452,8 +467,26 @@ export async function listWidgetFolder(ctx: RepoContext, folder: string | undefi
       models: [],
       moreFolders: Number.MAX_SAFE_INTEGER,
       more: Number.MAX_SAFE_INTEGER,
+      ...(withRecent ? { recent: [] } : {}),
     }),
   );
+  if (withRecent) {
+    const fold = (path: string): string => (opts.caseInsensitive ? path.toLowerCase() : path);
+    const listed = new Map(listing.models.map((m) => [fold(m.path), m]));
+    const taken = new Set<string>();
+    for (const path of opts.recent ?? []) {
+      if (recent.length >= RECENT_MAX) break;
+      const m = listed.get(fold(path));
+      if (m === undefined || taken.has(m.path)) continue;
+      taken.add(m.path);
+      const row: WidgetModelWire = { path: m.path, notation: m.notation, name: await widgetName(ctx, m) };
+      // a comma between rows
+      const size = utf8Bytes(JSON.stringify(row)) + 1;
+      if (used + size > WIDGET_LIST_MAX_BYTES) break;
+      recent.push(row);
+      used += size;
+    }
+  }
   /** whether a row of this JSON still fits; a comma between rows */
   const fits = (row: unknown): boolean => {
     const size = utf8Bytes(JSON.stringify(row)) + 1;
@@ -479,7 +512,16 @@ export async function listWidgetFolder(ctx: RepoContext, folder: string | undefi
     if (fits(row)) models.push(row);
     else more++;
   }
-  return { repo: ctx.id, root: ctx.repo.root, folder: scope, folders, models, moreFolders, more };
+  return {
+    repo: ctx.id,
+    root: ctx.repo.root,
+    folder: scope,
+    folders,
+    models,
+    moreFolders,
+    more,
+    ...(recent.length > 0 ? { recent } : {}),
+  };
 }
 
 export interface CreateModelResult {

@@ -6,19 +6,24 @@
  * it that hold models, each with the models below it, then its own models with
  * their paths, notations and names, never a file's text. A folder is gated as
  * list_models' folder is, and a hidden or node_modules folder is never listed.
- * Part of test:portable: it holds on Windows.
+ * The models folder's answer also carries Recent, the models this folder's
+ * modelers showed most recently, from their records: only listed models, in the
+ * listing's spelling, within the answer's bytes. Part of test:portable: it holds
+ * on Windows.
  *
  * A failing assertion names the case, never a canary or the key.
  */
 import assert from "node:assert/strict";
-import { realpathSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { listWidgetFolder } from "../src/application/models.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
+import { WIDGET_LIST_MAX_BYTES } from "../src/domain/model-list.ts";
 import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
 import { FILE_SYNTAX, leaks, type Recorded, Session, type SessionOptions } from "./mcp-session.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const TOOL = "widget_list_folder";
 
@@ -208,6 +213,157 @@ test("a models folder `.`: the repository's root is the tree's, its folders are 
   assert.deepEqual(
     (await listWidgetFolder(contextFor(flat), "maps")).models.map((m) => m.path),
     ["maps/tea.owm"],
+  );
+});
+
+/** waits a few milliseconds: each open and move of the Recent tests says a time of its own */
+const later = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
+
+test("the models folder's answer carries recent: only listed files, in their spelling, with names; a sub-folder has none; a gone file never shows; no records, no recent", async () => {
+  const state = tempDir("designiq-state-");
+  const work = realpathSync.native(
+    makeRepo({
+      "processes/order.bpmn": bpmnProcess("order", "Order"),
+      "processes/billing.bpmn": bpmnProcess("billing", "Billing"),
+      "processes/tea.owm": map("Tea shop"),
+      "processes/notes.md": "# Notes\n",
+      "processes/sales/a.owm": map("Sales map"),
+      "processes/sales/gone.owm": map("Gone map"),
+    }),
+  );
+  const workId = rootIdOf(work);
+  const s = await open("mcpb recent", {
+    kind: "mcpb",
+    ui: true,
+    env: { DESIGNIQ_ROOT: work, DESIGNIQ_STATE_DIR: state },
+  });
+  const top = async (): Promise<Folder & { recent?: Folder["models"] }> =>
+    parse((await s.call(TOOL, { root: work })).text);
+  // no modeler opened yet: no record, no recent
+  assert.equal("recent" in (await top()), false, "no records: no recent");
+  // four opens of three notations, then the process's modeler moves on to another process
+  const opened: Record<string, string> = {};
+  for (const [tool, path] of [
+    ["open_modeler", "processes/order.bpmn"],
+    ["open_wardley_modeler", "processes/tea.owm"],
+    ["open_wardley_modeler", "processes/sales/gone.owm"],
+    ["open_wardley_modeler", "processes/sales/a.owm"],
+  ] as const) {
+    await later();
+    const r = await s.call(tool, { path });
+    const id = /^Modeler id: (mdl-[A-Z2-7]{10})\./m.exec(r.text)?.[1];
+    assert.ok(id, `${path}: the open names a modeler`);
+    opened[path] = id;
+  }
+  await later();
+  const moved = await s.app<{ shows: string }>("widget_modeler_moved", {
+    modeler: opened["processes/order.bpmn"],
+    notation: "bpmn",
+    repo: workId,
+    path: "processes/billing.bpmn",
+    via: "open",
+  });
+  assert.equal(moved.shows, "processes/billing.bpmn", "fixture: the move is kept");
+  // another folder's modeler on the same computer, opened last: never in this folder's Recent
+  const elsewhere = makeRepo({ "processes/order.bpmn": bpmnProcess("order", "Elsewhere") });
+  const other = await open("mcpb recent elsewhere", {
+    kind: "mcpb",
+    ui: true,
+    env: { DESIGNIQ_ROOT: elsewhere, DESIGNIQ_STATE_DIR: state },
+  });
+  await later();
+  assert.equal((await other.call("open_modeler", { path: "processes/order.bpmn" })).isError, false, "opened there");
+  const answer = await top();
+  assert.deepEqual(
+    answer.recent,
+    [
+      { path: "processes/billing.bpmn", notation: "bpmn", name: "Billing" },
+      { path: "processes/sales/a.owm", notation: "wardley", name: "Sales map" },
+      { path: "processes/sales/gone.owm", notation: "wardley", name: "Gone map" },
+      { path: "processes/tea.owm", notation: "wardley", name: "Tea shop" },
+      { path: "processes/order.bpmn", notation: "bpmn", name: "Order" },
+    ],
+    "every modeler's visits in this folder, newest first, each once, with names",
+  );
+  // the rest of the answer as without Recent
+  assert.deepEqual(
+    answer.models.map((m) => m.path),
+    ["processes/billing.bpmn", "processes/notes.md", "processes/order.bpmn", "processes/tea.owm"],
+  );
+  assert.deepEqual(answer.folders, [{ path: "processes/sales", models: 2 }]);
+  // a sub-folder's answer, and the models folder named as a folder: none
+  const sales = parse((await s.call(TOOL, { repo: workId, folder: "processes/sales" })).text);
+  assert.equal("recent" in sales, false, "a sub-folder has none");
+  assert.equal("recent" in parse((await s.call(TOOL, { repo: workId, folder: "processes" })).text), false);
+  // a model that is gone now is no longer listed, so never in Recent
+  rmSync(join(work, "processes/sales/gone.owm"));
+  assert.deepEqual(
+    (await top()).recent?.map((m) => m.path),
+    ["processes/billing.bpmn", "processes/sales/a.owm", "processes/tea.owm", "processes/order.bpmn"],
+    "a gone file never shows",
+  );
+  // the other folder's answer: its own modeler only
+  const theirs = parse((await other.call(TOOL, { root: elsewhere })).text) as Folder & { recent?: Folder["models"] };
+  assert.deepEqual(theirs.recent, [{ path: "processes/order.bpmn", notation: "bpmn", name: "Elsewhere" }]);
+});
+
+test("recent in the use-case: only the listing's models, in its spelling (case-folded where the disk is), at most six, each once; nothing for a sub-folder", async () => {
+  const flat = makeRepo({
+    "processes/order.bpmn": bpmnProcess("order", "Order"),
+    "processes/Tea.owm": map("Tea shop"),
+    "processes/sales/a.owm": map("Sales map"),
+    "processes/.hidden/x.owm": map("Hidden"),
+    "outside.owm": map("Outside"),
+    ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`processes/m-${i}.owm`, map(`Map ${i}`)])),
+  });
+  const ctx = contextFor(flat);
+  const recent = async (paths: string[], caseInsensitive = false) =>
+    (await listWidgetFolder(ctx, undefined, { recent: paths, caseInsensitive })).recent?.map((m) => m.path);
+  assert.deepEqual(
+    await recent(["outside.owm", "processes/.hidden/x.owm", "processes/gone.owm", "processes/sales/a.owm"]),
+    ["processes/sales/a.owm"],
+    "outside the models folder, hidden or gone: left out",
+  );
+  assert.deepEqual(await recent(["processes/tea.owm"]), undefined, "another spelling on a case-sensitive disk: none");
+  assert.deepEqual(
+    await recent(["PROCESSES/TEA.OWM", "processes/Tea.owm", "processes/ORDER.bpmn"], true),
+    ["processes/Tea.owm", "processes/order.bpmn"],
+    "case-folded on APFS and NTFS: the listing's spelling, each once",
+  );
+  const many = Array.from({ length: 8 }, (_, i) => `processes/m-${7 - i}.owm`);
+  assert.deepEqual(await recent(many), many.slice(0, 6), "at most six, in the order given");
+  const named = await listWidgetFolder(ctx, undefined, { recent: ["processes/order.bpmn"] });
+  assert.deepEqual(named.recent, [{ path: "processes/order.bpmn", notation: "bpmn", name: "Order" }], "with its name");
+  assert.equal(
+    "recent" in (await listWidgetFolder(ctx, "processes/sales", { recent: ["processes/sales/a.owm"] })),
+    false,
+  );
+  assert.equal("recent" in (await listWidgetFolder(ctx, undefined, { recent: [] })), false, "none given: none");
+  assert.equal("recent" in (await listWidgetFolder(ctx, undefined)), false);
+});
+
+test("recent stays within WIDGET_LIST_MAX_BYTES: its rows count first, the folder's models give way", async () => {
+  const folder = `processes/${"ein-langer-ordnername-".repeat(5)}ende`;
+  const files: Record<string, string> = {};
+  // long paths and names of two-byte characters: the rows reach the bytes before the row cap
+  for (let i = 0; i < 400; i++) {
+    const n = String(i).padStart(3, "0");
+    files[`processes/karte-${n}-${"lang-".repeat(20)}.owm`] = map(`${n} ${"Ä".repeat(114)}`);
+  }
+  for (let i = 0; i < 6; i++) files[`${folder}/r-${i}-${"lang-".repeat(20)}.owm`] = map(`${i} ${"Ö".repeat(114)}`);
+  const ctx = contextFor(makeRepo(files));
+  const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
+  const without = await listWidgetFolder(ctx, undefined);
+  assert.ok(without.more > 0, "fixture: the bytes cut the models without Recent");
+  const recentPaths = Array.from({ length: 6 }, (_, i) => `${folder}/r-${i}-${"lang-".repeat(20)}.owm`);
+  const withRecent = await listWidgetFolder(ctx, undefined, { recent: recentPaths });
+  assert.equal(withRecent.recent?.length, 6, "every recent model, first");
+  assert.ok(bytes(withRecent) <= WIDGET_LIST_MAX_BYTES, `the answer: ${bytes(withRecent)} bytes`);
+  assert.ok(withRecent.models.length < without.models.length, "the folder's models give way");
+  assert.equal(
+    withRecent.models.length + withRecent.more,
+    without.models.length + without.more,
+    "what gives way is counted in more",
   );
 });
 

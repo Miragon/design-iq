@@ -1141,6 +1141,12 @@ export interface WidgetFolderWire {
   moreFolders: number;
   /** the models directly in the folder that are not in `models`; 0 when it holds every one */
   more: number;
+  /** the models folder's answer from designIQ local only: models of this folder its
+   *  modelers showed or Claude opened most recently on this computer, newest first, at
+   *  most 6, of every notation (each modeler's record keeps the models it showed). Only
+   *  models the listing holds, in its spelling and with their names, within the same
+   *  100,000 bytes; absent for any other folder and when there is none */
+  recent?: WidgetModelWire[];
 }
 
 /** designIQ local (ADR 0010): the arguments of the app-only `widget_create_model`,

@@ -6,7 +6,8 @@
  * once, read fresh on every call, a corrupt, oversized, unreadable or newer record
  * read as unknown and never written over, pruned on each mint (90 days, 200 by
  * mtime, never one changed within the hour), 0600 in a 0700 folder on POSIX, no
- * mode and a held rename tried again on Windows. Part of test:portable.
+ * mode and a held rename tried again on Windows; Open…'s Recent derived from the
+ * records' visits (recentPaths). Part of test:portable.
  */
 import assert from "node:assert/strict";
 import fs, {
@@ -36,6 +37,8 @@ import {
   oneLine,
   parseRecord,
   PRUNE_SPARE_MS,
+  RECENT_MAX,
+  recentPaths,
   RECORD_MAX_BYTES,
   TEMP_MAX_AGE_MS,
 } from "../src/domain/modelers.ts";
@@ -421,6 +424,66 @@ test("applyMove moves the history by nextHistory and says when", () => {
   );
   assert.deepEqual(moved.visits[0], { path: B, at: later });
   assert.equal(r.shows, A, "the record given is not changed");
+});
+
+test("recentPaths: this folder's visits of every modeler, newest first, unique, at most six; another folder never counts; case-folded on darwin", () => {
+  assert.equal(RECENT_MAX, 6);
+  /** `min` minutes after NOW, as a record says it */
+  const at = (min: number): string => new Date(NOW.getTime() + min * 60_000).toISOString();
+  /** a record of `root` and `notation` whose visits (newest first) are `visits` */
+  const rec = (id: string, root: string, notation: string, visits: Array<[string, number]>): ModelerRecord => {
+    const [path, min] = visits[0]!;
+    return {
+      ...newRecord({ id, root, notation, path, at: at(min) }),
+      visits: visits.map(([p, m]) => ({ path: p, at: at(m) })),
+    };
+  };
+  const D1 = "processes/credit.dmn";
+  const D2 = "processes/finance/limit.dmn";
+  const W1 = "maps/tea.owm";
+  const W2 = "maps/coffee.wmap";
+  const records = [
+    rec("mdl-AAAAAAAAAA", ROOT, "bpmn", [
+      [B, 5],
+      [A, 1],
+    ]),
+    rec("mdl-BBBBBBBBBB", ROOT, "dmn", [
+      [D1, 4],
+      [D2, 2],
+    ]),
+    // another folder: its visits never count, the newest of all included
+    rec("mdl-CCCCCCCCCC", "/Users/ana/elsewhere", "bpmn", [[C, 9]]),
+    rec("mdl-DDDDDDDDDD", ROOT, "wardley", [
+      [W1, 8],
+      [W2, 3],
+    ]),
+    rec("mdl-EEEEEEEEEE", ROOT, "bpmn", [
+      [A, 7],
+      [C, 0],
+    ]),
+  ];
+  // across records by the time of each visit; A once, at its newest; every notation
+  assert.deepEqual(recentPaths(records, ROOT, false), [W1, A, B, D1, W2, D2], "at most six");
+  assert.deepEqual(recentPaths(records, ROOT, false, 10), [W1, A, B, D1, W2, D2, C], "C from this folder's own record");
+  assert.deepEqual(recentPaths(records, ROOT, false, 2), [W1, A]);
+  assert.deepEqual(recentPaths(records, "/Users/ana/elsewhere", false), [C], "the other folder: its own only");
+  assert.deepEqual(recentPaths(records, "/Users/ana/none", false), [], "a folder no modeler showed: none");
+  assert.deepEqual(recentPaths([], ROOT, false), []);
+  // the same folder spelled in another case, and the same model: one on APFS and NTFS (darwin, win32), two on Linux
+  const spelled = rec("mdl-FFFFFFFFFF", ROOT.toUpperCase(), "bpmn", [["processes/Order-to-Cash.bpmn", 10]]);
+  assert.deepEqual(
+    recentPaths([...records, spelled], ROOT, true),
+    ["processes/Order-to-Cash.bpmn", W1, B, D1, W2, D2],
+    "case-folded: the folder counts, and its newest spelling stands for A",
+  );
+  assert.deepEqual(
+    recentPaths([...records, spelled], ROOT, false),
+    [W1, A, B, D1, W2, D2],
+    "case-sensitive: another folder",
+  );
+  // a record of the same visit time keeps the order it was given in (the newest record first)
+  const tie = [rec("mdl-GGGGGGGGGG", ROOT, "bpmn", [[A, 1]]), rec("mdl-HHHHHHHHHH", ROOT, "bpmn", [[B, 1]])];
+  assert.deepEqual(recentPaths(tie, ROOT, false), [A, B]);
 });
 
 test("mint prunes: 90 days, 200 by mtime, never one changed within the hour (re-stat), temp files older than an hour, foreign names untouched", (t) => {
