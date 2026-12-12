@@ -23,11 +23,13 @@ import {
   type ModelInput,
   type ToastSpec,
 } from "../src/mcp-app/core/lifecycle.ts";
-import { QUOTED_PATH_MAX } from "../src/mcp-app/core/local.ts";
+import { promptPath, QUOTED_PATH_MAX } from "../src/mcp-app/core/local.ts";
 import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
+import { originText } from "../src/mcp-app/core/origin.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
 import {
   createThenOpen,
+  fileOf,
   HAND_OFF_UNSENDABLE,
   handOffFailed,
   handOffSent,
@@ -827,4 +829,21 @@ test("the composition: New… of another notation creates nothing while the canv
   const reason = await composed(late.lc, late.f).create("maps/a.bpmn", "bpmn");
   assert.match(reason ?? "", /^Created maps\/a\.bpmn\. Your last change could not be saved/);
   assert.deepEqual(late.f.messages, [], "no hand-off while this model holds unsaved work");
+});
+
+test("fileOf names the file of a path longer than a toast's line, never the cut end of a folder", () => {
+  // a modeler keeps paths of up to 1,000 characters; a toast's line holds 300
+  const deep = `processes/${"x".repeat(295)}/order.bpmn`;
+  assert.equal(fileOf(deep), "order.bpmn");
+  assert.equal(originText(deep, "processes/b.bpmn")?.file, "order.bpmn", "the origin line names the file");
+  assert.equal(handOffSent(deep, { created: true }).title, "Created order.bpmn");
+  // a file name longer than the line is itself cut, between two characters, with an ellipsis
+  const long = `p/${"y".repeat(400)}.bpmn`;
+  assert.equal([...fileOf(long)].length, 300);
+  assert.ok(fileOf(long).endsWith("…"));
+  // a path a line holds reads as before: the file name of promptPath's line, a hidden character a space
+  for (const path of ["processes/order.bpmn", "order.bpmn", "a/b\u200bc/d\u0007e.bpmn", "x/`tick`.dmn"]) {
+    const line = promptPath(path);
+    assert.equal(fileOf(path), line.slice(line.lastIndexOf("/") + 1), JSON.stringify(path));
+  }
 });
