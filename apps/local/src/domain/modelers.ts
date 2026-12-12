@@ -237,7 +237,7 @@ export function sameRoot(a: string, b: string, caseInsensitive: boolean): boolea
 
 /** how many models Open…'s Recent holds at most: the five the modeler shows, and the one it shows now, left out there */
 export const RECENT_MAX = 6;
-/** how many records of the folder Recent reads its visits from, the ones changed most recently (another folder's never count) */
+/** how many of the folder's records Recent reads its visits from, those changed most recently (never another's) */
 export const RECENT_RECORDS = 50;
 /**
  * how many of their paths widget_list_folder looks for in its listing: more than RECENT_MAX, so a model that is gone
@@ -248,11 +248,11 @@ export const RECENT_CANDIDATES = 20;
 /**
  * Open…'s Recent (widget_list_folder): the models the modelers of the folder `root` showed, from the visits of
  * `records`, newest first by the time of each visit (a tie keeps the order of `records`, the newest record first),
- * each once, at most `max`, of every notation. A record of another folder never counts. `caseInsensitive` (APFS,
- * NTFS) compares the roots without case, as sameRoot does; a path keeps each of its spellings, since a case-sensitive
- * volume on macOS or Windows can hold two files that differ only in case, and the listing tells which file a spelling
- * is (listWidgetFolder). Derived from the records alone: no list of its own on disk, so no second file and no second
- * race.
+ * each once, at most `max`, of every notation a modeler opens. A record of another folder never counts.
+ * `caseInsensitive` (APFS, NTFS) compares the roots without case, as sameRoot does; a path keeps each of its
+ * spellings, since a case-sensitive volume on macOS or Windows can hold two files that differ only in case, and the
+ * listing tells which file a spelling is (listWidgetFolder). Derived from the records alone: no list of its own on
+ * disk, so no second file and no second race.
  */
 export function recentPaths(
   records: readonly ModelerRecord[],
