@@ -36,8 +36,13 @@ export const RECENT_MODELERS = 5;
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
-/** the sentence every answer ends with */
-const OUTLINE_NOTE = "Read a model with get_outline and its path; never read or print a model file yourself.";
+/**
+ * the sentence every answer ends with: a modeler's folder may be another than the one get_outline finds by itself (an
+ * open with root, another conversation's modeler), and a path alone would read the model of that name there
+ */
+const OUTLINE_NOTE =
+  "Read a model with get_outline, passing its path and, as root, the folder its line names; never read or print a " +
+  "model file yourself.";
 
 export function registerModelerTools(server: McpServer, tc: ToolContext): void {
   const { deps } = tc;

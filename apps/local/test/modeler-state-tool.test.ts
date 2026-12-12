@@ -41,7 +41,9 @@ const X = "processes/order.bpmn";
 const Y = "processes/billing.bpmn";
 const DMN = "processes/credit.dmn";
 const MAP = "processes/maps/tea.owm";
-const END = "Read a model with get_outline and its path; never read or print a model file yourself.";
+const END =
+  "Read a model with get_outline, passing its path and, as root, the folder its line names; never read or print a " +
+  "model file yourself.";
 const HEADER =
   "The designIQ modelers used most recently on this computer, newest first, from any conversation (ask about " +
   "this conversation's own by their ids):";
@@ -215,6 +217,23 @@ test("two processes: after the view's process moved, the model's process answers
   const recent = await a.call(TOOL);
   assert.equal(recent.structured?.listed, "recent", "without ids: the recent ones");
   assert.equal((recent.structured?.modelers as Array<{ id: string }>)[0]?.id, id, "the one B moved is the newest");
+});
+
+test("a modeler of another folder: its line names that folder, and the closing note passes it to get_outline as root", async () => {
+  const other = realpathSync.native(makeRepo({ [X]: bpmnProcess("order", "Order of the other folder") }));
+  const s = await open("other folder", {
+    kind: "mcpb",
+    ui: true,
+    env: { DESIGNIQ_ROOT: repo, DESIGNIQ_STATE_DIR: tempDir("designiq-state-") },
+  });
+  const id = String((await s.call("open_modeler", { path: X, root: other })).structured?.modelerId);
+  assert.ok(isModelerId(id), "fixture: the open names a modeler");
+  const lines = (await s.call(TOOL, { ids: [id] })).text.split("\n");
+  assert.ok(lines[0]?.endsWith(` Folder: ${other}`), "the line names the modeler's folder");
+  assert.equal(lines.at(-1), END, "the closing note: its path and that folder as root");
+  // as the note says: with that folder as root get_outline reads the modeler's model, with the path alone the session's
+  assert.match((await s.call("get_outline", { path: X, root: other })).text, /Order of the other folder/);
+  assert.doesNotMatch((await s.call("get_outline", { path: X })).text, /Order of the other folder/);
 });
 
 test("mcpb only, read-only annotations, description starts designIQ modelers:", async () => {
