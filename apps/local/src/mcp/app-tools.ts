@@ -668,7 +668,11 @@ export function registerAppOnlyTools(
             "widget_modeler_state: designIQ could not read this modeler's record on this computer just now.",
           );
         }
-        return record !== undefined && record.notation === a.notation
+        // a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown too: the
+        // modeler then opens the tool input as delivered, and no read climbs to a parent folder's designiq.yml
+        return record !== undefined &&
+          record.notation === a.notation &&
+          deps.probe.configFileAt(record.root) !== undefined
           ? stateWire(record)
           : { modeler: a.modeler, known: false };
       },

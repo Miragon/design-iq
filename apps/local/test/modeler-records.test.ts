@@ -21,6 +21,7 @@ import fs, {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -402,11 +403,11 @@ test(
   },
 );
 
-test("a record that cannot be read just now is no unknown modeler: its state and its move are refused in other words, and the next call reads it", async (t) => {
+/** designIQ local in this process, mcpb kind, on records in a fresh folder; `call` passes the widget key */
+async function inProcess(t: { after(fn: () => unknown): void }) {
   const key = "0123456789abcdef".repeat(4);
   const dir = join(tempDir("designiq-state-"), "modelers");
   const modelers = fsModelers(dir, () => undefined, { platform: "linux" });
-  const id = modelers.mint({ root: repo, notation: "bpmn", path: X })!;
   const engine: BpmnEngineRunner = { run: () => Promise.reject(new Error("no BPMN engine in this test")) };
   const { server } = createLocalServer({
     kind: "mcpb",
@@ -440,6 +441,12 @@ test("a record that cannot be read just now is no unknown modeler: its state and
     const text = ((r.content ?? []) as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n");
     return { isError: r.isError === true, text };
   };
+  return { dir, modelers, call };
+}
+
+test("a record that cannot be read just now is no unknown modeler: its state and its move are refused in other words, and the next call reads it", async (t) => {
+  const { dir, modelers, call } = await inProcess(t);
+  const id = modelers.mint({ root: repo, notation: "bpmn", path: X })!;
   // too many files open in the process that serves the modeler's calls: a moment, not a modeler this computer lost
   const busy = fault(fs, "readFileSync", (_, args) => (args[0] === join(dir, `${id}.json`) ? "EMFILE" : undefined));
   t.after(() => busy.restore());
@@ -459,6 +466,24 @@ test("a record that cannot be read just now is no unknown modeler: its state and
   assert.equal(modelers.get(id)?.shows, X, "nothing moved");
   const after = JSON.parse((await call(STATE, { modeler: id, notation: "bpmn" })).text) as Record<string, unknown>;
   assert.equal(after.known, true, "the next call reads it");
+});
+
+test("widget_modeler_state: a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown, so the modeler opens the tool input as delivered", async (t) => {
+  const { modelers, call } = await inProcess(t);
+  const root = realpathSync.native(makeRepo({ [X]: bpmnProcess("order", "Order") }));
+  const id = modelers.mint({ root, notation: "bpmn", path: X })!;
+  const known = async (): Promise<unknown> =>
+    (JSON.parse((await call(STATE, { modeler: id, notation: "bpmn" })).text) as { known: unknown }).known;
+  assert.equal(await known(), true, "fixture: its folder is there");
+  // renamed: the record's folder is gone
+  renameSync(root, `${root}-2024`);
+  assert.equal(await known(), false, "a renamed folder");
+  renameSync(`${root}-2024`, root);
+  assert.equal(await known(), true, "back in its place");
+  // its designiq.yml removed: no read climbs to a parent folder's
+  rmSync(join(root, "designiq.yml"));
+  assert.equal(await known(), false, "a folder without its designiq.yml");
+  assert.equal(modelers.get(id)?.root, root, "the record itself stays as it is");
 });
 
 test("whereami names the modeler records folder and count in the mcpb kind, not in the plugin kind", async () => {
