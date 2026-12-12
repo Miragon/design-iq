@@ -336,8 +336,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui-kit
       '@emaarco/dmn-js-simulation':
-        specifier: 0.5.1
-        version: 0.5.1(diagram-js@15.30.1)(dmn-js@18.1.0)(inferno@5.6.3)
+        specifier: 0.8.0
+        version: 0.8.0(diagram-js@15.30.1)(dmn-js@18.1.0)(inferno@5.6.3)
       '@fontsource-variable/geist':
         specifier: 5.3.0
         version: 5.3.0
@@ -574,8 +574,8 @@ importers:
         specifier: workspace:*
         version: link:../notations
       '@emaarco/dmn-js-simulation':
-        specifier: 0.5.1
-        version: 0.5.1(diagram-js@15.30.1)(dmn-js@18.1.0)(inferno@5.6.3)
+        specifier: 0.8.0
+        version: 0.8.0(diagram-js@15.30.1)(dmn-js@18.1.0)(inferno@5.6.3)
       feelin:
         specifier: 8.2.2
         version: 8.2.2
@@ -1289,8 +1289,8 @@ packages:
     engines: {node: '>=14.14'}
     hasBin: true
 
-  '@emaarco/dmn-js-simulation@0.5.1':
-    resolution: {integrity: sha512-OnQ3ISBYk5BB4mWWITdHswCUx6vv7RVVjyYrmz/eM4xuGYjQxcCayxMBKbq2ugF8aIf8xjtHUXeFi3j7EukSwg==}
+  '@emaarco/dmn-js-simulation@0.8.0':
+    resolution: {integrity: sha512-xkvBIyAmVwleMSdfglRBsVG05r9HNf06mJdY3axBJbS/mb4mdVoBPRmzY4bnoMKod3qaMOUDb3jkXm35VuzZzw==}
     peerDependencies:
       diagram-js: '>=15'
       dmn-js: ^18.1.0
@@ -7381,7 +7381,7 @@ snapshots:
       - supports-color
     optional: true
 
-  '@emaarco/dmn-js-simulation@0.5.1(diagram-js@15.30.1)(dmn-js@18.1.0)(inferno@5.6.3)':
+  '@emaarco/dmn-js-simulation@0.8.0(diagram-js@15.30.1)(dmn-js@18.1.0)(inferno@5.6.3)':
     optionalDependencies:
       diagram-js: 15.30.1
       dmn-js: 18.1.0
