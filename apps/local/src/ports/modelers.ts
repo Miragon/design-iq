@@ -8,8 +8,8 @@
  * has one, since only it shows a modeler.
  *
  * A convenience, never a reason to fail a call: no method throws. A record that
- * cannot be read is unknown and is never written over, and a write that fails is
- * one log line. An id that is no modeler id (isModelerId) is never joined into a
+ * cannot be read is unknown and is never written over (lookup tells one that cannot
+ * be read just now apart), and a write that fails is one log line. An id that is no modeler id (isModelerId) is never joined into a
  * path.
  */
 import type { ModelerVia } from "@designiq/contracts/modeler";
@@ -27,6 +27,12 @@ export interface Modelers {
   mint(o: { root: string; notation: string; path: string }): string | undefined;
   /** the record of `id`, read now; undefined when there is none or it cannot be read */
   get(id: string): ModelerRecord | undefined;
+  /**
+   * get for the modeler's own calls: "busy" when the record could not be read just now (another program holds it
+   * on Windows, tried again for about 1.6 s first, or this process has too many files open), which is no reason for
+   * the modeler to give up its id; undefined as for get
+   */
+  lookup(id: string): ModelerRecord | "busy" | undefined;
   /** the record of `id` after its modeler moved to `path`, written; undefined when it is unknown or not written */
   moved(id: string, move: { path: string; via: ModelerVia }): ModelerRecord | undefined;
   /** the `limit` records changed most recently (by their file's mtime), newest first, the unreadable left out */

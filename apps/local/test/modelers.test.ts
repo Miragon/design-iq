@@ -529,6 +529,50 @@ test("a folder that takes no file: no id, one log line, nothing thrown", (t) => 
   assert.equal(full.length, 1, "still one line for this adapter");
 });
 
+test("a record that cannot be read just now is busy for lookup, not unknown; a held read is retried on win32", (t) => {
+  const { dir, modelers, lines } = store({ platform: "linux" });
+  const id = modelers.mint({ root: ROOT, notation: "bpmn", path: A })!;
+  const file = join(dir, `${id}.json`);
+  /** readFileSync of the record fails with `code` for its first `times` calls */
+  const failing = (code: string, times = Infinity) => {
+    let n = 0;
+    return fault(fs, "readFileSync", (_, args) => (args[0] === file && ++n <= times ? code : undefined));
+  };
+  // too many files open in this process, or a device busy: a moment, not a record that is gone
+  for (const code of ["EBUSY", "EMFILE", "ENFILE", "EAGAIN"]) {
+    const f = failing(code);
+    t.after(() => f.restore());
+    assert.equal(modelers.lookup(id), "busy", `${code}: busy`);
+    assert.equal(modelers.get(id), undefined, `${code}: get still answers no record`);
+    assert.equal(modelers.moved(id, { path: B, via: "open" }), undefined, `${code}: no move`);
+    f.restore();
+    assert.equal((modelers.lookup(id) as ModelerRecord | undefined)?.shows, A, `${code}: the record as it was`);
+  }
+  assert.equal(lines.length, 0, "a moment is no record left as it is: nothing logged");
+  // on POSIX a refused read is this user's file mode: unknown, as before
+  for (const code of ["EACCES", "EPERM"]) {
+    const f = failing(code);
+    t.after(() => f.restore());
+    assert.equal(modelers.lookup(id), undefined, `${code} on linux: unknown`);
+    f.restore();
+  }
+  assert.equal(modelers.lookup("mdl-ZZZZZZZZZZ"), undefined, "no record: unknown");
+  assert.equal(modelers.lookup("../state"), undefined, "no modeler id: unknown");
+  // on win32 another program holding the record refuses a read with EPERM, EACCES or EBUSY for a moment
+  const win = fsModelers(dir, (line) => lines.push(line), { platform: "win32" });
+  const twice = failing("EPERM", 2);
+  t.after(() => twice.restore());
+  assert.equal((win.lookup(id) as ModelerRecord | undefined)?.shows, A, "win32: read on the third try");
+  twice.restore();
+  const held = failing("EACCES", 2);
+  t.after(() => held.restore());
+  assert.equal(win.moved(id, { path: B, via: "open" })?.shows, B, "win32: a held record still moves");
+  held.restore();
+  assert.equal(modelers.get(id)?.shows, B);
+  assert.equal(lines.length, 1, "one line, for the POSIX refusal");
+  assert.match(lines[0]!, /unreadable \(EACCES\); it is left as it is/);
+});
+
 test("on win32 no mode is set and a held rename is retried", (t) => {
   const { dir, modelers, lines } = store({ platform: "win32" });
   const made = fault(fs, "mkdirSync", () => undefined);
