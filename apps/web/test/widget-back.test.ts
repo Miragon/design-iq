@@ -313,3 +313,41 @@ test("after a remount Back follows the record", async () => {
   assert.deepEqual(s.records.get(ID)?.back, [A]);
   assert.equal(s.records.get(ID)?.shows, B);
 });
+
+test("a late result adopted after the user moved keeps the models this mount showed ahead of the record's", async () => {
+  // the record knows only A: the open result comes after the input opened alone and the user moved twice
+  const s = server();
+  s.mint(ID);
+  const w = modeler(s);
+  w.gate.input({ path: A, root: ROOT });
+  w.timers.advance(5000);
+  await until(() => shows(w, A), "the input alone after the grace");
+  for (const path of [B, C]) assert.equal((await switchModel(w.host, { repo: REPO, path })).ok, true, path);
+  assert.deepEqual(w.memory.back(), [B, A]);
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w.memory.id() === ID, "the adopted id");
+  await w.memory.settled();
+  assert.ok(shows(w, C), "nothing restored over the user's moves");
+  assert.equal(s.records.get(ID)?.shows, C);
+  assert.deepEqual(s.records.get(ID)?.back, [B, A], "the record learnt this mount's steps");
+  assert.deepEqual(w.memory.back(), [B, A], "the mirror agrees");
+  await w.actions.back();
+  await until(() => shows(w, B), "back on B");
+  await w.memory.settled();
+  assert.deepEqual(s.records.get(ID)?.back, [A]);
+
+  // a record of an earlier mount (shows B, back [A]): this mount's steps go first, then the record's
+  const s2 = server();
+  s2.mint(ID);
+  s2.records.set(ID, { ...s2.records.get(ID)!, shows: B, back: [A] });
+  const w2 = modeler(s2);
+  w2.gate.input({ path: A, root: ROOT });
+  w2.timers.advance(5000);
+  await until(() => shows(w2, A), "the input alone after the grace");
+  assert.equal((await switchModel(w2.host, { repo: REPO, path: C })).ok, true);
+  w2.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w2.memory.id() === ID, "the adopted id");
+  await w2.memory.settled();
+  assert.deepEqual(s2.records.get(ID)?.back, [A, B], "Back from C goes to A, which this mount showed, then B");
+  assert.deepEqual(w2.memory.back(), [A, B]);
+});

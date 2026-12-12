@@ -17,7 +17,11 @@
  * else as an `open`. A Back whose load failed takes its word back. An id a
  * late result adopted after the mount landed is owed one write: the next
  * landing goes out whatever its path (a restore whose read failed lands
- * again on the model shown before, which the record does not name).
+ * again on the model shown before, which the record does not name). When
+ * the user moved in this mount before the record came, the models the
+ * mount showed go out first, oldest first, as the opens they were, so the
+ * record keeps this mount's steps ahead of its own and Back walks them as
+ * it would without a record.
  * Reload, Try again, the change probe and a bindRepo reload land on the same
  * path and write nothing. Writes go out one at a time and a failed one is
  * dropped: the record is a convenience, never a reason to fail. A refusal
@@ -118,6 +122,9 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
   let owed = false;
   /** a late result's record, adopted at the next landing from its folder */
   let waiting: { id: string; record: KnownModeler } | undefined;
+  /** a late record adopted after the user moved in this mount: the models this mount showed, oldest first, written
+   *  as the opens they were ahead of the next move, so the record keeps them before its own */
+  let replay: string[] = [];
   let navigations = 0;
   let queue: Promise<void> = Promise.resolve();
   let writing = 0;
@@ -152,14 +159,21 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
     });
   }
 
+  /** one move of the mirror, written to the record while there is one */
+  function step(repo: string, path: string, via: ModelerVia, at: string): void {
+    mirror = mirror ? nextHistory(mirror, { via, path, at }) : { shows: path, back: [], visits: [{ path, at }] };
+    if (id !== undefined) write({ modeler: id, notation: deps.notation, repo, path, via });
+  }
+
   function moveTo(doc: DocRef, via: ModelerVia): void {
     const at = now().toISOString();
-    mirror = mirror
-      ? nextHistory(mirror, { via, path: doc.path, at })
-      : { shows: doc.path, back: [], visits: [{ path: doc.path, at }] };
+    // the models this mount showed before a late record came (the one the canvas shows is this move's own)
+    const before = replay.at(-1) === doc.path ? replay.slice(0, -1) : replay;
+    replay = [];
+    for (const path of before) if (path !== mirror?.shows) step(doc.repo, path, "open", at);
+    step(doc.repo, doc.path, via, at);
     shown = doc.path;
     owed = false;
-    if (id !== undefined) write({ modeler: id, notation: deps.notation, repo: doc.repo, path: doc.path, via });
     changed();
   }
 
@@ -167,6 +181,9 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
     waiting = undefined;
     id = next;
     opened = record.opened;
+    // the user moved before the record came: what this mount showed goes ahead of the record's own (moveTo), as
+    // a modeler without a record keeps it; a mount that only showed what it opened has nothing to add
+    replay = !first && navigations > 0 && mirror ? [...mirror.back].reverse().concat(mirror.shows) : [];
     mirror = { shows: record.shows, back: [...record.back], visits: mirror?.visits ?? [] };
     // a late result: the next landing is written, on the path shown before too
     owed = !first;
@@ -217,6 +234,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
     back: () => mirror?.back ?? [],
     drop() {
       waiting = undefined;
+      replay = [];
       if (id === undefined) return;
       id = undefined;
       changed();

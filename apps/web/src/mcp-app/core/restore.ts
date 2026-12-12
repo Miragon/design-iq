@@ -44,19 +44,20 @@
  * opened alone: it restores only a clean canvas (no draft beside it either)
  * the user has not moved in this mount, and otherwise only adopts the id,
  * when the canvas reads from the record's folder (a load in flight decides
- * once it lands), and writes the model it shows (core/modeler-memory.ts).
- * Such a result that no record decides binds the `_meta` root id, and
- * first reads the lone input again from the folder it names, with the plan
- * planOpen makes without a record, when that input loaded nothing (its read
- * failed: several recent folders, say) or landed from another folder (the
- * view's process detected one of its own; the `_meta` root id tells, and a
- * result without one reads again): only over a clean canvas the user has
- * not moved, and for an input without Claude's root. A load the user
- * started (Try again on the card) is waited for first, and decides by its
- * outcome (lifecycle.settled). Once the user moved in this mount, or with a
- * draft beside the model shown, it binds nothing either, as a result with a
- * record: the bind would read that model again by a root id the view's
- * process may never have used.
+ * once it lands), and writes the model it shows, after the models the user
+ * left in this mount, which go ahead of the record's
+ * (core/modeler-memory.ts). Such a result that no record decides binds the
+ * `_meta` root id, and first reads the lone input again from the folder it
+ * names, with the plan planOpen makes without a record, when that input
+ * loaded nothing (its read failed: several recent folders, say) or landed
+ * from another folder (the view's process detected one of its own; the
+ * `_meta` root id tells, and a result without one reads again): only over a
+ * clean canvas the user has not moved, and for an input without Claude's
+ * root. A load the user started (Try again on the card) is waited for
+ * first, and decides by its outcome (lifecycle.settled). Once the user
+ * moved in this mount, or with a draft beside the model shown, it binds
+ * nothing either, as a result with a record: the bind would read that model
+ * again by a root id the view's process may never have used.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */

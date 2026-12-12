@@ -961,7 +961,8 @@ test("a late result restores only a clean canvas the user has not moved; else it
     assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: B, via: "shown" }]);
     assert.deepEqual(s.records.get(ID)?.back, [A]);
   }
-  // moved: the user opened C first, from the record's folder: adopted, C written via open, B never read
+  // moved: the user opened C first, from the record's folder: adopted, the A this mount showed and C written
+  // via open (this mount's steps ahead of the record's), B never read
   {
     const s = server();
     await firstModeler(s);
@@ -971,11 +972,14 @@ test("a late result restores only a clean canvas the user has not moved; else it
     await until(() => shows(w, A), "A");
     assert.equal((await switchModel(w.host, { repo: REPO, path: C })).ok, true);
     w.result({ content: [{ type: "text", text: openText(ID) }] });
-    await until(() => w.moves().length === 1, "the adopted id's write");
+    await until(() => w.moves().length === 2, "the adopted id's writes");
     await w.memory.settled();
-    assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: C, via: "open" }]);
+    assert.deepEqual(w.moves(), [
+      { modeler: ID, notation: "wardley", repo: REPO, path: A, via: "open" },
+      { modeler: ID, notation: "wardley", repo: REPO, path: C, via: "open" },
+    ]);
     assert.ok(!w.names().includes(`get_model_content ${B}`), "nothing restored over the user's move");
-    assert.deepEqual(s.records.get(ID)?.back, [B, A]);
+    assert.deepEqual(s.records.get(ID)?.back, [A, B]);
   }
   // unsaved: adopted, the current model written via open, nothing loaded
   {
@@ -1073,7 +1077,7 @@ test("a late restore whose read fails falls back to the model the canvas showed:
   assert.equal(w.moves().length, 1, "a Reload afterwards writes nothing");
 });
 
-test("a late result while the user's own switch still loads: the id is adopted once it lands from the record's folder, and the move is written via open", async () => {
+test("a late result while the user's own switch still loads: the id is adopted once it lands from the record's folder, and the model this mount showed and the move are written via open", async () => {
   const s = server();
   await firstModeler(s);
   const w = modeler(s);
@@ -1089,12 +1093,15 @@ test("a late result while the user's own switch still loads: the id is adopted o
   assert.equal(w.lc.document(), undefined, "C is still loading when the state answered");
   release();
   assert.equal((await switched).ok, true);
-  await until(() => w.moves().length === 1, "C written");
+  await until(() => w.moves().length === 2, "C written");
   await w.memory.settled();
   assert.equal(w.memory.id(), ID, "adopted");
-  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: C, via: "open" }]);
+  assert.deepEqual(w.moves(), [
+    { modeler: ID, notation: "wardley", repo: REPO, path: A, via: "open" },
+    { modeler: ID, notation: "wardley", repo: REPO, path: C, via: "open" },
+  ]);
   assert.equal(s.records.get(ID)?.shows, C, "the user's move is kept");
-  assert.deepEqual(s.records.get(ID)?.back, [B, A]);
+  assert.deepEqual(s.records.get(ID)?.back, [A, B], "the A this mount showed goes ahead of the record's B");
   assert.ok(!w.names().includes(`get_model_content ${B}`), "nothing restored over the user's move");
   assert.deepEqual(w.binds, [], "a known record binds no root id");
 });

@@ -2008,7 +2008,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       record's model already from its folder loads nothing but writes it as `shown`, so
       `modeler_state` does not say that modeler may not show in this client (2026-12-12);
       otherwise it adopts the id when the canvas reads from the record's folder, and writes the
-      model shown as an `open`. A load still in
+      model shown as an `open`. When the user moved in this mount before, the models the mount
+      showed are written first, oldest first, as the `open`s they were, so the record keeps this
+      mount's steps ahead of its own and Back walks them as it would without a record
+      (2026-12-11). A load still in
       flight then (the user's own switch) decides once it lands, so the user's move reaches the
       record (2026-12-11). Such a late result binds no `_meta` root id, unlike one without a
       record, which binds it as before: the record names the folder, and a bind would read the
