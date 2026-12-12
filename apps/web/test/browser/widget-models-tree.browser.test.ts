@@ -146,7 +146,7 @@ const idle: ChromeActions = {
   state: () => ({ dirty: false, live: false, saving: false, paused: false, inactive: false, editable: true }),
   displayName: () => undefined,
   modelerMenu: () => undefined,
-  models: { open: () => panel.showOpen(), create: () => panel.showNew() },
+  models: { open: () => panel.showOpen(), create: () => panel.showNew(), back() {}, previous: () => undefined },
 };
 
 beforeAll(() => {

@@ -5,13 +5,16 @@
  * check's room while unchecked, an entry without an icon keeps the icon
  * column, a dialog entry says so, and activating an entry reaches the
  * shell — a toggle with the menu open, a dialog after the menu closed and
- * gave the focus to the trigger.
+ * gave the focus to the trigger. And designIQ local's Back in a whole local
+ * chrome (shell.ts mountChrome on the real skeleton): the keys reach it and
+ * run it, and the focus goes back to the menu button.
  */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import type { MenuContext, MenuItemId, ModelerMenu } from "../src/mcp-app/core/menu-model.ts";
 import { closeDom, host } from "./renderer-dom.ts";
+import { idleActions, page } from "./widget-page.ts";
 
 after(closeDom);
 
@@ -142,4 +145,81 @@ test("a renderer's entries in the open menu: headings, groups, checks, icons and
   assert.equal(document.activeElement, trigger);
   assert.deepEqual(opened, ["shortcuts"]);
   assert.deepEqual(selected, ["modeler:level:big-picture", "modeler:type-captions", "modeler:keyboard-shortcuts"]);
+});
+
+/** a local bpmn widget's whole chrome on the real skeleton; `previous`: the model Back goes to */
+async function localChrome(previous: string | undefined, chosen: string[]) {
+  const p = page("bpmn");
+  const { mountChrome } = await import("../src/mcp-app/shell.ts");
+  const chrome = mountChrome({
+    app: p.app as never,
+    notation: "bpmn",
+    noun: "model",
+    readonly: false,
+    local: true,
+    actions: idleActions({
+      models: {
+        open: () => void chosen.push("open"),
+        create: () => void chosen.push("create"),
+        back: () => void chosen.push("back"),
+        previous: () => previous,
+      },
+    }),
+  });
+  chrome.setDocument({ repo: "models@1a2b3c4d", path: "processes/billing.bpmn" });
+  chrome.setSync({ kind: "saved", mode: "autosave-local" });
+  const item = (key: string) => p.document.querySelector<HTMLElement>(`#menu [data-key="${key}"]`);
+  const press = (target: Element, key: string): Event => {
+    const event = new p.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  return {
+    ...p,
+    trigger: p.document.getElementById("menu-trigger")!,
+    menu: p.document.getElementById("menu")!,
+    item,
+    press,
+  };
+}
+
+test("type-ahead b reaches Back; Enter runs it; focus returns to the menu button", async () => {
+  const chosen: string[] = [];
+  const w = await localChrome("processes/order-to-cash.bpmn", chosen);
+  w.trigger.click();
+  assert.equal(w.document.activeElement, w.item("open-model"), "the menu opens on Open…");
+  assert.deepEqual(
+    [...w.menu.querySelectorAll<HTMLElement>(".mi")].slice(0, 3).map((b) => b.textContent),
+    ["Open…", "New process…", "Back to order-to-cash"],
+  );
+  w.press(w.document.activeElement!, "b");
+  const back = w.item("back")!;
+  assert.equal(w.document.activeElement, back, "b: the next item starting with it");
+  assert.equal(back.title, "processes/order-to-cash.bpmn", "the path it goes to");
+  assert.ok(back.querySelector("svg.icon"), "arrow-left");
+  assert.equal(back.getAttribute("aria-haspopup"), null, "it opens no dialog");
+  // the menu leaves Enter to the button, whose default action is a click
+  assert.equal(w.press(back, "Enter").defaultPrevented, false);
+  back.click();
+  assert.deepEqual(chosen, ["back"]);
+  assert.equal(w.menu.hidden, true, "the menu closed");
+  assert.equal(w.document.activeElement, w.trigger, "the focus is back on the menu button");
+  w.close();
+});
+
+test("nothing before: Back shows disabled with its hint, the type-ahead passes over it and a click runs nothing", async () => {
+  const chosen: string[] = [];
+  const w = await localChrome(undefined, chosen);
+  w.trigger.click();
+  const back = w.item("back")!;
+  assert.equal(back.getAttribute("aria-disabled"), "true");
+  assert.equal(back.querySelector(".label")?.textContent, "Back");
+  assert.equal(back.querySelector(".hint")?.textContent, "No earlier model in this modeler");
+  assert.equal(back.title, "No earlier model in this modeler");
+  w.press(w.document.activeElement!, "b");
+  assert.notEqual(w.document.activeElement, back);
+  back.click();
+  assert.deepEqual(chosen, []);
+  assert.equal(w.menu.hidden, false, "the menu stays open");
+  w.close();
 });

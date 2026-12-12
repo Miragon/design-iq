@@ -46,7 +46,14 @@ import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
 import { acceptToolInput, refusedOpen } from "./core/local.ts";
-import { docName, type MenuContext, type MenuItemId, panelOfItem, runModelerItem } from "./core/menu-model.ts";
+import {
+  backEntry,
+  docName,
+  type MenuContext,
+  type MenuItemId,
+  panelOfItem,
+  runModelerItem,
+} from "./core/menu-model.ts";
 import { type OpenGate, openResultOf, realTimers, type Timers } from "./core/open-gate.ts";
 import type { PopoverActionId } from "./core/sync-view.ts";
 import { icon, mountIcons } from "./icons.ts";
@@ -308,8 +315,16 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       ...(views ? { views: { items: views.views(), active: views.activeView()?.id } } : {}),
       ...(modelerMenu ? { modeler: modelerMenu } : {}),
       ...(legend ? { legend: { open: legend.open } } : {}),
-      // designIQ local: New <noun>… writes, so only a canvas that may
-      ...(actions.models ? { models: { noun: modelNoun, create: !opts.readonly && s.editable } } : {}),
+      // designIQ local: New <noun>… writes, so only a canvas that may; Back always, disabled while there is none
+      ...(actions.models
+        ? {
+            models: {
+              noun: modelNoun,
+              create: !opts.readonly && s.editable,
+              back: backEntry(actions.models.previous()),
+            },
+          }
+        : {}),
       viewport: view?.hasViewport() ?? false,
       fullscreenOffered: fullscreenShown(),
       displayMode: host.state().displayMode,
@@ -337,6 +352,8 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
         return actions.models?.open();
       case "new-model":
         return actions.models?.create();
+      case "back":
+        return actions.models?.back();
       case "save":
         return actions.save();
       case "reload":

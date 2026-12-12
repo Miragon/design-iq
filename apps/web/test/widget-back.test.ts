@@ -1,0 +1,225 @@
+/**
+ * designIQ local's Back (src/mcp-app/core/models-actions.ts back();
+ * docs/local-designiq-design.md "Widget changes" 11): the menu entry returns
+ * to the model the modeler showed before, the newest of the record's `back`.
+ * It saves the canvas first, passes over a model that is gone
+ * (`model_version` null) and says so, stays when nothing is left or the
+ * canvas holds work that does not save, and writes the move as `back`, so
+ * the record's stack pops; a modeler mounted again after a chat reload goes
+ * Back by the record.
+ *
+ * On the real lifecycle over the local ports, composed as core/widget.ts
+ * composes it (test/modeler-host.ts), with recording Apps whose replies read
+ * and write one shared server.
+ */
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+
+import { switchModel } from "../src/mcp-app/core/switch.ts";
+import { tick } from "./fakes.ts";
+import {
+  A,
+  B,
+  C,
+  ID,
+  modeler,
+  openText,
+  REPO,
+  ROOT,
+  type Server,
+  server,
+  shows,
+  stopModelers,
+  until,
+} from "./modeler-host.ts";
+
+afterEach(stopModelers);
+
+/** a modeler Claude opened on A, with the id in its result, then the user opened `to` one after the other */
+async function walked(s: Server, to: readonly string[], o: Parameters<typeof modeler>[1] = {}) {
+  s.mint(ID);
+  const w = modeler(s, o);
+  w.gate.input({ path: A });
+  w.result({
+    content: [{ type: "text", text: openText(ID) }],
+    structuredContent: { modelerId: ID },
+    _meta: { "designiq/repo": REPO, "designiq/modeler": ID },
+  });
+  await until(() => shows(w, A) && w.moves().length === 1, "the modeler on A");
+  for (const path of to) {
+    const before = w.moves().length;
+    assert.equal((await switchModel(w.host, { repo: REPO, path })).ok, true, path);
+    await until(() => w.moves().length === before + 1, `the move to ${path}`);
+  }
+  await w.memory.settled();
+  return w;
+}
+
+test("Back saves first, opens the model before and writes via back; the stack pops", async () => {
+  const s = server();
+  const w = await walked(s, [B, C]);
+  assert.deepEqual(s.records.get(ID)?.back, [B, A]);
+  assert.deepEqual(w.memory.back(), [B, A], "the menu's Back to coffee");
+  w.engine.fire.dirty();
+  const from = w.f.calls.length;
+  await w.actions.back();
+  await until(() => shows(w, B) && w.moves().length === 4, "back on B");
+  await w.memory.settled();
+  assert.deepEqual(
+    w.names().slice(from),
+    [`save_model_content ${C}`, `model_version ${B}`, `get_model_content ${B}`, `widget_modeler_moved ${B}`],
+    "the canvas saved, then the model before checked, read and written",
+  );
+  assert.equal(w.f.calls[from]?.args.content, "canvas#1", "the edit went out with the save");
+  assert.deepEqual(w.moves().at(-1), { modeler: ID, notation: "wardley", repo: REPO, path: B, via: "back" });
+  assert.equal(s.records.get(ID)?.shows, B);
+  assert.deepEqual(s.records.get(ID)?.back, [A], "the stack pops: Back from B goes to A");
+  assert.deepEqual(w.memory.back(), [A], "the mirror agrees");
+  assert.equal(w.f.contexts.at(-1), `The user opened \`${B}\` in the designIQ modeler.`, "the switch report");
+  assert.deepEqual(w.chrome.toasts, [], "nothing to say");
+
+  await w.actions.back();
+  await until(() => shows(w, A) && w.moves().length === 5, "back on A");
+  await w.memory.settled();
+  assert.deepEqual(s.records.get(ID)?.back, [], "nothing before A");
+  assert.deepEqual(w.memory.back(), []);
+  const calls = w.f.calls.length;
+  await w.actions.back();
+  await tick(10);
+  assert.equal(w.f.calls.length, calls, "an empty stack does nothing (the menu shows Back disabled)");
+});
+
+test("Back skips a gone model and says so", async () => {
+  const s = server();
+  const w = await walked(s, [B, C]);
+  s.roots[ROOT]!.files.delete(B);
+  const from = w.f.calls.length;
+  await w.actions.back();
+  await until(() => shows(w, A) && w.moves().length === 4, "back on A");
+  await w.memory.settled();
+  assert.deepEqual(w.names().slice(from), [
+    `model_version ${B}`,
+    `model_version ${A}`,
+    `get_model_content ${A}`,
+    `widget_modeler_moved ${A}`,
+  ]);
+  assert.equal(w.moves().at(-1)?.via, "back");
+  assert.deepEqual(s.records.get(ID)?.back, [], "the gone model left the stack with the step past it");
+  assert.deepEqual(w.chrome.toasts, [
+    {
+      tone: "info",
+      title: "Back went to tea.owm",
+      detail: "coffee.owm is gone: it was moved, renamed or deleted.",
+      key: "back",
+    },
+  ]);
+});
+
+test("Back with no model left stays and says so", async () => {
+  const s = server();
+  const w = await walked(s, [B, C]);
+  s.roots[ROOT]!.files.delete(B);
+  s.roots[ROOT]!.files.delete(A);
+  const from = w.f.calls.length;
+  await w.actions.back();
+  await tick(10);
+  await w.memory.settled();
+  assert.deepEqual(w.names().slice(from), [`model_version ${B}`, `model_version ${A}`], "nothing read or written");
+  assert.ok(shows(w, C), "the model stays open");
+  assert.deepEqual(w.chrome.toasts, [
+    {
+      tone: "warning",
+      title: "No earlier model to go back to",
+      detail: "The models this modeler showed before were moved, renamed or deleted.",
+      key: "back",
+    },
+  ]);
+  assert.deepEqual(s.records.get(ID)?.back, [B, A], "the record keeps them: a file may come back");
+  // A comes back: the user's own switch to it is an open, not a Back left over
+  s.roots[ROOT]!.files.add(A);
+  assert.equal((await switchModel(w.host, { repo: REPO, path: A })).ok, true);
+  await until(() => w.moves().length === 4, "the move to A");
+  await w.memory.settled();
+  assert.equal(w.moves().at(-1)?.via, "open");
+  assert.deepEqual(s.records.get(ID)?.back, [C, B]);
+});
+
+test("Back held by an unsaved change keeps the model and says why", async () => {
+  const s = server();
+  let refuse = false;
+  const w = await walked(s, [B], {
+    save: (args) =>
+      refuse ? new Error("Refused: too large") : { ok: true, path: args.path, baseVersion: "b2", warnings: [] },
+  });
+  refuse = true;
+  w.engine.fire.dirty();
+  const from = w.f.calls.length;
+  await w.actions.back();
+  await w.memory.settled();
+  assert.equal(w.names()[from], `save_model_content ${B}`, "the save first");
+  assert.ok(
+    !w
+      .names()
+      .slice(from)
+      .some((n) => /^(model_version|get_model_content|widget_modeler_moved) /.test(n)),
+    "no model checked, read or written",
+  );
+  assert.ok(shows(w, B), "the model stays open");
+  const said = w.chrome.toasts.filter((t) => t.key === "back");
+  assert.equal(said.length, 1, "the save's own toast aside, Back says once why it stayed");
+  const toast = said[0]!;
+  assert.deepEqual([toast.tone, toast.title], ["warning", "Stayed on coffee.owm"]);
+  assert.match(toast.detail ?? "", /Your last change could not be saved, so this model stays open\./);
+
+  // saved at last: Back goes, and the move that follows is a back, never one left over from before
+  refuse = false;
+  await w.lc.save();
+  await w.actions.back();
+  await until(() => shows(w, A) && w.moves().length === 3, "back on A");
+  await w.memory.settled();
+  assert.equal(w.moves().at(-1)?.via, "back");
+  assert.equal((await switchModel(w.host, { repo: REPO, path: C })).ok, true);
+  await until(() => w.moves().length === 4, "the move to C");
+  await w.memory.settled();
+  assert.equal(w.moves().at(-1)?.via, "open", "a switch after Back is an open");
+  assert.deepEqual(s.records.get(ID)?.back, [A]);
+});
+
+test("a Back whose switch does not go ahead leaves no back behind: the next switch writes an open", async () => {
+  const s = server();
+  const w = await walked(s, [B, C]);
+  // B is there for the version check and gone for the read: the load shows its card, nothing lands
+  const release = s.hold(B);
+  const from = w.f.calls.length;
+  const back = w.actions.back();
+  await until(() => w.names().slice(from).includes(`get_model_content ${B}`), "B's read");
+  s.roots[ROOT]!.files.delete(B);
+  release();
+  await back;
+  await tick(10);
+  assert.equal(w.failures.length, 1, "the read's card");
+  assert.ok(!shows(w, B));
+  s.roots[ROOT]!.files.add(B);
+  assert.equal((await switchModel(w.host, { repo: REPO, path: B })).ok, true);
+  await until(() => w.moves().length === 4, "the move to B");
+  await w.memory.settled();
+  assert.equal(w.moves().at(-1)?.via, "open", "the user's own switch, not the Back that failed");
+});
+
+test("after a remount Back follows the record", async () => {
+  const s = server();
+  await walked(s, [B, C]);
+  // the chat reloads: a new modeler finds the same id in the replayed text alone
+  const w = modeler(s);
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, C) && w.moves().length === 1, "the restored C");
+  await w.memory.settled();
+  assert.deepEqual(w.memory.back(), [B, A], "the record's stack");
+  await w.actions.back();
+  await until(() => shows(w, B) && w.moves().length === 2, "back on B");
+  await w.memory.settled();
+  assert.deepEqual(w.moves().at(-1), { modeler: ID, notation: "wardley", repo: REPO, path: B, via: "back" });
+  assert.deepEqual(s.records.get(ID)?.back, [A]);
+  assert.equal(s.records.get(ID)?.shows, B);
+});

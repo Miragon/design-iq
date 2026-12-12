@@ -11,9 +11,10 @@
  * renames an entry needs no change here (runModelerItem dispatches them
  * back).
  *
- * designIQ local adds "Open…" and "New <noun>…" at the head of the document
- * group (MenuContext.models): another model of the notation, or a new one, in
- * this widget. The Live Host's composition never asks for them.
+ * designIQ local adds "Open…", "New <noun>…" and "Back" at the head of the
+ * document group (MenuContext.models): another model of the notation, a new
+ * one, or the one this modeler showed before, in this widget. The Live
+ * Host's composition never asks for them.
  *
  * On purpose NOT here: undo/redo (keyboard, like the SPA), Rename, Duplicate,
  * History, Notes, Diagram|Source — web-app moves one click away through Open
@@ -25,12 +26,14 @@ import { defaultMessages } from "@miragon/modeler-shell/core";
 
 import type { DecisionView } from "./engine.ts";
 import type { DocLabel } from "./lifecycle.ts";
+import { promptPath } from "./local.ts";
 
 export type { WidgetKind } from "./layout.ts";
 import type { DisplayMode, WidgetKind } from "./layout.ts";
 
 /** icons.ts names the menu draws */
 export type MenuIcon =
+  | "arrow-left"
   | "external-link"
   | "folder-open"
   | "file-plus"
@@ -47,13 +50,14 @@ export type MenuIcon =
   | "book-open"
   | ModelerMenuIcon;
 
-/** "open" | "open-model" | "new-model" | "save" | "reload" | "workshop" |
+/** "open" | "open-model" | "new-model" | "back" | "save" | "reload" | "workshop" |
  *  "todos" | "checks" | "legend" | "fit" | "fullscreen" | `view:<dmn view id>`
  *  | `modeler:<entry id>` (a radio option: `modeler:<group id>:<value>`) */
 export type MenuItemId =
   | "open"
   | "open-model"
   | "new-model"
+  | "back"
   | "save"
   | "reload"
   | "workshop"
@@ -83,6 +87,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** why it is disabled ("All changes saved") — also the title */
   hint?: string;
+  /** the title while no hint says why it is off (Back: the path it goes to) */
+  title?: string;
   /** trailing keyboard hint ("⌘S", "⇧1") */
   kbd?: string;
   /** the Todos count chip */
@@ -276,11 +282,34 @@ export interface MenuContext {
   /** linkTarget() && publicUrl */
   deepLink: boolean;
   /** designIQ local: "Open…" another model of the notation, and on a canvas
-   *  that writes "New <noun>…" (the descriptor's noun); the Live Host's
-   *  composition never sets it */
-  models?: { noun: string; create: boolean };
+   *  that writes "New <noun>…" (the descriptor's noun), then "Back" to the
+   *  model this modeler showed before (backEntry; null: none, Back shows
+   *  disabled; absent: no Back); the Live Host's composition never sets it */
+  models?: { noun: string; create: boolean; back?: BackEntry | null };
   /** ⌘ vs Ctrl in the hints */
   mac?: boolean;
+}
+
+/** where Back goes, as the menu names it */
+export interface BackEntry {
+  /** the file stem: "Back to order-to-cash" */
+  stem: string;
+  /** the repo-relative path, the entry's title */
+  path: string;
+}
+
+/** why Back is off while this modeler has shown no other model (or none it still knows of) */
+export const NO_BACK_HINT = "No earlier model in this modeler";
+
+/**
+ * Back's entry for `path`, the newest model the modeler showed before (the
+ * record's `back`, core/modeler-memory.ts), for the eye as the origin line
+ * and the toasts show a path (promptPath: a hidden character shows as a
+ * space); null when there is none.
+ */
+export function backEntry(path: string | undefined): BackEntry | null {
+  if (path === undefined) return null;
+  return { stem: promptPath(modelStem(path)), path: promptPath(path) };
 }
 
 export const DISCARD_CONFIRM = {
@@ -299,8 +328,9 @@ export function buildMenu(ctx: MenuContext): MenuGroup[] {
 
   if (ctx.deepLink) document.push({ id: "open", label: "Open in designIQ", icon: "external-link", role: "menuitem" });
   if (!ctx.inactive) {
-    // designIQ local: another model of this notation, or a new one, in this
-    // widget. Both save the canvas first, so they wait for an open decision
+    // designIQ local: another model of this notation, a new one, or the one
+    // it showed before, in this widget. All three save the canvas first, so
+    // they wait for an open decision
     if (ctx.models) {
       const wait = ctx.paused ? { disabled: true, hint: "Decide on the open question first" } : {};
       const entry = (id: "open-model" | "new-model", label: string, icon: MenuIcon): MenuItem => ({
@@ -313,6 +343,18 @@ export function buildMenu(ctx: MenuContext): MenuGroup[] {
       });
       document.push(entry("open-model", "Open…", "folder-open"));
       if (ctx.models.create) document.push(entry("new-model", `New ${ctx.models.noun}…`, "file-plus"));
+      // always there once the composition knows the history: disabled while there is nothing before
+      const to = ctx.models.back;
+      if (to !== undefined) {
+        document.push({
+          id: "back",
+          label: to ? `Back to ${to.stem}` : "Back",
+          icon: "arrow-left",
+          role: "menuitem",
+          ...(to ? { title: to.path } : {}),
+          ...(to ? wait : { disabled: true, hint: NO_BACK_HINT }),
+        });
+      }
     }
     // Save now: editable autosave mode only — live sync saves every edit
     if (ctx.editable && !ctx.live && ctx.saveButton?.visible !== false) {

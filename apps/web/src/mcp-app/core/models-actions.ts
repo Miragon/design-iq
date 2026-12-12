@@ -1,9 +1,19 @@
 /**
  * designIQ local's "Open…" and "New <noun>…" as the models panel calls them
- * (models-panel.ts: folder, list, open, handOff, create), composed from the switch rules
- * (core/switch.ts), the bridge's app-only calls (widget_list_folder,
- * widget_list_models, widget_create_model) and the switch report. core/widget.ts
- * binds it to the panel and the chrome; node --test drives it on the real lifecycle.
+ * (models-panel.ts: folder, list, open, handOff, create), and the menu's
+ * "Back", composed from the switch rules (core/switch.ts), the bridge's calls
+ * (widget_list_folder, widget_list_models, widget_create_model,
+ * model_version) and the switch report. core/widget.ts binds it to the panel
+ * and the chrome; node --test drives it on the real lifecycle.
+ *
+ * Back (docs/local-designiq-design.md "Widget changes" 11) returns to the
+ * model this modeler showed before, the newest of its `back`
+ * (core/modeler-memory.ts: the record's, else the mirror's): it saves the
+ * canvas first, as a switch does, and stays with the reason when that left
+ * something unsaved; then it asks `model_version` of each model before, newest
+ * first, passes over one that is gone (null) and opens the first that is
+ * there, as a switch, written as `back` so the stack pops. A toast says which
+ * models it passed over, or that none is left; nothing is written then.
  *
  * What the model hears of a switch or a create is decided here: one context
  * line with the path of the document the lifecycle shows after the load and
@@ -24,22 +34,60 @@
 import type { WidgetFolderWire, WidgetListModelsWire } from "@designiq/contracts/live-host";
 import type { App } from "@modelcontextprotocol/ext-apps";
 
-import { askAssistant, reportSwitch, widgetCreateModel, widgetListFolder, widgetListModels } from "../bridge.ts";
+import {
+  askAssistant,
+  modelVersion,
+  reportSwitch,
+  widgetCreateModel,
+  widgetListFolder,
+  widgetListModels,
+} from "../bridge.ts";
 import type { DocRef, ModelInput, ToastSpec } from "./lifecycle.ts";
+import type { ModelerMemory } from "./modeler-memory.ts";
 import {
   createThenHandOff,
   createThenOpen,
   type CreateVerdict,
+  fileOf,
   HAND_OFF_UNSENDABLE,
   handOff,
   handOffFailed,
   handOffSent,
   handOffText,
   NEW_UNSENDABLE,
+  settle,
   type SwitchHost,
   switchModel,
   type SwitchVerdict,
 } from "./switch.ts";
+
+/** Back went to `to`, passing over the models in `skipped` (newest first), which are gone */
+export function backSkipped(to: string, skipped: readonly string[]): ToastSpec {
+  const [first, second] = skipped.map(fileOf);
+  const gone =
+    skipped.length === 1
+      ? `${first} is gone: it was moved, renamed or deleted.`
+      : skipped.length === 2
+        ? `${first} and ${second} are gone: they were moved, renamed or deleted.`
+        : `${first} and ${skipped.length - 1} other models are gone: they were moved, renamed or deleted.`;
+  return { tone: "info", title: `Back went to ${fileOf(to)}`, detail: gone, key: "back" };
+}
+
+/** every model Back could go to is gone: the modeler stays */
+export const BACK_NONE_LEFT: ToastSpec = {
+  tone: "warning",
+  title: "No earlier model to go back to",
+  detail: "The models this modeler showed before were moved, renamed or deleted.",
+  key: "back",
+};
+
+/** the canvas holds work that does not save (`reason`, unsavedReason's words): Back stays on `path` */
+export const backHeld = (path: string, reason: string): ToastSpec => ({
+  tone: "warning",
+  title: `Stayed on ${fileOf(path)}`,
+  detail: reason,
+  key: "back",
+});
 
 export interface ModelsActionsDeps {
   app: App;
@@ -55,8 +103,10 @@ export interface ModelsActionsDeps {
   gone(): boolean;
   /** a load that failed: its card shows, as for any load */
   loadFailed(err: unknown): void;
-  /** the chrome's toast: what came of a hand-off */
+  /** the chrome's toast: what came of a hand-off, of a Back */
   toast(t: ToastSpec): void;
+  /** what this modeler showed before, which Back walks (core/modeler-memory.ts); absent: Back does nothing */
+  memory?: Pick<ModelerMemory, "back" | "expect">;
 }
 
 export interface ModelsActions {
@@ -76,6 +126,9 @@ export interface ModelsActions {
   /** create `path` of `notation` (default the widget's own) and open it: in place for the widget's notation,
    *  else through Claude as handOff does; the reason (the server's refusal among them) when not */
   create(path: string, notation?: string): Promise<string | undefined>;
+  /** the menu's Back: the model this modeler showed before, after the canvas is saved, passing over the ones that
+   *  are gone; a toast says what came of it whenever it did not simply go (resolves once it settled) */
+  back(): Promise<void>;
 }
 
 export function modelsActions(d: ModelsActionsDeps): ModelsActions {
@@ -90,6 +143,8 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
     return root !== undefined ? { root } : {};
   };
   const discard = (): { discard?: true } => (d.gone() ? { discard: true } : {});
+  /** a Back runs: another click waits for nothing and does nothing */
+  let backing = false;
 
   /** ask Claude to open `path` (ui/message); a toast says whether the host took it */
   const send = (path: string, created: boolean): void => {
@@ -143,6 +198,51 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
         return v.ok ? undefined : v.reason;
       }
       return after("created", createThenOpen(d.host, write, discard()), (v) => ("root" in v ? v.root : undefined));
+    },
+    back: async () => {
+      const memory = d.memory;
+      const doc = d.host.document();
+      if (backing || !memory || !doc || memory.back().length === 0) return;
+      backing = true;
+      try {
+        // saved first: a canvas that keeps its model needs no model before checked
+        const held = await settle(d.host, d.gone());
+        if (held !== undefined) return d.toast(backHeld(doc.path, held));
+        const skipped: string[] = [];
+        let to: string | undefined;
+        for (const path of [...memory.back()]) {
+          let version: string | null | undefined;
+          try {
+            version = (await modelVersion(d.app, { repo: doc.repo, path })).baseVersion;
+          } catch {
+            version = undefined; // no answer: the switch's own read says what is wrong
+          }
+          if (version !== null) {
+            to = path;
+            break;
+          }
+          skipped.push(path);
+        }
+        if (to === undefined) return d.toast(BACK_NONE_LEFT);
+        // the landing is written as `back`: the record drops `to` and what was newer than it
+        memory.expect("back");
+        let verdict: SwitchVerdict;
+        try {
+          verdict = await switchModel(d.host, { repo: doc.repo, path: to }, discard());
+        } catch (err) {
+          memory.expect(undefined);
+          d.loadFailed(err);
+          return;
+        }
+        if (!verdict.ok) {
+          memory.expect(undefined);
+          return d.toast(backHeld(doc.path, verdict.reason));
+        }
+        reportSwitch(d.app, "opened", { path: verdict.doc.path });
+        if (skipped.length > 0) d.toast(backSkipped(to, skipped));
+      } finally {
+        backing = false;
+      }
     },
   };
 }

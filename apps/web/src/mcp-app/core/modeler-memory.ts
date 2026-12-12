@@ -1,8 +1,8 @@
 /**
  * What a designIQ local modeler remembers of where it is (docs/local-designiq-design.md
- * "Widget changes" 10): the model Claude opened in it, what it shows, the
- * models it showed before (the record's `back`, for a Back in the menu, a
- * later change), and, when the open result named a modeler id the server
+ * "Widget changes" 10 and 11): the model Claude opened in it, what it shows,
+ * the models it showed before (the record's `back`, which the menu's Back
+ * walks), and, when the open result named a modeler id the server
  * keeps a record of, every landing written there (widget_modeler_moved), so
  * a modeler mounted again after a chat reload shows what this one showed
  * last (core/restore.ts).
@@ -10,11 +10,11 @@
  * The write rules: the first landing of a mount writes `shown` (it is no
  * navigation: a restore, or the model Claude opened); a later landing writes
  * only when its path changed, as the move that was expected (`expect`: the
- * origin line's open; `back` once the menu has Back) or else `open` (Open…,
- * New…, a switch). An id a late result adopted after the mount landed is
- * owed one write: the next landing goes out whatever its path (a restore
- * whose read failed lands again on the model shown before, which the record
- * does not name).
+ * origin line's open, the menu's Back) or else `open` (Open…, New…, a
+ * switch); a Back whose switch did not go ahead takes its word back. An id a
+ * late result adopted after the mount landed is owed one write: the next
+ * landing goes out whatever its path (a restore whose read failed lands
+ * again on the model shown before, which the record does not name).
  * Reload, Try again, the change probe and a bindRepo reload land on the same
  * path and write nothing. Writes go out one at a time and a failed one is
  * dropped: the record is a convenience, never a reason to fail. A refusal
@@ -28,8 +28,8 @@
  * still names an earlier mount's model learns what this one shows.
  *
  * Without an id the mirror still moves, by the same nextHistory the server
- * runs (@designiq/contracts/modeler), so the origin line (and Back, a later
- * change) works the same in a modeler designIQ keeps no record of.
+ * runs (@designiq/contracts/modeler), so the origin line and Back work the
+ * same in a modeler designIQ keeps no record of.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -75,8 +75,9 @@ export interface ModelerMemory {
    *  the canvas shows what Claude opened, as without a record, and its landings are written to `id` all the same,
    *  so the record follows the canvas; the server's refusal drops an id that is not this modeler's */
   follow(id: string): void;
-  /** the next landing on another path came this way (the origin line's open; `back` once the menu has Back) */
-  expect(via: ModelerVia): void;
+  /** the next landing on another path came this way (the origin line's open, the menu's Back); undefined takes
+   *  back an expectation whose switch did not go ahead, so the next landing is an `open` again */
+  expect(via: ModelerVia | undefined): void;
   /** the lifecycle landed on `doc` (LifecycleDeps.onLanded) */
   landed(doc: DocRef): void;
   /** record that the modeler shows `doc` now, which came `via` (a late result adopts the id over the user's move) */
@@ -126,9 +127,12 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
         // dropped meanwhile: the record is not this modeler's
         if (id !== args.modeler) return;
         const answer = await deps.moved(args);
-        // the newest write's answer is the record: its `back` is the one a remount follows
+        // the newest write's answer is the record: its `back` is the one a remount follows, and Back's
         if (writing === 1 && answer.known && mirror && answer.shows === mirror.shows && id === args.modeler) {
-          mirror = { ...mirror, back: [...answer.back] };
+          const back = [...answer.back];
+          const same = back.length === mirror.back.length && back.every((path, i) => path === mirror!.back[i]);
+          mirror = { ...mirror, back };
+          if (!same) changed();
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

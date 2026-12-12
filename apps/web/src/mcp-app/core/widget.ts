@@ -20,12 +20,13 @@
  * designIQ local (ADR 0010; the boot's `local`) composes the same widget with
  * the plan of core/local.ts: no live upgrade, no Todos card, no deep link (its
  * boot has no publicUrl), the change probe (core/change-probe.ts) and its own
- * "Ask the assistant" text, and the menu's Open… and New <noun>… (the
- * models panel, models-panel.ts, with the actions of core/models-actions.ts
- * on the rules of core/switch.ts): a switch
+ * "Ask the assistant" text, and the menu's Open…, New <noun>… (the
+ * models panel, models-panel.ts) and Back, with the actions of
+ * core/models-actions.ts on the rules of core/switch.ts: a switch
  * saves the canvas first, loads the other model through the lifecycle and
- * tells the model which one the widget shows now. In local mode the open
- * result's text decides which model shows: the open gate
+ * tells the model which one the widget shows now; Back goes to the model
+ * the modeler showed before, which its memory keeps (the menu follows it).
+ * In local mode the open result's text decides which model shows: the open gate
  * (core/open-gate.ts) waits for it beside the tool input, and when it names
  * a modeler id designIQ keeps a record of, the modeler opens what it showed
  * last (core/restore.ts), writes each model it lands on
@@ -113,8 +114,8 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    *  into a fresh viewer, which opens on the DRD, and the extras that open
    *  the table are gone by then: the composition puts the user's view back */
   let lastView: string | undefined;
-  /** designIQ local: Open… and New <noun>… (plan.models) */
-  let models: { open(): void; create(): void } | undefined;
+  /** designIQ local: Open…, New <noun>… and Back (plan.models) */
+  let models: { open(): void; create(): void; back(): void } | undefined;
   /** designIQ local: the file the change probe found gone; its card shows,
    *  or the tree over the inert canvas */
   let gone: DocRef | undefined;
@@ -204,7 +205,16 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       },
       displayName: () => lc?.engine()?.displayName?.(),
       modelerMenu: () => lc?.engine()?.menu,
-      ...(plan.models ? { models: { open: () => models?.open(), create: () => models?.create() } } : {}),
+      ...(plan.models
+        ? {
+            models: {
+              open: () => models?.open(),
+              create: () => models?.create(),
+              back: () => models?.back(),
+              previous: () => memory?.back()[0],
+            },
+          }
+        : {}),
     },
   });
 
@@ -260,18 +270,18 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
   });
 
   /**
-   * designIQ local: Open… and New <noun>… The panel lists and names; the
+   * designIQ local: Open…, New <noun>… and Back. The panel lists and names; the
    * actions (core/models-actions.ts, on core/switch.ts's rules) save the
    * canvas first and keep the model open when that left something unsaved,
-   * with the reason the panel shows. A load that fails shows its card, like
-   * any load. After a switch or a create, one line of model context names the
-   * path and the folder, never the file.
+   * with the reason the panel shows (Back says it in a toast). A load that
+   * fails shows its card, like any load. After a switch or a create, one line
+   * of model context names the path and the folder, never the file.
    * A gone file's card leads here too: its tree or name form shows over
    * the inert canvas without the rest of the chrome (#app[data-gone]), a
    * switch discards the canvas as the card said, and a close without one
    * brings the card back.
    */
-  function mountModels(life: WidgetLifecycle<E>): { open(): void; create(): void; host: SwitchHost } {
+  function mountModels(life: WidgetLifecycle<E>): { open(): void; create(): void; back(): void; host: SwitchHost } {
     const words = byId(spec.notation)?.noun ?? { singular: spec.noun, plural: `${spec.noun}s` };
     const host: SwitchHost = {
       flushNow: () => life.flushNow(),
@@ -299,21 +309,23 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       delete chrome.els.app.dataset.gone;
       chrome.els.canvas.inert = false;
     };
+    const actions = modelsActions({
+      app,
+      notation: spec.notation,
+      host,
+      linkTarget: () => life.linkTarget(),
+      lastInput: () => life.lastInput(),
+      gone: () => gone !== undefined,
+      loadFailed: (err) => showLoadFailure(chrome, err),
+      toast: (t) => chrome.toast(t),
+      ...(memory ? { memory } : {}),
+    });
     const panel = mountModelsPanel({
       chrome,
       notation: spec.notation,
       noun: words.singular,
       current: () => life.linkTarget()?.path,
-      ...modelsActions({
-        app,
-        notation: spec.notation,
-        host,
-        linkTarget: () => life.linkTarget(),
-        lastInput: () => life.lastInput(),
-        gone: () => gone !== undefined,
-        loadFailed: (err) => showLoadFailure(chrome, err),
-        toast: (t) => chrome.toast(t),
-      }),
+      ...actions,
       // over a gone file's canvas the card takes the focus back
       returnFocus: () => (gone ? null : chrome.els.trigger),
       onClose: () => {
@@ -326,7 +338,12 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       if (gone) enterGone();
       run();
     };
-    return { open: () => show(() => panel.showOpen()), create: () => show(() => panel.showNew()), host };
+    return {
+      open: () => show(() => panel.showOpen()),
+      create: () => show(() => panel.showNew()),
+      back: () => void actions.back(),
+      host,
+    };
   }
 
   /** designIQ local: the change probe found the file gone, or back */
@@ -373,6 +390,8 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
 
   const switcher = plan.models ? mountModels(lc) : undefined;
   if (switcher) models = switcher;
+  // the menu's Back names the model before: an open menu follows each move
+  memory?.onChange(() => chrome.refresh());
 
   /** designIQ local: the open gate and what it opens (core/open-gate.ts, core/restore.ts), and the origin line */
   function mountRestore(
