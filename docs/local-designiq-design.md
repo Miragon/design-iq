@@ -1464,7 +1464,7 @@ they are app-only because the model has its own tools for them (`list_models`, `
 Their wire types live beside the others in `@designiq/contracts/live-host`, so a Live Host can
 implement them later.
 
-- `widget_list_models {widgetKey, repo, root?, notation?, query?}` answers
+- `widget_list_models {widgetKey, repo, root?, exactRoot?, notation?, query?}` answers
   `WidgetListModelsWire {repo, root, models: [{path, notation, name}], more}`: the models of
   exactly that notation in the models folder, or of every notation when the call names none (the
   filter of the "Open…" tree), from the scan `list_models` reads (sorted by path, one per notation
@@ -1484,7 +1484,7 @@ implement them later.
   asks again with its text ([Widget changes](#widget-changes) 9). Each row costs a read of its
   file for the name; a model left out is read only when its path alone does not decide the
   query. Neither the query nor a name reaches the log.
-- `widget_list_folder {widgetKey, repo, root?, folder?}` answers
+- `widget_list_folder {widgetKey, repo, root?, exactRoot?, folder?}` answers
   `WidgetFolderWire {repo, root, folder, folders: [{path, models}], models, moreFolders, more}`
   (`models` as `widget_list_models` gives them): one folder of the models folder for the "Open…"
   tree, the models folder itself when the call names none. From the same scan as
@@ -1528,10 +1528,9 @@ move after each landing on another model.
 
 - `widget_modeler_state {widgetKey, modeler, notation}` (annotations of a read) answers
   `WidgetModelerStateWire`: `{modeler, known: false}` when this computer keeps no readable record
-  of that id or keeps one of another notation, `{modeler, known: false, folderGone: true}` when it
-  keeps one whose folder holds no `designiq.yml` any more (renamed, moved, unmounted; a stat,
-  2026-12-12), so the modeler reads nothing from that folder ([Widget changes](#widget-changes)
-  10), else
+  of that id, keeps one of another notation or one whose folder holds no `designiq.yml` any more
+  (renamed, moved, unmounted; a stat, 2026-12-12), whose read of the folder the open result names
+  the server then refuses ([Widget changes](#widget-changes) 2 and 10), else
   `{modeler, known: true, root, repo, notation, opened, shows, back}`: the folder's absolute path
   as the open call resolved it, its root id (`rootIdOf`, so a late open result can compare it with
   the canvas's `ContentWire.repo`), the model the open named, the model the modeler showed last
@@ -1663,15 +1662,22 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    absolute path) and no root id, and `bindRepo` is skipped. Whichever of the host's two server
    processes answers adopts that folder, while a root id would name one only the process that
    opened it has used. Without a record the order is the one above: the load, then the root id of
-   the result's `_meta`. Since 2026-12-12 that load names the folder the open result names, when
-   the model passed no `root`: `structuredContent.root`, else the root of the text's last
+   the result's `_meta`. Since 2026-12-12 that load names the folder the open result names:
+   `structuredContent.root`, else the root of the text's last
    `Folder:` line (`folderOf`, `@designiq/contracts/modeler`), which a replay of the text alone
    keeps. Before, it named none, and the view's process, which had never used a folder the model's
    process found by itself or a `use_folder` pinned there, detected its own: with two recent
-   folders it refused the read. It names none when the result's id has a record whose folder holds
-   no `designiq.yml` any more (`folderGone`, item 10), since the result names that folder. A tool
-   input that opened alone before its result came (item 10, 5 s) names none either; when that read
-   failed or loaded nothing, the result that comes later reads the input again from its folder.
+   folders it refused the read. The read names that folder as `exactRoot` (`LocalAppCallArgs`), in
+   place of the model's `root`, which it is the resolution of: the server reads that very folder
+   while it holds a `designiq.yml` and refuses it otherwise (`folder/gone`, "The folder `<folder>`
+   this model was opened in does not exist any more (renamed, moved or unmounted)" or "holds no
+   designiq.yml any more; open the model again."), never searching upward as it does for `root`.
+   A folder renamed, moved, unmounted or without its `designiq.yml` since the open so opens a card,
+   never a parent folder's model of the same name or one of the view process's own folder, which
+   autosave would write over (2026-12-12). Open… asks by it too until a read named the root id. A
+   tool input that opened alone before its result came (item 10, 5 s) names no folder unless the
+   model passed `root`; when that read failed or landed from another folder, the result that comes
+   later reads the input again from its folder.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy
@@ -1867,15 +1873,16 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       it last, but it cannot be opened now. It shows `<file>`, the model Claude opened here.").
       When the tool input cannot be loaded either, the toast keeps its first sentence and the
       load's card says why (2026-12-11), as any load of the tool input that fails. A record
-      whose folder holds no `designiq.yml` any more (renamed, moved, unmounted) is unknown, and
-      the answer says so (`folderGone`, 2026-12-12): the open result names that same folder, so
-      the tool input opens as delivered (Claude's `root`, else none) and never from it, at the
-      open, for an input that joins it and on a late result. No read climbs to a parent folder's
-      `designiq.yml` then, to open and autosave over a model of the same name there. An unknown
-      id, ids that disagree, a state call refused, failed or out of time, or no id: the tool
-      input, read from the folder the open result names unless Claude passed `root` (item 2,
-      2026-12-12), then the `_meta` root id; like a `root` Claude passes, that folder is searched
-      upward for its `designiq.yml`. A state call refused,
+      whose folder holds no `designiq.yml` any more (renamed, moved, unmounted) is unknown
+      (2026-12-12). An unknown id, ids that disagree, a state call refused, failed or out of
+      time, or no id: the tool input, read from the folder the open result names, exactly, in
+      place of Claude's `root` (`exactRoot`, item 2, 2026-12-12), then the `_meta` root id. That
+      folder is never searched upward: one renamed or without its `designiq.yml` is refused, and
+      the card says the folder is gone, at the open, for an input that joins it and on a late
+      result, whatever the state call answered. No read opens, and autosaves over, a parent
+      folder's model of the same name, nor one of a folder the view's process detected. Earlier
+      that day a record whose folder was gone opened the tool input as delivered, which in the
+      view's process meant its own detection. A state call refused,
       failed or out of time says nothing about the record, so that
       mount still writes its landings to the id, and the record follows what it shows instead
       of keeping an earlier mount's model for the next reload and for Claude (2026-12-12). A
@@ -1888,13 +1895,15 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       record, which binds it as before: the record names the folder, and a bind would read the
       user's model again from a root id the view's process may never have used (item 2), while
       a canvas that holds work stays as it is (decided 2026-12-11). A late result without a
-      record (no id, ids that disagree, a state call refused, failed or out of time, unknown
-      without `folderGone`) first reads a lone input that loaded nothing (its read failed: several
-      recent folders in the view's process, say) again from the folder it names, then binds the
-      root id, as the open plans it without a record (2026-12-12). Only over a canvas that shows
-      no model, holds no work and runs no load (the user's Try again; the lifecycle's
-      `loadInFlight`), that the user has not moved, and for an input without Claude's `root`;
-      otherwise it binds the root id alone, as before.
+      record (no id, ids that disagree, a state call refused, failed or out of time, unknown)
+      first waits until no load runs (the user's Try again; the lifecycle's `settled`), then
+      reads a lone input that loaded nothing (its read failed: several recent folders in the
+      view's process, say) or landed from another folder (the view's process detected one of its
+      own: a root id other than the result's `_meta` one, or a result without one) again from the
+      folder it names, exactly, then binds the root id, as the open plans it without a record
+      (2026-12-12). Only over a canvas that holds no work, that the user has not moved, and for
+      an input without Claude's `root`; otherwise it binds the root id alone, as before, and
+      never into the input of a Try again still reading.
     - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
       of a mount writes `shown`; a later one writes only when its path changed, as the move it
       was (the origin line and a switch `open`, Back `back` later). Reload, Try again, the change
