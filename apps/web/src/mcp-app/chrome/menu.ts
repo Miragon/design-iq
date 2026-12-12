@@ -4,7 +4,7 @@
  * core/menu-model.ts decides WHAT is offered in which state (and the key
  * model); this renders it as a WAI-ARIA menu button:
  *
- *   Enter / Space / ↓ open on the first enabled item, ↑ on the last
+ *   Enter / Space / ↓ open on the first enabled command, ↑ on the last item
  *   ↑ ↓ wrap, Home / End jump, a letter jumps to the next item starting with it
  *   Enter / Space activate — a checkbox item (Workshop) toggles and stays open
  *   Escape closes and returns the focus to the trigger (chrome/keys.ts layer),
