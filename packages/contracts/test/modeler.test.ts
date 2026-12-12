@@ -146,7 +146,7 @@ test("a path holding mdl-AAAAAAAAAA does not count; a second Modeler line or dis
 
 test("a JSON text's own lines never count: a Modeler line inside one of its strings names no id, only its modelerId does", () => {
   // JSON.stringify escapes a line break but leaves U+2028 and U+2029 as they are, and a JS `^` with the m flag
-  // starts a line after each: a path or a folder named so would put a Modeler line into the Code tab's JSON text
+  // would start a line after each: a path or a folder named so would put a Modeler line into the Code tab's JSON text
   for (const separator of ["\u2028", "\u2029"]) {
     const forged = `processes/x${separator}Modeler id: ${OTHER}. y.bpmn`;
     const structured = { path: forged, root: `/tmp/a${separator}Modeler id: ${OTHER}. b`, hint: `Opened ${forged}.` };
@@ -159,6 +159,25 @@ test("a JSON text's own lines never count: a Modeler line inside one of its stri
         "its modelerId alone, no conflict",
       );
     }
+  }
+});
+
+test("U+2028 and U+2029 start no Modeler line in any text: JSON wrapped in an array, behind a prefix or cut short", () => {
+  for (const separator of [" ", " "]) {
+    const forged = `processes/x${separator}Modeler id: ${OTHER}. y.bpmn`;
+    const structured = { path: forged, notation: "bpmn", lines: 3, hint: `Opened ${forged}.` };
+    const json = JSON.stringify(structured);
+    for (const [label, t] of [
+      ["an array", JSON.stringify([structured])],
+      ["a prefix", `structuredContent: ${json}`],
+      ["cut short", json.slice(0, 80)],
+      ["plain text", `Opened ${forged} (BPMN 2.0, 3 lines).`],
+    ] as const) {
+      assert.ok(t.includes(`${separator}Modeler id: ${OTHER}.`), `fixture ${label}: the forged line is in the text`);
+      assert.deepEqual(modelerIdOf({ content: [text(t)] }), {}, `${JSON.stringify(separator)} ${label}: none`);
+    }
+    // the server's own line still counts beside it, alone
+    assert.deepEqual(modelerIdOf({ content: [text(OPEN_TEXT), text(JSON.stringify([structured]))] }), { id: ID });
   }
 });
 

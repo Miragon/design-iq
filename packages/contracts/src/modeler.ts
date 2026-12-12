@@ -32,10 +32,13 @@ export const isModelerId = (v: unknown): v is string => typeof v === "string" &&
 /**
  * The open result's line that names the modeler: at the start of a line, the label, the id
  * and a full stop that ends it, so an id-shaped token in a path (one line with the rest of
- * "Opened <path>") never counts. Global and multi-line: read it with matchAll, which copies
- * it, never with test or exec, which move its lastIndex.
+ * "Opened <path>") never counts. A line starts at the start of the text or after "\n" or
+ * "\r", never after U+2028 or U+2029 (which a JS `^` with the m flag takes for one): the
+ * server puts "\n" before its line, and JSON escapes "\n" and "\r", so no string inside a
+ * JSON-shaped text (wrapped, prefixed or cut short) starts one. Global: read it with
+ * matchAll, which copies it, never with test or exec, which move its lastIndex.
  */
-export const MODELER_LINE = /^Modeler id: (mdl-[A-Z2-7]{10})\.(?=\s|$)/gm;
+export const MODELER_LINE = /(?<![^\r\n])Modeler id: (mdl-[A-Z2-7]{10})\.(?=\s|$)/g;
 
 /** the open result's last line: the id and a note for Claude */
 export const modelerLine = (id: string, note: string): string => `Modeler id: ${id}. ${note}`;
@@ -105,8 +108,7 @@ export function modelerIdOf(
         json = undefined; // a text that only starts like JSON: its lines still count
       }
       if (json !== undefined) {
-        // a JSON text holds no Modeler line of the server's: its own lines start with a key or a bracket, and any
-        // other starts inside a string, after a U+2028 or U+2029 that JSON leaves as it is (a name holding one)
+        // a JSON text holds no Modeler line of the server's: its own lines start with a key or a bracket
         take(field(json, "modelerId"));
         continue;
       }

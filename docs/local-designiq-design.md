@@ -1361,14 +1361,17 @@ states, for a path a modeler does not keep (a control character, a line or parag
 U+2028 or U+2029, a backslash, a `..` or empty segment, more than 1,000 UTF-16 units), and in a
 folder whose path holds a control character or a line or paragraph separator. These checks only
 keep the server from naming an id next to such a name; the name itself could still forge one. The
-header prints the path and the folder line and the outside-roots note the root, and JavaScript's
-`^` with the `m` flag reads U+2028 and U+2029 as line breaks, so a file or a folder named
-`x` + line break + `Modeler id: mdl-AAAAAAAAAA. y` would put a Modeler line into the text, the
-only one there, which `modelerIdOf` would take for the server's. So such a path or root shows in
-the text as a JSON string, its line and paragraph separators and the control characters JSON
-leaves as they are (DEL, C1) escaped too (2026-12-11), and no line of the text starts inside a
-name. `structuredContent` keeps `path` and `root` as they are, and JSON leaves U+2028 and U+2029
-in a string as they are, so `modelerIdOf` reads no line of a text block that is JSON, only its
+header prints the path and the folder line and the outside-roots note the root, so a file or a
+folder named `x` + line break + `Modeler id: mdl-AAAAAAAAAA. y` would put a Modeler line into
+the text, the only one there, which `modelerIdOf` would take for the server's. So such a path or
+root shows in the text as a JSON string, its line and paragraph separators and the control
+characters JSON leaves as they are (DEL, C1) escaped too (2026-12-11), and no line of the text
+starts inside a name. For `modelerIdOf` a line starts only at the start of a text or after a line
+feed or a carriage return, never after U+2028 or U+2029, which JavaScript's `^` with the `m`
+flag reads as line breaks (2026-12-12): `structuredContent` keeps `path` and `root` as they are,
+and JSON leaves those two separators in a string as they are but escapes a line feed and a
+carriage return, so no string inside a text that holds JSON (whole, in an array, behind a prefix
+or cut short) starts a line. Of a text block that is a JSON object it reads only its
 `modelerId`. The client's name, which the `local-agent-mode-*` hint quotes, comes from the host
 itself. The widget does not read the id yet.
 
