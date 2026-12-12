@@ -512,6 +512,9 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     if (recent.length > 0) {
       // Recent above the tree: its first row, the list at its top, so the group shows whole above it
       activeKey = `recent:${recent[0]!.path}`;
+      // a text typed while the folder loaded kept the open model as the row to return to: a cleared filter
+      // comes back to Recent's first row instead
+      if (searching) browseKey = activeKey;
       scroller.scrollTop = 0;
     }
     const down = ancestorsOf(current, answer.folder);

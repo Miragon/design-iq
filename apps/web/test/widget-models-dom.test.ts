@@ -365,6 +365,38 @@ test("Open… makes the first Recent row active; Enter in the field opens it", a
   alone.close();
 });
 
+test("a text typed while the models folder loads, then cleared: the first Recent row is active, not the open model", async () => {
+  let release: (() => void) | undefined;
+  const p = await panelOf({
+    models: MIXED,
+    debounceMs: 5,
+    recent: [
+      { path: "maps/tea.owm", notation: "wardley", name: "Tea shop" },
+      { path: "maps/flows/order.bpmn", notation: "bpmn", name: "Order" },
+    ],
+    slow: (call) => (call === "folder" ? new Promise<void>((done) => (release = done)) : Promise.resolve()),
+  });
+  p.panel.showOpen();
+  await tick();
+  p.type(p.filter(), "t");
+  release!();
+  await tick(30);
+  assert.ok(!p.items().some((i) => i.text.startsWith("Recent")), "fixture: the filter's rows, no group");
+  p.type(p.filter(), "");
+  await tick();
+  const rows = p.items().slice(0, 2);
+  assert.deepEqual(
+    rows.map((i) => [i.text, i.selected]),
+    [
+      ["Recent2", false],
+      ["Tea shop, Wardley Map", true],
+    ],
+    "as when the answer came before the typing",
+  );
+  assert.equal(p.filter().getAttribute("aria-activedescendant"), rows[1]!.id, "the field points to it");
+  p.close();
+});
+
 test("the group folds with the arrow keys without a server call", async () => {
   const p = await panelOf({
     models: MIXED,
