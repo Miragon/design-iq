@@ -99,7 +99,7 @@ const aged = (text: string): string => text.replace(/just now|\d+ min ago/g, "AG
 const recordOf = (state: string, id: string): Record<string, unknown> =>
   JSON.parse(readFileSync(join(state, "modelers", `${id}.json`), "utf8")) as Record<string, unknown>;
 
-test("by ids: one line per id (switched, same, never reported, unknown, invalid counted not echoed); structuredContent repeats each row; no canary, no file syntax, no widget key", async () => {
+test("by ids: one line per id (switched, same, never reported, unknown, invalid counted not echoed); structuredContent repeats the text and each row; no canary, no file syntax, no widget key", async () => {
   const state = tempDir("designiq-state-");
   const s = await open("by ids", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: repo, DESIGNIQ_STATE_DIR: state } });
   // the session plays host and widget: it opens, and moves its modelers as their views would
@@ -136,7 +136,7 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
     ].join("\n"),
     "one line per id in the order given, once each; the invalid ones counted",
   );
-  // structuredContent repeats each row: what the text says and nothing more
+  // structuredContent repeats the text and each row: what the text says and nothing more
   const lastUsed = (id: string): unknown => {
     const record = recordOf(state, id);
     return record.reportedAt ?? record.openedAt;
@@ -152,7 +152,9 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
     reported,
     lastUsed: lastUsed(id),
   });
+  // and the text itself, so a client that hands the model structuredContent alone keeps every caveat and hint
   assert.deepEqual(r.structured, {
+    text: r.text,
     listed: "ids",
     modelers: [
       row(switched.id, "bpmn", "BPMN 2.0", X, Y, true),
@@ -371,7 +373,7 @@ test("without ids: at most five, newest first, across folders, each naming its f
     const empty = await desk.call();
     assert.equal(empty.isError, false, "answered");
     assert.equal(empty.text, `${NONE}\n${END}`, "no record yet: the empty wording");
-    assert.deepEqual(empty.structured, { listed: "recent", modelers: [], unknown: [], invalid: 0 });
+    assert.deepEqual(empty.structured, { text: empty.text, listed: "recent", modelers: [], unknown: [], invalid: 0 });
     // an empty list of ids asks for the recent ones too
     assert.equal((await desk.call({ ids: [] })).text, `${NONE}\n${END}`, "ids: [] lists the recent ones");
 
@@ -435,6 +437,7 @@ test("without ids: at most five, newest first, across folders, each naming its f
     );
     const rows = r.structured?.modelers as Array<{ id: string; lastUsed: string; root: string }>;
     assert.equal(r.structured?.listed, "recent");
+    assert.equal(r.structured?.text, r.text, "structuredContent: the text with its header");
     assert.deepEqual(
       rows.map((m) => m.id),
       [min1, min3, hours2, hours47, days],
@@ -461,10 +464,11 @@ test("without ids: at most five, newest first, across folders, each naming its f
     const corrupt = await desk.call({ ids: [made[1]!] });
     assert.equal(corrupt.text, `${UNKNOWN(made[1]!)}\n${END}`, "a corrupt record reads as unknown");
     assert.deepEqual(corrupt.structured?.unknown, [made[1]], "structured: unknown");
+    assert.equal(corrupt.structured?.text, corrupt.text, "structured: the unknown line's advice");
     // one id, invalid: the singular
     const one = await desk.call({ ids: ["nope"] });
     assert.equal(one.text, `1 of the ids given is not a modeler id; an id looks like mdl-7KQ2ZX4WPA.\n${END}`);
-    assert.deepEqual(one.structured, { listed: "ids", modelers: [], unknown: [], invalid: 1 });
+    assert.deepEqual(one.structured, { text: one.text, listed: "ids", modelers: [], unknown: [], invalid: 1 });
   } finally {
     await desk.close();
   }

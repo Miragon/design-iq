@@ -12,7 +12,9 @@
  * since the modeler's own calls move them in the host's other server process, and reads
  * nothing else: no folder is resolved and no model file is read. An argument that is no
  * modeler id is counted, never echoed. Paths, ids, times (relative in the text, ISO in
- * structuredContent) and folders only.
+ * structuredContent) and folders only. structuredContent repeats the text whole, its
+ * header, caveats and closing note included, beside the rows (results.ts: Claude Code
+ * hands it to the model instead of the text).
  *
  * Registered only in the mcpb kind with its widgets and its records (create-server.ts):
  * the plugin kind shows no modeler, and a plugin twin would read Claude Desktop's records
@@ -126,7 +128,9 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
           }
         }
         lines.push(OUTLINE_NOTE);
-        return modelResult(lines.join("\n"), { listed, modelers: rows, unknown, invalid });
+        const text = lines.join("\n");
+        // the text too, as get_outline's: a client that hands the model structuredContent alone keeps every hint
+        return modelResult(text, { text, listed, modelers: rows, unknown, invalid });
       },
       { debug: deps.debug },
     ),
