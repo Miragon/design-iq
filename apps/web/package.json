@@ -18,7 +18,7 @@
     "@designiq/mcp-kit": "workspace:*",
     "@designiq/notations": "workspace:*",
     "@designiq/ui-kit": "workspace:*",
-    "@emaarco/dmn-js-simulation": "0.5.1",
+    "@emaarco/dmn-js-simulation": "0.8.0",
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
     "@miragon/board-renderer": "0.2.2",
