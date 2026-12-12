@@ -208,7 +208,8 @@ modeler showed before, a browser's Back without Forward over at most 20 models (
 gone and says so, and has no keyboard shortcut. With it, Open… heads its tree with Recent
 (2026-12-11): up to five models of the folder that its modelers showed most recently on this
 computer, which `widget_list_folder` derives from the records' visits on each call, so Recent keeps
-no file of its own; its first row is the active one.
+no file of its own; its first row is the active one. And the folders of the path in the menu's
+header are menu items (2026-12-11): each opens Open… at that folder, open and active.
 
 ### 8. Where the code lives
 
