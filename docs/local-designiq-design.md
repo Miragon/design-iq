@@ -1405,8 +1405,11 @@ own calls moved, fresh, in whichever of the host's two server processes answers.
   ids, one line per id in the order given, each id once. Without ids, or with an empty list, the
   five records changed most recently on this computer (by their file's mtime), from any
   conversation, under the header "The designIQ modelers used most recently on this computer,
-  newest first, from any conversation (ask about this conversation's own by their ids):", or "No
-  designIQ modeler on this computer has been opened in the last 90 days." when there is none.
+  newest first, from any conversation (ask about this conversation's own by their ids):". When
+  there is none it says "designIQ keeps no record of a modeler on this computer: none was opened
+  here in the last 90 days, or none could be recorded.", and when the folder holds records but
+  none can be read, "designIQ keeps records of modelers on this computer, but none of them can be
+  read." (2026-12-11).
 - One line per modeler, with how long ago it was used last ("just now", "N min ago" below an
   hour, "N h ago" below 48 hours, then "N days ago"), by its last move, else its open:
 
@@ -1415,7 +1418,7 @@ own calls moved, fresh, in whichever of the host's two server processes answers.
   mdl-Q4RT2ZZ7KM (DMN) shows processes/credit-limit-check.dmn, the model it was opened with. Last used 2 h ago. Folder: /Users/ana/designIQ
   mdl-K2M4PQ6RST (BPMN 2.0) shows processes/order-to-cash.bpmn, the model it was opened with just now; it may still be loading it. Folder: /Users/ana/designIQ
   mdl-BB2KQ7XWAA (Wardley Map) was opened with maps/tea.owm 5 min ago and has not shown a model since: it may not show in this client, so ask the user what they see. Folder: /Users/ana/designIQ
-  mdl-ZZZZZZZZZZ is not known on this computer: it was opened on another computer, or not used for 90 days. Ask the user which model they mean.
+  mdl-ZZZZZZZZZZ is not known on this computer: it was opened on another computer, its record was removed as old, or the record cannot be read. Ask the user which model they mean.
   1 of the ids given is not a modeler id; an id looks like mdl-7KQ2ZX4WPA.
   ```
 
@@ -1425,8 +1428,9 @@ own calls moved, fresh, in whichever of the host's two server processes answers.
   its record (up to 5 s) and loaded the model, while Claude asks right after the open, as the
   Modeler line tells it, and should then work on that model rather than ask the user. From two
   minutes on, the line says that it may not show in this client and to ask the user what they
-  see. A modeler whose record cannot be read (corrupt, too large, written by a newer designIQ) is
-  not known either. An argument that is no modeler id is counted ("2 of the ids given are not
+  see. A modeler whose record cannot be read (corrupt, too large, unreadable, written by a newer
+  designIQ) is not known either, and so is one whose record was pruned (unused for 90 days, or
+  among the oldest above 200 records). An argument that is no modeler id is counted ("2 of the ids given are not
   modeler ids; …"), never echoed. Every answer ends "Read a model with get_outline, passing its
   path and, as root, the folder its line names; never read or print a model file yourself."
   (2026-12-11): a modeler may be of another folder than the one `get_outline` finds by itself (an

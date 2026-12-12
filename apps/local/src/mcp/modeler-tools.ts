@@ -28,10 +28,10 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 import {
-  MODELER_MAX_AGE_DAYS,
   type ModelerRecord,
   type ModelerStateRow,
   newerOf,
+  noModelerLine,
   stateLine,
   stateRow,
   unknownLine,
@@ -100,9 +100,7 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
         if (listed === "recent") {
           const recent = modelers.latest(RECENT_MODELERS).map((record) => stateRow(record));
           if (recent.length === 0) {
-            lines.push(
-              `No designIQ modeler on this computer has been opened in the last ${MODELER_MAX_AGE_DAYS} days.`,
-            );
+            lines.push(noModelerLine(modelers.count() > 0));
           } else {
             lines.push(
               "The designIQ modelers used most recently on this computer, newest first, from any conversation " +
