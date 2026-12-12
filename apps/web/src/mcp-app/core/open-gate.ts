@@ -8,8 +8,9 @@
  * a reload, and only its text reliably (not probed in Claude Desktop yet), so
  * the gate reads what wireApp hands it of the result (openResultOf), the text
  * first, never `structuredContent` alone. Beside the modeler id it names the
- * folder the model was opened in, which a modeler without a record reads from
- * (`structuredContent.root`, else the text's Folder line).
+ * folder the model was opened in, which a modeler without a record reads from,
+ * that folder only (`exactRoot`), so one renamed or without its designiq.yml
+ * opens nothing (`structuredContent.root`, else the text's Folder line).
  *
  *  - A result with an id opens at once, with the input when it came first.
  *  - A result without an id (none, or ids that disagree) waits for the input

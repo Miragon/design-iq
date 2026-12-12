@@ -79,10 +79,13 @@ export interface ModelsActions {
 }
 
 export function modelsActions(d: ModelsActionsDeps): ModelsActions {
-  /** the root the widget reads from: its root id once a read named it, else the open call's root */
-  const where = (): { repo?: string; root?: string } => {
+  /** the root the widget reads from: its root id once a read named it, else the folder the open result named
+   *  (exactly) or the open call's root */
+  const where = (): { repo?: string; root?: string; exactRoot?: string } => {
     const repo = d.linkTarget()?.repo ?? d.lastInput()?.repo;
     if (repo !== undefined) return { repo };
+    const exactRoot = d.lastInput()?.exactRoot;
+    if (exactRoot !== undefined) return { exactRoot };
     const root = d.lastInput()?.root;
     return root !== undefined ? { root } : {};
   };

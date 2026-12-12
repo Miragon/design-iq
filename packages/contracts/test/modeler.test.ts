@@ -426,15 +426,8 @@ test("the modeler wires: the state call names the modeler and its notation, a mo
   } satisfies WidgetModelerStateWire;
   // @ts-expect-error an unknown modeler names nothing it showed
   const unknownWithShows: WidgetModelerStateWire = { modeler: ID, known: false, shows: "a.bpmn" };
-  // a record whose folder holds no designiq.yml any more is unknown, and says why
-  const gone = { modeler: ID, known: false, folderGone: true } satisfies WidgetModelerStateWire;
-  // @ts-expect-error folderGone is said only when it holds
-  const notGone: WidgetModelerStateWire = { modeler: ID, known: false, folderGone: false };
-  // @ts-expect-error a known record's folder is there
-  const knownGone: WidgetModelerStateWire = { ...known, folderGone: true };
   const narrowed = (w: WidgetModelerStateWire): string | undefined => (w.known ? w.shows : undefined);
   assert.equal(narrowed(known), "processes/billing.bpmn");
   assert.equal(narrowed(unknown), undefined);
-  assert.equal(narrowed(gone), undefined);
-  void [noKey, badVia, noRepo, unknownWithShows, notGone, knownGone];
+  void [noKey, badVia, noRepo, unknownWithShows];
 });
