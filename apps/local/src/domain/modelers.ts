@@ -6,12 +6,17 @@
  * mounts again (a chat reload) reads it back, maybe in the host's other server
  * process; adapters/fs/modelers.ts keeps one JSON file per id.
  *
- * Schema version 1, paths and times only, never a file's text:
- * `{version: 1, modeler, root, notation, opened, openedAt, shows, reportedAt, back, visits}`.
+ * Schema version 2, paths and times only, never a file's text:
+ * `{version: 2, modeler, root, notation, opened, openedAt, shows, reportedAt, back, visits}`.
  * `root` is the folder's absolute path as the open call resolved it, `opened` the
- * model the open call named, `shows` the model the modeler showed last (repo-relative,
- * "/"-separated, of the record's notation), `back` the models its Back returns to and
- * `visits` the models it showed, both newest first and at most twenty.
+ * model the open call named and `notation` its notation, `shows` the model the
+ * modeler showed last, `back` the models its Back returns to and `visits` the models
+ * it showed, both newest first and at most twenty. Those are repo-relative,
+ * "/"-separated paths of any notation a modeler opens: one modeler opens a model of
+ * every such notation in place. Version 1 (every path of the record's notation, as
+ * a designIQ before one modeler for every notation wrote it) still reads; every
+ * write is version 2, which such an older designIQ reads as a newer designIQ's
+ * record and leaves alone.
  *
  * What Open…'s Recent shows comes from the records too (recentPaths): the visits of
  * every modeler of one folder, newest first, each model once.
@@ -34,8 +39,8 @@ import {
   nextHistory,
   VISITS_MAX,
 } from "@designiq/contracts/modeler";
-import { MODELER_NOTATIONS } from "@designiq/mcp-kit/widgets";
-import { byExtension, byId } from "@designiq/notations";
+import { MODELER_NOTATIONS, modelerNotationOf } from "@designiq/mcp-kit/widgets";
+import { byId } from "@designiq/notations";
 import { modelPathRefusal } from "@designiq/notations/paths";
 
 import type { PlatformPath } from "./places.ts";
@@ -69,19 +74,22 @@ export function mintModelerId(bytes: Uint8Array): string {
   return id;
 }
 
+/** the schema version designIQ writes; it reads this one and 1 */
+export const RECORD_VERSION = 2;
+
 /** one modeler as designIQ keeps it on this computer */
 export interface ModelerRecord {
-  readonly version: 1;
+  readonly version: typeof RECORD_VERSION;
   readonly modeler: string;
   /** the folder's absolute path, as the open call resolved it */
   readonly root: string;
-  /** the registry notation, one a modeler opens */
+  /** the registry notation of `opened`, one a modeler opens */
   readonly notation: string;
   /** the model the open call named */
   readonly opened: string;
   /** when the open call answered (ISO) */
   readonly openedAt: string;
-  /** the model the modeler showed last */
+  /** the model the modeler showed last, of any notation a modeler opens */
   readonly shows: string;
   /** when the modeler last said what it shows (ISO); null before its first word */
   readonly reportedAt: string | null;
@@ -121,14 +129,22 @@ export function oneLine(text: string): string {
   return JSON.stringify(text).replace(UNESCAPED, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
-/** whether a record of `notation` keeps `path`: a path a modeler keeps, a model's path, of that notation */
-export function modelerPath(path: unknown, notation: string): path is string {
+/**
+ * whether a record keeps `path` as a model its modeler shows (`shows`, `back`, `visits`): a path a modeler keeps, a
+ * model's path, of any notation a modeler opens
+ */
+export function anyModelerPath(path: unknown): path is string {
   return (
     typeof path === "string" &&
     keepablePath(path) &&
     modelPathRefusal(path) === undefined &&
-    byExtension(path)?.id === notation
+    modelerNotationOf(path) !== undefined
   );
+}
+
+/** whether a record of `notation` keeps `path` as the model it was opened with: anyModelerPath, of that notation */
+export function modelerPath(path: unknown, notation: string): path is string {
+  return anyModelerPath(path) && modelerNotationOf(path) === notation;
 }
 
 /** an ISO time as designIQ writes one (toISOString) */
@@ -138,11 +154,13 @@ const isTime = (value: unknown): value is string =>
   !Number.isNaN(Date.parse(value));
 
 /**
- * A record's text as a record. A bad root, notation, opened or shows (or id, version or
- * openedAt) makes it corrupt; a version above 1 is a newer designIQ's. A bad entry of
- * back or visits, a duplicate and anything past twenty are dropped, so is `shows` in
- * back and every field designIQ does not write; a reportedAt that is no time reads as
- * null. `p` is the path flavour roots are absolute in.
+ * A record's text as a record, of version 1 or 2, read as version 2. A bad root,
+ * notation, opened or shows (or id, version or openedAt) makes it corrupt, so does a
+ * notation that is not the one of `opened`; a version above 2 is a newer designIQ's.
+ * A bad entry of back or visits (one of a notation no modeler opens among them), a
+ * duplicate and anything past twenty are dropped, so is `shows` in back and every
+ * field designIQ does not write; a reportedAt that is no time reads as null. `p` is
+ * the path flavour roots are absolute in.
  */
 export function parseRecord(text: string, p: PlatformPath): ParsedRecord {
   const corrupt = { ok: false, why: "corrupt" } as const;
@@ -154,27 +172,30 @@ export function parseRecord(text: string, p: PlatformPath): ParsedRecord {
   }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return corrupt;
   const r = raw as Record<string, unknown>;
-  if (typeof r.version === "number" && r.version > 1) return { ok: false, why: "newer", version: r.version };
-  if (r.version !== 1) return corrupt;
+  if (typeof r.version === "number" && r.version > RECORD_VERSION) {
+    return { ok: false, why: "newer", version: r.version };
+  }
+  // version 1 kept every path of the record's notation, which these rules read as they are
+  if (r.version !== 1 && r.version !== RECORD_VERSION) return corrupt;
   const { modeler, root, notation, opened, shows, openedAt } = r;
   if (!isModelerId(modeler) || !keepableRoot(root, p)) return corrupt;
   if (typeof notation !== "string" || !MODELER_NOTATIONS.includes(notation)) return corrupt;
-  if (!modelerPath(opened, notation) || !modelerPath(shows, notation) || !isTime(openedAt)) return corrupt;
+  if (!modelerPath(opened, notation) || !anyModelerPath(shows) || !isTime(openedAt)) return corrupt;
   const back: string[] = [];
   for (const b of Array.isArray(r.back) ? r.back : []) {
     if (back.length === BACK_MAX) break;
-    if (modelerPath(b, notation) && b !== shows && !back.includes(b)) back.push(b);
+    if (anyModelerPath(b) && b !== shows && !back.includes(b)) back.push(b);
   }
   const visits: { path: string; at: string }[] = [];
   for (const v of Array.isArray(r.visits) ? r.visits : []) {
     if (visits.length === VISITS_MAX) break;
     const { path, at } = (v ?? {}) as { path?: unknown; at?: unknown };
-    if (modelerPath(path, notation) && isTime(at) && !visits.some((x) => x.path === path)) visits.push({ path, at });
+    if (anyModelerPath(path) && isTime(at) && !visits.some((x) => x.path === path)) visits.push({ path, at });
   }
   return {
     ok: true,
     record: {
-      version: 1,
+      version: RECORD_VERSION,
       modeler,
       root,
       notation,
@@ -191,7 +212,7 @@ export function parseRecord(text: string, p: PlatformPath): ParsedRecord {
 /** the record an open call writes: it shows what it opened, has said nothing yet and has no Back */
 export function newRecord(o: { id: string; root: string; notation: string; path: string; at: string }): ModelerRecord {
   return {
-    version: 1,
+    version: RECORD_VERSION,
     modeler: o.id,
     root: o.root,
     notation: o.notation,
@@ -213,7 +234,7 @@ export function applyMove(record: ModelerRecord, move: { via: ModelerVia; path: 
 /** a record's file text: its fields in a fixed order and nothing else */
 export function recordText(r: ModelerRecord): string {
   const fields: ModelerRecord = {
-    version: 1,
+    version: RECORD_VERSION,
     modeler: r.modeler,
     root: r.root,
     notation: r.notation,

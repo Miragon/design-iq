@@ -40,6 +40,7 @@ import {
   RECENT_MAX,
   recentPaths,
   RECORD_MAX_BYTES,
+  recordText,
   TEMP_MAX_AGE_MS,
 } from "../src/domain/modelers.ts";
 import { startContenders } from "./contenders.ts";
@@ -99,7 +100,7 @@ test("mint writes the record before it returns; a second adapter on the same fol
   const other = fsModelers(dir, () => undefined);
   const record = other.get(id);
   assert.deepEqual(record, {
-    version: 1,
+    version: 2,
     modeler: id,
     root: ROOT,
     notation: "bpmn",
@@ -262,7 +263,7 @@ test("an id that is not a modeler id never reaches the file system", (t) => {
   assert.equal(records(dir).length, 1);
 });
 
-test("a corrupt record reads as unknown and the next mint does not touch it; one above 256 KiB, unreadable or of version 2 keeps its bytes after moved", () => {
+test("a corrupt record reads as unknown and the next mint does not touch it; one above 256 KiB, unreadable or of version 3 keeps its bytes after moved", () => {
   const { dir, modelers, lines } = store({ now: () => NOW });
   mkdirSync(dir, { recursive: true });
   const corrupt = [
@@ -287,7 +288,7 @@ test("a corrupt record reads as unknown and the next mint does not touch it; one
 
   // a record of a newer designIQ, one larger than designIQ writes, one it cannot read: kept byte for byte
   const newer = "mdl-NNNNNNNNNA";
-  const newerText = planted(newer, { version: 2, extra: "a newer field" });
+  const newerText = planted(newer, { version: 3, extra: "a newer field" });
   writeFileSync(join(dir, `${newer}.json`), newerText);
   const big = "mdl-NNNNNNNNNB";
   const bigText = planted(big, { pad: "x".repeat(RECORD_MAX_BYTES) });
@@ -307,7 +308,7 @@ test("a corrupt record reads as unknown and the next mint does not touch it; one
   assert.equal(fresh.moved(folder, { path: B, via: "open" }), undefined);
   assert.ok(statSync(join(dir, `${folder}.json`)).isDirectory(), "nothing written over it");
   assert.equal(lines.length, 2, "one more line, for the new adapter (process)");
-  assert.match(lines[1]!, /modeler record .* was written by a newer designIQ \(version 2\); it is left as it is/);
+  assert.match(lines[1]!, /modeler record .* was written by a newer designIQ \(version 3\); it is left as it is/);
   assert.equal(RECORD_MAX_BYTES, 256 * 1024);
 });
 
@@ -335,7 +336,7 @@ test(
   },
 );
 
-test("parseRecord drops what designIQ did not write (relative or control-character root, .., a backslash, a notation no modeler opens, a back entry of another notation); Windows roots with path.win32", () => {
+test("parseRecord drops what designIQ did not write (relative or control-character root, .., a backslash, a notation no modeler opens, a back entry no modeler opens); Windows roots with path.win32", () => {
   const id = "mdl-7KQ2ZX4WPA";
   const base = newRecord({ id, root: ROOT, notation: "bpmn", path: A, at: NOW.toISOString() });
   const text = (over: Record<string, unknown>): string => JSON.stringify({ ...base, ...over });
@@ -362,13 +363,15 @@ test("parseRecord drops what designIQ did not write (relative or control-charact
   corrupt({ opened: "processes/../a.bpmn" }, "an opened path with ..");
   corrupt({ shows: "processes\\a.bpmn" }, "a shows path with a backslash");
   corrupt({ shows: "/processes/a.bpmn" }, "an absolute shows path");
-  corrupt({ shows: "processes/a.dmn" }, "a shows path of another notation");
+  corrupt({ shows: "docs/a.md" }, "a shows path no modeler opens");
+  corrupt({ shows: "boards/a.board" }, "a shows path of a board");
+  corrupt({ opened: "processes/a.dmn" }, "an opened path of another notation than the record's");
   corrupt({ opened: ".git/a.bpmn" }, "a hidden segment");
   corrupt({ shows: "" }, "an empty shows");
   corrupt({ modeler: "mdl-short" }, "a modeler that is no id");
   corrupt({ openedAt: "yesterday" }, "an openedAt that is no time");
   corrupt({ version: 0 }, "version 0");
-  assert.deepEqual(parseRecord(text({ version: 2 }), posix), { ok: false, why: "newer", version: 2 }, "version 2");
+  assert.deepEqual(parseRecord(text({ version: 3 }), posix), { ok: false, why: "newer", version: 3 }, "version 3");
   assert.deepEqual(parseRecord("[]", posix), { ok: false, why: "corrupt" });
   assert.deepEqual(parseRecord("null", posix), { ok: false, why: "corrupt" });
   assert.deepEqual(parseRecord("{", posix), { ok: false, why: "corrupt" });
@@ -377,7 +380,8 @@ test("parseRecord drops what designIQ did not write (relative or control-charact
     shows: B,
     back: [
       A,
-      "processes/a.dmn",
+      "docs/a.md",
+      "boards/a.board",
       "../x.bpmn",
       "processes\\b.bpmn",
       7,
@@ -389,7 +393,7 @@ test("parseRecord drops what designIQ did not write (relative or control-charact
     ],
     visits: [
       { path: B, at: NOW.toISOString() },
-      { path: "processes/a.dmn", at: NOW.toISOString() },
+      { path: "docs/a.md", at: NOW.toISOString() },
       { path: A, at: "not a time" },
       { path: A, at: NOW.toISOString() },
       { path: B, at: NOW.toISOString() },
@@ -399,12 +403,12 @@ test("parseRecord drops what designIQ did not write (relative or control-charact
     reportedAt: "not a time",
     extra: "a field designIQ does not write",
   });
-  assert.deepEqual(r.back.slice(0, 3), [A, C, "p/m0.bpmn"], "back: own notation, kept paths, once, never shows");
+  assert.deepEqual(r.back.slice(0, 3), [A, C, "p/m0.bpmn"], "back: a modeler's paths, once, never shows");
   assert.equal(r.back.length, BACK_MAX, "back: at most 20");
   assert.deepEqual(
     r.visits.slice(0, 3).map((v) => v.path),
     [B, A, "p/v0.bpmn"],
-    "visits: own notation, times only, once",
+    "visits: a modeler's paths, times only, once",
   );
   assert.equal(r.visits.length, VISITS_MAX, "visits: at most 20");
   assert.equal(r.reportedAt, null, "a reportedAt that is no time reads as never");
@@ -416,6 +420,55 @@ test("parseRecord drops what designIQ did not write (relative or control-charact
   }
   for (const root of ["Users\\ana", "C:relative"]) corrupt({ root }, `${root}: relative on Windows`, win32);
   corrupt({ root: "C:\\Users\\ana" }, "a Windows root is no POSIX root");
+});
+
+test("schema 2: a record follows its modeler across notations; version 1 still reads; every write is version 2", () => {
+  const id = "mdl-7KQ2ZX4WPA";
+  const at = NOW.toISOString();
+  const D = "processes/credit-limit-check.dmn";
+  const W = "maps/tea-shop.owm";
+  const V = "chains/porter.vc.json";
+  const base = newRecord({ id, root: ROOT, notation: "bpmn", path: A, at });
+  assert.equal(base.version, 2, "a new record is version 2");
+  const read = (over: Record<string, unknown>): ModelerRecord => {
+    const parsed = parseRecord(JSON.stringify({ ...base, ...over }), posix);
+    assert.ok(parsed.ok, `${JSON.stringify(over).slice(0, 80)}: reads`);
+    return parsed.record;
+  };
+  // version 1, as an older designIQ wrote it: reads, and writes back as version 2
+  const v1 = read({ version: 1 });
+  assert.deepEqual(v1, base, "version 1 reads as the record it is");
+  assert.match(recordText(v1), /^\{\n {2}"version": 2,\n/, "written back as version 2");
+  // opened with a .bpmn, it shows a .dmn; Back and the visits hold models of other notations
+  const r = read({
+    shows: D,
+    back: [W, A, "docs/a.md", V, "boards/o.board"],
+    visits: [
+      { path: D, at },
+      { path: "docs/a.md", at },
+      { path: W, at },
+      { path: "boards/o.board", at },
+      { path: A, at },
+    ],
+  });
+  assert.equal(r.notation, "bpmn", "the notation is the opened model's");
+  assert.equal(r.shows, D);
+  assert.deepEqual(r.back, [W, A, V], "back: every modeler notation, no Markdown, no board");
+  assert.deepEqual(
+    r.visits.map((v) => v.path),
+    [D, W, A],
+    "visits: every modeler notation, no Markdown, no board",
+  );
+  // a move to another notation is kept, and reads back
+  const moved = applyMove(r, { via: "open", path: V, at });
+  assert.equal(moved.shows, V);
+  assert.deepEqual(parseRecord(recordText(moved), posix), { ok: true, record: moved }, "the move reads back whole");
+  // the notation is the opened model's: one that names another is corrupt
+  assert.deepEqual(parseRecord(JSON.stringify({ ...base, notation: "dmn" }), posix), { ok: false, why: "corrupt" });
+  assert.deepEqual(parseRecord(JSON.stringify({ ...base, notation: "wardley", shows: W }), posix), {
+    ok: false,
+    why: "corrupt",
+  });
 });
 
 test("oneLine keeps a plain name and shows one with a line break, a separator, DEL or a C1 character as a JSON string on one line", () => {

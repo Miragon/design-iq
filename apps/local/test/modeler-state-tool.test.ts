@@ -575,7 +575,7 @@ test("a record designIQ keeps but cannot read: the unknown line and the empty wo
     assert.ok(id !== undefined, "fixture: minted");
     // a newer designIQ's record: kept, never written over, not read
     const file = join(dir, `${id}.json`);
-    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version: 2 }));
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version: 3 }));
     assert.equal((await desk.call({ ids: [id] })).text, `${UNKNOWN(id)}\n${END}`, "by its id: unknown, for any reason");
     assert.equal(
       (await desk.call()).text,
