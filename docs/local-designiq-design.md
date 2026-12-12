@@ -2052,7 +2052,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       readers), spoken once. Its click moves the focus to the menu button, checks the file
       (`model_version`), and switches as Open… does: a gone file says "`<file>` is gone" ("It was
       moved, renamed or deleted since Claude opened it here.") and hides the line for the rest of
-      the mount, a switch the canvas holds back says "Stayed on `<file>`" with the reason. A state
+      the mount, a switch the canvas holds back says "Stayed on `<file>`" with the reason, and a
+      switch a newer load overtook says nothing, as Back does (2026-12-12). A state
       card hides it ([chrome](mcp-app-widget-chrome.md) §3 has its place and size).
     - **What it does not cover.** A record lives on the computer that minted it, until an open
       after 90 days without a change prunes it (no read checks its age), and only while the host
