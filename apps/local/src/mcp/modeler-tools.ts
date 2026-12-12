@@ -83,9 +83,10 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
       title: "What the designIQ modelers show",
       description:
         "designIQ modelers: which model each designIQ modeler beside the chat shows now, by the modeler ids the " +
-        "open_* results name, or without ids the modelers used most recently on this computer. The user can open " +
-        "other models in a modeler, and after a chat reload a modeler shows the model it showed last, so call this " +
-        "before you read, change or discuss the model the user has open. Paths only, never a file's text.",
+        "open_* results name, or without ids the modelers whose model changed most recently on this computer. The " +
+        "user can open other models in a modeler, and after a chat reload a modeler shows the model it showed last, " +
+        "so call this before you read, change or discuss the model the user has open. Paths only, never a file's " +
+        "text.",
       inputSchema: z.object({
         ids: z
           .array(z.string().max(ID_ARG_MAX))
@@ -93,7 +94,7 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
           .optional()
           .describe(
             "modeler ids from this conversation's open results, such as mdl-7KQ2ZX4WPA; leave out to list the " +
-              "modelers used most recently",
+              "modelers whose model changed most recently",
           ),
       }),
       annotations: READ,
@@ -114,8 +115,8 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
             lines.push(noModelerLine(modelers.count() > 0));
           } else {
             lines.push(
-              "The designIQ modelers used most recently on this computer, newest first, from any conversation " +
-                "(ask about this conversation's own by their ids):",
+              "The designIQ modelers whose model changed most recently on this computer, newest first, from any " +
+                "conversation (ask about this conversation's own by their ids):",
             );
             for (const row of recent) {
               rows.push(row);

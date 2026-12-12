@@ -14,7 +14,7 @@
  * `visits` the models it showed, both newest first and at most twenty.
  *
  * What modeler_state tells Claude of a record (stateRow, stateLine): the id, the
- * notation, what it shows, what it was opened with, when it was used last, a newer
+ * notation, what it shows, what it was opened with, since when it shows it, a newer
  * modeler of the same model that shows another one (newerOf) and its folder, never a
  * file's text.
  *
@@ -247,8 +247,11 @@ export interface ModelerStateRow {
   readonly shows: string;
   /** whether the modeler said what it shows since the open: one that never did is still loading or may not show */
   readonly reported: boolean;
-  /** when it was used last (ISO): its last word, else the open */
-  readonly lastUsed: string;
+  /**
+   * since when it shows `shows` as far as designIQ knows (ISO): its last move, else the open. Not its last use: an
+   * edit or a save touches no record, and a remount's landing on the same model writes none (adapters/fs/modelers.ts)
+   */
+  readonly shownSince: string;
   /**
    * a newer modeler of the same model that shows another one (newerOf): after a chat reload that called the open
    * again, the user may see that one in this one's place
@@ -256,22 +259,22 @@ export interface ModelerStateRow {
   readonly newer?: { readonly id: string; readonly shows: string; readonly openedAt: string };
 }
 
-/** when a record's modeler was used last (ISO): its last word, else the open */
-const lastUsedOf = (record: ModelerRecord): string => record.reportedAt ?? record.openedAt;
+/** since when a record's modeler shows what it shows (ISO): its last move, else the open */
+const shownSinceOf = (record: ModelerRecord): string => record.reportedAt ?? record.openedAt;
 
 /**
  * The newest of `others` that was opened with the same model of the same folder (by its spelling, `caseInsensitive`
- * as sameRoot) after `record` was used last, when it shows another model than `record` does. A host that calls the
+ * as sameRoot) after `record` last moved, when it shows another model than `record` does. A host that calls the
  * open again on a chat reload mounts such a modeler in this one's place while the conversation still holds this
- * one's id, so what this record shows may not be what the user sees. One opened before this one's last use is no
- * reload of it (this one was in use after it), and one that shows the same model leaves no doubt which model it is.
+ * one's id, so what this record shows may not be what the user sees. One opened before this one's last move is no
+ * reload of it (this one moved after it), and one that shows the same model leaves no doubt which model it is.
  */
 export function newerOf(
   record: ModelerRecord,
   others: readonly ModelerRecord[],
   caseInsensitive: boolean,
 ): ModelerRecord | undefined {
-  const since = Date.parse(lastUsedOf(record));
+  const since = Date.parse(shownSinceOf(record));
   let newest: ModelerRecord | undefined;
   for (const o of others) {
     if (o.modeler === record.modeler || o.notation !== record.notation || o.opened !== record.opened) continue;
@@ -292,7 +295,7 @@ export function stateRow(record: ModelerRecord, newer?: ModelerRecord): ModelerS
     opened: record.opened,
     shows: record.shows,
     reported: record.reportedAt !== null,
-    lastUsed: lastUsedOf(record),
+    shownSince: shownSinceOf(record),
     ...(newer !== undefined ? { newer: { id: newer.modeler, shows: newer.shows, openedAt: newer.openedAt } } : {}),
   };
 }
@@ -319,14 +322,14 @@ export function ageWords(ms: number): string {
 }
 
 /**
- * modeler_state's line on one modeler, its ages measured at `now`: what it shows and what it was opened with, when it
- * was used last, a newer modeler of the same model that shows another one (newerOf) and its folder. One that has said
+ * modeler_state's line on one modeler, its ages measured at `now`: what it shows and what it was opened with, since
+ * when it shows it, a newer modeler of the same model that shows another one (newerOf) and its folder. One that has said
  * nothing since its open shows what it was opened with, if anything: below LOADING_MS after the open it may still be
  * loading it, from then on it may not show in that client at all.
  */
 export function stateLine(row: ModelerStateRow, now: Date): string {
   const at = now.getTime();
-  const ms = at - Date.parse(row.lastUsed);
+  const ms = at - Date.parse(row.shownSince);
   const age = ageWords(ms);
   const head = `${row.id} (${row.label})`;
   const newer =
@@ -337,7 +340,7 @@ export function stateLine(row: ModelerStateRow, now: Date): string {
       : "";
   const folder = `${newer} Folder: ${row.root}`;
   if (!row.reported && row.shows === row.opened) {
-    // unreported, lastUsed is the open; a time ahead of the clock counts as just opened
+    // unreported, shownSince is the open; a time ahead of the clock counts as just opened
     if (!(ms >= LOADING_MS)) {
       return `${head} shows ${row.opened}, the model it was opened with ${age}; it may still be loading it.${folder}`;
     }
@@ -347,11 +350,11 @@ export function stateLine(row: ModelerStateRow, now: Date): string {
     );
   }
   if (row.shows === row.opened) {
-    return `${head} shows ${row.shows}, the model it was opened with. Last used ${age}.${folder}`;
+    return `${head} shows ${row.shows}, the model it was opened with. Shown since ${age}.${folder}`;
   }
   return (
     `${head} shows ${row.shows}; it was opened with ${row.opened}, and the user opened the other model since. ` +
-    `Last used ${age}.${folder}`
+    `Shown since ${age}.${folder}`
   );
 }
 
