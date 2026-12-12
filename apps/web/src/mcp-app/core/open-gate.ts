@@ -20,8 +20,8 @@
  *  - The first input after an open that had none joins it (onJoin); a
  *    re-delivered input is ignored. The first result after an open that had
  *    none is a late result (onLate), at most once: it may restore a record,
- *    or read a lone input that loaded nothing again from the folder it names
- *    (core/restore.ts).
+ *    or read a lone input that loaded nothing, or landed from another
+ *    folder, again from the folder it names (core/restore.ts).
  *  - A refused open opens nothing, then or later.
  *
  * `holds()` is wireApp's: while an input waits for its result, or an open

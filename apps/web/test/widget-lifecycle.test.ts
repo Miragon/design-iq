@@ -437,56 +437,87 @@ test("re-load races: the newer load owns the widget, the old claim is released f
   assert.equal(claim.releases, 1, "the previous claim is released before the next");
 });
 
-test("loadInFlight: from a load's start until it lands or fails; a superseded load's end leaves the newer one in flight", async () => {
+test("settled: once the newest load landed or failed; a load started meanwhile is waited for too, and a superseded load that ends after the newer one changes nothing", async () => {
   const { lc, engine, bridge } = setup({ live: null });
-  assert.equal(lc.loadInFlight(), false, "nothing loaded yet");
+  /** whether settled() resolves now (or once the promises that are due ran) */
+  const settledNow = async (): Promise<boolean> => {
+    let done = false;
+    void lc.settled().then(() => (done = true));
+    await tick(5);
+    return done;
+  };
   const held = (): { gate: Promise<void>; release: () => void } => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     return { gate, release };
   };
+  const read = { path: "processes/a.owm", content: "A", baseVersion: "bA" };
+  assert.equal(await settledNow(), true, "nothing loaded yet");
   // a read in flight, then landed
   const one = held();
   bridge.onLoad(async () => {
     await one.gate;
-    return { path: "processes/a.owm", content: "A", baseVersion: "bA" };
+    return read;
   });
   const landing = lc.load({ repo: REPO, id: "a" });
-  assert.equal(lc.loadInFlight(), true, "the read runs");
+  assert.equal(await settledNow(), false, "the read runs");
   one.release();
   await landing;
-  assert.equal(lc.loadInFlight(), false, "landed");
-  // a read that fails: no longer in flight, though the pill still says loading
+  assert.equal(await settledNow(), true, "landed");
+  // a read that fails: settled, though the pill still says loading
   bridge.onLoad(async () => {
     throw new Error("a.owm is gone");
   });
   await assert.rejects(lc.load({ repo: REPO, id: "a" }), LoadError);
-  assert.equal(lc.loadInFlight(), false, "a failed read");
+  assert.equal(await settledNow(), true, "a failed read");
   // an import that fails
-  bridge.onLoad(async () => ({ path: "processes/a.owm", content: "A", baseVersion: "bA" }));
+  bridge.onLoad(async () => read);
   const importText = engine.importText;
   engine.importText = async () => {
     throw new Error("bad import");
   };
   await assert.rejects(lc.load({ repo: REPO, id: "a" }), LoadError);
-  assert.equal(lc.loadInFlight(), false, "a failed import");
+  assert.equal(await settledNow(), true, "a failed import");
   engine.importText = importText;
-  // superseded: the older load's end settles nothing the newer one started
-  const older = held();
-  const newer = held();
-  let n = 0;
-  bridge.onLoad(async () => {
-    await (++n === 1 ? older.gate : newer.gate);
-    return { path: "processes/a.owm", content: "A", baseVersion: "bA" };
-  });
-  const a = lc.load({ repo: REPO, id: "a" });
-  const b = lc.load({ repo: REPO, id: "a" });
-  older.release();
-  await a;
-  assert.equal(lc.loadInFlight(), true, "the newer load still reads");
-  newer.release();
-  await b;
-  assert.equal(lc.loadInFlight(), false, "the newer load landed");
+  /** two loads whose reads wait for their own gates, in the order they started */
+  const two = (): [ReturnType<typeof held>, ReturnType<typeof held>] => {
+    const gates: [ReturnType<typeof held>, ReturnType<typeof held>] = [held(), held()];
+    let n = 0;
+    bridge.onLoad(async () => {
+      await gates[n++ === 0 ? 0 : 1].gate;
+      return read;
+    });
+    return gates;
+  };
+  // a load that starts while settled() waits for the one before: it waits for that one too
+  {
+    const [older, newer] = two();
+    const a = lc.load({ repo: REPO, id: "a" });
+    let waited = false;
+    void lc.settled().then(() => (waited = true));
+    const b = lc.load({ repo: REPO, id: "a" });
+    older.release();
+    await a;
+    await tick(5);
+    assert.equal(waited, false, "the newer load still reads");
+    newer.release();
+    await b;
+    await tick(5);
+    assert.equal(waited, true, "the newer load landed");
+  }
+  // the newer load settles first, the superseded one ends after it
+  {
+    const [older, newer] = two();
+    const a = lc.load({ repo: REPO, id: "a" });
+    const b = lc.load({ repo: REPO, id: "a" });
+    newer.release();
+    await b;
+    assert.equal(await settledNow(), true, "the newest load landed while the superseded one still reads");
+    older.release();
+    await a;
+    assert.equal(await settledNow(), true, "the superseded load's end changes nothing");
+    assert.equal(lc.document()?.path, "processes/a.owm");
+  }
 });
 
 test("flushOnLeave saves a dirty canvas — never while paused or live", async () => {

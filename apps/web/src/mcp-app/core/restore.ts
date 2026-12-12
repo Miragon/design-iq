@@ -43,11 +43,14 @@
  * when the canvas reads from the record's folder (a load in flight decides
  * once it lands), and writes the model it shows (core/modeler-memory.ts).
  * Such a result that no record decides binds the `_meta` root id, and
- * first reads the lone input again from the folder it names when that
- * input loaded nothing (its read failed: several recent folders, say), with
- * the plan planOpen makes without a record: only over a clean canvas that
- * runs no load (the user's Try again), the user has not moved, and an input
- * without Claude's root.
+ * first reads the lone input again from the folder it names, with the plan
+ * planOpen makes without a record, when that input loaded nothing (its read
+ * failed: several recent folders, say) or landed from another folder (the
+ * view's process detected one of its own; the `_meta` root id tells, and a
+ * result without one reads again): only over a clean canvas the user has
+ * not moved, and for an input without Claude's root. A load the user
+ * started (Try again on the card) is waited for first, and decides by its
+ * outcome (lifecycle.settled).
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -145,8 +148,8 @@ export interface RestoreLifecycle {
   bindRepo(repo: string): Promise<void>;
   document(): DocRef | undefined;
   state(): LifecycleState;
-  /** a load runs (the user's Try again, say): a late result reads nothing over it */
-  loadInFlight(): boolean;
+  /** resolves once no load runs (the user's Try again, say): a late result decides after it */
+  settled(): Promise<void>;
 }
 
 export interface RestoreDeps {
@@ -244,14 +247,17 @@ export function createRestore(deps: RestoreDeps): Restore {
 
   /**
    * A late result's read of a lone input that loaded nothing (its read failed: with several recent folders the
-   * process that answered it found none of its own): the input from the folder the result names, with the bind a
-   * plan without a record has. Only over a canvas that shows no model, holds no work and runs no load (the user's
-   * Try again), that the user has not moved, and for an input that names no root of Claude's; undefined otherwise.
+   * process that answered it found none of its own) or landed from another folder than the one the result names
+   * (the view's process detected one of its own; without a `_meta` root id to compare, read again): the input from
+   * that folder, with the bind a plan without a record has. Only over a canvas that holds no work, that the user
+   * has not moved, and for an input that names no root of Claude's; undefined otherwise. The caller waited for a
+   * load in flight (lifecycle.settled), so the canvas is that load's outcome.
    */
   function reread(r: OpenResult): OpenPlan | undefined {
     if (!input || input.root !== undefined || r.folder === undefined) return undefined;
-    if (lifecycle.document() !== undefined || lifecycle.loadInFlight() || memory.hasNavigated()) return undefined;
-    if (!clean(lifecycle.state(), deps.draft?.())) return undefined;
+    if (memory.hasNavigated() || !clean(lifecycle.state(), deps.draft?.())) return undefined;
+    const doc = lifecycle.document();
+    if (doc !== undefined && r.repo !== undefined && doc.repo === r.repo) return undefined;
     return planOpen({ input, ...(r.repo !== undefined ? { repo: r.repo } : {}), folder: r.folder }, undefined);
   }
 
@@ -292,12 +298,16 @@ export function createRestore(deps: RestoreDeps): Restore {
       const bind = (): void => {
         if (r.repo !== undefined) lifecycle.bindRepo(r.repo).catch(deps.loadFailed);
       };
-      /** no record decides (no id, ids that disagree, no answer, known false): a lone input that loaded nothing is
-       *  read again from the folder the result names (reread); else the root id is bound */
+      /** no record decides (no id, ids that disagree, no answer, known false): a lone input that loaded nothing or
+       *  landed from another folder is read again from the folder the result names (reread); else the root id is
+       *  bound */
       const unrecorded = async (state: WidgetModelerStateWire | undefined): Promise<void> => {
         // no answer is no unknown record: the landings go to the id (follow), and the record learns what the canvas
         // shows, the model read again or the one it shows already
         const unanswered = modeler !== undefined && state === undefined;
+        // a load the user started (Try again) first: what the canvas shows is its outcome, and no root id is bound
+        // into its input while it reads
+        await lifecycle.settled();
         const plan = reread(r);
         if (plan) {
           remember(plan, modeler, unanswered);
