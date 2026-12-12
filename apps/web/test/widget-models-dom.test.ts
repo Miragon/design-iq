@@ -2,7 +2,7 @@
  * designIQ local's "Open…" and "New <noun>…" in the widget, under jsdom on
  * the real skeletons (docs/local-designiq-design.md "Widget changes" 9): the
  * two entries in the document menu of a local widget and in no Live Host
- * widget's, and what choosing them reaches.
+ * widget's, what choosing them reaches, and Open…'s Recent above the tree.
  */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -151,6 +151,8 @@ async function panelOf(
     open?: (to: { repo: string; path: string; root: string }) => Promise<string | undefined>;
     handOff?: (to: { path: string; notation: string }) => Promise<string | undefined>;
     create?: (path: string) => Promise<string | undefined>;
+    /** the models folder's Recent, as designIQ local answers it from the modelers' records */
+    recent?: readonly Model[];
   } = {},
 ) {
   const calls: string[] = [];
@@ -176,7 +178,8 @@ async function panelOf(
       const call = path === undefined ? "folder" : `folder ${path}`;
       calls.push(call);
       await o.slow?.(call);
-      return serverFolder(models, cap, path ?? "maps");
+      const answer = serverFolder(models, cap, path ?? "maps");
+      return path === undefined && o.recent !== undefined ? { ...answer, recent: [...o.recent] } : answer;
     },
     list: async (query) => {
       calls.push(`list ${query}`);
@@ -306,6 +309,103 @@ test("a model of another notation says Opens through Claude while it is not acti
   assert.equal(tea.querySelector(".models-tag"), null);
   assert.equal(tea.hasAttribute("aria-describedby"), false);
   assert.equal(p.described(tea), "");
+  p.close();
+});
+
+test("Open… makes the first Recent row active; Enter in the field opens it", async () => {
+  const p = await panelOf({
+    models: MIXED,
+    // newest first; the model the modeler shows is left out
+    recent: [
+      { path: "maps/one.owm", notation: "wardley", name: null },
+      { path: "maps/tea.owm", notation: "wardley", name: "Tea shop" },
+      { path: "maps/flows/order.bpmn", notation: "bpmn", name: "Order" },
+    ],
+  });
+  p.panel.showOpen();
+  await tick();
+  assert.deepEqual(
+    p.items().map((i) => [i.text, i.selected]),
+    [
+      ["Recent2", false],
+      ["Tea shop, Wardley Map", true],
+      ["Order, in flows, processOpens through Claude", false],
+      ["flows2", false],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+    "Recent above the tree, its first row active, the open model's row as before",
+  );
+  const group = p.$<HTMLElement>('#models-tree [role="treeitem"]')!;
+  assert.equal(group.getAttribute("aria-expanded"), "true");
+  assert.equal(group.getAttribute("aria-label"), "Recent, 2 models");
+  assert.equal(group.title, "Models shown recently in this folder on this computer");
+  const first = p.items()[1]!;
+  assert.equal(p.filter().getAttribute("aria-activedescendant"), first.id, "the field points to it");
+  assert.equal(p.tree().getAttribute("aria-activedescendant"), first.id);
+  // a Recent row of another notation says what choosing it does, as the tree's rows do
+  const order = p.$<HTMLElement>(`#${p.items()[2]!.id}`)!;
+  assert.equal(order.querySelector(".models-tag")?.textContent, "Opens through Claude");
+  assert.equal(p.described(order), HAND_OFF_HINT);
+  assert.equal(order.querySelector(".tree-dir")?.textContent, "flows", "its folder beside its name");
+  assert.deepEqual(p.calls, ["folder"], "Recent comes with the models folder's answer");
+  assert.equal(p.key(p.filter(), "Enter"), true);
+  await tick();
+  assert.equal(p.calls.at(-1), "open models@1a2b3c4d maps/tea.owm /w");
+  assert.equal(p.aside.hidden, true, "opened: the panel closes");
+  p.close();
+
+  // a Recent of the model shown alone: no group, the open model active as before
+  const alone = await panelOf({ models: MIXED, recent: [{ path: "maps/one.owm", notation: "wardley", name: null }] });
+  alone.panel.showOpen();
+  await tick();
+  assert.equal(alone.items()[0]!.text, "flows2");
+  assert.equal(alone.items().find((i) => i.selected)?.text, "one, Wardley MapOpen now");
+  alone.close();
+});
+
+test("the group folds with the arrow keys without a server call", async () => {
+  const p = await panelOf({
+    models: MIXED,
+    recent: [
+      { path: "maps/tea.owm", notation: "wardley", name: "Tea shop" },
+      { path: "maps/teams/shop.ttm.json", notation: "team-topology", name: "Shop" },
+    ],
+  });
+  p.panel.showOpen();
+  await tick();
+  const texts = () => p.items().map((i) => i.text);
+  const activeText = () => p.items().find((i) => i.selected)?.text;
+  assert.equal(p.key(p.filter(), "ArrowDown"), true, "into the tree");
+  assert.equal(activeText(), "Tea shop, Wardley Map", "at the first Recent row");
+  p.key(p.tree(), "ArrowLeft");
+  assert.equal(activeText(), "Recent2", "← on a Recent row: the group");
+  p.key(p.tree(), "ArrowLeft");
+  assert.deepEqual(texts().slice(0, 2), ["Recent2", "flows2"], "← on the open group: folded");
+  assert.equal(p.items()[0]!.id, p.tree().getAttribute("aria-activedescendant"), "the group stays active");
+  assert.equal(p.$('#models-tree [role="treeitem"]')!.getAttribute("aria-expanded"), "false");
+  p.key(p.tree(), "ArrowRight");
+  assert.deepEqual(texts().slice(0, 3), [
+    "Recent2",
+    "Tea shop, Wardley Map",
+    "Shop, in teams, Team TopologyOpens through Claude",
+  ]);
+  p.key(p.tree(), "ArrowRight");
+  assert.equal(activeText(), "Tea shop, Wardley Map", "→ on the open group: its first row");
+  // Enter and a click fold it too
+  p.key(p.tree(), "Home");
+  p.key(p.tree(), "Enter");
+  assert.equal(texts()[1], "flows2", "Enter folds it");
+  p.$<HTMLElement>('#models-tree [role="treeitem"]')!.click();
+  assert.equal(texts()[1], "Tea shop, Wardley Map", "a click unfolds it");
+  await tick();
+  assert.deepEqual(p.calls, ["folder"], "the group is the client's own: no server call");
+  // the filter hides the group; a blank filter brings it back as it was
+  p.type(p.filter(), "shop");
+  assert.ok(!texts().some((t) => t.startsWith("Recent")), "no Recent while filtering");
+  p.type(p.filter(), "");
+  assert.equal(texts()[0], "Recent2");
   p.close();
 });
 

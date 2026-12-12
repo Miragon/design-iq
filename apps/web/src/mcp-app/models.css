@@ -113,8 +113,15 @@
   white-space: normal;
 }
 
-/* the file name two models of a folder with one name need to tell them apart */
-.tree-file {
+/* the group "Recent" above the folders: named as a heading of its rows */
+.tree-group .tree-label {
+  font-weight: 500;
+}
+
+/* the file name two models of a folder with one name need to tell them apart,
+   and a Recent row's folder */
+.tree-file,
+.tree-dir {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;

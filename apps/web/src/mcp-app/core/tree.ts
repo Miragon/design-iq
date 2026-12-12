@@ -9,6 +9,12 @@
  * renders the rows; the panel is one flat list of treeitems whose level,
  * set size and place the rows carry.
  *
+ * Above the folders, while the filter is blank, the group "Recent": the
+ * models the models folder's answer names as shown there recently
+ * (WidgetFolderWire.recent, designIQ local's, from the modelers' records),
+ * newest first, without the model the widget shows, at most five, each with
+ * its folder beside its name. It folds as a folder does, on the client alone.
+ *
  * A row's label is the model's own name, else its file stem; two models of
  * one folder with the same label show their file names too. A model row
  * carries its action (modelAction), so the panel says beforehand what
@@ -72,6 +78,15 @@ export interface FolderRow extends RowBase {
   expanded: boolean;
 }
 
+/** the group "Recent" above the folders: the models shown there recently */
+export interface GroupRow extends RowBase {
+  kind: "group";
+  label: string;
+  /** the models in it */
+  count: number;
+  expanded: boolean;
+}
+
 export interface ModelRow extends RowBase {
   kind: "model";
   path: string;
@@ -79,6 +94,8 @@ export interface ModelRow extends RowBase {
   label: string;
   /** the file name, when another model of its folder has the same label */
   file?: string;
+  /** a Recent row's folder, relative to the models folder; absent for one directly in it and in the tree */
+  folder?: string;
   action: ModelAction;
   /** the root id and the folder of the answer that listed it: where a switch opens it */
   repo: string;
@@ -91,7 +108,13 @@ export interface NoteRow extends RowBase {
   text: string;
 }
 
-export type TreeRow = FolderRow | ModelRow | NoteRow;
+export type TreeRow = FolderRow | GroupRow | ModelRow | NoteRow;
+
+/** the key of the group "Recent" */
+export const RECENT_KEY = "group:recent";
+
+/** how many models Recent shows at most */
+export const RECENT_SHOWN = 5;
 
 /** a folder of the browsed tree: its newest answer, whether one is under way, whether it shows open */
 export interface FolderState {
@@ -103,7 +126,8 @@ export interface FolderState {
 /** a row before its place in the list is known */
 type Item =
   | { kind: "folder"; path: string; count: number; expanded: boolean; children?: () => Item[] }
-  | { kind: "model"; model: WidgetModelWire; repo: string; root: string }
+  | { kind: "group"; key: string; label: string; expanded: boolean; models: Item[] }
+  | { kind: "model"; model: WidgetModelWire; repo: string; root: string; key?: string; folder?: string }
   | { kind: "note"; key: string; text: string };
 
 const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
@@ -136,15 +160,29 @@ function flatten(items: readonly Item[], here: Here): TreeRow[] {
         rows.push({
           ...base,
           kind: "model",
-          key: `model:${model.path}`,
+          key: item.key ?? `model:${model.path}`,
           path: model.path,
           notation: model.notation,
           label,
           ...((seen.get(label.toLowerCase()) ?? 0) > 1 ? { file: lastSegment(model.path) } : {}),
+          ...(item.folder ? { folder: item.folder } : {}),
           action: modelAction(model, here),
           repo: item.repo,
           root: item.root,
         });
+        return;
+      }
+      if (item.kind === "group") {
+        const at = rows.length;
+        rows.push({
+          ...base,
+          kind: "group",
+          key: item.key,
+          label: item.label,
+          count: item.models.length,
+          expanded: item.expanded,
+        });
+        if (item.expanded) walk(item.models, level + 1, at);
         return;
       }
       const at = rows.length;
@@ -195,15 +233,56 @@ function folderItems(answer: WidgetFolderWire, folders: ReadonlyMap<string, Fold
   return items;
 }
 
+/** the folder of `path` relative to the models folder `root` ("." the repository); "" directly in it */
+function folderIn(path: string, root: string): string {
+  const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  if (root === ".") return dir;
+  if (dir === root) return "";
+  return dir.startsWith(`${root}/`) ? dir.slice(root.length + 1) : dir;
+}
+
+/** the models Recent shows of the models folder's answer: its `recent` without the model the widget shows, at
+ *  most RECENT_SHOWN, newest first */
+export function recentModels(root: WidgetFolderWire, here: Here): WidgetModelWire[] {
+  return (root.recent ?? []).filter((model) => model.path !== here.current).slice(0, RECENT_SHOWN);
+}
+
 /**
- * The browsed tree's rows: the models folder's answer at the top level, and
- * below each open folder its own answer, a "Loading…" note while it is asked
- * for, a note when it holds more than its answer or nothing at all. The
- * models folder holding nothing has no rows (the panel says so).
+ * The browsed tree's rows: the group "Recent" first when it has models
+ * (recentModels; folded unless `recentOpen`), each keyed `recent:<path>`, then
+ * the models folder's answer at the top level, and below each open folder its
+ * own answer, a "Loading…" note while it is asked for, a note when it holds
+ * more than its answer or nothing at all. The models folder holding nothing
+ * has no rows (the panel says so).
  */
-export function browseRows(root: WidgetFolderWire, folders: ReadonlyMap<string, FolderState>, here: Here): TreeRow[] {
+export function browseRows(
+  root: WidgetFolderWire,
+  folders: ReadonlyMap<string, FolderState>,
+  here: Here,
+  recentOpen = true,
+): TreeRow[] {
   if (root.folders.length + root.models.length + root.moreFolders + root.more === 0) return [];
-  return flatten(folderItems(root, folders), here);
+  const recent = recentModels(root, here);
+  const group: Item[] =
+    recent.length === 0
+      ? []
+      : [
+          {
+            kind: "group",
+            key: RECENT_KEY,
+            label: "Recent",
+            expanded: recentOpen,
+            models: recent.map((model): Item => ({
+              kind: "model",
+              model,
+              repo: root.repo,
+              root: root.root,
+              key: `recent:${model.path}`,
+              folder: folderIn(model.path, root.folder),
+            })),
+          },
+        ];
+  return flatten([...group, ...folderItems(root, folders)], here);
 }
 
 interface Dir {
@@ -257,15 +336,16 @@ export function searchRows(
   return flatten(items(top), here);
 }
 
-/** what a tree key does: the row it moves to, and the folder it opens or closes */
+/** what a tree key does: the row it moves to, and the folder (its path) or the group (its key) it opens or closes */
 export type TreeMove = { active: number; expand?: string; collapse?: string };
 
 /**
  * The WAI-ARIA tree keys (APG tree view) on the visible rows: ↓/↑ one row,
  * stopping at the ends; Home/End the first and the last; → opens a closed
  * folder, enters an open one (its first row), does nothing on a model; ←
- * closes an open folder, else goes to the row's folder. `active` -1: none
- * yet. undefined: not a tree key.
+ * closes an open folder, else goes to the row's folder. The group "Recent"
+ * opens and closes as a folder does. `active` -1: none yet. undefined: not a
+ * tree key.
  */
 export function treeKey(rows: readonly TreeRow[], active: number, key: string): TreeMove | undefined {
   const last = rows.length - 1;
@@ -283,13 +363,15 @@ export function treeKey(rows: readonly TreeRow[], active: number, key: string): 
     case "End":
       return { active: last };
     case "ArrowRight":
-      if (row?.kind !== "folder") return { active: Math.max(at, 0) };
-      if (!row.expanded) return { active: at, expand: row.path };
+      if (row?.kind !== "folder" && row?.kind !== "group") return { active: Math.max(at, 0) };
+      if (!row.expanded) return { active: at, expand: row.kind === "folder" ? row.path : row.key };
       return { active: rows[at + 1]?.parent === at ? at + 1 : at };
     default:
       // ArrowLeft
       if (!row) return { active: 0 };
-      if (row.kind === "folder" && row.expanded) return { active: at, collapse: row.path };
+      if ((row.kind === "folder" || row.kind === "group") && row.expanded) {
+        return { active: at, collapse: row.kind === "folder" ? row.path : row.key };
+      }
       return { active: row.parent >= 0 ? row.parent : at };
   }
 }
