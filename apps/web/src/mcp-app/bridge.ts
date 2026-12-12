@@ -199,7 +199,9 @@ async function call<T>(app: App, name: string, args: Record<string, unknown>, op
 // ── the widget core (core/widget.ts): the notation-generic tools ────────────
 
 /** designIQ local's read arguments (LocalAppCallArgs without the key, which
- *  `call` adds): the root id once a read named it, else the open call's root */
+ *  `call` adds): the root id once a read named it, else the folder the
+ *  record or the open result names (`exactRoot`, read exactly) or the open
+ *  call's root */
 export type LocalContentRef = Omit<LocalAppCallArgs, "widgetKey">;
 
 /** what a read answers the widget: the whole text and its version (the Live
