@@ -110,9 +110,10 @@ export interface ServerDeps {
   readonly widgets?: WidgetDeps;
   /**
    * The modelers' records (ports/modelers.ts), the mcpb kind's only: an open names a modeler
-   * id and writes its record, the modeler's app-only calls read and move it, and modeler_state
-   * tells Claude what each modeler shows. Without them (the plugin kind, a test) no open names
-   * a modeler and none of those tools is registered.
+   * id and writes its record, the modeler's app-only calls read and move it, modeler_state
+   * tells Claude what each modeler shows, and widget_list_folder's Recent is read from their
+   * visits. Without them (the plugin kind, a test) no open names a modeler, none of those tools
+   * is registered and Open… has no Recent.
    */
   readonly modelers?: Modelers;
   /** one line on stderr, prefixed */
