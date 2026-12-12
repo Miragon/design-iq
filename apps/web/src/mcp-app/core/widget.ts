@@ -288,13 +288,14 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       state: () => life.state(),
       document: () => life.document(),
       draft: () => extrasNow?.unsaved?.(),
-      load: (input) => {
+      load: (input, o) => {
         // the canvas is saved (or gone) and the load owns the widget from here
         gone = undefined;
         leaveGone();
         panel.close();
-        // the user's own move: its landing is written as an open, and a late open result restores nothing over it
-        memory?.navigated();
+        // the user's own move: its landing is written as an open (Back's as a back), and a late open result
+        // restores nothing over it
+        memory?.navigated(o?.back ? "back" : "open");
         return life.load(input);
       },
     };
