@@ -18,7 +18,9 @@
  *    tool input as the fallback when its read fails.
  *  - no record (unknown, ids that disagree, a state call that failed or ran
  *    out of time, no id): the tool input as before, then the root id of the
- *    result's `_meta` (lifecycle.bindRepo).
+ *    result's `_meta` (lifecycle.bindRepo). A state call that failed or ran
+ *    out of time says nothing about the record, so the landings still go to
+ *    the id (ModelerMemory.follow) and the record follows the canvas.
  *
  * createRestore runs it on the lifecycle for the open gate
  * (core/open-gate.ts): the state call raced against STATE_TIMEOUT_MS, the
@@ -196,10 +198,12 @@ export function createRestore(deps: RestoreDeps): Restore {
     }
   }
 
-  /** what the record or the input say Claude opened here */
-  function remember(plan: OpenPlan, modeler: string | undefined): void {
-    if (plan.record && modeler !== undefined) memory.adopt(modeler, plan.record);
-    else if (plan.opened !== undefined) memory.openedWith(plan.opened);
+  /** what the record or the input say Claude opened here; `unanswered`: the state call of `modeler` failed or ran
+   *  out of time, which is no unknown record, so the landings follow the id (ModelerMemory.follow) */
+  function remember(plan: OpenPlan, modeler: string | undefined, unanswered = false): void {
+    if (plan.record && modeler !== undefined) return memory.adopt(modeler, plan.record);
+    if (plan.opened !== undefined) memory.openedWith(plan.opened);
+    if (unanswered && modeler !== undefined) memory.follow(modeler);
   }
 
   return {
@@ -212,7 +216,7 @@ export function createRestore(deps: RestoreDeps): Restore {
         // an input that joined while the state call ran counts
         const plan = planOpen({ ...(input ? { input } : {}), ...result }, state);
         planned = true;
-        remember(plan, modeler);
+        remember(plan, modeler, state === undefined);
         await run(plan);
       })();
       return opening;
@@ -239,6 +243,13 @@ export function createRestore(deps: RestoreDeps): Restore {
       if (modeler === undefined) return bind();
       const state = await stateOf(modeler);
       const record = recordFor({ modeler }, state);
+      if (!record && state === undefined) {
+        // no answer is no unknown record: the canvas stays, and the record learns what it shows (follow)
+        memory.follow(modeler);
+        const doc = lifecycle.document();
+        if (doc) memory.moveTo(doc, "shown");
+        return bind();
+      }
       if (!record) return bind();
       const doc = lifecycle.document();
       if (clean(lifecycle.state(), deps.draft?.()) && !memory.hasNavigated()) {
