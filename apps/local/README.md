@@ -180,7 +180,9 @@ extension off and on in Settings > Extensions may keep the old process running).
 
 A modeler moves on to another model without a new chat message: its menu starts with "Open…"
 (the folder's models of every notation as a folder tree, one folder at a time through the
-app-only `widget_list_folder`, at most 500 entries each; its filter asks `widget_list_models`
+app-only `widget_list_folder`, at most 500 entries each, the models folder's answer headed since
+2026-12-11 by Recent, the models this folder's modelers showed most recently, from their records'
+visits; its filter asks `widget_list_models`
 across notations with the typed words; a model of the modeler's notation opens in place, one
 of another notation says "Opens through Claude" and is handed to Claude as a `ui/message` with
 its repo-relative path in backticks, which waits up to ten minutes for the user's approval,
