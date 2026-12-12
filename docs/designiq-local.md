@@ -218,7 +218,7 @@ writes an exported image into your designIQ folder.
 
 ## Other models in the modeler
 
-A modeler stays open while you move on to another model. Its menu starts with two entries:
+A modeler stays open while you move on to another model. Its menu starts with these entries:
 
 - **Open…** shows every model in your designIQ folder as a folder tree, whatever its kind, each
   with its icon and its name. The folders down to the model you have open show open, and that
@@ -250,13 +250,23 @@ A modeler stays open while you move on to another model. Its menu starts with tw
   model of its kind in another folder; when it refuses, the modeler shows why and keeps the name
   you typed. A model of the modeler's own kind opens in place; one of another kind opens in its
   own modeler through Claude, as with Open…. A modeler that only shows a model offers no New.
+- **Back** (since 2026-12-11), named after the model it returns to, such as "Back to
+  order-to-cash", returns to the model the modeler showed before, as a browser's Back does. Each
+  time you open another model in the modeler, with Open…, New… or the line under the menu button,
+  the model you leave goes on top of its list, and Back opens the newest one there. The list holds
+  up to 20 models and has no Forward. A model that was moved, renamed or deleted since is passed
+  over, and the modeler says which; when every model on the list is gone, the modeler stays where
+  it is and says so. While the list is empty, the menu shows Back greyed out with "No earlier model
+  in this modeler". Back keeps its list after a reload of the chat too, as the modeler keeps the
+  model it shows ([After a reload of the chat](#after-a-reload-of-the-chat)). It has no keyboard
+  shortcut yet: in the open menu, type B.
 
-Before it opens the other model, the modeler saves the one you worked on. When that save does not
-go through (no connection, a change of Claude's that waits for your decision on its card, a save
-that failed), the model stays open and the modeler says why, so no change is lost. A decision
-also stays open while its Checks card holds a test case you have not saved yet. The modeler
-tells Claude the path of the model you opened or created and the folder it is in, never its
-content, each between backticks, such as
+Before it opens the other model, with Open…, New… or Back alike, the modeler saves the one you
+worked on. When that save does not go through (no connection, a change of Claude's that waits for
+your decision on its card, a save that failed), the model stays open and the modeler says why, so
+no change is lost. A decision also stays open while its Checks card holds a test case you have not
+saved yet. The modeler tells Claude the path of the model you opened or created and the folder it
+is in, never its content, each between backticks, such as
 ``The user opened `processes/order.bpmn` in the designIQ modeler, in the folder `/Users/ana/designIQ`.``
 A path or a folder with a control or invisible character or a backtick is left out, and so is one
 too long for the note's 1 KB. Such a note reaches Claude where your client passes it on; Claude
@@ -288,7 +298,8 @@ to show the model it showed last, from the same folder, not only the one Claude 
 is not checked in Claude Desktop yet: should Claude open the model again on a reload, the modeler
 shows the model Claude opened, as before. Whenever it shows another model than the one Claude
 opened, a line under the menu button says so: "Claude opened `order-to-cash.bpmn` here". Its
-button opens that model again, after your changes are saved, as **Open…** does.
+button opens that model again, after your changes are saved, as **Open…** does, and **Back** goes
+on from the models the modeler showed before the reload.
 
 The modeler keeps this on your computer, beside the list of recent folders ([Uninstall](#uninstall)).
 In a chat on another computer where the folder is at the same place, once its record was removed as
