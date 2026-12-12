@@ -437,6 +437,58 @@ test("re-load races: the newer load owns the widget, the old claim is released f
   assert.equal(claim.releases, 1, "the previous claim is released before the next");
 });
 
+test("loadInFlight: from a load's start until it lands or fails; a superseded load's end leaves the newer one in flight", async () => {
+  const { lc, engine, bridge } = setup({ live: null });
+  assert.equal(lc.loadInFlight(), false, "nothing loaded yet");
+  const held = (): { gate: Promise<void>; release: () => void } => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    return { gate, release };
+  };
+  // a read in flight, then landed
+  const one = held();
+  bridge.onLoad(async () => {
+    await one.gate;
+    return { path: "processes/a.owm", content: "A", baseVersion: "bA" };
+  });
+  const landing = lc.load({ repo: REPO, id: "a" });
+  assert.equal(lc.loadInFlight(), true, "the read runs");
+  one.release();
+  await landing;
+  assert.equal(lc.loadInFlight(), false, "landed");
+  // a read that fails: no longer in flight, though the pill still says loading
+  bridge.onLoad(async () => {
+    throw new Error("a.owm is gone");
+  });
+  await assert.rejects(lc.load({ repo: REPO, id: "a" }), LoadError);
+  assert.equal(lc.loadInFlight(), false, "a failed read");
+  // an import that fails
+  bridge.onLoad(async () => ({ path: "processes/a.owm", content: "A", baseVersion: "bA" }));
+  const importText = engine.importText;
+  engine.importText = async () => {
+    throw new Error("bad import");
+  };
+  await assert.rejects(lc.load({ repo: REPO, id: "a" }), LoadError);
+  assert.equal(lc.loadInFlight(), false, "a failed import");
+  engine.importText = importText;
+  // superseded: the older load's end settles nothing the newer one started
+  const older = held();
+  const newer = held();
+  let n = 0;
+  bridge.onLoad(async () => {
+    await (++n === 1 ? older.gate : newer.gate);
+    return { path: "processes/a.owm", content: "A", baseVersion: "bA" };
+  });
+  const a = lc.load({ repo: REPO, id: "a" });
+  const b = lc.load({ repo: REPO, id: "a" });
+  older.release();
+  await a;
+  assert.equal(lc.loadInFlight(), true, "the newer load still reads");
+  newer.release();
+  await b;
+  assert.equal(lc.loadInFlight(), false, "the newer load landed");
+});
+
 test("flushOnLeave saves a dirty canvas — never while paused or live", async () => {
   const { lc, engine, bridge, chrome } = setup();
   await lc.load({ repo: REPO, id: "a" });

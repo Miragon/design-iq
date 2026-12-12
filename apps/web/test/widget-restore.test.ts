@@ -24,7 +24,7 @@ import {
   type WidgetLifecycle,
 } from "../src/mcp-app/core/lifecycle.ts";
 import { type ModelerMemory, modelerMemory } from "../src/mcp-app/core/modeler-memory.ts";
-import { openGate, openResultOf } from "../src/mcp-app/core/open-gate.ts";
+import { openGate, openResultOf, RESULT_GRACE_MS } from "../src/mcp-app/core/open-gate.ts";
 import { originLine, type OriginView } from "../src/mcp-app/core/origin.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
 import { createRestore, planOpen, STATE_TIMEOUT_MS } from "../src/mcp-app/core/restore.ts";
@@ -90,6 +90,9 @@ function server() {
     return root;
   };
   const records = new Map<string, Kept>();
+  /** the folder the answering process detects for a read that names none; `root` undefined: several recent
+   *  folders, so it refuses the read (the "several" card) */
+  const detects: { root: string | undefined } = { root: ELSEWHERE };
   /** reads held back until their promise settles, by path */
   const held = new Map<string, Promise<void>>();
   const wire = (id: string, r: Kept): WidgetModelerStateWire => ({
@@ -105,6 +108,7 @@ function server() {
   return {
     roots,
     records,
+    detects,
     /** hold the reads of `path` back until the returned release runs */
     hold(path: string): () => void {
       let release!: () => void;
@@ -122,7 +126,13 @@ function server() {
     serve(f: FakeApp): void {
       f.reply("get_model_content", async (args) => {
         await held.get(args.path as string);
-        const root = (args.repo !== undefined ? rootOf(args.repo) : climb(args.root)) ?? ELSEWHERE;
+        const root = (args.repo !== undefined ? rootOf(args.repo) : climb(args.root)) ?? detects.root;
+        if (root === undefined) {
+          return new Error(
+            `Several designIQ content repositories found (rule e, recent folders):\n- ${ROOT}\n- ${ELSEWHERE}\n` +
+              "Ask the user which one to use, then call use_folder with that path or pass it as `root`.",
+          );
+        }
         const folder = roots[root];
         if (!folder?.files.has(args.path as string))
           return new Error(`get_model_content: ${String(args.path)} is gone.`);
@@ -220,6 +230,7 @@ function modeler(
       },
       document: () => lc.document(),
       state: () => lc.state(),
+      loadInFlight: () => lc.loadInFlight(),
     },
     state: (id) => widgetModelerState(f.app, { modeler: id, notation: "wardley" }, { timeout: STATE_TIMEOUT_MS }),
     memory,
@@ -749,6 +760,173 @@ test("a late result whose state call fails: the canvas stays, and the record lea
   assert.ok(shows(w, A), "nothing restored");
   assert.equal(s.records.get(ID)?.shows, A);
   assert.equal(w.memory.id(), ID);
+});
+
+// ── a late result over a lone input that loaded nothing ─────────────────────
+
+/** the reads the modeler sent, as their arguments */
+const reads = (w: { f: FakeApp }): Array<Record<string, unknown>> =>
+  w.f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args);
+
+/** a modeler whose tool input opened alone once RESULT_GRACE_MS passed without its result, and whose read failed:
+ *  several recent folders, and the input names none (or a root that is gone) */
+async function aloneAndFailed(
+  s: Server,
+  o: Parameters<typeof modeler>[1] = {},
+  input: ModelInput = { path: A },
+): Promise<ReturnType<typeof modeler>> {
+  s.detects.root = undefined;
+  const w = modeler(s, o);
+  w.gate.input(input);
+  w.timers.advance(RESULT_GRACE_MS);
+  await until(() => w.failures.length === 1, "the lone read's card");
+  assert.equal(w.lc.document(), undefined, "fixture: nothing loaded");
+  return w;
+}
+
+test("a late result that names no record rereads a lone input whose read failed (several recent folders) from the folder it names: no id, ids that disagree, an id designIQ keeps no record of", async () => {
+  const text = [{ type: "text", text: openText(ID) }];
+  const cases: Array<[string, { content: unknown[]; structuredContent?: unknown }]> = [
+    ["no id", { content: [{ type: "text", text: withoutId(openText(ID)) }] }],
+    ["ids that disagree", { content: text, structuredContent: { modelerId: "mdl-AAAAAAAAAA" } }],
+    ["an id designIQ keeps no record of", { content: text }],
+  ];
+  for (const [name, result] of cases) {
+    const s = server();
+    const w = await aloneAndFailed(s);
+    assert.match(String(w.failures[0]), /Several designIQ content repositories found/, `${name}: the card`);
+    w.result({ ...result, _meta: { "designiq/repo": REPO } });
+    await until(() => shows(w, A), `${name}: A, read again`);
+    await w.memory.settled();
+    assert.deepEqual(
+      reads(w),
+      [
+        { path: A, notation: "wardley" },
+        { path: A, root: ROOT, notation: "wardley" },
+      ],
+      `${name}: the second read names the folder the result names`,
+    );
+    assert.equal(w.lc.document()?.repo, REPO, name);
+    assert.deepEqual(
+      w.binds,
+      [REPO],
+      `${name}: the _meta root id bound after the read, as a plan without a record does`,
+    );
+    assert.equal(w.failures.length, 1, `${name}: no card after it`);
+    assert.deepEqual(w.moves(), [], `${name}: no record to write to`);
+    assert.equal(w.memory.opened(), A, name);
+  }
+});
+
+test("a late result whose state call fails or runs out of time rereads a lone input whose read failed from the folder it names, and the record follows the canvas", async () => {
+  const cases: Array<[string, () => unknown]> = [
+    [
+      "fails",
+      () => new Error("widget_modeler_state: designIQ could not read this modeler's record on this computer just now."),
+    ],
+    ["never answers", () => new Promise(() => {})],
+  ];
+  for (const [name, state] of cases) {
+    const s = server();
+    await firstModeler(s);
+    const w = await aloneAndFailed(s, { state });
+    w.result({ content: [{ type: "text", text: openText(ID) }] });
+    if (name === "never answers") {
+      await until(() => w.names().includes("widget_modeler_state"), `${name}: the state call`);
+      w.timers.advance(STATE_TIMEOUT_MS);
+    }
+    await until(() => shows(w, A) && w.moves().length === 1, `${name}: A, read again and written`);
+    await w.memory.settled();
+    assert.deepEqual(
+      reads(w),
+      [
+        { path: A, notation: "wardley" },
+        { path: A, root: ROOT, notation: "wardley" },
+      ],
+      name,
+    );
+    assert.equal(w.lc.document()?.repo, REPO, name);
+    assert.deepEqual(
+      w.moves(),
+      [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }],
+      `${name}: the first landing, written to the id`,
+    );
+    assert.equal(s.records.get(ID)?.shows, A, `${name}: the record follows the canvas`);
+    assert.equal(w.memory.id(), ID, name);
+    assert.equal(w.failures.length, 1, `${name}: no card after it`);
+    assert.deepEqual(w.chrome.toasts, [], name);
+  }
+});
+
+test("a late result rereads nothing when the record's folder is gone, Claude passed its own root, or the lone read landed", async () => {
+  /** the result, then time for the restore's late step (its state call answers at once here) */
+  const late = async (w: ReturnType<typeof modeler>, text: string): Promise<void> => {
+    w.result({ content: [{ type: "text", text }] });
+    await tick(30);
+    await w.memory.settled();
+  };
+  // the record's folder is gone (folderGone): the result names that folder, and a read from it would climb
+  {
+    const s = server();
+    await firstModeler(s);
+    folderGone(s);
+    const w = await aloneAndFailed(s);
+    await late(w, openText(ID));
+    assert.ok(w.names().includes("widget_modeler_state"), "folderGone: the state call");
+    assert.deepEqual(reads(w), [{ path: A, notation: "wardley" }], "folderGone: no second read");
+    assert.equal(w.lc.document(), undefined, "folderGone: nothing from the parent folder");
+    assert.equal(w.failures.length, 1, "folderGone: the lone read's card stays");
+    assert.deepEqual(w.moves(), []);
+  }
+  // Claude's own root: the read named the folder Claude chose, which the result's does not overrule
+  {
+    const s = server();
+    const w = await aloneAndFailed(s, {}, { path: A, root: "/work/moved" });
+    await late(w, withoutId(openText(ID)));
+    assert.deepEqual(
+      reads(w),
+      [{ path: A, root: "/work/moved", notation: "wardley" }],
+      "Claude's root: no second read",
+    );
+    assert.equal(w.failures.length, 1, "Claude's root: the card stays");
+  }
+  // the lone read landed, from the view process's own folder: the canvas shows a model, which stays
+  {
+    const s = server();
+    const w = modeler(s);
+    w.gate.input({ path: A });
+    w.timers.advance(RESULT_GRACE_MS);
+    await until(() => shows(w, A), "the lone read landed");
+    await late(w, withoutId(openText(ID)));
+    assert.deepEqual(reads(w), [{ path: A, notation: "wardley" }], "landed: no second read");
+    assert.equal(w.lc.document()?.repo, ELSEWHERE_REPO, "landed: the model shown stays");
+    assert.deepEqual(w.failures, []);
+  }
+});
+
+test("a late result rereads nothing over a load the user started (Try again on the card) that is still in flight", async () => {
+  const s = server();
+  const w = await aloneAndFailed(s);
+  // Try again: the lifecycle's last input again, as the card's button loads it
+  const release = s.hold(A);
+  const retry = w.lc.load(w.lc.lastInput()!).then(
+    () => undefined,
+    (err: unknown) => err,
+  );
+  await until(() => reads(w).length === 2, "Try again's read");
+  w.result({ content: [{ type: "text", text: withoutId(openText(ID)) }] });
+  await tick(30);
+  release();
+  assert.match(String(await retry), /Several designIQ content repositories found/, "Try again failed as the read did");
+  await tick(30);
+  assert.deepEqual(
+    reads(w),
+    [
+      { path: A, notation: "wardley" },
+      { path: A, notation: "wardley" },
+    ],
+    "nothing read over the user's own load",
+  );
 });
 
 test("a late result restores only a clean canvas the user has not moved; else it adopts the id when the repo matches and writes the current model via open", async () => {

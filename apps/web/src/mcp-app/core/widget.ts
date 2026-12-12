@@ -387,6 +387,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         bindRepo: (repo) => life.bindRepo(repo),
         document: () => life.document(),
         state: () => life.state(),
+        loadInFlight: () => life.loadInFlight(),
       },
       state: (modeler) => widgetModelerState(app, { modeler, notation: spec.notation }, { timeout: STATE_TIMEOUT_MS }),
       memory: mem,
