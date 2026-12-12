@@ -477,6 +477,7 @@ A Miragon model whose text is blank lands on the import card too, with "the docu
 | Back: nothing before (designIQ local)                          | the menu item disabled, hint "No earlier model in this modeler"; no toast                                                                                                                                         |
 | Back passed over gone models (designIQ local)                  | info toast "Back went to `<file>`" / "`<file>` is gone: it was moved, renamed or deleted." (key `back`)                                                                                                           |
 | Back: every earlier model gone (designIQ local)                | warning toast "No earlier model to go back to" / "The models this modeler showed before were moved, renamed or deleted."; the model stays                                                                         |
+| Back: every check refused, none gone (designIQ local)          | warning toast "Back did not go" / the server's own refusal (a folder it has no longer open, a rotated widget key); the model stays                                                                                |
 | Back held by unsaved work (designIQ local)                     | warning toast "Stayed on `<file>`" / the reason the switch gives (`unsavedReason`, or the Checks card's for its unsaved test case); the model stays                                                               |
 
 ### 6.4 Checks (dmn)

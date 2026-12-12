@@ -2097,7 +2097,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       went to `<file>`" ("`<file>` is gone: it was moved, renamed or deleted.", for two both names,
       for more the first and a count). None left: "No earlier model to go back to" ("The models
       this modeler showed before were moved, renamed or deleted."); the model stays, nothing is
-      written and the stack is kept, since a file may come back. Back's own load says it is a
+      written and the stack is kept, since a file may come back. When the server refused every
+      check and answered none as gone, the refusal is of the folder or the key (a server process
+      that no longer knows the root id, a rotated widget key), which says nothing of the files:
+      "Back did not go" with the server's own words, and the model stays (2026-12-12). Back's own load says it is a
       `back` as it starts (`SwitchHost.load`), as every load the user starts says how it came, so
       a model the user opens while Back's read runs is written as the `open` it is and Back says
       nothing over it (2026-12-11). A model the user opens while Back saves or checks (Open…, the

@@ -174,6 +174,25 @@ test("Back passes over a model the server refuses as over a gone one; only no an
   assert.deepEqual(w2.chrome.toasts, []);
 });
 
+test("Back whose every check the server refuses for the folder or the key stays and says the server's words, not that the models are gone", async () => {
+  for (const words of [
+    "The modeler's folder models@1a2b3c4d is not one this designIQ server has open now; open the model again.",
+    "model_version: the widget key was rotated since this designIQ server started; restart it.",
+  ]) {
+    const s = server();
+    const w = await walked(s, [B, C]);
+    w.f.reply("model_version", () => new Error(words));
+    const from = w.f.calls.length;
+    await w.actions.back();
+    await tick(10);
+    await w.memory.settled();
+    assert.deepEqual(w.names().slice(from), [`model_version ${B}`, `model_version ${A}`], "nothing read or written");
+    assert.ok(shows(w, C), "the model stays open");
+    assert.deepEqual(w.chrome.toasts, [{ tone: "warning", title: "Back did not go", detail: words, key: "back" }]);
+    assert.deepEqual(w.failures, []);
+  }
+});
+
 test("Back with no model left stays and says so", async () => {
   const s = server();
   const w = await walked(s, [B, C]);
