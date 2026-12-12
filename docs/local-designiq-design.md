@@ -1427,8 +1427,11 @@ own calls moved, fresh, in whichever of the host's two server processes answers.
   minutes on, the line says that it may not show in this client and to ask the user what they
   see. A modeler whose record cannot be read (corrupt, too large, written by a newer designIQ) is
   not known either. An argument that is no modeler id is counted ("2 of the ids given are not
-  modeler ids; …"), never echoed. Every answer ends "Read a model with get_outline and its path;
-  never read or print a model file yourself."
+  modeler ids; …"), never echoed. Every answer ends "Read a model with get_outline, passing its
+  path and, as root, the folder its line names; never read or print a model file yourself."
+  (2026-12-11): a modeler may be of another folder than the one `get_outline` finds by itself (an
+  open with `root`, another conversation's modeler), and a path alone would read the model of that
+  name there.
 
 - `structuredContent` repeats each row:
   `{listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
@@ -2553,6 +2556,7 @@ Phase 1 ships these in CI:
   unknown id; ids that are none counted, never echoed; no canary, file syntax or key), without ids
   (at most five, newest first, across folders, the ages by an injected clock), a modeler that never
   reported still loading below two minutes after its open and possibly not showing from then on, a
+  modeler of another folder (the closing note passes that folder to `get_outline` as `root`), a
   move in the view's process answered by the model's process at once, and the `mcpb` kind with its
   widgets and records only.
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
