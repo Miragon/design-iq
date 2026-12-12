@@ -96,7 +96,8 @@ server's instructions carry the rule where no hook runs; [gaps][d-gaps] stay doc
 ### 3. One server, two artifacts
 
 One npm package, `@miragon/design-iq-local`, is the server on every surface; `--kind plugin|mcpb`
-changes only the `open_*` hint, `whereami`, the app-only tools and which writes need `root`. Two
+changes only the `open_*` hint, `whereami`, the app-only tools, `modeler_state` and the server
+instructions that name it (both since 2026-12-11, section 6) and which writes need `root`. Two
 artifacts (interview, 2026-12-03; [surfaces][d-surfaces]):
 
 - **The Claude Code plugin `design-iq-local`** (server, hook, skill) for terminal, IDE, Desktop Code

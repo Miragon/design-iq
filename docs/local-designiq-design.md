@@ -73,9 +73,11 @@ yet.
 ## Surfaces
 
 One npm package, `@miragon/design-iq-local` (bin `designiq-local`), is the one server on every
-surface, with the same model-visible tools. `--kind plugin|mcpb` changes the wording of the
-`open_*` hint, what `whereami` reports, whether the app-only tools are registered ([Registration
-and the kind](#registration-and-the-kind)) and which write tools require `root` ([Folder
+surface, with the same model-visible tools but `modeler_state`, the `mcpb` kind's only
+(2026-12-11). `--kind plugin|mcpb` changes the wording of the `open_*` hint, what `whereami`
+reports, whether the app-only tools and `modeler_state` are registered and which server
+instructions it sends (since 2026-12-11; [Registration and the kind](#registration-and-the-kind),
+[Guard hook](#guard-hook)) and which write tools require `root` ([Folder
 detection](#folder-detection)). It ships as two artifacts (interview, 2026-12-03):
 
 - **The Claude Code plugin `design-iq-local`**: an `.mcp.json` that starts the server, the guard
@@ -109,8 +111,8 @@ conditional ("if this app renders MCP Apps"), because Cowork declares the UI cap
 rendering.
 
 **Both artifacts in the Code tab.** The plugin (for the hook) and the extension (for the widget)
-both load there, and Claude sees two sets of the same model-visible tools (a consequence of the
-split, not a decision the user made). Both write through the same lock and compare-and-set
+both load there, and Claude sees two sets of the same model-visible tools, the extension's with
+`modeler_state` besides (2026-12-11; a consequence of the split, not a decision the user made). Both write through the same lock and compare-and-set
 ([Write path](#write-path)), so it does not matter which one Claude uses for an edit. The
 plugin's `open_*` hint sends the user to the desktop extension.
 
