@@ -416,7 +416,7 @@ test("the composition: the tree asks one folder at a time, its filter across not
   assert.deepEqual(f.contexts, [], "nor of a folder");
 });
 
-test("the composition: before a read named the root id the tree asks by the open call's root, and nothing is created", async () => {
+test("the composition: before a read named the root id the tree asks by the open result's folder or the open call's root, and nothing is created", async () => {
   const { lc, f } = setup();
   f.reply("widget_list_folder", () => ({
     repo: ROOT,
@@ -430,6 +430,9 @@ test("the composition: before a read named the root id the tree asks by the open
   const actions = composed(lc, f, { lastInput: () => ({ path: ONE, root: "/w" }) });
   await actions.folder();
   assert.deepEqual(f.calls.at(-1)?.args, { root: "/w" });
+  // the folder the open result names, as the read names it: exactly, over the open call's root
+  await composed(lc, f, { lastInput: () => ({ path: ONE, root: "/w/maps", exactRoot: "/w" }) }).folder();
+  assert.deepEqual(f.calls.at(-1)?.args, { exactRoot: "/w" });
   assert.equal(await actions.create("maps/three.owm"), "This modeler has not opened a model yet.");
   assert.ok(!f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
   assert.deepEqual(f.contexts, []);

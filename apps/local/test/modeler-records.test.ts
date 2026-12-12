@@ -519,33 +519,62 @@ test("a record that cannot be read just now is no unknown modeler: its state and
   assert.equal(after.known, true, "the next call reads it");
 });
 
-test("widget_modeler_state: a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown and says why (folderGone), so the modeler opens the tool input as delivered and never reads from that folder; an unknown id and another notation say no such thing", async (t) => {
+test("widget_modeler_state: a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown, as an unknown id and another notation are: the modeler reads the open result's folder exactly, which refuses it", async (t) => {
   const { modelers, call } = await inProcess(t);
   const root = realpathSync.native(makeRepo({ [X]: bpmnProcess("order", "Order") }));
   const id = modelers.mint({ root, notation: "bpmn", path: X })!;
   const state = async (modeler = id, notation = "bpmn"): Promise<Record<string, unknown>> =>
     JSON.parse((await call(STATE, { modeler, notation })).text) as Record<string, unknown>;
-  const gone = { modeler: id, known: false, folderGone: true };
+  const unknown = { modeler: id, known: false };
   assert.equal((await state()).known, true, "fixture: its folder is there");
   // renamed: the record's folder is gone
   renameSync(root, `${root}-2024`);
-  assert.deepEqual(await state(), gone, "a renamed folder");
-  // a modeler of another notation does not know the record, wherever its folder is
-  assert.deepEqual(await state(id, "dmn"), { modeler: id, known: false }, "a renamed folder, another notation");
+  assert.deepEqual(await state(), unknown, "a renamed folder");
+  assert.deepEqual(await state(id, "dmn"), unknown, "a renamed folder, another notation");
   renameSync(`${root}-2024`, root);
   assert.equal((await state()).known, true, "back in its place");
-  // its designiq.yml removed: no read climbs to a parent folder's
+  // its designiq.yml removed
   rmSync(join(root, "designiq.yml"));
-  assert.deepEqual(await state(), gone, "a folder without its designiq.yml");
+  assert.deepEqual(await state(), unknown, "a folder without its designiq.yml");
   assert.equal(modelers.get(id)?.root, root, "the record itself stays as it is");
-  // unknown for a reason that is no folder: the modeler reads from the folder the open result names
   assert.deepEqual(
     await state("mdl-ZZZZZZZZZZ"),
     { modeler: "mdl-ZZZZZZZZZZ", known: false },
     "an id this computer does not know",
   );
-  const other = modelers.mint({ root: repo, notation: "bpmn", path: X })!;
-  assert.deepEqual(await state(other, "dmn"), { modeler: other, known: false }, "another notation, its folder there");
+});
+
+test("the view's process reads the folder the open result names exactly (exactRoot): while it holds its designiq.yml; once it lost it or was renamed the read is refused, never a parent repository's model of the same name", async () => {
+  const parent = repoAt(tempDir("designiq-parent-"));
+  const models = repoAt(join(parent, "models"));
+  const { a, b } = await twoProcesses("exactRoot");
+  const opened = await a.call("open_modeler", { path: X, root: models });
+  assert.equal(opened.isError, false, "opened");
+  const folder = folderOf(opened.text);
+  assert.equal(folder, models, "fixture: the result names the folder");
+  const read = await b.app<{ repo: string }>("get_model_content", { path: X, exactRoot: folder, notation: "bpmn" });
+  assert.equal(read.repo, rootIdOf(models), "B reads from that very folder");
+  const listed = await b.app<{ repo: string }>("widget_list_models", { exactRoot: folder, notation: "bpmn" });
+  assert.equal(listed.repo, rootIdOf(models), "Open… lists it too");
+  // its designiq.yml removed: `root` would climb to the parent's, exactRoot is refused
+  rmSync(join(models, "designiq.yml"));
+  const lost = await b.call("get_model_content", { path: X, exactRoot: folder, notation: "bpmn" });
+  assert.equal(lost.isError, true, "refused");
+  assert.match(
+    lost.text,
+    /^The folder .* this model was opened in holds no designiq\.yml any more; open the model again\.$/,
+  );
+  assert.ok(lost.text.includes(models), "it names the folder");
+  const list = await b.call("widget_list_models", { exactRoot: folder, notation: "bpmn" });
+  assert.equal(list.isError, true, "Open… is refused as the read is");
+  const climbed = await b.app<{ repo: string }>("get_model_content", { path: X, root: folder, notation: "bpmn" });
+  assert.equal(climbed.repo, rootIdOf(parent), "fixture: `root` climbs to the parent repository");
+  // renamed
+  writeFileSync(join(models, "designiq.yml"), "models: processes\n");
+  renameSync(models, `${models}-2024`);
+  const renamed = await b.call("get_model_content", { path: X, exactRoot: folder, notation: "bpmn" });
+  assert.equal(renamed.isError, true, "refused");
+  assert.match(renamed.text, /does not exist any more \(renamed, moved or unmounted\); open the model again\.$/);
 });
 
 test("whereami names the modeler records folder and count in the mcpb kind, not in the plugin kind", async () => {

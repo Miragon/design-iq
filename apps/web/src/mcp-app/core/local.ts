@@ -108,7 +108,7 @@ export type ToolInputVerdict = { input: ModelInput } | { status: string; card: S
  * The tool input a widget opens with, or the dead end it shows instead. The
  * Live Host's open tools name the repository (its one required argument);
  * designIQ local's name a path and maybe the root, and the repository is the
- * server's to name: a `repo` or `id` the model added is dropped.
+ * server's to name: a `repo`, `id` or `exactRoot` the model added is dropped.
  */
 export function acceptToolInput(args: Record<string, unknown>, local: boolean): ToolInputVerdict {
   if (!local) {
@@ -121,6 +121,7 @@ export function acceptToolInput(args: Record<string, unknown>, local: boolean): 
   delete input.repo;
   delete input.id;
   delete input.root;
+  delete input.exactRoot;
   if (typeof root === "string" && root !== "") input.root = root;
   return { input };
 }
