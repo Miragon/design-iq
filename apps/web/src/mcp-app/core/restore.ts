@@ -9,13 +9,16 @@
  * a new id, and the modeler shows what Claude opened, as before.
  *
  * planOpen is the rule, pure:
- *  - a known record: the first read names the record's root (`root`, no
- *    repo), so the process that answers it adopts that folder whichever of
- *    the host's two processes it is, and nothing is bound: a bind before
- *    the read would make the read name a root id that process may never
- *    have used. When the record shows what Claude opened, the tool input
- *    loads (a DMN scenario stays); otherwise the record's model, with the
- *    tool input as the fallback when its read or import fails.
+ *  - a known record: the first read names the record's root exactly
+ *    (`exactRoot`, no repo), so the process that answers it adopts that
+ *    folder whichever of the host's two processes it is, and nothing is
+ *    bound: a bind before the read would make the read name a root id that
+ *    process may never have used. Exactly, as without a record: the state
+ *    call found its designiq.yml, and a folder that lost it since is
+ *    refused, never searched upward to a parent folder's model of the same
+ *    path. When the record shows what Claude opened, the tool input loads
+ *    (a DMN scenario stays); otherwise the record's model, with the tool
+ *    input as the fallback when its read or import fails.
  *  - no record (unknown, ids that disagree, a state call that failed or ran
  *    out of time, no id): the tool input, read from the folder the open
  *    result names (`structuredContent.root`, else its text's Folder line),
@@ -91,16 +94,8 @@ export interface OpenPlan {
   record?: KnownModeler;
 }
 
-/** the tool input read from `root`: never a root id or an id of its own, which would name another folder */
-function fromRoot(input: ModelInput, root: string): ModelInput {
-  const next: ModelInput = { ...input, root };
-  delete next.repo;
-  delete next.id;
-  return next;
-}
-
-/** the tool input read from the folder the open result names, exactly: in place of Claude's own root, which that
- *  folder is the resolution of, and never with a root id or an id of its own */
+/** the tool input read from a folder exactly (the record's, or the one the open result names): in place of
+ *  Claude's own root, which that folder is the resolution of, and never with a root id or an id of its own */
 function fromFolder(input: ModelInput, folder: string): ModelInput {
   const next: ModelInput = { ...input, exactRoot: folder };
   delete next.root;
@@ -118,9 +113,11 @@ function recordFor(facts: OpenFacts, state: WidgetModelerStateWire | undefined):
 export function planOpen(facts: OpenFacts, state: WidgetModelerStateWire | undefined): OpenPlan {
   const record = recordFor(facts, state);
   if (record) {
-    const opened = facts.input ? fromRoot(facts.input, record.root) : { path: record.opened, root: record.root };
+    // the record's folder exactly: widget_modeler_state found its designiq.yml, and one gone since is refused
+    const exactRoot = record.root;
+    const opened = facts.input ? fromFolder(facts.input, exactRoot) : { path: record.opened, exactRoot };
     if (record.shows === record.opened) return { load: opened, opened: record.opened, record };
-    return { load: { path: record.shows, root: record.root }, fallback: opened, opened: record.opened, record };
+    return { load: { path: record.shows, exactRoot }, fallback: opened, opened: record.opened, record };
   }
   if (!facts.input) return {};
   // the folder the result names, which the process that answers may never have used, read exactly

@@ -10,11 +10,12 @@
  *    mints a ticket (mint_ws_ticket + tryLive).
  *  - designIQ local (ADR 0010): the read names the path and the widget's
  *    notation plus the root id once a read resolved it (the lifecycle adopts it
- *    into the input), else the folder the open result names (`exactRoot`) or
- *    the open call's `root`; the report is bridge.ts savedReport's one bounded line;
- *    no live upgrade; model_version answers the probe. The widget key rides on
- *    the app-only calls through bridge.ts (makeApp). Near the size cap a read
- *    comes in parts (bridge.ts getModelContent joins them) and a save's
+ *    into the input), else the record's folder or the one the open result
+ *    names (`exactRoot`) or the open call's `root`; the report is bridge.ts
+ *    savedReport's one bounded line; no live upgrade; model_version answers
+ *    the probe. The widget key rides on the app-only calls through bridge.ts
+ *    (makeApp). Near the size cap a read comes in parts (bridge.ts
+ *    getModelContent joins them) and a save's
  *    conflict without the file's text: the save reads their version in parts,
  *    so the lifecycle's conflict card gets it as from the Live Host.
  */
@@ -58,11 +59,11 @@ const hostRef = (input: ModelInput, notation: string): ModelRef => ({
 });
 
 /**
- * designIQ local's read: the adopted root id, else the folder the open result
- * names (`exactRoot`, core/restore.ts planOpen) or the open call's root, and
- * the widget's notation, so the server refuses a path of another one (a
- * Wardley modeler opened on a .bpmn would otherwise load it and autosave over
- * it)
+ * designIQ local's read: the adopted root id, else the record's folder or the
+ * one the open result names (`exactRoot`, core/restore.ts planOpen) or the
+ * open call's root, and the widget's notation, so the server refuses a path
+ * of another one (a Wardley modeler opened on a .bpmn would otherwise load it
+ * and autosave over it)
  */
 function localRef(input: ModelInput, notation: string): LocalContentRef {
   const path = input.path ?? "";

@@ -85,8 +85,9 @@ export interface ModelInput extends Record<string, unknown> {
   /** designIQ local: the open call's `root`, passed through on a read that
    *  names no repo yet; searched upward for its designiq.yml */
   root?: string;
-  /** designIQ local: the folder the open result names (core/restore.ts
-   *  planOpen), in its place: read from that folder only, never above it */
+  /** designIQ local: the record's folder or the one the open result names
+   *  (core/restore.ts planOpen), in its place: read from that folder only,
+   *  never above it */
   exactRoot?: string;
 }
 /** the document the widget OWNS — the path the load resolved */
