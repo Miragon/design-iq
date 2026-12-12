@@ -1143,7 +1143,8 @@ export interface WidgetFolderWire {
   more: number;
   /** the models folder's answer from designIQ local only: models of this folder its
    *  modelers showed or Claude opened most recently on this computer, newest first, at
-   *  most 6, of every notation (each modeler's record keeps the models it showed). Only
+   *  most 6, of every notation a designIQ modeler opens (each modeler's record keeps the
+   *  models it showed; a Markdown document or a board never shows there). Only
    *  models the listing holds, in its spelling and with their names, within the same
    *  100,000 bytes; absent for any other folder and when there is none */
   recent?: WidgetModelWire[];
