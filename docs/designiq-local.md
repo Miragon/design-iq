@@ -420,9 +420,11 @@ online is downloaded when designIQ reads it.
 - Each open names its modeler by an id such as `mdl-7KQ2ZX4WPA`, which Claude sees in the chat. The
   id is no key: reading and saving a model in the modeler still needs the key that only the
   modeler holds.
-- When Claude asks which model a modeler shows without naming its id (since 2026-12-11), designIQ
-  local answers the five modelers used most recently on this computer, from any of your chats:
-  their models' paths, their folders and when they were used, never a model's content.
+- When Claude asks which model a modeler shows (since 2026-12-11), designIQ local answers with
+  modeler ids, notations, models' paths, folders and when they were used, never a model's
+  content. Without an id it answers up to five modelers used most recently on this computer, from
+  any of your chats; with an id it may also name a newer modeler of the same model, which can be
+  one of another chat.
 
 ## For admins
 
