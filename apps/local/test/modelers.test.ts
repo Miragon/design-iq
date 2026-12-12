@@ -457,7 +457,7 @@ test("applyMove moves the history by nextHistory and says when", () => {
   assert.equal(r.shows, A, "the record given is not changed");
 });
 
-test("recentPaths: this folder's visits of every modeler, newest first, unique, at most six; another folder never counts; case-folded on darwin", () => {
+test("recentPaths: this folder's visits of every modeler, newest first, unique, at most six; another folder never counts; the root case-folded on darwin, a path's spellings kept", () => {
   assert.equal(RECENT_MAX, 6);
   /** `min` minutes after NOW, as a record says it */
   const at = (min: number): string => new Date(NOW.getTime() + min * 60_000).toISOString();
@@ -500,12 +500,23 @@ test("recentPaths: this folder's visits of every modeler, newest first, unique, 
   assert.deepEqual(recentPaths(records, "/Users/ana/elsewhere", false), [C], "the other folder: its own only");
   assert.deepEqual(recentPaths(records, "/Users/ana/none", false), [], "a folder no modeler showed: none");
   assert.deepEqual(recentPaths([], ROOT, false), []);
-  // the same folder spelled in another case, and the same model: one on APFS and NTFS (darwin, win32), two on Linux
+  // the same folder spelled in another case: one on APFS and NTFS (darwin, win32), two on Linux; a path spelled in
+  // another case keeps its place, since a case-sensitive volume on macOS or Windows can hold both files: the
+  // listing tells which file a spelling is (listWidgetFolder)
   const spelled = rec("mdl-FFFFFFFFFF", ROOT.toUpperCase(), "bpmn", [["processes/Order-to-Cash.bpmn", 10]]);
   assert.deepEqual(
     recentPaths([...records, spelled], ROOT, true),
-    ["processes/Order-to-Cash.bpmn", W1, B, D1, W2, D2],
-    "case-folded: the folder counts, and its newest spelling stands for A",
+    ["processes/Order-to-Cash.bpmn", W1, A, B, D1, W2],
+    "case-folded: the folder counts, and each spelling of a path stays",
+  );
+  const twins = [
+    rec("mdl-IIIIIIIIII", ROOT, "bpmn", [["processes/Order.bpmn", 2]]),
+    rec("mdl-JJJJJJJJJJ", ROOT, "bpmn", [["processes/order.bpmn", 1]]),
+  ];
+  assert.deepEqual(
+    recentPaths(twins, ROOT, true),
+    ["processes/Order.bpmn", "processes/order.bpmn"],
+    "two spellings, two paths: never folded into one",
   );
   assert.deepEqual(
     recentPaths([...records, spelled], ROOT, false),

@@ -14,7 +14,7 @@
  * A failing assertion names the case, never a canary or the key.
  */
 import assert from "node:assert/strict";
-import { realpathSync, rmSync, utimesSync } from "node:fs";
+import { readdirSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -370,6 +370,34 @@ test("recent in the use-case: only the listing's models, in its spelling (case-f
   );
   assert.equal("recent" in (await listWidgetFolder(ctx, undefined, { recent: [] })), false, "none given: none");
   assert.equal("recent" in (await listWidgetFolder(ctx, undefined)), false);
+});
+
+test("recent on a case-sensitive volume of macOS or Windows: a path spelled as a listed file is that file, never its twin in another case", async (t) => {
+  const twins = makeRepo({
+    "processes/Order.bpmn": bpmnProcess("upper", "Upper order"),
+    "processes/order.bpmn": bpmnProcess("lower", "Lower order"),
+  });
+  if (readdirSync(join(twins, "processes")).length !== 2) {
+    t.skip("this disk compares names without case: it holds one of the two files");
+    return;
+  }
+  const ctx = contextFor(twins);
+  // the flag says what macOS and Windows usually have, the disk is case-sensitive
+  const recent = async (paths: string[]) =>
+    (await listWidgetFolder(ctx, undefined, { recent: paths, caseInsensitive: true })).recent;
+  assert.deepEqual(
+    await recent(["processes/Order.bpmn"]),
+    [{ path: "processes/Order.bpmn", notation: "bpmn", name: "Upper order" }],
+    "the exact spelling first",
+  );
+  assert.deepEqual(
+    await recent(["processes/order.bpmn", "processes/Order.bpmn"]),
+    [
+      { path: "processes/order.bpmn", notation: "bpmn", name: "Lower order" },
+      { path: "processes/Order.bpmn", notation: "bpmn", name: "Upper order" },
+    ],
+    "both, each its own file",
+  );
 });
 
 test("recent stays within WIDGET_LIST_MAX_BYTES: its rows count first, the folder's models give way", async () => {

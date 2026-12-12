@@ -249,8 +249,10 @@ export const RECENT_CANDIDATES = 20;
  * Open…'s Recent (widget_list_folder): the models the modelers of the folder `root` showed, from the visits of
  * `records`, newest first by the time of each visit (a tie keeps the order of `records`, the newest record first),
  * each once, at most `max`, of every notation. A record of another folder never counts. `caseInsensitive` (APFS,
- * NTFS) compares the roots and the paths without case, as sameRoot does, and keeps a path's newest spelling. Derived
- * from the records alone: no list of its own on disk, so no second file and no second race.
+ * NTFS) compares the roots without case, as sameRoot does; a path keeps each of its spellings, since a case-sensitive
+ * volume on macOS or Windows can hold two files that differ only in case, and the listing tells which file a spelling
+ * is (listWidgetFolder). Derived from the records alone: no list of its own on disk, so no second file and no second
+ * race.
  */
 export function recentPaths(
   records: readonly ModelerRecord[],
@@ -263,13 +265,12 @@ export function recentPaths(
     .flatMap((r) => r.visits.map((v) => ({ path: v.path, at: Date.parse(v.at) })));
   // Array.prototype.sort is stable: a tie keeps the records' order
   visits.sort((a, b) => b.at - a.at);
-  const fold = (path: string): string => (caseInsensitive ? path.toLowerCase() : path);
   const seen = new Set<string>();
   const out: string[] = [];
   for (const { path } of visits) {
     if (out.length >= max) break;
-    if (seen.has(fold(path))) continue;
-    seen.add(fold(path));
+    if (seen.has(path)) continue;
+    seen.add(path);
     out.push(path);
   }
   return out;

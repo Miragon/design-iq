@@ -436,9 +436,9 @@ export async function listWidgetModels(
  *
  * Recent, the models folder's only (no `folder`): of `opts.recent` (paths,
  * newest first: the visits of this folder's modelers, domain/modelers.ts
- * recentPaths), the ones the listing holds, in its spelling (compared without
- * case where the disk does, `opts.caseInsensitive`), each once and with its
- * name, at most RECENT_MAX. Their rows count into the bytes first, so the
+ * recentPaths), the ones the listing holds, in its spelling (the exact one
+ * first, then without case where the disk compares so, `opts.caseInsensitive`),
+ * each once and with its name, at most RECENT_MAX. Their rows count into the bytes first, so the
  * folder's own rows give way to them; none, and the answer has no `recent`.
  */
 export async function listWidgetFolder(
@@ -471,12 +471,16 @@ export async function listWidgetFolder(
     }),
   );
   if (withRecent) {
-    const fold = (path: string): string => (opts.caseInsensitive ? path.toLowerCase() : path);
-    const listed = new Map(listing.models.map((m) => [fold(m.path), m]));
+    // the exact spelling first: a case-sensitive volume on macOS or Windows can hold two files that differ only in
+    // case, and the flag comes from the platform, not the volume; without case only when no file is spelled so
+    const exact = new Map(listing.models.map((m) => [m.path, m]));
+    const folded = new Map<string, ListedModel>(
+      opts.caseInsensitive ? listing.models.map((m) => [m.path.toLowerCase(), m]) : [],
+    );
     const taken = new Set<string>();
     for (const path of opts.recent ?? []) {
       if (recent.length >= RECENT_MAX) break;
-      const m = listed.get(fold(path));
+      const m = exact.get(path) ?? folded.get(path.toLowerCase());
       if (m === undefined || taken.has(m.path)) continue;
       taken.add(m.path);
       const row: WidgetModelWire = { path: m.path, notation: m.notation, name: await widgetName(ctx, m) };
