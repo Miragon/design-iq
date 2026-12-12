@@ -12,11 +12,14 @@ import {
   buildMenu,
   DISCARD_CONFIRM,
   docName,
+  folderName,
+  folderOfItem,
   type MenuContext,
   menuHeader,
   menuKeyNav,
   type ModelerMenu,
   panelOfItem,
+  pathFolders,
   runModelerItem,
   triggerLabels,
 } from "../src/mcp-app/core/menu-model.ts";
@@ -293,7 +296,7 @@ test("identity: the stem names the trigger, the header carries display name, not
       name: "order-to-cash",
       sub: "Order to Cash · BPMN 2.0",
       repo: "Miragon/design-iq",
-      path: "processes/order-to-cash.bpmn",
+      segments: [{ label: "processes", folder: "processes" }, { label: "order-to-cash.bpmn" }],
     },
   );
   assert.equal(menuHeader({ repo: "r", path: "x.storm" }, "event-storming").sub, "Event Storming");
@@ -301,6 +304,51 @@ test("identity: the stem names the trigger, the header carries display name, not
     ariaLabel: "Menu — order-to-cash",
     title: "Miragon/design-iq · processes/order-to-cash.bpmn",
   });
+});
+
+test("menuHeader splits the path into folder segments with their repo-relative paths and the file", () => {
+  assert.deepEqual(menuHeader({ repo: "models@1a2b3c4d", path: "processes/finance/invoice.bpmn" }, "bpmn").segments, [
+    { label: "processes", folder: "processes" },
+    { label: "finance", folder: "processes/finance" },
+    { label: "invoice.bpmn" },
+  ]);
+  // a model at the top of the folder: its file alone; a document whose path is not known yet: none
+  assert.deepEqual(menuHeader({ repo: "models@1a2b3c4d", path: "tea.owm" }, "wardley").segments, [
+    { label: "tea.owm" },
+  ]);
+  assert.equal(menuHeader({ repo: "Miragon/design-iq", id: "order-to-cash" }, "bpmn").segments, undefined);
+  // put together again they are the path, character for character: a space, dots, a name in another script
+  const path = "Prozesse/Größe 2/.archive/a b.c.bpmn";
+  assert.equal(
+    menuHeader({ repo: "models@1a2b3c4d", path }, "bpmn")
+      .segments!.map((s) => s.label)
+      .join("/"),
+    path,
+  );
+  assert.deepEqual(
+    menuHeader({ repo: "models@1a2b3c4d", path }, "bpmn").segments!.map((s) => s.folder),
+    ["Prozesse", "Prozesse/Größe 2", "Prozesse/Größe 2/.archive", undefined],
+  );
+  // each folder's accessible name, and the item the shell dispatches as Open… at that folder
+  assert.equal(folderName("processes/finance"), "Show the folder processes/finance");
+  assert.equal(folderOfItem("folder:processes/finance"), "processes/finance");
+  for (const id of ["open-model", "back", "view:drd", "modeler:export-svg"] as const)
+    assert.equal(folderOfItem(id), undefined, id);
+});
+
+test("the path's folders are menu items while Open… is offered: none on the Live Host or once superseded, and they wait on a decision as Open… does", () => {
+  const local: MenuContext = { ...base, deepLink: false, models: { noun: "process", create: true, back: null } };
+  assert.deepEqual(pathFolders(local), {});
+  assert.deepEqual(pathFolders({ ...local, editable: false, models: { noun: "process", create: false } }), {});
+  assert.deepEqual(pathFolders({ ...local, paused: true }), {
+    disabled: true,
+    hint: "Decide on the open question first",
+  });
+  assert.equal(item({ ...local, paused: true }, "open-model")?.hint, pathFolders({ ...local, paused: true })?.hint);
+  assert.equal(pathFolders({ ...local, inactive: true }), undefined, "superseded: Open in designIQ only");
+  // the Live Host's composition passes no `models`: its path stays text
+  for (const ctx of [base, { ...base, editable: false }, { ...base, live: true }])
+    assert.equal(pathFolders(ctx), undefined);
 });
 
 test("key model: ↑/↓ wrap past disabled items, Home/End jump, first-letter type-ahead from the next item", () => {
