@@ -183,7 +183,7 @@ async function localChrome(previous: string | undefined, chosen: string[]) {
   };
 }
 
-test("type-ahead b reaches Back; Enter runs it; focus returns to the menu button", async () => {
+test("type-ahead b reaches Back; the menu leaves Enter to the button, whose click runs it; focus returns to the menu button", async () => {
   const chosen: string[] = [];
   const w = await localChrome("processes/order-to-cash.bpmn", chosen);
   w.trigger.click();
@@ -198,7 +198,8 @@ test("type-ahead b reaches Back; Enter runs it; focus returns to the menu button
   assert.equal(back.title, "processes/order-to-cash.bpmn", "the path it goes to");
   assert.ok(back.querySelector("svg.icon"), "arrow-left");
   assert.equal(back.getAttribute("aria-haspopup"), null, "it opens no dialog");
-  // the menu leaves Enter to the button, whose default action is a click
+  // the menu leaves Enter to the button, whose default action is a click: a browser makes it, this DOM does not,
+  // so the test clicks
   assert.equal(w.press(back, "Enter").defaultPrevented, false);
   back.click();
   assert.deepEqual(chosen, ["back"]);
