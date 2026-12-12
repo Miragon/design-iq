@@ -13,8 +13,10 @@
  *
  * designIQ local adds "Open…", "New <noun>…" and "Back" at the head of the
  * document group (MenuContext.models): another model of the notation, a new
- * one, or the one this modeler showed before, in this widget. The Live
- * Host's composition never asks for them.
+ * one, or the one this modeler showed before, in this widget. The folders of
+ * the header's path are menu items there too, above the commands: each
+ * opens Open… at that folder (`folder:` items, pathFolders). The Live
+ * Host's composition never asks for them, and its path stays text.
  *
  * On purpose NOT here: undo/redo (keyboard, like the SPA), Rename, Duplicate,
  * History, Notes, Diagram|Source — web-app moves one click away through Open
@@ -52,7 +54,8 @@ export type MenuIcon =
 
 /** "open" | "open-model" | "new-model" | "back" | "save" | "reload" | "workshop" |
  *  "todos" | "checks" | "legend" | "fit" | "fullscreen" | `view:<dmn view id>`
- *  | `modeler:<entry id>` (a radio option: `modeler:<group id>:<value>`) */
+ *  | `modeler:<entry id>` (a radio option: `modeler:<group id>:<value>`)
+ *  | `folder:<repo-relative folder>` (designIQ local: a folder of the header's path) */
 export type MenuItemId =
   | "open"
   | "open-model"
@@ -67,7 +70,8 @@ export type MenuItemId =
   | "fit"
   | "fullscreen"
   | `view:${string}`
-  | `modeler:${string}`;
+  | `modeler:${string}`
+  | `folder:${string}`;
 
 export interface MenuItem {
   id: MenuItemId;
@@ -290,6 +294,10 @@ export interface MenuContext {
   mac?: boolean;
 }
 
+/** why an entry waits while a decision card owns the next step (Save now; Open…, New <noun>…, Back and the path's
+ *  folders, which save the canvas first) */
+const WAIT_HINT = "Decide on the open question first";
+
 /** where Back goes, as the menu names it */
 export interface BackEntry {
   /** the file stem: "Back to order-to-cash" */
@@ -332,7 +340,7 @@ export function buildMenu(ctx: MenuContext): MenuGroup[] {
     // it showed before, in this widget. All three save the canvas first, so
     // they wait for an open decision
     if (ctx.models) {
-      const wait = ctx.paused ? { disabled: true, hint: "Decide on the open question first" } : {};
+      const wait = ctx.paused ? { disabled: true, hint: WAIT_HINT } : {};
       const entry = (id: "open-model" | "new-model", label: string, icon: MenuIcon): MenuItem => ({
         id,
         label,
@@ -367,7 +375,7 @@ export function buildMenu(ctx: MenuContext): MenuGroup[] {
       };
       if (ctx.saving) Object.assign(save, { disabled: true, hint: "Saving…" });
       else if (ctx.saveButton?.enabled === false) Object.assign(save, { disabled: true, hint: "Not available" });
-      else if (ctx.paused) Object.assign(save, { disabled: true, hint: "Decide on the open question first" });
+      else if (ctx.paused) Object.assign(save, { disabled: true, hint: WAIT_HINT });
       else if (!ctx.dirty) Object.assign(save, { disabled: true, hint: "All changes saved" });
       document.push(save);
     }
@@ -500,6 +508,14 @@ export function docName(doc: DocLabel | undefined): string {
   return doc.repo ?? "";
 }
 
+/** a part of the header's path: a folder with its repo-relative path, or the file */
+export interface PathSegment {
+  /** the folder's or the file's own name */
+  label: string;
+  /** a folder's repo-relative path ("processes/finance"); absent on the file */
+  folder?: string;
+}
+
 export interface MenuHeader {
   /** 600 14px: the stem */
   name: string;
@@ -507,8 +523,17 @@ export interface MenuHeader {
   sub: string;
   /** the repository (designIQ local: the root id); absent until a local read resolved it */
   repo?: string;
-  /** Geist Mono 11, wraps; absent until the read resolved it */
-  path?: string;
+  /** the path (Geist Mono 11, wraps), its folders then its file; absent until the read resolved it. Put
+   *  together with "/" the labels are the path */
+  segments?: PathSegment[];
+}
+
+/** the path's folders, each with its repo-relative path, then its file */
+function pathSegments(path: string): PathSegment[] {
+  const parts = path.split("/");
+  return parts.map((label, i) =>
+    i < parts.length - 1 ? { label, folder: parts.slice(0, i + 1).join("/") } : { label },
+  );
 }
 
 /** the one place the full identity shows (the trigger carries name + title) */
@@ -519,8 +544,27 @@ export function menuHeader(doc: DocLabel, notationId: string, displayName?: stri
     name: docName(doc),
     sub: shown ? `${shown} · ${label}` : label,
     ...(doc.repo !== undefined ? { repo: doc.repo } : {}),
-    ...(doc.path ? { path: doc.path } : {}),
+    ...(doc.path ? { segments: pathSegments(doc.path) } : {}),
   };
+}
+
+/**
+ * designIQ local: whether the header's folders are menu items, each opening
+ * Open… at that folder. They are while Open… is offered (not on the Live
+ * Host, not once superseded), and wait on an open decision as Open… does;
+ * undefined where the path is text.
+ */
+export function pathFolders(ctx: MenuContext): { disabled?: true; hint?: string } | undefined {
+  if (!ctx.models || ctx.inactive) return undefined;
+  return ctx.paused ? { disabled: true, hint: WAIT_HINT } : {};
+}
+
+/** a folder item's accessible name: what choosing it does, with the whole folder */
+export const folderName = (folder: string): string => `Show the folder ${folder}`;
+
+/** the folder a `folder:` item opens Open… at; undefined for any other id */
+export function folderOfItem(id: MenuItemId): string | undefined {
+  return id.startsWith("folder:") ? id.slice("folder:".length) : undefined;
 }
 
 /** the trigger's accessible name and title */

@@ -47,6 +47,7 @@ test("a local widget's menu opens with Open… and New <noun>…; choosing one r
     const w = await chromeOf(kind, {
       models: {
         open: () => void chosen.push("open"),
+        openAt: (folder) => void chosen.push(`open at ${folder}`),
         create: () => void chosen.push("create"),
         back: () => void chosen.push("back"),
         previous: () => undefined,
@@ -63,13 +64,21 @@ test("a local widget's menu opens with Open… and New <noun>…; choosing one r
   }
 });
 
-test("the Live Host's widgets: no Open… and no New … in the menu", async () => {
+test("the Live Host's widgets: no Open… and no New … in the menu, and the path is text", async () => {
   for (const kind of ["miragon", "bpmn", "dmn"] as const) {
     const w = await chromeOf(kind, {}, { local: false });
     w.trigger.click();
     assert.equal(w.item("open-model"), null, kind);
     assert.equal(w.item("new-model"), null, kind);
     assert.ok(!w.labels().some((l) => /^(Open…|New )/.test(l)), kind);
+    // the header's path stays one line of text: no folder to choose
+    const path = w.document.querySelector<HTMLElement>("#menu .menu-head .path")!;
+    assert.deepEqual(
+      [path.localName, path.textContent, path.childElementCount],
+      ["span", "processes/one.owm", 0],
+      kind,
+    );
+    assert.equal(w.document.querySelector('#menu [data-key^="folder:"]'), null, kind);
     w.close();
   }
 });
@@ -163,6 +172,7 @@ async function panelOf(
   const w = await chromeOf("miragon", {
     models: {
       open: () => late.panel?.showOpen(),
+      openAt: (folder) => late.panel?.showOpen(folder),
       create: () => late.panel?.showNew(),
       back() {},
       previous: () => undefined,
@@ -1009,6 +1019,7 @@ test("a gone file's card: what happened, Open another model and New <noun>…; b
   const w = await chromeOf("miragon", {
     models: {
       open: () => void chosen.push("open"),
+      openAt: (folder) => void chosen.push(`open at ${folder}`),
       create: () => void chosen.push("create"),
       back: () => void chosen.push("back"),
       previous: () => undefined,

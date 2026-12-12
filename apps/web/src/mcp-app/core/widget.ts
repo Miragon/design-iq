@@ -21,7 +21,8 @@
  * the plan of core/local.ts: no live upgrade, no Todos card, no deep link (its
  * boot has no publicUrl), the change probe (core/change-probe.ts) and its own
  * "Ask the assistant" text, and the menu's Open…, New <noun>… (the
- * models panel, models-panel.ts) and Back, with the actions of
+ * models panel, models-panel.ts; a folder of the menu's path opens Open…
+ * at that folder) and Back, with the actions of
  * core/models-actions.ts on the rules of core/switch.ts: a switch
  * saves the canvas first, loads the other model through the lifecycle and
  * tells the model which one the widget shows now; Back goes to the model
@@ -114,8 +115,8 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    *  into a fresh viewer, which opens on the DRD, and the extras that open
    *  the table are gone by then: the composition puts the user's view back */
   let lastView: string | undefined;
-  /** designIQ local: Open…, New <noun>… and Back (plan.models) */
-  let models: { open(): void; create(): void; back(): void } | undefined;
+  /** designIQ local: Open…, Open… at a folder of the menu's path, New <noun>… and Back (plan.models) */
+  let models: { open(): void; openAt(folder: string): void; create(): void; back(): void } | undefined;
   /** designIQ local: the file the change probe found gone; its card shows,
    *  or the tree over the inert canvas */
   let gone: DocRef | undefined;
@@ -209,6 +210,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         ? {
             models: {
               open: () => models?.open(),
+              openAt: (folder) => models?.openAt(folder),
               create: () => models?.create(),
               back: () => models?.back(),
               previous: () => memory?.back()[0],
@@ -270,7 +272,8 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
   });
 
   /**
-   * designIQ local: Open…, New <noun>… and Back. The panel lists and names; the
+   * designIQ local: Open… (also at a folder of the menu's path), New <noun>…
+   * and Back. The panel lists and names; the
    * actions (core/models-actions.ts, on core/switch.ts's rules) save the
    * canvas first and keep the model open when that left something unsaved,
    * with the reason the panel shows (Back says it in a toast). A load that
@@ -281,7 +284,13 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    * switch discards the canvas as the card said, and a close without one
    * brings the card back.
    */
-  function mountModels(life: WidgetLifecycle<E>): { open(): void; create(): void; back(): void; host: SwitchHost } {
+  function mountModels(life: WidgetLifecycle<E>): {
+    open(): void;
+    openAt(folder: string): void;
+    create(): void;
+    back(): void;
+    host: SwitchHost;
+  } {
     const words = byId(spec.notation)?.noun ?? { singular: spec.noun, plural: `${spec.noun}s` };
     const host: SwitchHost = {
       flushNow: () => life.flushNow(),
@@ -341,6 +350,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     };
     return {
       open: () => show(() => panel.showOpen()),
+      openAt: (folder) => show(() => panel.showOpen(folder)),
       create: () => show(() => panel.showNew()),
       back: () => void actions.back(),
       host,

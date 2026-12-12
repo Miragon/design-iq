@@ -462,12 +462,19 @@ export interface ChromeActions {
   displayName(): string | undefined;
   /** engine.menu: a Miragon renderer's own Model, Export and Help entries */
   modelerMenu(): ModelerMenu | undefined;
-  /** designIQ local: the menu's "Open…" (the tree), "New <noun>…" (the
-   *  name form) and "Back" (core/models-actions.ts back), with `previous`,
-   *  the model Back goes to first (the newest of the modeler's `back`),
-   *  undefined while there is none; absent on the Live Host, whose menu has
-   *  none of them */
-  models?: { open(): void; create(): void; back(): void; previous(): string | undefined };
+  /** designIQ local: the menu's "Open…" (the tree), a folder of the menu's
+   *  path (`openAt`: the tree at that repo-relative folder), "New <noun>…"
+   *  (the name form) and "Back" (core/models-actions.ts back), with
+   *  `previous`, the model Back goes to first (the newest of the modeler's
+   *  `back`), undefined while there is none; absent on the Live Host, whose
+   *  menu has none of them */
+  models?: {
+    open(): void;
+    openAt(folder: string): void;
+    create(): void;
+    back(): void;
+    previous(): string | undefined;
+  };
 }
 
 export interface ChromeOptions {

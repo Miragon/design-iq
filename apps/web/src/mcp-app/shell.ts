@@ -49,6 +49,7 @@ import { acceptToolInput, refusedOpen } from "./core/local.ts";
 import {
   backEntry,
   docName,
+  folderOfItem,
   type MenuContext,
   type MenuItemId,
   panelOfItem,
@@ -336,6 +337,12 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   function onMenu(id: MenuItemId): void {
     if (id.startsWith("view:")) {
       void views?.openView(id.slice("view:".length));
+      return;
+    }
+    // designIQ local: a folder of the header's path opens the tree there
+    const folder = folderOfItem(id);
+    if (folder !== undefined) {
+      actions.models?.openAt(folder);
       return;
     }
     const modelerMenu = actions.modelerMenu();
