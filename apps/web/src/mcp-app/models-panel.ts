@@ -13,9 +13,10 @@
  *    the filter is blank, the group "Recent" holds the models the models
  *    folder's answer names as shown there recently on this computer (from
  *    the modelers' records), newest first, at most five and never the open
- *    one, each with its folder beside its name; it folds as a folder does,
- *    without a server call. Its first row is active, the list scrolled to the
- *    top; without Recent the open model is the active row. A row shows
+ *    one, each with its folder beside its name (none for a model directly
+ *    in the models folder); it folds as a folder does, without a server
+ *    call. Its first row is active, the list scrolled to the top; without
+ *    Recent the open model is the active row. A row shows
  *    the notation's icon and the model's name (its file name too where two
  *    of a folder share one), and says beforehand what choosing it does: a
  *    model of another notation a designIQ modeler opens says "Opens through

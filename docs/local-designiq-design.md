@@ -2133,7 +2133,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       records' `visits`, [App-only tools](#app-only-tools)), and the group shows at most five,
       newest first, never the model the canvas shows, and no group when none is left. Its rows
       are keyed `recent:<path>`, apart from the same model's row in the tree, carry their
-      folder relative to the models folder beside the name (muted mono, as a twin's file name),
+      folder relative to the models folder beside the name (muted mono, as a twin's file name;
+      none for a model directly in the models folder),
       and choose as the tree's rows do: a model of the widget's notation switches, one of
       another notation says "Opens through Claude" and is handed to Claude. When the group has
       rows, its first row is active and the list starts at its top, so Enter in the filter

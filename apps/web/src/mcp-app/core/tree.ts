@@ -13,7 +13,8 @@
  * models the models folder's answer names as shown there recently
  * (WidgetFolderWire.recent, designIQ local's, from the modelers' records),
  * newest first, without the model the widget shows, at most five, each with
- * its folder beside its name. It folds as a folder does, on the client alone.
+ * its folder beside its name (none for a model directly in the models
+ * folder). It folds as a folder does, on the client alone.
  *
  * A row's label is the model's own name, else its file stem; two models of
  * one folder with the same label show their file names too. A model row
