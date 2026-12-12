@@ -256,7 +256,8 @@ A modeler stays open while you move on to another model. Its menu starts with th
   the model you leave goes on top of its list, and Back opens the newest one there. The list holds
   up to 20 models and has no Forward. A model that was moved, renamed or deleted since is passed
   over, and the modeler says which; when every model on the list is gone, the modeler stays where
-  it is and says so. While the list is empty, the menu shows Back greyed out with "No earlier model
+  it is and says so. When you open another model while Back is still on its way, your choice
+  wins. While the list is empty, the menu shows Back greyed out with "No earlier model
   in this modeler". Back keeps its list after a reload of the chat too, as the modeler keeps the
   model it shows ([After a reload of the chat](#after-a-reload-of-the-chat)). It has no keyboard
   shortcut yet: in the open menu, type B.

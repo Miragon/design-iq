@@ -2084,17 +2084,23 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       draft beside the canvas holds it too). When that leaves anything unsaved, Back checks nothing
       and says "Stayed on `<file>`" with the reason (`unsavedReason`). Then `model_version` of each
       model on the stack, newest first, in the folder the canvas reads from: a `null` (the file is
-      gone) is passed over, no answer counts as there (the read says what is wrong), so one Back
-      asks at most 20 times. The first model there opens through `switchModel`, its landing written
+      gone) is passed over, and so is a refusal of the path (another spelling of its name on macOS
+      or Windows, which ignore case, or a folder there now; the bridge's `ToolRefusal`,
+      2026-12-11); no answer at all (no connection, a timeout) counts as there (the read says what
+      is wrong), so one Back asks at most 20 times. The first model there opens through `switchModel`, its landing written
       as `back` (`widget_modeler_moved`), so the record drops it and the newer entries, the ones
       passed over among them, and the switch report tells Claude as for Open…. Passed over: "Back
       went to `<file>`" ("`<file>` is gone: it was moved, renamed or deleted.", for two both names,
       for more the first and a count). None left: "No earlier model to go back to" ("The models
       this modeler showed before were moved, renamed or deleted."); the model stays, nothing is
-      written and the stack is kept, since a file may come back. A switch that does not go ahead
-      (its load shows a card, a newer load took the widget, or work made meanwhile does not save)
-      takes back its `back`, so the next landing writes an `open`. A second click while a Back runs
-      does nothing.
+      written and the stack is kept, since a file may come back. Back's own load says it is a
+      `back` as it starts (`SwitchHost.load`), as every load the user starts says how it came, so
+      a model the user opens while Back's read runs is written as the `open` it is and Back says
+      nothing over it (2026-12-11). A model the user opens while Back saves or checks (Open…, the
+      origin line) wins too: Back gives up without a word once another load started or the canvas
+      no longer shows the model it left (2026-12-11). A Back whose load shows a card leaves no
+      `back` behind, so Try again lands as an `open`; work made meanwhile that does not save keeps
+      the model, with "Stayed on". A second click while a Back runs does nothing.
     - **What it does not cover.** No Forward and no chord yet. Two views of one result share one
       record, so their moves interleave in one stack (item 10: the last move wins).
 

@@ -190,8 +190,8 @@ goes as it is), a Markdown document or a board says "No modeler yet" and sends n
 seven notations in the open model's folder, through `widget_create_model`, which writes
 `create_model`'s starter and never over a file; a new model of another notation goes to
 Claude the same way), and since 2026-12-11 "Back" (the model the modeler showed before, the
-newest of its record's `back` that `model_version` still finds, written as a `back` move through
-`widget_modeler_moved`). It saves the open model first and stays on it
+newest of its record's `back` that `model_version` still finds, a refusal of the path counting
+as gone, written as a `back` move through `widget_modeler_moved`). It saves the open model first and stays on it
 when that save does not go through. It tells the model the path and the folder of the model it
 shows now, each in backticks by the same rule or left out, nothing of the file, through
 `ui/update-model-context`, which Claude Desktop is reported not to pass on (claude-ai-mcp#826).
