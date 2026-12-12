@@ -1668,7 +1668,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    `Folder:` line (`folderOf`, `@designiq/contracts/modeler`), which a replay of the text alone
    keeps. Before, it named none, and the view's process, which had never used a folder the model's
    process found by itself or a `use_folder` pinned there, detected its own: with two recent
-   folders it refused the read.
+   folders it refused the read. It names none when the result's id has a record whose folder holds
+   no `designiq.yml` any more (`folderGone`, item 10), since the result names that folder. A tool
+   input that opened alone before its result came (item 10, 5 s) names none either; when that read
+   failed or loaded nothing, the result that comes later reads the input again from its folder.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy
@@ -1884,7 +1887,14 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       record (2026-12-11). Such a late result binds no `_meta` root id, unlike one without a
       record, which binds it as before: the record names the folder, and a bind would read the
       user's model again from a root id the view's process may never have used (item 2), while
-      a canvas that holds work stays as it is (decided 2026-12-11).
+      a canvas that holds work stays as it is (decided 2026-12-11). A late result without a
+      record (no id, ids that disagree, a state call refused, failed or out of time, unknown
+      without `folderGone`) first reads a lone input that loaded nothing (its read failed: several
+      recent folders in the view's process, say) again from the folder it names, then binds the
+      root id, as the open plans it without a record (2026-12-12). Only over a canvas that shows
+      no model, holds no work and runs no load (the user's Try again; the lifecycle's
+      `loadInFlight`), that the user has not moved, and for an input without Claude's `root`;
+      otherwise it binds the root id alone, as before.
     - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
       of a mount writes `shown`; a later one writes only when its path changed, as the move it
       was (the origin line and a switch `open`, Back `back` later). Reload, Try again, the change

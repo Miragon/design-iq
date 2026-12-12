@@ -187,7 +187,9 @@ part a chat reload is expected to replay reliably, not probed in Claude Desktop 
 record and opens the model it showed last from
 the record's folder, writes every model it lands on, and says in a line under its menu button
 which model Claude opened, with a button back to it. Without a record it opens what Claude opened,
-from the folder the open result names (2026-12-12).
+from the folder the open result names (2026-12-12), as delivered when that is the gone folder of the
+id's record (`folderGone`); a result that comes after the tool input opened alone and loaded nothing
+reads that input again from its folder (2026-12-12).
 
 ### 8. Where the code lives
 
