@@ -243,8 +243,8 @@ export function modeler(
     state: () => lc.state(),
     document: () => lc.document(),
     ...(o.draft ? { draft: o.draft } : {}),
-    load: (input) => {
-      memory.navigated();
+    load: (input, how) => {
+      memory.navigated(how?.back ? "back" : "open");
       return lc.load(input);
     },
   };

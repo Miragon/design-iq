@@ -15,6 +15,8 @@
  * another spelling of its name on macOS or Windows) and opens the first that
  * is there, as a switch, written as `back` so the stack pops. A toast says which
  * models it passed over, or that none is left; nothing is written then.
+ * A model the user opens while Back's own read runs is written as the open
+ * it is, and Back says nothing over it.
  *
  * What the model hears of a switch or a create is decided here: one context
  * line with the path of the document the lifecycle shows after the load and
@@ -228,20 +230,19 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
           skipped.push(path);
         }
         if (to === undefined) return d.toast(BACK_NONE_LEFT);
-        // the landing is written as `back`: the record drops `to` and what was newer than it
-        memory.expect("back");
         let verdict: SwitchVerdict;
         try {
-          verdict = await switchModel(d.host, { repo: doc.repo, path: to }, discard());
+          // its load is written as `back` (SwitchHost.load): the record drops `to` and what was newer than it
+          verdict = await switchModel(d.host, { repo: doc.repo, path: to }, { ...discard(), back: true });
         } catch (err) {
+          // the read or the import failed: Try again lands as an open, not as the Back that failed
           memory.expect(undefined);
           d.loadFailed(err);
           return;
         }
-        if (!verdict.ok) {
-          memory.expect(undefined);
-          return d.toast(backHeld(doc.path, verdict.reason));
-        }
+        // a newer load took the widget: its own landing speaks, not a Stayed on over another model
+        if (!verdict.ok && verdict.superseded) return;
+        if (!verdict.ok) return d.toast(backHeld(doc.path, verdict.reason));
         reportSwitch(d.app, "opened", { path: verdict.doc.path });
         if (skipped.length > 0) d.toast(backSkipped(to, skipped));
       } finally {

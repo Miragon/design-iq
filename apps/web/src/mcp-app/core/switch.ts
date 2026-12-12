@@ -39,8 +39,9 @@ export interface SwitchHost {
   /** waits for a save in flight, then saves a pending edit */
   flushNow(): Promise<void>;
   state(): LifecycleState;
-  /** rejects with a LoadError: the caller shows its card */
-  load(input: ModelInput): Promise<void>;
+  /** rejects with a LoadError: the caller shows its card. `back`: the menu's Back started it (the modeler memory
+   *  writes its landing as one, core/modeler-memory.ts) */
+  load(input: ModelInput, o?: { back?: boolean }): Promise<void>;
   /** the document the canvas shows */
   document(): DocRef | undefined;
   /** why a draft the notation's extras hold (the DMN Checks card's test
@@ -48,7 +49,8 @@ export interface SwitchHost {
   draft?(): string | undefined;
 }
 
-export type SwitchVerdict = { ok: true; doc: DocRef } | { ok: false; reason: string };
+/** `superseded`: the switch's load ran, and a newer load took the widget meanwhile */
+export type SwitchVerdict = { ok: true; doc: DocRef } | { ok: false; reason: string; superseded?: true };
 
 /** why the canvas may not be left now; undefined when everything on it is saved */
 export function unsavedReason(s: LifecycleState): string | undefined {
@@ -83,22 +85,27 @@ export async function settle(host: SwitchHost, discard: boolean): Promise<string
 }
 
 /** the load the switch started is the one the canvas shows */
-async function open(host: SwitchHost, to: DocRef): Promise<SwitchVerdict> {
-  await host.load({ repo: to.repo, path: to.path });
+async function open(host: SwitchHost, to: DocRef, o: { back?: boolean } = {}): Promise<SwitchVerdict> {
+  await host.load({ repo: to.repo, path: to.path }, o.back ? { back: true } : undefined);
   const doc = host.document();
   if (doc?.repo === to.repo && doc.path === to.path) return { ok: true, doc };
-  // a newer load took the widget meanwhile (the change probe's, a tool input)
-  return { ok: false, reason: "Another model opened in this modeler meanwhile." };
+  // a newer load took the widget meanwhile (the change probe's, a tool input, the user's own)
+  return { ok: false, reason: "Another model opened in this modeler meanwhile.", superseded: true };
 }
 
 /**
  * "Open…": the model `to` in this widget, after the canvas is saved.
  * `discard`: the open file is gone (its card said what that means).
+ * `back`: the menu's Back switches (SwitchHost.load).
  */
-export async function switchModel(host: SwitchHost, to: DocRef, o: { discard?: boolean } = {}): Promise<SwitchVerdict> {
+export async function switchModel(
+  host: SwitchHost,
+  to: DocRef,
+  o: { discard?: boolean; back?: boolean } = {},
+): Promise<SwitchVerdict> {
   const held = await settle(host, o.discard === true);
   if (held !== undefined) return { ok: false, reason: held };
-  return open(host, to);
+  return open(host, to, o.back ? { back: true } : {});
 }
 
 /** what a create answers: the new model and the folder it went into */

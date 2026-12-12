@@ -248,6 +248,25 @@ test("a Back whose switch does not go ahead leaves no back behind: the next swit
   assert.equal(w.moves().at(-1)?.via, "open", "the user's own switch, not the Back that failed");
 });
 
+test("a model the user opens while Back's read runs is written as the open it is, and Back says nothing", async () => {
+  const s = server();
+  const w = await walked(s, [B, C]);
+  const release = s.hold(B);
+  const from = w.f.calls.length;
+  const back = w.actions.back();
+  await until(() => w.names().slice(from).includes(`get_model_content ${B}`), "Back's read of B");
+  assert.equal((await switchModel(w.host, { repo: REPO, path: A })).ok, true);
+  await until(() => shows(w, A) && w.moves().length === 4, "the move to A");
+  release();
+  await back;
+  await tick(10);
+  await w.memory.settled();
+  assert.ok(shows(w, A), "the newer load took the widget");
+  assert.deepEqual(w.moves().at(-1), { modeler: ID, notation: "wardley", repo: REPO, path: A, via: "open" });
+  assert.deepEqual(s.records.get(ID)?.back, [C, B], "C, the model the user left, is on the stack");
+  assert.deepEqual(w.chrome.toasts, [], "no Stayed on water.owm over a canvas that shows tea.owm");
+});
+
 test("after a remount Back follows the record", async () => {
   const s = server();
   await walked(s, [B, C]);

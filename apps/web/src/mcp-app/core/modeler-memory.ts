@@ -9,9 +9,12 @@
  *
  * The write rules: the first landing of a mount writes `shown` (it is no
  * navigation: a restore, or the model Claude opened); a later landing writes
- * only when its path changed, as the move that was expected (`expect`: the
- * origin line's open, the menu's Back) or else `open` (Open…, New…, a
- * switch); a Back whose switch did not go ahead takes its word back. An id a
+ * only when its path changed, as the move its load came by: the user's own
+ * load says so as it starts (`navigated`: `back` for the menu's Back, else
+ * `open` for Open…, New…, a switch, the origin line), whatever an earlier
+ * load expected, so a model opened while Back's read runs is written as the
+ * open it is; a load the user did not start lands as expected (`expect`) or
+ * else as an `open`. A Back whose load failed takes its word back. An id a
  * late result adopted after the mount landed is owed one write: the next
  * landing goes out whatever its path (a restore whose read failed lands
  * again on the model shown before, which the record does not name).
@@ -75,16 +78,16 @@ export interface ModelerMemory {
    *  the canvas shows what Claude opened, as without a record, and its landings are written to `id` all the same,
    *  so the record follows the canvas; the server's refusal drops an id that is not this modeler's */
   follow(id: string): void;
-  /** the next landing on another path came this way (the origin line's open, the menu's Back); undefined takes
-   *  back an expectation whose switch did not go ahead, so the next landing is an `open` again */
+  /** the next landing on another path came this way (the origin line's open, a late result's restore); undefined
+   *  takes back the word of a load that failed (Back's), so the next landing (Try again) is an `open` again */
   expect(via: ModelerVia | undefined): void;
   /** the lifecycle landed on `doc` (LifecycleDeps.onLanded) */
   landed(doc: DocRef): void;
   /** record that the modeler shows `doc` now, which came `via` (a late result adopts the id over the user's move) */
   moveTo(doc: DocRef, via: ModelerVia): void;
-  /** the user opened a model in this mount (a switch, New…, the origin line): the next landing is an `open`
-   *  unless `back` is expected, and a late result restores nothing over it */
-  navigated(): void;
+  /** the user started a load in this mount (a switch, New…, the origin line: `open`; the menu's Back: `back`):
+   *  its landing is written as `via`, whatever an earlier load expected, and a late result restores nothing over it */
+  navigated(via?: "open" | "back"): void;
   hasNavigated(): boolean;
   /** the model Claude opened in this modeler: the record's, else the tool input's */
   opened(): string | undefined;
@@ -112,7 +115,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
   let owed = false;
   /** a late result's record, adopted at the next landing from its folder */
   let waiting: { id: string; record: KnownModeler } | undefined;
-  let navigated = false;
+  let navigations = 0;
   let queue: Promise<void> = Promise.resolve();
   let writing = 0;
   const listeners = new Set<() => void>();
@@ -198,12 +201,13 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
       moveTo(doc, via);
     },
     moveTo,
-    navigated() {
-      navigated = true;
-      // `back` keeps its own word; anything else left over (a restore whose read failed) is no longer the move
-      if (intent !== "back") intent = "open";
+    navigated(via = "open") {
+      navigations++;
+      // the newest load the user started says how it came: Back's word, the origin line's or one left over (a
+      // restore whose read failed) is no longer the move
+      intent = via;
     },
-    hasNavigated: () => navigated,
+    hasNavigated: () => navigations > 0,
     opened: () => opened,
     history: () => mirror,
     back: () => mirror?.back ?? [],
