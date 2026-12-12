@@ -2099,17 +2099,20 @@ test("the server instructions name the tools each kind has and keep Claude's own
 
 test("the mcpb instructions and the open line tell Claude to call modeler_state", async () => {
   const paragraph =
-    'Each open result names its modeler on a line "Modeler id: mdl-…". The user can open other models in a ' +
-    "modeler after you opened one, and after a chat reload a modeler shows the model it showed last, so an open " +
-    "result in this conversation may name another model than the modeler shows. Before you read, change or " +
-    'discuss the model the user has open ("this model", "the model in the modeler"), call `modeler_state` with ' +
-    "the ids from this conversation's open results and work on the model it says the modeler shows. Without ids " +
-    "it lists the modelers whose model changed most recently on this computer, from any conversation: when more " +
-    "than one could be meant, ask the user which, unless the user named the model.";
+    'An open result names its modeler on a line "Modeler id: mdl-…" when designIQ could record it. The user can ' +
+    "open other models in a modeler after you opened one, and after a chat reload a modeler shows the model it " +
+    "showed last, so an open result in this conversation may name another model than the modeler shows. Before " +
+    'you read, change or discuss the model the user has open ("this model", "the model in the modeler"), call ' +
+    "`modeler_state` with the ids from this conversation's open results and work on the model it says the " +
+    "modeler shows. When the open result of the model the user has open names no modeler id, work on the path " +
+    "and folder that result names. Call it without ids only when this conversation opened no model: it then " +
+    "lists the modelers whose model changed most recently on this computer, from any conversation, so when more " +
+    "than one could be meant, ask the user which, unless the user named the model. Never take another " +
+    "conversation's modeler for one this conversation opened.";
   assert.ok(INSTRUCTIONS_WITH_MODELERS.split("\n\n").includes(paragraph), "mcpb: the paragraph on modeler_state");
   assert.match(
     INSTRUCTIONS_WITH_MODELERS,
-    /you get one line back, which says whether a modeler can show here and names the modeler's id; if the user sees none, say so\./,
+    /you get one line back, which says whether a modeler can show here and, when designIQ could record it, names the modeler's id; if the user sees none, say so\./,
     "mcpb: the open's answer names the modeler's id",
   );
   // the plugin kind shows no modeler: its text stays as it was, without the tool or the id
@@ -2120,7 +2123,10 @@ test("the mcpb instructions and the open line tell Claude to call modeler_state"
     "plugin: the open sentence as before",
   );
   assert.equal(
-    INSTRUCTIONS_WITH_MODELERS.replace(`\n\n${paragraph}`, "").replace(" and names the modeler's id", ""),
+    INSTRUCTIONS_WITH_MODELERS.replace(`\n\n${paragraph}`, "").replace(
+      " and, when designIQ could record it, names the modeler's id",
+      "",
+    ),
     INSTRUCTIONS,
     "mcpb: the plugin text plus the paragraph and the id",
   );

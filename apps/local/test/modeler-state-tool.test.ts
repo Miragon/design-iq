@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { isModelerId } from "@designiq/contracts/modeler";
+import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { type BpmnEngineRunner, InlineRunner } from "@designiq/model-engines";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -30,6 +31,7 @@ import { ageWords } from "../src/domain/modelers.ts";
 import type { ServerDeps, WidgetDeps } from "../src/mcp/context.ts";
 import { createLocalServer } from "../src/mcp/create-server.ts";
 import { INSTRUCTIONS, INSTRUCTIONS_WITH_MODELERS } from "../src/mcp/instructions.ts";
+import { BOOT_MARKER } from "../src/mcp/widgets.ts";
 import type { Modelers } from "../src/ports/modelers.ts";
 import { bpmnProcess, canary, makeRepo } from "./fixtures.ts";
 import { FILE_SYNTAX, leaks, type Recorded, Session, type SessionOptions } from "./mcp-session.ts";
@@ -305,14 +307,21 @@ test("ageWords: just now, minutes below an hour, hours below two days, then days
 /** designIQ local in this process, mcpb kind, on its own records and clock; a client to call it */
 async function inProcess(opts: {
   modelers?: Modelers;
-  widgets?: boolean;
+  /** false: no widgets at all; "none found": the mcpb kind's widgets, but no widget file was found */
+  widgets?: boolean | "none found";
   now?: () => Date;
 }): Promise<{ client: Client; call(args?: Record<string, unknown>): Promise<Answer>; close(): Promise<void> }> {
   const engine: BpmnEngineRunner = { run: () => Promise.reject(new Error("no BPMN engine in this test")) };
   const key = "0123456789abcdef".repeat(4);
   const widgets: WidgetDeps = {
     dir: undefined,
-    html: new Map(),
+    // the BPMN modeler's file, as the build writes it: a modeler can show
+    html:
+      opts.widgets === "none found"
+        ? new Map()
+        : new Map([
+            [MCP_APP_WIDGETS[0]!.file, `<!doctype html><script>window.DESIGNIQ_BOOT = ${BOOT_MARKER};</script>`],
+          ]),
     key,
     keyKept: false,
     matches: (given) => given === key,
@@ -649,6 +658,8 @@ test("registered only with the mcpb kind's widgets and records; the instructions
     ["widgets and records", { modelers }, true],
     ["no records", {}, false],
     ["no widgets", { modelers, widgets: false }, false],
+    // the mcpb kind always has its widgets, but every open says no modeler can show when no widget file was found
+    ["no widget file found", { modelers, widgets: "none found" }, false],
   ] as const) {
     const desk = await inProcess(opts);
     try {

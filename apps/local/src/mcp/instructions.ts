@@ -102,7 +102,7 @@ function outro(modelers: boolean): string[] {
   return [
     `To show a model to the user, open it in its modeler: ${OPEN_TOOLS}. The modeler loads and saves the file ` +
       "itself and you get one line back, which says whether a modeler can show here" +
-      `${modelers ? " and names the modeler's id" : ""}; if the user sees none, say so.`,
+      `${modelers ? " and, when designIQ could record it, names the modeler's id" : ""}; if the user sees none, say so.`,
     ...(modelers ? [MODELERS] : []),
     "Model files never pass through this conversation whole. Never use your own Read, Edit, Write, Grep or Bash, " +
       "or any other file tool, on a model file or on a decision's .tests.yaml in the models folder: use the designIQ " +
@@ -112,13 +112,16 @@ function outro(modelers: boolean): string[] {
 
 /** the mcpb kind's paragraph on the modeler id and modeler_state; argument names stay out of backticks */
 const MODELERS =
-  'Each open result names its modeler on a line "Modeler id: mdl-…". The user can open other models in a modeler ' +
-  "after you opened one, and after a chat reload a modeler shows the model it showed last, so an open result in " +
-  "this conversation may name another model than the modeler shows. Before you read, change or discuss the model " +
-  'the user has open ("this model", "the model in the modeler"), call `modeler_state` with the ids from this ' +
-  "conversation's open results and work on the model it says the modeler shows. Without ids it lists the modelers " +
-  "whose model changed most recently on this computer, from any conversation: when more than one could be meant, " +
-  "ask the user which, unless the user named the model.";
+  'An open result names its modeler on a line "Modeler id: mdl-…" when designIQ could record it. The user can open ' +
+  "other models in a modeler after you opened one, and after a chat reload a modeler shows the model it showed " +
+  "last, so an open result in this conversation may name another model than the modeler shows. Before you read, " +
+  'change or discuss the model the user has open ("this model", "the model in the modeler"), call `modeler_state` ' +
+  "with the ids from this conversation's open results and work on the model it says the modeler shows. When the " +
+  "open result of the model the user has open names no modeler id, work on the path and folder that result names. " +
+  "Call it without ids only when this conversation opened no model: it then lists the modelers whose model changed " +
+  "most recently on this computer, from any conversation, so when more than one could be meant, ask the user " +
+  "which, unless the user named the model. Never take another conversation's modeler for one this conversation " +
+  "opened.";
 
 /** the instructions of the plugin kind, which shows no modeler: edit_model changes the registry's EDIT_NOTATIONS */
 export const INSTRUCTIONS = instructionsFor(EDIT_NOTATIONS);

@@ -479,11 +479,15 @@ hook runs: "Never read, grep, cat or diff model files with your own tools; use `
 a model file yourself." The instruction-drift test checks the sentence. Since 2026-12-11 they are
 one text per kind: the `plugin` kind's (`INSTRUCTIONS`), which shows no modeler, stays as it was;
 the `mcpb` kind's (`INSTRUCTIONS_WITH_MODELERS`) says that the open result names the modeler's id
-and adds a paragraph: the user can open other models in a modeler and a reloaded chat's modeler
-shows the model it showed last, so before Claude reads, changes or discusses the model the user
-has open, it calls `modeler_state` with this conversation's ids; without ids, when more than one
-modeler could be meant, it asks the user which, unless the user named the model ([Open
-hint](#open-hint); 2026-12-12: the age a row gives is no measure of use, see below).
+when designIQ could record it and adds a paragraph: the user can open other models in a modeler
+and a reloaded chat's modeler shows the model it showed last, so before Claude reads, changes or
+discusses the model the user has open, it calls `modeler_state` with this conversation's ids. An
+open result that names no id (a path or folder a modeler does not keep, a record that could not
+be written) sends Claude to the path and folder it names, not to the list without ids, which
+Claude asks only when this conversation opened no model; when more than one modeler could be
+meant there, it asks the user which, unless the user named the model, and it never takes another
+conversation's modeler for one this conversation opened ([Open hint](#open-hint); 2026-12-12:
+the age a row gives is no measure of use, see below).
 
 ### What nothing covers
 
@@ -1470,9 +1474,10 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   caveat and advice and the closing note.
 - It reads the records and nothing else (`ports/modelers.ts`): no folder is resolved, no model
   file read and no `FolderState` changed. Annotations of a read.
-- It is registered only in the `mcpb` kind with its widgets and its records
-  (`ServerDeps.modelers`; that kind always has both), after the `open_*` tools, and only then do
-  the server instructions name it ([Guard hook](#guard-hook)). The `plugin` kind shows no
+- It is registered only in the `mcpb` kind with its records and a widget file found
+  (`ServerDeps.modelers`; that kind always has its records and its widgets, but with no widget
+  file found every open says no modeler can show and names no id, 2026-12-12), after the
+  `open_*` tools, and only then do the server instructions name it ([Guard hook](#guard-hook)). The `plugin` kind shows no
   modeler, and a twin there would read Claude Desktop's records, of the same user on the same
   computer, as its own.
 - Claude may still skip it. Without ids, another chat's modeler can be the newest one; the header

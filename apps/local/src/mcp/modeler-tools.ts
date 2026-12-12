@@ -20,7 +20,7 @@
  * header, caveats and closing note included, beside the rows (results.ts: Claude Code
  * hands it to the model instead of the text).
  *
- * Registered only in the mcpb kind with its widgets and its records (create-server.ts):
+ * Registered only in the mcpb kind with a widget file found and its records (create-server.ts):
  * the plugin kind shows no modeler, and a plugin twin would read Claude Desktop's records
  * as its own.
  */
