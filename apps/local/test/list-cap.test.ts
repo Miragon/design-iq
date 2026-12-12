@@ -6,7 +6,9 @@
  * folder, gated lexically like a path), its structuredContent stating the same.
  * widget_list_models (app-only, the modeler's "Open…") answers at most
  * WIDGET_LIST_CAP rows and WIDGET_LIST_MAX_BYTES of JSON, says how many `more`, and
- * takes a query, the picker's own filter rule, so every model stays reachable.
+ * takes a query, the picker's own filter rule, so every model stays reachable;
+ * widget_list_folder (app-only, the "Open…" tree) answers one folder within the
+ * same caps, its folders first, and counts what it left out of each.
  * Part of test:portable: it holds on Windows.
  *
  * A failing assertion names the case, never a file's text.
@@ -16,7 +18,7 @@ import { realpathSync } from "node:fs";
 import { after, before, test } from "node:test";
 
 import type { RepoContext } from "../src/application/context.ts";
-import { listModels, listWidgetModels } from "../src/application/models.ts";
+import { listModels, listWidgetFolder, listWidgetModels } from "../src/application/models.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import {
   LIST_MODELS_CAP,
@@ -24,6 +26,8 @@ import {
   LIST_MORE_CHARS,
   LIST_MORE_FOLDERS,
   listFolder,
+  matchesQuery,
+  queryWords,
   WIDGET_LIST_CAP,
   WIDGET_LIST_MAX_BYTES,
 } from "../src/domain/model-list.ts";
@@ -708,6 +712,15 @@ test("widget_list_models' use-case: a query is the picker's filter, every word i
     );
   }
   assert.deepEqual((await listWidgetModels(ctx, "wardley", { query: "tea coffee" })).models, [], "every word");
+  // the rule's own words: a name or a path written decomposed (as macOS often stores it) matches a word typed
+  // composed, and back
+  assert.equal(matchesQuery(queryWords("caf\u00e9"), "processes/cafe\u0301.owm", null), true, "a decomposed path");
+  assert.equal(
+    matchesQuery(queryWords("R\u00c9SUM\u00c9"), "p/x.owm", "Re\u0301sume\u0301"),
+    true,
+    "a decomposed name",
+  );
+  assert.equal(matchesQuery(queryWords("cafe\u0301"), "processes/caf\u00e9.owm", null), true, "a decomposed word");
   assert.deepEqual(
     (await listWidgetModels(ctx, "wardley", { query: "order" })).models,
     [],
@@ -789,4 +802,110 @@ test("widget_list_models over stdio: the cap, more, the query; never a file's te
   } finally {
     await desk.close();
   }
+});
+
+// ── widget_list_folder ──────────────────────────────────────────────────────
+
+test("widget_list_folder's use-case: at most 500 rows, the folders first, more and moreFolders count the rest; only the rows are read", async () => {
+  const files: Record<string, string> = {};
+  // 30 folders of two maps each (a stem of its own each: the duplicates rule), and 520 maps directly in the models folder
+  for (let f = 0; f < 30; f++) {
+    files[`processes/f-${pad(f)}/one-${pad(f)}.owm`] = map(`One ${pad(f)}`);
+    files[`processes/f-${pad(f)}/deep/two-${pad(f)}.owm`] = map(`Two ${pad(f)}`);
+  }
+  for (let i = 0; i < 520; i++) files[`processes/m-${pad(i)}.owm`] = map(`Map ${pad(i)}`);
+  const { ctx, reads } = counted(contextFor(makeRepo(files)));
+  const listed = await listWidgetFolder(ctx, undefined);
+  assert.deepEqual(Object.keys(listed).sort(), ["folder", "folders", "models", "more", "moreFolders", "repo", "root"]);
+  assert.equal(listed.folders.length, 30, "every folder");
+  assert.deepEqual(listed.folders[0], { path: "processes/f-000", models: 2 }, "a folder counts the models below it");
+  assert.equal(listed.models.length, WIDGET_LIST_CAP - 30, "the rows left beside the folders");
+  assert.deepEqual([listed.moreFolders, listed.more], [0, 520 - (WIDGET_LIST_CAP - 30)]);
+  assert.deepEqual(
+    listed.models.map((m) => m.path),
+    Array.from({ length: WIDGET_LIST_CAP - 30 }, (_, i) => `processes/m-${pad(i)}.owm`),
+    "the first by path",
+  );
+  assert.deepEqual(
+    reads,
+    listed.models.map((m) => m.path),
+    "only the listed models are read, never a folder's",
+  );
+  // a folder of more folders than one answer holds: they come first, and the rest are counted
+  const wide: Record<string, string> = {};
+  for (let f = 0; f < 510; f++) wide[`processes/w-${pad(f)}/one-${pad(f)}.owm`] = map(`One ${pad(f)}`);
+  wide["processes/top.owm"] = map("Top");
+  const crowded = await listWidgetFolder(contextFor(makeRepo(wide)), undefined);
+  assert.deepEqual(
+    [crowded.folders.length, crowded.moreFolders, crowded.models.length, crowded.more],
+    [WIDGET_LIST_CAP, 10, 0, 1],
+  );
+});
+
+test("widget_list_folder's use-case: a folder its own gate would refuse is no entry but counts in moreFolders, so the tree says to type to filter", async () => {
+  // names a POSIX disk can hold: listed by a store as they are, on any platform
+  const listing = (paths: string[]) => ({
+    models: paths.map((path) => ({ path, notation: "wardley", id: path.slice(path.lastIndexOf("/") + 1, -4) })),
+    duplicates: [],
+  });
+  const over = (base: RepoContext, paths: string[]): RepoContext => {
+    const store = {
+      list: async () => listing(paths),
+      read: async () => {
+        throw new Error("not read here");
+      },
+    } as unknown as ContentStore;
+    return { ...base, store };
+  };
+  const ctx = over(contextFor(makeRepo({ "processes/top.owm": map("Top") })), [
+    "processes/Q4\tdraft/pricing.owm",
+    "processes/a\\b/c/deep.owm",
+    "processes/a\\b/x.owm",
+    "processes/a\\b/x2.owm",
+    "processes/line\u0007bell/y.owm",
+    "processes/ok/bad\\x/z.owm",
+    "processes/ok/w.owm",
+    "processes/top.owm",
+  ]);
+  const top = await listWidgetFolder(ctx, undefined);
+  assert.deepEqual(
+    top.folders,
+    [{ path: "processes/ok", models: 2 }],
+    "a tab, a backslash or a control character: no entry; a folder counts every model below it",
+  );
+  assert.deepEqual(
+    top.models.map((m) => m.path),
+    ["processes/top.owm"],
+  );
+  assert.deepEqual([top.moreFolders, top.more], [3, 0], "each refused folder once, however many models it holds");
+  const ok = await listWidgetFolder(ctx, "processes/ok");
+  assert.deepEqual(
+    [ok.folders, ok.models.map((m) => m.path), ok.moreFolders],
+    [[], ["processes/ok/w.owm"], 1],
+    "below a folder too: the folder that holds the refused one counts it",
+  );
+  // a models folder ".": a folder that reads as a drive letter is refused as an absolute path, so it is no entry
+  const flat = over(contextFor(makeRepo({ "maps/t.owm": map("T") }, { models: "." })), [
+    "C:stuff/v.owm",
+    "maps/t.owm",
+    "order.owm",
+  ]);
+  const root = await listWidgetFolder(flat, undefined);
+  assert.deepEqual(root.folders, [{ path: "maps", models: 1 }]);
+  assert.deepEqual(
+    root.models.map((m) => m.path),
+    ["order.owm"],
+  );
+  assert.equal(root.moreFolders, 1);
+});
+
+test("widget_list_folder's use-case: rows stop before 100,000 bytes of JSON, counted in UTF-8", async () => {
+  const folder = `processes/${"ein-langer-ordnername-".repeat(5)}ende`;
+  const files: Record<string, string> = {};
+  for (let i = 0; i < 400; i++) files[`${folder}/karte-${pad(i)}.owm`] = map(`${pad(i)} ${"Ä".repeat(114)}`);
+  const listed = await listWidgetFolder(contextFor(makeRepo(files)), folder);
+  const bytes = new TextEncoder().encode(JSON.stringify(listed)).length;
+  assert.ok(bytes <= WIDGET_LIST_MAX_BYTES, `the answer: ${bytes} bytes`);
+  assert.ok(listed.models.length < 400 && listed.models.length > 100, `fewer rows (${listed.models.length})`);
+  assert.equal(listed.more, 400 - listed.models.length, "more counts the rest");
 });

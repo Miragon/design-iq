@@ -971,9 +971,10 @@ export interface RoomPresenceWire {
 /** designIQ local (ADR 0010): the arguments of every app-only call a widget makes
  *  to the local server about one model (`get_model_content`, `save_model_content`,
  *  `model_version`, `get_decision_tests`, `save_decision_tests`), next to that
- *  tool's own fields (`content`, `baseVersion`, `lint`, …); `widget_list_models`
- *  and `widget_create_model` take their own (WidgetListModelsArgs,
- *  WidgetCreateModelArgs). The Live Host never sees them. */
+ *  tool's own fields (`content`, `baseVersion`, `lint`, …); `widget_list_models`,
+ *  `widget_list_folder` and `widget_create_model` take their own
+ *  (WidgetListModelsArgs, WidgetListFolderArgs, WidgetCreateModelArgs). The Live
+ *  Host never sees them. */
 export interface LocalAppCallArgs {
   /** WidgetBootWire.widgetKey; a call without the right key is refused */
   widgetKey: string;
@@ -1051,18 +1052,19 @@ export interface ModelVersionWire {
 }
 
 /** designIQ local (ADR 0010): the arguments of the app-only `widget_list_models`,
- *  which the modeler's "Open…" picker calls: the models of the widget's own
- *  notation in the folder it loaded from. `widgetKey`, `repo` and `root` as on
- *  every app-only read (LocalAppCallArgs); a Live Host may implement it later
- *  with the same shapes */
+ *  which the modeler's "Open…" filter calls: the models of the folder the widget
+ *  loaded from, of one notation or of every one. `widgetKey`, `repo` and `root`
+ *  as on every app-only read (LocalAppCallArgs); a Live Host may implement it
+ *  later with the same shapes */
 export interface WidgetListModelsArgs extends Omit<LocalAppCallArgs, "path" | "notation"> {
-  /** the widget's registry notation: only its models are listed, and one no
-   *  modeler opens is refused */
-  notation: string;
-  /** the picker's filter text: only the models whose path or name holds every
-   *  word of it, in any letter case (the rule the picker filters by itself);
-   *  absent or blank: every model. The picker sends it when an answer left
-   *  models out (`more`), so every model stays reachable by typing */
+  /** a registry notation: only its models are listed, and one no modeler opens
+   *  is refused; absent: the models of every notation (the tree's filter) */
+  notation?: string;
+  /** the filter text: only the models whose path or name holds every word of
+   *  it, in any letter case and either Unicode composition (the rule the widget
+   *  filters by itself); absent or
+   *  blank: every model. The widget sends it as the user types, so every model
+   *  stays reachable by typing */
   query?: string;
 }
 
@@ -1078,10 +1080,11 @@ export interface WidgetModelWire {
 }
 
 /** designIQ local (ADR 0010): the app-only `widget_list_models` answer: the
- *  models of one notation in the models folder (that match the query), sorted
- *  by path, one per stem (the duplicates rule of list_models); the first 500
- *  at most, and fewer when their rows would pass 100,000 bytes of JSON, so an
- *  answer stays far below the size at which a widget's tool result breaks */
+ *  models of one notation, or of every one, in the models folder (that match the
+ *  query), sorted by path, one per notation and stem (the duplicates rule of
+ *  list_models); the first 500 at most, and fewer when their rows would pass
+ *  100,000 bytes of JSON, so an answer stays far below the size at which a
+ *  widget's tool result breaks */
 export interface WidgetListModelsWire {
   /** the root id, as in ContentWire.repo */
   repo: string;
@@ -1092,13 +1095,57 @@ export interface WidgetListModelsWire {
   more: number;
 }
 
+/** designIQ local (ADR 0010): the arguments of the app-only `widget_list_folder`,
+ *  which the modeler's "Open…" tree calls for each folder it opens: one folder of
+ *  the models folder the widget loaded from. `widgetKey`, `repo` and `root` as on
+ *  every app-only read (LocalAppCallArgs); a Live Host may implement it later
+ *  with the same shapes */
+export interface WidgetListFolderArgs extends Omit<LocalAppCallArgs, "path" | "notation"> {
+  /** a folder an earlier answer named (WidgetFolderEntryWire.path), repo-relative
+   *  and "/"-separated, gated as list_models' folder is; absent: the models folder */
+  folder?: string;
+}
+
+/** one folder of a `widget_list_folder` answer */
+export interface WidgetFolderEntryWire {
+  /** repo-relative, "/"-separated: the `folder` that lists it */
+  path: string;
+  /** the models in it and in every folder below it, of every notation */
+  models: number;
+}
+
+/** designIQ local (ADR 0010): the app-only `widget_list_folder` answer: the
+ *  folders directly in the listed folder that hold models (hidden and
+ *  node_modules folders never do), by path, then its own models of every
+ *  notation, by path, one per notation and stem (the duplicates rule of
+ *  list_models); paths, notations and names, never a file's text and never its
+ *  findings. Within widget_list_models' caps: 500 rows at most, folders and
+ *  models together, and fewer when they would pass 100,000 bytes of JSON */
+export interface WidgetFolderWire {
+  /** the root id, as in ContentWire.repo */
+  repo: string;
+  /** the folder's absolute path */
+  root: string;
+  /** the folder listed, repo-relative ("." for the repository's root, a models folder `.`) */
+  folder: string;
+  folders: WidgetFolderEntryWire[];
+  models: WidgetModelWire[];
+  /** the folders that are not in `folders`: past the caps, or one the tree could not
+   *  open (the folder gate refuses its name: a backslash or a control character in it),
+   *  whose models only widget_list_models finds; 0 when it holds every one */
+  moreFolders: number;
+  /** the models directly in the folder that are not in `models`; 0 when it holds every one */
+  more: number;
+}
+
 /** designIQ local (ADR 0010): the arguments of the app-only `widget_create_model`,
- *  which the modeler's "New …" calls: a new model of the widget's own notation
- *  from create_model's starter text, gated as create_model is */
+ *  which the modeler's "New …" calls: a new model of a notation a designIQ
+ *  modeler opens (the widget's own, or another the user chose) from
+ *  create_model's starter text, gated as create_model is */
 export interface WidgetCreateModelArgs extends Omit<LocalAppCallArgs, "repo" | "notation"> {
   /** the root id the widget loaded from: a write needs it, as save_model_content does */
   repo: string;
-  /** the widget's registry notation: a path with another notation's extension is refused */
+  /** the new model's registry notation, one a modeler opens: a path with another notation's extension is refused */
   notation: string;
   /** the model's title; the file stem when absent or blank */
   title?: string;

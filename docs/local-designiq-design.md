@@ -1343,39 +1343,63 @@ every answer to its budget and prints the sizes, and pings the server while the 
 request of 48 MB and while the Checks card analyses a table near the cap (G9); the engine-stall
 test loads its board the same way.
 
-Two more are the modeler's own "Open…" and "New …" (B2, 2026-12-06), on the same terms: the key,
-the app-only error policy, the `mcpb` kind only. They carry no file text; they are app-only
-because the model has its own tools for both (`list_models`, `create_model`). Their wire types
-live beside the others in `@designiq/contracts/live-host`, so a Live Host can implement them later.
+Three more are the modeler's own "Open…" and "New …" (B2, 2026-12-06; the tree 2026-12-09), on
+the same terms: the key, the app-only error policy, the `mcpb` kind only. They carry no file text;
+they are app-only because the model has its own tools for them (`list_models`, `create_model`).
+Their wire types live beside the others in `@designiq/contracts/live-host`, so a Live Host can
+implement them later.
 
-- `widget_list_models {widgetKey, repo, root?, notation, query?}` answers
+- `widget_list_models {widgetKey, repo, root?, notation?, query?}` answers
   `WidgetListModelsWire {repo, root, models: [{path, notation, name}], more}`: the models of
-  exactly that notation in the models folder, from the scan `list_models` reads (sorted by path,
-  one per notation and stem, so the same duplicates rule), each with its own name (`null` when it
+  exactly that notation in the models folder, or of every notation when the call names none (the
+  filter of the "Open…" tree), from the scan `list_models` reads (sorted by path, one per notation
+  and stem, so the same duplicates rule), each with its own name (`null` when it
   has none or the file does not read: the gate refuses it, or the disk denies the read, as for a
   file of another user or one another program holds on Windows). A file that does not read
   never fails the listing; `list_models` lists it the same way, with `not readable: <code>`.
-  With a `query`, only the models whose path or name holds every word of it, in any letter case:
-  the rule the picker filters by itself. The answer holds at most 500 models
+  With a `query`, only the models whose path or name holds every word of it, in any letter case
+  and either Unicode composition (NFC on both sides, since macOS often stores a name
+  decomposed): the rule the tree filters the rows at hand by. The answer holds at most 500 models
   (`WIDGET_LIST_CAP`), the first by path, and fewer when its JSON would pass 100,000 bytes
   (`WIDGET_LIST_MAX_BYTES`, UTF-8): where code execution is on, Claude Desktop hands a widget a
   pointer to a file instead of a tool result above about 150,000 characters
   ([MCP Apps troubleshooting][doc-apps-troubleshooting], checked 2026-12-06), and a path is as
   long as the disk allows.
-  `more` counts the models that match and are left out, 0 when none are; the picker then asks
-  again with its filter text ([Widget changes](#widget-changes) 9). Each row costs a read of its
+  `more` counts the models that match and are left out, 0 when none are; the tree's filter then
+  asks again with its text ([Widget changes](#widget-changes) 9). Each row costs a read of its
   file for the name; a model left out is read only when its path alone does not decide the
   query. Neither the query nor a name reaches the log.
+- `widget_list_folder {widgetKey, repo, root?, folder?}` answers
+  `WidgetFolderWire {repo, root, folder, folders: [{path, models}], models, moreFolders, more}`
+  (`models` as `widget_list_models` gives them): one folder of the models folder for the "Open…"
+  tree, the models folder itself when the call names none. From the same scan as
+  `widget_list_models` (one per notation and stem, no hidden or `node_modules` folder, which the
+  scan never enters): the folders directly in it that hold models, by path, each with the count of
+  models in it and below it, of every notation, then its own models of every notation by path,
+  each with its name as above. A `folder` is gated as `list_models`' `folder` argument
+  (`listFolder`: repo-relative, inside the models folder, no `..`, no hidden or `node_modules`
+  segment, no backslash, no control character); one without models, or one that is gone, answers
+  empty. A folder that gate would refuse is no entry but counts in `moreFolders` of the folder
+  that holds it, once however many models lie in it (a backslash or a control character, a tab
+  too, in a folder's name on a POSIX disk, a name like `C:stuff` in a models folder `.`): the
+  tree then says "Type to filter", and the filter, which asks `widget_list_models` whenever an
+  answer left something out, finds its models. A folder entry counts every model below it, one
+  in such a folder too. The caps are `widget_list_models`' (500 rows, folders and models together, the folders
+  first, and 100,000 bytes); `moreFolders` and `more` count what is left out, and a model past the
+  row cap is counted unread. The widget asks it once per folder it opens, never for a folder no
+  answer named.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
-  `create_model` writes, gated exactly as `create_model` (the models folder, the path gate,
+  `create_model` writes, of any notation a modeler opens (New… offers all seven, the widget's own
+  chosen at first), gated exactly as `create_model` (the models folder, the path gate,
   [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file nor with another model's
   file name), and answers
   `WidgetCreateModelWire {repo, path, version, notation, root}`. A write needs the root id the
   widget loaded from, as `save_model_content` does. Its log line names the path and the root
   only, never the title.
 
-The `notation` is required, and one no modeler opens (Markdown, the board) is refused; a create
-whose path has another notation's extension is refused (`path/wrong-notation`), as a read is.
+A `notation` the call names must be one a modeler opens: Markdown and the board are refused, in
+the list as in a create (where it is required). A create whose path has another notation's
+extension is refused (`path/wrong-notation`), as a read is.
 
 **Not registered:** the todo tools, `mint_ws_ticket`, release and git tools.
 
@@ -1472,11 +1496,22 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    polls `model_version` while visible and reloads on focus when clean; when dirty, the conflict
    card decides.
 5. **"Ask the assistant"** sends the path and a sanitized one-line error and names `validate` and
-   `get_outline`. Today it quotes the parser's message and asks Claude to "fix the file", which in
-   local mode pushes Claude towards a file it must not read.
-6. **Save reports.** A widget tells the model only "User saved `<path>` in the modeler widget."
+   `get_outline`. The Live Host's asks Claude to "fix the file" and names `get_model_content`, which
+   in local mode would push Claude towards a file it must not read; it follows the same rules of the
+   path and the error (`liveHostAskText`), with the repository beside the path. It quotes the path only as it is, by
+   the hand-off's rule (item 9, `quotablePath` in `core/local.ts`), and between backticks as the
+   hand-off does, ``validate (path `<path>`)``: the rule refuses the backtick, so nothing in a name
+   ends the quote, whereas a double quote, which a name may hold, would have ended a quote in
+   double quotes and let a crafted folder name add an instruction. A path that rule refuses is not
+   written at all: the prompt says that the exact path cannot be quoted here and that
+   `list_models` finds it, since a cleaned path would name no file.
+6. **Save reports.** A widget tells the model only ``User saved `<path>` in the modeler widget.``
    plus at most an outline diff, 1 KB in all (a bridge test enforces it), and, after the user
-   opened or created another model in it, which path and folder it shows now (item 9).
+   opened or created another model in it, which path and folder it shows now (item 9). A path in
+   a context line goes between backticks by the hand-off's rule (item 9), whole or not at all: a
+   path that rule refuses, or one the line has no room for, gives "User saved a model in the
+   modeler widget. Its exact path cannot be quoted here.", since a cleaned or a cut path would
+   name another file.
 7. **State cards name no designIQ app and no connector.** A load failure points to the assistant
    instead of "Open in designIQ", and the "No model received" card and its status line (no tool
    input within 8 s, or none with a path) ask the user to have the assistant open the model again
@@ -1493,21 +1528,66 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
 9. **Other models in the modeler** (B2, 2026-12-06), local mode only (`widgetPlan` in
    `core/local.ts`); the Live Host's widgets keep their menu and cards. The menu starts with
    "Open…" and "New <noun>…" (no New in a viewer), and both open one panel
-   (`models-panel.ts`). "Open…" lists `widget_list_models` sorted by path with a filter on path
-   and name (a long path loses its folders first, never its file name, and shows whole on hover);
-   the open model is marked "Open now" and cannot be chosen; the arrow keys, Home, End
-   and Enter work from the filter field (a combobox over a listbox), and the panel says when there
-   is nothing to choose. When the answer left models out (`more`, past the server's 500), the
-   panel says "Showing `<shown>` of `<total>`. Type to filter." and the filter, once the typing
-   pauses (250 ms), asks `widget_list_models` again with its text as the `query`, so every model
-   stays reachable by typing; meanwhile it filters the rows it holds at once, says "Searching the
-   `<plural>` in this folder…" while none of them match, and shows only the newest request's
-   answer. A cleared filter shows the first answer again without a request, and a text typed
-   while the first answer loads counts once it arrives. Without `more` the picker filters its one
-   answer, as before. The filter text goes to the server only, never into
-   the context line below. "New <noun>…" asks for a name and shows the path it makes: the open
-   model's folder and extension; a refusal of `widget_create_model` shows the server's message
-   and keeps the name. A name that is taken (the file exists, also when another create came
+   (`models-panel.ts`). "Open…" shows the models of every notation in the folder as a tree
+   (`core/tree.ts`, the WAI-ARIA tree view: one flat list of treeitems with level, set size and
+   place, `aria-activedescendant` on the tree and on the filter field, a combobox whose popup is
+   the tree, so a screen reader hears the row Enter in the field chooses and what it does;
+   2026-12-09): the models folder's `widget_list_folder` answer first, then the folders down to the
+   open model, which show open with it marked "Open now" and active; any other folder is asked for
+   when it first opens ("Loading…" under it meanwhile; a failed one closes again and the callout
+   says why). A folder row shows how many models it holds; a
+   model row its notation's Lucide icon (the SPA's `notation-icon.tsx`, held to it by a test) and
+   its name, else its file stem, with the file name where two models of a folder share a name, the
+   path on hover and the notation's noun for screen readers. A Markdown document and a board say "No
+   modeler here" and do nothing, by click or key, and neither does the open model; the keys pass
+   over them like any row, so none traps the focus. ↓/↑ in the filter field go into the tree; in it
+   ↓/↑, → (open a folder, then its first row), ← (close it, else go to its folder), Home, End, Enter
+   and Space (choose) and type-ahead work, and Escape closes the panel. A folder whose answer left
+   rows out (the server's 500, or a folder the tree cannot open, which `widget_list_folder` counts
+   in `moreFolders`) ends in "Showing `<shown>` of `<total>`. Type to filter." The filter
+   narrows the rows at hand at once with the server's word rule (every word in the path or the name)
+   and, once the typing pauses (250 ms), asks `widget_list_models` without a notation and with its
+   text as the `query`: the matches show under their folders, every folder open, with "Showing …
+   Type to filter." when the answer left matches out. The first match the modeler opens in place is
+   active, else the first of another notation, and Enter in the field chooses it. It asks nothing
+   when every folder is in and none left rows out. Meanwhile it says "Searching the models in this folder…" while no row
+   matches, and it shows only the newest request's answer; a failed request is asked again when its
+   text is typed again, a cleared filter shows the folders again without a request (with the row
+   that was active there), and a text typed while the models folder loads counts once it arrives.
+   The filter text goes to the server only, never into the context line below, and neither does
+   anything of the folders the tree opened. A model of another notation a designIQ modeler opens
+   is handed to the assistant: the line under the tree says "Choosing it asks the assistant to
+   open it in its own designIQ modeler." while its row is active (and is the row's description),
+   and choosing it first runs the switch's save (below), then sends one `ui/message` as the user,
+   ``Open `<path>` in its designIQ modeler.`` with the repo-relative path in backticks
+   (`handOffText` in `core/switch.ts`), never the model's name or its text, and no context line.
+   A path that cannot go as it is sends nothing and saves nothing, and the panel says why. The
+   rule is one for every quoted path (`quotablePath` in `core/local.ts`, which "Ask the assistant"
+   follows too), so the user approves exactly the text the model reads and a quoted path names the
+   file: refused are a control, format (a bidi override or isolate, a zero-width character),
+   surrogate, private-use or unassigned character, a line or paragraph separator, a character a
+   reader does not see (`Default_Ignorable_Code_Point`: a variation selector, of which 256 could
+   carry hidden bytes, a Hangul filler, the combining grapheme joiner, a Mongolian or Khmer one)
+   and a backtick, and a path longer than 1,000 characters, so the message stays far below the
+   8,000 characters Claude Desktop takes. Ordinary names go as they are: a ZWNJ or a ZWJ alone
+   between two letters or marks (Persian, Sinhala, Malayalam), a ZWJ between two pictographs (an
+   emoji sequence; a VS16 or a skin tone may stand before it), and a VS15 or VS16 right after a
+   pictograph or in a keycap (`1` U+FE0F U+20E3). A loop over the code points decides, no backtracking
+   expression. New… of another notation creates nothing for such a path. A toast shows a path
+   with a space for each refused character but the backtick (`promptPath` in `core/local.ts`),
+   the joiners and selectors the rule takes as they are, and cuts it at 300 characters, never
+   inside one.
+   The widget sends it whether or not the host declares the message capability, as Implement on a
+   todo does; a toast says "Asked the assistant to open `<file>`" (the chat client may ask the
+   user to approve the message), and a refusal (`isError`) or an error (also the SDK's request
+   timeout) says "Ask the assistant to open `<path>` in its designIQ modeler." instead. The
+   widget keeps its model and its display mode: in Claude's side panel it reports full screen,
+   and stepping back inline, as Implement does, would take it out of the panel. "New <noun>…"
+   asks for a name and a notation (a select of the seven a designIQ modeler opens, in the SPA's
+   words such as "BPMN process", the widget's own chosen; the heading follows it) and shows the
+   path it makes: the open model's folder, with its extension when it is of the chosen notation,
+   else that notation's first; a refusal of `widget_create_model` shows the server's message and
+   keeps the name. A name that is taken (the file exists, also when another create came
    first, or another model of the notation has the stem) is refused in the form's own words,
    such as "`<path>` exists already. Choose another name.", and so is a folder link on the way
    that leads nowhere ("`<link>` on the way to `<path>` is a link that leads to no folder. Choose
@@ -1520,13 +1600,19 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    (`WidgetExtras.unsaved`). A create flushes once more after the server wrote the file, since the
    canvas beside the form stays live meanwhile; when that save does not go through, the new file
    exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
-   other path and root. A switch claims the model as a newly opened widget does, so an older
+   other path and root. A new model of another notation passes the same two saves
+   (`createThenHandOff`), then goes to the assistant as a model of another notation does, with
+   a toast "Created `<file>`"; nothing loads here. A switch claims the model as a newly opened widget does, so an older
    modeler higher up in the chat can take a model from a newer one; a local modeler that was
    taken over therefore says "This model is open in another modeler" and sends the user to the
    modeler in this chat that opened it last, never to "the newest widget". The widget sends one
-   context line, "The user opened (or created)
-   `<path>` in the designIQ modeler, in the folder `<root>`.", within the save report's 1 KB,
-   never the file, its name or its title (`core/models-actions.ts` composes it, `switchReport`
+   context line (or "created" for "opened"),
+   ``The user opened `<path>` in the designIQ modeler, in the folder `<root>`.``,
+   within the save report's 1 KB, the path and the folder each between backticks by the one rule
+   of a quoted path or not at all: a path it refuses or has no room for reads "a model" and "Its
+   exact path cannot be quoted here." follows, and a folder it refuses or the line has no room
+   for after the path is left out. Never the file, its name or its title
+   (`core/models-actions.ts` composes it, `switchReport`
    in `bridge.ts` writes it; a canary test drives the composition on the real lifecycle). It reaches the model only where the host passes `ui/update-model-context` on, which
    Claude Desktop is reported not to do ([claude-ai-mcp#826][cam826]; not checked here yet), so
    the user docs ask the user to name the model when asking Claude about it.
@@ -1749,8 +1835,8 @@ and the modelers on Windows are not checked yet.** The docs page, the README and
 description say exactly that, and say "the tools work" only once a green run backs it. The manifest
 lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
 `test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
-models, both servers' sessions, places, recent folders, line endings, import, the modeler's list
-and create, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's
+models, both servers' sessions, places, recent folders, line endings, import, the modeler's list,
+tree and create, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's
 tests, on Node 24, with the line endings as committed. It leaves out the guard and plugin suites,
 which belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested
 on Linux with the platform and the path flavour injected.
@@ -2051,7 +2137,8 @@ Phase 1 ships these in CI:
   result over its budget (one large fixture per notation included); and on an edit report over
   4 KB. It fixes the [outline budget](#outline-budget).
 - **The bridge test**: what a widget tells the model on a save stays within 1 KB; on a switch or
-  a create it names the path and the folder only, with no canary of the file in a context line.
+  a create it names the path and the folder only, with no canary of the file in a context line;
+  each quote in a context line names the whole path or folder, a double quote in a name included.
 - **The two-process race** (two server processes, one of each kind, saving on one base version,
   400 rounds) and the **stale-lock test** (two processes break one stale lock).
 - **The two-conversation pin test**: two simulated conversations, a pin set in one, a write
@@ -2100,6 +2187,20 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   click in Claude Desktop on a Mac, and do the panel's title-bar buttons make it fill the chat
   area? A report says Claude ignored the preference for a local server on 2026-11-11
   ([EndeavorMCP#303][endeavor303]).
+- **K4, Open… on a model of another notation:** the modeler sends Claude a `ui/message`,
+  ``Open `<path>` in its designIQ modeler.`` ([Widget changes](#widget-changes) 9). Claude
+  Desktop is reported to ask the user to approve such a message, to take at most 8,000
+  characters and to take it only after a user action; the hand-off's message has at most 1,032
+  (the path at most 1,000). Unchecked in Claude Desktop: does the message arrive from a local
+  `.mcpb`'s modeler and how does its approval look; does the host declare the message
+  capability; is a message sent after awaited work still taken as the user's action: Open…
+  sends it after the save, New… of another notation after a save, the create and a second save,
+  so seconds after the click (most likely to fail: New… on a slow folder); while the approval
+  waits, does the host hold the request past the SDK's 60 s timeout, so that the toast says
+  "Could not ask the assistant" although the message goes through later; is the prompt visible
+  while the modeler fills the side panel or the chat area; does the model call the right
+  `open_*` tool with the path in the folder in use (an older modeler's folder after a
+  `use_folder`), and does the new modeler take the side panel from the one that asked?
 - **A model file attached to the chat:** with a `.bpmn` attached and "import the attached file",
   does Claude ask for the file's path and call `import_model`, or work from the attachment?
   Unchecked; the docs tell the user not to attach a model file either way, since its text reaches

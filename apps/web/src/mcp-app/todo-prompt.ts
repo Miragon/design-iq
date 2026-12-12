@@ -10,6 +10,14 @@
  * (`validate_bpmn` / `validate_model`), save (`save_bpmn_xml` /
  * `save_model_content`: CAS, live document), then `close_todo`.
  *
+ * Every field the order quotes goes between backticks by the one rule of a
+ * quoted path (quotablePath in core/local.ts, which refuses the backtick, so
+ * nothing in it ends the quote; a double quote may stand in one), or is not
+ * written at all: the model's path and its id, the todo's title, its type's
+ * name and id, and each anchored element's id and name. The anchor block is
+ * an HTML comment in the issue body, which the tracker hides, so any of them
+ * may be crafted; a cleaned path would name another file.
+ *
  * Three rules are stated on purpose rather than assumed:
  *  - ask instead of guessing at the model's semantics (CLAUDE.md hard rule 5 —
  *    a todo is a human's report, not a spec),
@@ -25,6 +33,8 @@ import { fenced } from "@designiq/contracts/assist";
 import type { TodoWire } from "@designiq/contracts/live-host";
 import { byExtension, byId } from "@designiq/notations";
 
+import { quotablePath } from "./core/local.ts";
+
 /** the model document the widget currently has open — the anchor's own `file`
  *  is a creation-time snapshot and may be stale after a move */
 export interface PromptTarget {
@@ -33,9 +43,29 @@ export interface PromptTarget {
   path: string;
 }
 
-/** `Task_CheckCredit ("Bonität prüfen")`, comma-separated; "" when unanchored */
+/** `text` between backticks when a message may quote it as it is, else undefined */
+const quoted = (text: string): string | undefined => (quotablePath(text) ? `\`${text}\`` : undefined);
+
+/** one anchored element: its id and name each quoted, or said to be unquotable */
+function element(el: { id: string; name: string | null }): string {
+  const id = quoted(el.id);
+  const name = el.name ? quoted(el.name) : undefined;
+  if (id) return name ? `${id} (${name})` : id;
+  return name ? `an element named ${name} whose id cannot be quoted here` : "an element whose id cannot be quoted here";
+}
+
+/** each anchored element as element() writes it, comma-separated; "" when unanchored */
 function elementList(todo: TodoWire): string {
-  return (todo.anchor?.elements ?? []).map((el) => (el.name ? `${el.id} ("${el.name}")` : el.id)).join(", ");
+  return (todo.anchor?.elements ?? []).map(element).join(", ");
+}
+
+/** the type a todo was filed with: its name and its template's id, each quoted, or left out */
+function typeLine(type: { id: string; name: string }): string {
+  const name = quoted(type.name);
+  const id = quoted(type.id);
+  const template = id ? `filed with the ${id} issue template` : undefined;
+  if (name) return `Type: ${name}${template ? ` (${template})` : ""}`;
+  return `Type: ${template ?? "its name cannot be quoted here"}`;
 }
 
 /** the read / check / save steps — a process has its own XML tools, every
@@ -70,17 +100,19 @@ export function implementPrompt(todo: TodoWire, target: PromptTarget): string {
   const notation = byExtension(target.path)?.id ?? anchor?.notation;
   const noun = (notation && byId(notation)?.noun.singular) ?? "model";
   const elements = elementList(todo);
+  const path = quoted(target.path);
+  const id = anchor ? quoted(anchor.model) : undefined;
+  const title = quoted(todo.title);
   // spelled out in every step: the assistant may act on any one of them alone
-  const args = `repo: "${target.repo}", path: "${target.path}"`;
+  const args = `repo: "${target.repo}", path: ${path ?? "<its path>"}`;
   const lines = [
     "Please implement this designIQ todo end to end, using the tools on this connector.",
     "",
-    `Todo #${todo.id} — ${todo.title}`,
-    ...(todo.anchor?.type
-      ? [`Type: ${todo.anchor.type.name} (filed with the "${todo.anchor.type.id}" issue template)`]
-      : []),
+    `Todo #${todo.id}${title ? `: ${title}` : " (its title cannot be quoted here)"}`,
+    ...(todo.anchor?.type ? [typeLine(todo.anchor.type)] : []),
     `Repository: ${target.repo}`,
-    `Model: ${target.path}${anchor ? ` (${noun} "${anchor.model}")` : ""}`,
+    `Model: ${path ?? "its exact path cannot be quoted here; list_models finds it"}` +
+      (anchor ? ` (${noun}${id ? ` ${id}` : ""})` : ""),
     elements ? `Anchored elements: ${elements}` : `Anchored elements: none — the todo is about the ${noun} as a whole.`,
     `Tracker item: ${todo.url}${todo.author ? ` (filed by @${todo.author})` : ""}`,
   ];

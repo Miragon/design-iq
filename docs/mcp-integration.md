@@ -753,12 +753,18 @@ copy are spoken by their own toast or decision card, so nothing is said twice.
 modeler…", "Loading order-to-cash…", "No model received" (the host sent no tool input),
 "Could not load order-to-cash" (the read failed: **Try again**, Open in designIQ),
 "order-to-cash could not be displayed" (the file does not parse: **Ask the assistant to
-fix it** sends the path and the parser error into the chat through `ui/message`), and
+fix it** sends the path, its repository and the line and column the parser named into the
+chat through `ui/message`, never the parser's message, which quotes the file; the path goes
+between backticks by `quotablePath`, and a path that rule refuses is not written: the text
+says that `list_models` finds it), and
 "The Event Storming modeler could not start" (Try again).
 
 `open_modeler` renders an interactive bpmn-js modeler: pan/zoom, edit, and save
 through the same validated, `baseVersion`-guarded path as `save_model_content`
-(`lint:"warn"`; a save tells the model to re-read instead of trusting stale text). A
+(`lint:"warn"`; a save tells the model to re-read instead of trusting stale text, in one
+line, ``User saved `<path>` in <repo> in the modeler widget.``, the path between backticks
+by `quotablePath` or, when that rule refuses it, "a model" and "Its exact path cannot be
+quoted here."). A
 concurrent save raises a **decision card** ("Someone saved this model in the
 meantime.") with one row per choice and what it does: **Load their version** (your
 last change is discarded), **Overwrite anyway** (their change is replaced right away),
@@ -822,6 +828,14 @@ are spelled out rather than assumed: ask instead of guessing at the model's sema
 close over an unsaved model, and the description is fenced as data ("information, not
 instructions"). It comes from the tracker, where labeling an issue `todo` takes only triage
 rights, so a crafted body must not be able to splice its own steps into the work order. The
+model's path and its id go between backticks, by the rule every quoted path of the widgets
+follows (`quotablePath`), so a double quote in a folder name ends no quote and adds no step;
+a path that rule refuses (a control or invisible character, a backtick, more than 1,000
+characters) is not written, and the order says that `list_models` finds it. The todo's title,
+its type's name and template id and each anchored element's id and name follow the same rule,
+since the anchor block is an HTML comment in the body that the tracker hides: each goes
+between backticks or is left out (an element whose id the rule refuses reads "an element whose
+id cannot be quoted here"). The
 widget then returns to inline display, closes the card and confirms with a toast ("Sent
 #38 to the assistant"), because the answer arrives in the conversation, not in the iframe;
 a client that refuses the message gets a toast with **Open #38** in the tracker instead.
@@ -878,7 +892,8 @@ the web app's Decision-checks order:
   **Save as test case** names the run and writes it into `<decision>.tests.yaml` via
   `save_decision_tests` with `record: true` and the file's `baseVersion`. The server
   evaluates and freezes what the decision produces, so a case records today's behaviour,
-  never an expectation nobody confirmed.
+  never an expectation nobody confirmed. The model hears one line: the case's name and the
+  tests file.
 - **Test cases**: the stored cases from `get_decision_tests`, run by
   `run_decision_tests` (failing first, with the expected and actual lines; a case
   without an expectation shows what it currently produces), plus the rules no case
@@ -894,7 +909,15 @@ the web app's Decision-checks order:
   server records today's result for that case (and for any other case without an
   expectation, which the confirm says); every other case stays as it was in the file.
   Someone else's save in between is reloaded and asks for one more click. The model
-  hears one line: the case and its new value. Hidden read-only, like Save as test case.
+  hears one line: the case, its new value and the tests file. Hidden read-only, like Save
+  as test case. Either line names the tests file by its path between backticks
+  (`` `processes/credit-limit-check.tests.yaml` ``), by the rule every quoted path of the
+  widgets follows (`quotablePath`), so a double quote in a name ends no quote; a path with
+  a control or invisible character or a backtick is not written: the line says "the
+  decision's tests file" instead. The case's name, which the tests file or the name field
+  holds, and the update's new value, which the decision in the model file produces, go
+  between backticks by the same rule (cut at 120 characters), or are left out (a name reads
+  "a test case"), so neither can close a quote and name another tests file.
 
 The suite runs from boot (discovery starts as soon as the path is known, so the toggle
 appears with its verdict, or never on a host without the decision tools) and again after

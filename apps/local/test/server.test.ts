@@ -145,7 +145,7 @@ test("tools/list: the plugin kind has the model-visible tools only, no app-only 
   }
 });
 
-test("tools/list: the mcpb kind adds the seven app-only tools (visibility app) and the seven widget resources", async () => {
+test("tools/list: the mcpb kind adds the eight app-only tools (visibility app) and the seven widget resources", async () => {
   const s = await open("mcpb ui", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
   // one name for what the user sees, as the extension's manifest says it; the server id stays
   assert.equal(s.client.getServerVersion()?.title, "Miragon Design", "mcpb: serverInfo.title");
@@ -250,13 +250,14 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
   get_decision_tests: "read",
   save_decision_tests: "write",
   widget_list_models: "read",
+  widget_list_folder: "read",
   widget_create_model: "write",
 };
 
 test("every tool has a title and annotations that say what it does: reads read only, writes destructive", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const { tools } = await s.client.listTools();
-  assert.equal(tools.length, 29, "22 model-visible tools and 7 app-only ones");
+  assert.equal(tools.length, 30, "22 model-visible tools and 8 app-only ones");
   assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(EFFECT).sort(), "every tool has its effect named here");
   for (const t of tools) {
     const a = t.annotations ?? {};

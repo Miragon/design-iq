@@ -61,6 +61,7 @@ import {
   closeError,
   createError,
   filedAgo,
+  filedContext,
   headCount,
   IMPLEMENT_TITLE,
   implementRefused,
@@ -670,9 +671,7 @@ export function mountTodos(
       bodyInput.value = "";
       chooseType(formType);
       closeForm(true);
-      void app.updateModelContext({
-        content: [{ type: "text", text: `User filed todo #${todo.id} "${todo.title}" from the modeler widget.` }],
-      });
+      void app.updateModelContext({ content: [{ type: "text", text: filedContext(todo) }] });
     } catch (err) {
       if (mine !== epoch) return;
       if (isMissingTool(err, "create_todo")) {

@@ -340,12 +340,16 @@ export function fakeLive(next: FakeLive["next"] = { handle: true }): FakeLive {
 }
 
 export interface FakeApp {
-  /** the App the bridge calls (only callServerTool and updateModelContext exist) */
+  /** the App the bridge calls (only callServerTool, updateModelContext and sendMessage exist) */
   app: App;
   /** every tools/call, in order, with the arguments as sent */
   calls: Array<{ name: string; args: Record<string, unknown> }>;
   /** every ui/update-model-context text */
   contexts: string[];
+  /** every ui/message, its role and its text */
+  messages: Array<{ role: string; text: string }>;
+  /** what the host does with a ui/message: takes it (default), refuses it (isError) or throws */
+  onMessage: "take" | "refuse" | Error;
   /** what a tool answers: a payload (sent as JSON text, like the servers'
    *  ok()) or an Error (an isError result with its message) */
   reply(name: string, answer: (args: Record<string, unknown>) => unknown): void;
@@ -356,6 +360,8 @@ export function fakeApp(): FakeApp {
   const f: FakeApp = {
     calls: [],
     contexts: [],
+    messages: [],
+    onMessage: "take",
     reply: (name, answer) => void replies.set(name, answer),
     app: {
       async callServerTool(params: { name: string; arguments?: Record<string, unknown> }) {
@@ -369,6 +375,11 @@ export function fakeApp(): FakeApp {
       async updateModelContext(params: { content: Array<{ type: string; text: string }> }) {
         for (const block of params.content) f.contexts.push(block.text);
         return {};
+      },
+      async sendMessage(params: { role: string; content: Array<{ type: string; text: string }> }) {
+        for (const block of params.content) f.messages.push({ role: params.role, text: block.text });
+        if (f.onMessage instanceof Error) throw f.onMessage;
+        return f.onMessage === "refuse" ? { isError: true } : {};
       },
     } as unknown as App,
   };

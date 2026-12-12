@@ -6,7 +6,8 @@
  * repo-relative folder inside the models folder, is gated lexically like a model
  * path (listFolder), and its `after` argument continues a list by path (listAfter),
  * so every model is reached. The modeler's "Open…" list (widget_list_models) has its
- * own caps and a query (queryWords, matchesQuery: the picker's own filter rule).
+ * own caps and a query (queryWords, matchesQuery: the picker's own filter rule), and
+ * its tree lists one folder at a time within the same caps (folderContents).
  *
  * Pure: strings in, strings and numbers out. A refusal echoes the caller's folder
  * and the models folder, never a file's text.
@@ -234,7 +235,8 @@ export function moreIn(paths: readonly string[], scope: string): { moreIn: MoreI
 /**
  * widget_list_models answers at most this many rows: about 50,000 bytes of JSON for
  * typical paths and names, so a picker lists a folder of a few hundred models whole
- * and filters it as the user types, without asking again.
+ * and filters it as the user types, without asking again. widget_list_folder too,
+ * its folders and models together.
  */
 export const WIDGET_LIST_CAP = 500;
 
@@ -248,14 +250,69 @@ export const WIDGET_LIST_CAP = 500;
  */
 export const WIDGET_LIST_MAX_BYTES = 100_000;
 
-/** a query's words, lower case; none for an absent or blank query */
-export function queryWords(query: string | undefined): string[] {
-  return (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+/**
+ * What one folder of the models folder holds, for the modeler's "Open…" tree
+ * (widget_list_folder): the folders directly in `scope` that hold a model of
+ * `models` (repo-relative, sorted by path; "." is the repository), each with the
+ * models in it and below it, sorted by path, and the models directly in `scope`,
+ * in their order. A path outside `scope` counts for nothing. A folder directly in
+ * `scope` the tree could not open, one listFolder refuses in the models folder
+ * `modelsFolder` (a backslash or a control character in it, a tab too, a drive
+ * letter at its start), is no entry: `refused` counts each such folder once, so
+ * the answer says it left a folder out and the tree's filter asks
+ * widget_list_models, which finds its models. A folder below an entry that the
+ * gate refuses counts in that entry's models, and in its own answer's `refused`.
+ */
+export function folderContents<M extends { readonly path: string }>(
+  models: readonly M[],
+  scope: string,
+  modelsFolder: string,
+): { folders: Array<{ path: string; models: number }>; models: M[]; refused: number } {
+  const direct: M[] = [];
+  const below = new Map<string, number>();
+  const refused = new Set<string>();
+  for (const m of models) {
+    if (scope !== "." && !m.path.startsWith(`${scope}/`)) continue;
+    const rel = scope === "." ? m.path : m.path.slice(scope.length + 1);
+    const cut = rel.indexOf("/");
+    if (cut < 0) {
+      direct.push(m);
+      continue;
+    }
+    const folder = scope === "." ? rel.slice(0, cut) : `${scope}/${rel.slice(0, cut)}`;
+    if (refused.has(folder)) continue;
+    if (!below.has(folder)) {
+      // each folder asked once: whether the gate takes it
+      try {
+        listFolder(folder, modelsFolder);
+      } catch {
+        refused.add(folder);
+        continue;
+      }
+    }
+    below.set(folder, (below.get(folder) ?? 0) + 1);
+  }
+  const folders = [...below.keys()]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map((path) => ({ path, models: below.get(path)! }));
+  return { folders, models: direct, refused: refused.size };
 }
 
-/** whether every word lies in the path or the name, in any letter case (the picker's own rule) */
+/** a text as the query rule compares it: lower case, then composed (NFC), so a name macOS stores decomposed
+ *  matches a word typed composed */
+const fold = (text: string): string => text.toLowerCase().normalize("NFC");
+
+/** a query's words, lower case and composed; none for an absent or blank query */
+export function queryWords(query: string | undefined): string[] {
+  return fold(query ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/** whether every word lies in the path or the name, in any letter case and either Unicode composition (the
+ *  tree's own rule) */
 export function matchesQuery(words: readonly string[], path: string, name: string | null): boolean {
-  const hay = `${path}\n${name ?? ""}`.toLowerCase();
+  const hay = fold(`${path}\n${name ?? ""}`);
   return words.every((w) => hay.includes(w));
 }
 

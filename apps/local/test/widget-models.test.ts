@@ -200,6 +200,33 @@ test("widget_list_models: that notation only, the models folder only, the duplic
   assert.equal(first.models.length, 1, "event-storming: the board");
 });
 
+test("widget_list_models without a notation: the models of every notation, the query across them, names and never text", async () => {
+  const answer = await desk.call(LIST, { repo: repoId });
+  assert.equal(answer.isError, false, "listed");
+  const listed = parse<{ models: Array<{ path: string; notation: string }>; more: number }>(answer.text);
+  assert.deepEqual(
+    listed.models.map((m) => [m.path, m.notation]),
+    [
+      ["processes/a/tea.owm", "wardley"],
+      ["processes/b/second.wmap", "wardley"],
+      ["processes/order.bpmn", "bpmn"],
+      ["processes/order.storm", "event-storming"],
+      ["processes/z-broken.owm", "wardley"],
+    ],
+    "every notation of the models folder, by path, one per notation and stem",
+  );
+  assert.equal(listed.more, 0);
+  const queried = parse<{ models: Array<{ path: string }> }>(
+    (await desk.call(LIST, { repo: repoId, query: "order" })).text,
+  );
+  assert.deepEqual(
+    queried.models.map((m) => m.path),
+    ["processes/order.bpmn", "processes/order.storm"],
+    "the query matches across notations",
+  );
+  assert.ok(!answer.raw.includes(hidden.map) && !answer.raw.includes(hidden.outside), "no file text in the answer");
+});
+
 test("widget_list_models refuses a notation no modeler opens and a root id this server does not know", async () => {
   for (const notation of ["markdown", "board", "bogus", ""]) {
     const answer = await desk.call(LIST, { repo: repoId, notation });

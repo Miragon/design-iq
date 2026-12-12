@@ -86,7 +86,7 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 | `src/domain/engine-words.ts`  | The BPMN engine's words in local tool names and without quoted source; a registered engine's own words, with a listed platform finding's fixed message                                                                                                                                                                                                                                                                                                                    |
 | `src/domain/sanitize.ts`      | Parser diagnostics without quoted source                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `src/domain/import-rules.ts`  | What a source file of `import_model` may be (a notation's extension or `.xml`, an absolute path in no private place, UTF-8), the names a default target tries                                                                                                                                                                                                                                                                                                             |
-| `src/domain/model-list.ts`    | The caps of the model lists: `list_models` (200 models, 40,000 characters of rows and the answer's own strings, 2,000 of the folders the rest lies in) and `widget_list_models` (500 models, 100,000 bytes), the `folder` and `after` gates, what narrows a list and the picker's query rule                                                                                                                                                                              |
+| `src/domain/model-list.ts`    | The caps of the model lists: `list_models` (200 models, 40,000 characters of rows and the answer's own strings, 2,000 of the folders the rest lies in) and `widget_list_models` (500 models, 100,000 bytes; `widget_list_folder` within them), one folder's contents, the `folder` and `after` gates, what narrows a list and the tree's query rule                                                                                                                       |
 | `src/domain/content-parts.ts` | What crosses the stdio connection near the size cap: `get_model_content` in parts of at most 4 MiB on the wire (`partEnd`, the text escaped twice), every app-only answer within 8 MiB, the request a save of a text within the cap may take (`requestMaxBytes`, the server's stdio reader)                                                                                                                                                                               |
 | `src/domain/build.ts`         | Which build `whereami` names: the commit a bundle was built from (the stamp the `.mcpb` build writes: seven hex digits, `-dirty`, `unknown`), or that the server runs from source                                                                                                                                                                                                                                                                                         |
 | `src/application/`            | The use-cases behind the tools: open, read, save, outline, edit, validate, create, import, decisions                                                                                                                                                                                                                                                                                                                                                                      |
@@ -174,12 +174,20 @@ the first start; `node server/index.js rotate-key` there replaces it. The runnin
 its modelers from then on: quit and reopen Claude Desktop so it serves the new key (turning the
 extension off and on in Settings > Extensions may keep the old process running).
 
-A modeler moves on to another model of its notation without a new chat message: its menu starts
-with "Open…" (the folder's models of that notation, through the app-only `widget_list_models`:
-at most 500 at a time, and the filter asks the server again when there are more) and "New <noun>…" (a name in the open model's folder, through `widget_create_model`, which writes
-`create_model`'s starter and never over a file). It saves the open model first and stays on it
+A modeler moves on to another model without a new chat message: its menu starts with "Open…"
+(the folder's models of every notation as a folder tree, one folder at a time through the
+app-only `widget_list_folder`, at most 500 entries each; its filter asks `widget_list_models`
+across notations with the typed words; a model of the modeler's notation opens in place, one
+of another notation is handed to the assistant as a `ui/message` with its repo-relative path in
+backticks, never one with a control or invisible character (a joiner inside a word or an emoji
+sequence goes as it is), a Markdown document or a board is listed with no modeler) and
+"New <noun>…" (a name and any of the
+seven notations in the open model's folder, through `widget_create_model`, which writes
+`create_model`'s starter and never over a file; a new model of another notation goes to the
+assistant the same way). It saves the open model first and stays on it
 when that save does not go through. It tells the model the path and the folder of the model it
-shows now, nothing of the file, through `ui/update-model-context`, which Claude Desktop is
+shows now, each in backticks by the same rule or left out, nothing of the file, through
+`ui/update-model-context`, which Claude Desktop is
 reported not to pass on (claude-ai-mcp#826): the docs ask the user to name the model when asking
 Claude about it. A model that holds only its starter shows an empty card until the first
 edit, and a model whose file was moved or deleted outside the modeler shows a card that offers

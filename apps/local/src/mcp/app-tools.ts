@@ -28,11 +28,14 @@
  * MiB in one message and closes the connection past it.
  *
  * The modeler's "Open…" and "New …" take their own arguments (WidgetListModelsArgs,
- * WidgetCreateModelArgs: the key, `repo`, `root?` and the widget's `notation`, which
- * is required and one a modeler opens): `widget_list_models` answers the models of
- * that notation in the folder (WidgetListModelsWire: paths, notations and names,
- * never text; at most 500 and `more`, narrowed by the picker's `query`),
- * `widget_create_model` makes one from create_model's starter text,
+ * WidgetCreateModelArgs: the key, `repo`, `root?` and a `notation` a modeler opens,
+ * which only the list may leave out): `widget_list_models` answers the models of
+ * that notation, or of every one, in the folder (WidgetListModelsWire: paths,
+ * notations and names, never text; at most 500 and `more`, narrowed by the filter's
+ * `query`), `widget_list_folder {folder?}` one folder of the models folder for the
+ * tree (WidgetFolderWire: its folders with their counts, its models' paths,
+ * notations and names, within the same caps, a folder gated as list_models'
+ * folder), and `widget_create_model` makes one from create_model's starter text,
  * gated as create_model is, and answers WidgetCreateModelWire.
  *
  * No model-visible tool has these names, and no description points the model to
@@ -47,6 +50,8 @@ import type {
   PutContentResultWire,
   WidgetCreateModelArgs,
   WidgetCreateModelWire,
+  WidgetFolderWire,
+  WidgetListFolderArgs,
   WidgetListModelsArgs,
   WidgetListModelsWire,
 } from "@designiq/contracts/live-host";
@@ -59,7 +64,14 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 import { getDecisionTests, saveDecisionTests } from "../application/decisions.ts";
-import { createModel, listWidgetModels, modelVersion, readModel, saveModel } from "../application/models.ts";
+import {
+  createModel,
+  listWidgetFolder,
+  listWidgetModels,
+  modelVersion,
+  readModel,
+  saveModel,
+} from "../application/models.ts";
 import { withArticle } from "../domain/article.ts";
 import {
   APP_ANSWER_MAX_BYTES,
@@ -95,6 +107,8 @@ const widgetArgs = {
 };
 /** WidgetListModelsArgs as the handler sees it: the key may be missing (refused), the rest as the wire says */
 type ListArgs = Omit<WidgetListModelsArgs, "widgetKey"> & { widgetKey?: string };
+/** WidgetListFolderArgs as the handler sees it: the key may be missing (refused), the rest as the wire says */
+type FolderArgs = Omit<WidgetListFolderArgs, "widgetKey"> & { widgetKey?: string };
 /** WidgetCreateModelArgs as the handler sees it: a missing key or root id is refused, not a schema error */
 type CreateArgs = Omit<WidgetCreateModelArgs, "widgetKey" | "repo"> & { widgetKey?: string; repo?: string };
 
@@ -455,10 +469,15 @@ export function registerAppOnlyTools(
     {
       title: "List models (designIQ modeler widget only)",
       description:
-        "Internal to the designIQ modeler widget (needs its key): the models of the widget's notation in the folder " +
-        "it loaded from, for its Open… picker: paths and names, no file contents; at most 500, and how many more.",
+        "Internal to the designIQ modeler widget (needs its key): the models of one notation, or of every one, in " +
+        "the folder it loaded from, for its Open… filter: paths and names, no file contents; at most 500, and how " +
+        "many more.",
       inputSchema: z.object({
         ...widgetArgs,
+        notation: z
+          .string()
+          .optional()
+          .describe("internal to the designIQ modeler widget: a notation, absent for every one"),
         query: z.string().optional().describe("internal to the designIQ modeler widget: its filter text"),
       }),
       annotations: READ,
@@ -466,7 +485,9 @@ export function registerAppOnlyTools(
     },
     keyed(
       "widget_list_models",
-      (a: ListArgs) => checkModeler(a.notation),
+      (a: ListArgs) => {
+        if (a.notation !== undefined) checkModeler(a.notation);
+      },
       async (a: ListArgs) => {
         const ctx = await tc.widgetRepo("widget_list_models", { repo: a.repo, root: a.root });
         return (await listWidgetModels(
@@ -480,15 +501,47 @@ export function registerAppOnlyTools(
 
   registerAppTool(
     server,
+    "widget_list_folder",
+    {
+      title: "List a folder (designIQ modeler widget only)",
+      description:
+        "Internal to the designIQ modeler widget (needs its key): one folder of the models folder it loaded from, " +
+        "for its Open… tree: the folders in it with how many models each holds, and its models' paths and names, " +
+        "no file contents; at most 500, and how many more.",
+      inputSchema: z.object({
+        widgetKey: appArgs.widgetKey,
+        repo: appArgs.repo,
+        root: appArgs.root,
+        folder: z
+          .string()
+          .optional()
+          .describe("internal to the designIQ modeler widget: a folder an earlier answer named"),
+      }),
+      annotations: READ,
+      _meta: meta(first),
+    },
+    keyed(
+      "widget_list_folder",
+      () => undefined,
+      async (a: FolderArgs) => {
+        const ctx = await tc.widgetRepo("widget_list_folder", { repo: a.repo, root: a.root });
+        return (await listWidgetFolder(ctx, a.folder)) satisfies WidgetFolderWire;
+      },
+    ),
+  );
+
+  registerAppTool(
+    server,
     "widget_create_model",
     {
       title: "Create a model (designIQ modeler widget only)",
       description:
-        "Internal to the designIQ modeler widget (needs its key): a new model of the widget's notation in the " +
-        "folder it loaded from, from its blank template, for its New… command. Never over an existing file.",
+        "Internal to the designIQ modeler widget (needs its key): a new model of a notation a designIQ modeler " +
+        "opens in the folder it loaded from, from its blank template, for its New… command. Never over an " +
+        "existing file.",
       inputSchema: z.object({
         ...widgetArgs,
-        path: z.string().describe("repo-relative path of the new model, with an extension of the widget's notation"),
+        path: z.string().describe("repo-relative path of the new model, with an extension of its notation"),
         title: z.string().optional().describe("the model's title (default: the file name)"),
       }),
       // it writes to the user's disk (destructive, as a connector directory reads it), never over a file
