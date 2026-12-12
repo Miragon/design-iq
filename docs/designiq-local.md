@@ -266,8 +266,9 @@ Before it opens the other model, with Open…, New… or Back alike, the modeler
 worked on. When that save does not go through (no connection, a change of Claude's that waits for
 your decision on its card, a save that failed), the model stays open and the modeler says why, so
 no change is lost. A decision also stays open while its Checks card holds a test case you have not
-saved yet. The modeler tells Claude the path of the model you opened or created and the folder it
-is in, never its content, each between backticks, such as
+saved yet. The modeler tells Claude the path of the model you opened or created, after Open… and
+New… the folder it is in too (after Back and the line under the menu button the path only), never
+its content, each between backticks, such as
 ``The user opened `processes/order.bpmn` in the designIQ modeler, in the folder `/Users/ana/designIQ`.``
 A path or a folder with a control or invisible character or a backtick is left out, and so is one
 too long for the note's 1 KB. Such a note reaches Claude where your client passes it on; Claude
