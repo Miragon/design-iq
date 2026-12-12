@@ -288,11 +288,14 @@ opened, a line under the menu button says so: "Claude opened `order-to-cash.bpmn
 button opens that model again, after your changes are saved, as **Open…** does.
 
 The modeler keeps this on your computer, beside the list of recent folders ([Uninstall](#uninstall)).
-In a chat on another computer, once its record was removed as old (each time Claude opens a model,
-designIQ removes the records of modelers unused for 90 days, see [Uninstall](#uninstall)), when
-the folder was renamed or moved, or when the model it showed last cannot be opened any more, it
-shows the model Claude opened, and a message says why when it could not reopen the other one. Your saved changes are in the files either way. A change you had not saved
-yet when you reloaded is gone, as before.
+In a chat on another computer where the folder is at the same place, once its record was removed as
+old (each time Claude opens a model, designIQ removes the records of modelers unused for 90 days,
+see [Uninstall](#uninstall)), or when the model it showed last cannot be opened any more, it shows
+the model Claude opened, and a message says why when it could not reopen the other one. When the
+folder was renamed or moved, no longer holds its `designiq.yml`, or is not at that place on the
+other computer, the modeler opens no model of another folder: a card says the folder is gone and
+asks you to open the model again (since 2026-12-12). Your saved changes are in the files either
+way. A change you had not saved yet when you reloaded is gone, as before.
 
 ### A large model
 
