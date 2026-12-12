@@ -160,8 +160,12 @@ export interface ToolContext {
    * form where the client shows one (askUser), else needs `root`.
    */
   repoFor(tool: string, req: { root?: string; write?: boolean }): Promise<ResolvedRepo>;
-  /** the repository of a widget's call: the root id it loaded from, else (its first read) `root` or the folder in use */
-  widgetRepo(tool: string, req: { repo?: string; root?: string; write?: boolean }): Promise<RepoContext>;
+  /** the repository of a widget's call: the root id it loaded from, else (its first read) the open result's folder
+   *  (`exactRoot`), `root` or the folder in use */
+  widgetRepo(
+    tool: string,
+    req: { repo?: string; root?: string; exactRoot?: string; write?: boolean },
+  ): Promise<RepoContext>;
   /** the client declared the MCP Apps extension with the widgets' mime type */
   uiDeclared(): boolean;
   /** the client declared form elicitation */
@@ -326,7 +330,7 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
           `${tool} needs the modeler's folder (the repo of its first read); open the model again.`,
         );
       }
-      const answer = await folders.resolveForWidget({ repo: req.repo, root: req.root });
+      const answer = await folders.resolveForWidget({ repo: req.repo, root: req.root, exactRoot: req.exactRoot });
       if (!answer.ok) throw new Refusal(answer.code, answer.message);
       return open(answer.root, answer.id);
     },

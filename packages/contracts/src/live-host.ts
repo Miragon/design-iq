@@ -982,6 +982,11 @@ export interface LocalAppCallArgs {
   repo?: string;
   /** the open call's `root` argument, passed through on the first read when the model gave one */
   root?: string;
+  /** designIQ local: the folder the modeler's record or its open result named (an absolute content root), on a
+   *  read that names no root id yet. Read from that very folder while it holds a designiq.yml, refused otherwise:
+   *  never searched upward as `root` is, so a folder renamed, moved or without its designiq.yml opens no parent
+   *  folder's model */
+  exactRoot?: string;
   /** repo-relative model path */
   path: string;
   /** the widget's registry notation, on a read: a path of another notation is
@@ -1192,8 +1197,9 @@ export interface WidgetModelerMovedArgs extends WidgetModelerStateArgs {
 
 /** designIQ local only (ADR 0010): the answer of `widget_modeler_state` and `widget_modeler_moved`:
  *  `known: false` when this computer keeps no record of that modeler for that notation (another
- *  computer, a record pruned, unreadable or written by a newer designIQ), else what the modeler
- *  shows, the model its open call named and its Back, paths only */
+ *  computer, a record pruned, unreadable or written by a newer designIQ) or keeps one whose folder
+ *  holds no designiq.yml any more, else what the modeler shows, the model its open call named and
+ *  its Back, paths only */
 export type WidgetModelerStateWire =
   | { modeler: string; known: false }
   | {

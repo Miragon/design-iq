@@ -394,7 +394,9 @@ export type FolderRefusalCode =
   /** the chosen repository lies outside every root the client offered: a write there needs `root` */
   | "folder/outside-roots"
   /** a widget's root id that names no root this process used, or one without a designiq.yml now */
-  | "folder/unknown-repo";
+  | "folder/unknown-repo"
+  /** a widget's exactRoot that is no content root now: renamed, moved, unmounted or without its designiq.yml */
+  | "folder/gone";
 
 /** how the folder of a call was chosen */
 export type Via = "root" | "pin" | "widget" | RuleId;
@@ -685,9 +687,10 @@ export class FolderState {
    * its root id (`repo`), which maps back only to a root this process has used
    * that still holds a designiq.yml, so a roots change or another conversation's
    * use_folder cannot redirect an open modeler. Its first read has no id: then the
-   * open call's `root`, or the folder in use now.
+   * folder the open result named (`exactRoot`, that folder only), the open call's
+   * `root`, or the folder in use now.
    */
-  async resolveForWidget(req: { repo?: string; root?: string } = {}): Promise<FolderAnswer> {
+  async resolveForWidget(req: { repo?: string; root?: string; exactRoot?: string } = {}): Promise<FolderAnswer> {
     const id = usable(req.repo);
     if (id !== undefined) {
       const root = this.rootForId(id);
@@ -700,7 +703,31 @@ export class FolderState {
       }
       return this.#answer(root, "widget");
     }
+    // a blank one names no folder; any other is that folder as spelled, never trimmed into another one
+    if (req.exactRoot !== undefined && req.exactRoot.trim() !== "") return this.#exactly(req.exactRoot);
     return this.resolve({ root: req.root, trigger: "the modeler" });
+  }
+
+  /**
+   * A content root as an open result named it, for a widget's first read in a process that may never have
+   * used it: that very folder while it holds a designiq.yml, never searched upward. A folder renamed, moved,
+   * unmounted or without its designiq.yml now is refused, where `root` would climb to a parent folder's
+   * designiq.yml and open, and autosave over, a model of the same name there.
+   */
+  #exactly(raw: string): FolderAnswer {
+    const refuse = (why: string): FolderAnswer => ({
+      ok: false,
+      code: "folder/gone",
+      message: `The folder ${raw} this model was opened in ${why}; open the model again.`,
+    });
+    if (raw.includes("\0") || !isAbsolute(raw)) return refuse("is no absolute path");
+    const abs = resolve(raw);
+    if (!this.#probe.isDirectory(abs)) return refuse("does not exist any more (renamed, moved or unmounted)");
+    const root = this.#probe.canonical(abs);
+    const refused = refusedRoot(root, this.#probe.canonical(resolve(this.#env.home)));
+    if (refused !== undefined) return refuse(`${refused}, which is never a designIQ content repository`);
+    if (this.#probe.configFileAt(root) === undefined) return refuse("holds no designiq.yml any more");
+    return this.#answer(root, "widget");
   }
 
   /** use_folder: pin the content repository at or above `path` (absolute, or starting with "~/") */

@@ -544,6 +544,51 @@ test("an open modeler stays with its folder: another conversation's use_folder d
   assert.ok(firstRead.ok && firstRead.root === first);
 });
 
+test("a widget's exactRoot reads from that very folder while it holds a designiq.yml and never searches upward: a folder renamed or without its designiq.yml is refused, a root id wins", async () => {
+  const { base, home, repo } = sandbox();
+  const parent = repo("home/work");
+  const models = repo("home/work/models");
+  const other = repo("home/other");
+  // the process that answers the widget detects another folder of its own and never used `models`
+  const folders = state({ home, cwd: other }, { kind: "mcpb" });
+  const exact = await folders.resolveForWidget({ exactRoot: models });
+  assert.ok(exact.ok && exact.root === models && exact.via === "widget", "the folder itself");
+  assert.equal(folders.rootForId(rootIdOf(models)), models, "used: its root id maps back now");
+  // a root id wins over it, as over `root`
+  const byId = await folders.resolveForWidget({ repo: rootIdOf(models), exactRoot: other });
+  assert.ok(byId.ok && byId.root === models);
+  // a folder inside a repository is no content root itself: never searched upward
+  const below = await folders.resolveForWidget({ exactRoot: join(models, "processes") });
+  assert.ok(!below.ok && below.code === "folder/gone", "a folder below the root");
+  assert.match(below.message, /holds no designiq\.yml/);
+  // its designiq.yml removed: refused, never the parent's
+  rmSync(join(models, "designiq.yml"));
+  const lost = await folders.resolveForWidget({ exactRoot: models });
+  assert.ok(!lost.ok && lost.code === "folder/gone", "no designiq.yml there any more");
+  assert.equal(
+    lost.message,
+    `The folder ${models} this model was opened in holds no designiq.yml any more; open the model again.`,
+  );
+  // `root` searches upward to the parent's, which exactRoot never does
+  const climbed = await folders.resolveForWidget({ root: models });
+  assert.ok(climbed.ok && climbed.root === parent, "fixture: `root` climbs");
+  // renamed: refused
+  const renamed = await folders.resolveForWidget({ exactRoot: join(base, "home/gone") });
+  assert.ok(!renamed.ok && renamed.code === "folder/gone");
+  assert.equal(
+    renamed.message,
+    `The folder ${join(base, "home/gone")} this model was opened in does not exist any more (renamed, moved or unmounted); open the model again.`,
+  );
+  // a relative path or the home folder names no content root
+  for (const bad of ["work/models", home]) {
+    const refused = await folders.resolveForWidget({ exactRoot: bad });
+    assert.ok(!refused.ok && refused.code === "folder/gone", bad);
+  }
+  // a blank one names none: the first read's rules as before
+  const blank = await folders.resolveForWidget({ exactRoot: " " });
+  assert.ok(blank.ok && blank.root === other, "detection");
+});
+
 test("mcpb kind: two conversations, a pin in one, a write without root in the other is refused", async () => {
   const { home, repo } = sandbox();
   const mine = repo("home/mine");

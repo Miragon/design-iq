@@ -44,6 +44,7 @@ import type {
   ToastSpec,
 } from "../core/lifecycle.ts";
 import type { MenuContext, MenuItemId, ModelerMenu } from "../core/menu-model.ts";
+import type { OriginView } from "../core/origin.ts";
 import type { PopoverActionId, PopoverContext } from "../core/sync-view.ts";
 import type { IconName } from "../icons.ts";
 
@@ -57,6 +58,8 @@ export interface ChromeElements {
   app: HTMLElement;
   canvas: HTMLElement;
   tl: HTMLElement;
+  /** designIQ local: the origin line under the TL cluster (chrome/origin.ts), hidden while it says nothing */
+  origin: HTMLElement;
   /** #menu-trigger: [menu icon | sep | (comet) | #doc-name] */
   trigger: HTMLButtonElement;
   docName: HTMLElement;
@@ -132,6 +135,7 @@ export type MountHost = (app: App, deps: { teardown(): Promise<void> }) => HostC
  *   #tl[data-step], #tr[data-step]   0…9
  *   #zoom-pct[hidden]        the readout hides when compact (Layout.showZoomPct)
  *   on #app (px): --inset-t / --inset-r / --inset-b / --inset-l, --under-row,
+ *   --origin-top / --origin-max (designIQ local's origin line), --menu-top,
  *   --panel-top (under a tier-2 palette while one shows),
  *   --lane-bottom, --lane-left / --lane-w (the lane's place: centred, or
  *   beside an open card), --lane-max (its height: never up to the corner
@@ -496,6 +500,8 @@ export interface WidgetChrome extends ChromePort {
   setViewSwitch(views: DecisionViews | undefined): void;
   /** the zoom group, Tools and the fit — engine.view (lifecycle onMount, both mounts) */
   setZoom(view: ViewControls | undefined): void;
+  /** designIQ local: the origin line (core/origin.ts), undefined hides it; a no-op on the Live Host */
+  setOrigin(view: OriginView | undefined): void;
   /** EngineOptions.insets — read at every fit */
   fitInsets(): Insets;
   host(): HostState;

@@ -160,10 +160,9 @@ export const NEW_UNSENDABLE =
   `character or a backtick, or the path is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. ` +
   "Choose another name.";
 
-const fileOf = (path: string): string => {
-  const line = promptPath(path);
-  return line.slice(line.lastIndexOf("/") + 1);
-};
+/** the file name of `path` as a toast names it (promptPath: a hidden character shows as a space), taken before the
+ *  line is cut, so a path longer than a line still names its file */
+export const fileOf = (path: string): string => promptPath(path.slice(path.lastIndexOf("/") + 1));
 
 const APPROVE = "Your chat client may ask you to approve the message first.";
 

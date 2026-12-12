@@ -33,6 +33,7 @@ import { mountLayout } from "./chrome/layout-dom.ts";
 import { mountExternalLinks } from "./chrome/links.ts";
 import { mountMenu } from "./chrome/menu.ts";
 import { mountModeChip } from "./chrome/mode-chip.ts";
+import { mountOrigin } from "./chrome/origin.ts";
 import { mountPanels } from "./chrome/panel.ts";
 import { mountStateCards } from "./chrome/state-card.ts";
 import { mountLiveRegions, mountSync } from "./chrome/sync.ts";
@@ -44,8 +45,9 @@ import { elsewhereDetail, emptyCopy, noInputStatus, type StateActionId, stateAct
 import type { ChromeKey } from "./core/keymap.ts";
 import { sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
-import { acceptToolInput, openedRepo, refusedOpen } from "./core/local.ts";
+import { acceptToolInput, refusedOpen } from "./core/local.ts";
 import { docName, type MenuContext, type MenuItemId, panelOfItem, runModelerItem } from "./core/menu-model.ts";
+import { type OpenGate, openResultOf, realTimers, type Timers } from "./core/open-gate.ts";
 import type { PopoverActionId } from "./core/sync-view.ts";
 import { icon, mountIcons } from "./icons.ts";
 
@@ -57,6 +59,7 @@ export function chromeElements(): ChromeElements {
     app: el("app"),
     canvas: el("canvas"),
     tl: el("tl"),
+    origin: el("origin"),
     trigger: el("menu-trigger"),
     docName: el("doc-name"),
     tools: el("tools"),
@@ -430,6 +433,8 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
 
   // designIQ local: the card over a model that holds its starter alone
   const empty = mountEmptyCard({ before: els.lane, copy: () => emptyCopy(modelNoun, kind), announce: live.polite });
+  // designIQ local: which model Claude opened here, while the canvas shows another
+  const origin = opts.local ? mountOrigin({ el: els.origin, trigger: els.trigger, announce: live.polite }) : undefined;
 
   const chrome: WidgetChrome = {
     els,
@@ -547,6 +552,12 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       layout.update();
       menu.refresh();
     },
+    setOrigin(next) {
+      if (!origin) return;
+      origin.set(next);
+      // the line takes its room under the corner row (core/layout.ts ORIGIN_H)
+      layout.update();
+    },
     fitInsets: () => layout.current().fitInsets,
     host: () => host.state(),
     requestDisplayMode: (mode) => host.requestDisplayMode(mode),
@@ -646,9 +657,14 @@ export function showLoadFailure(chrome: WidgetChrome, err: unknown): void {
  * argument; designIQ local's is `path`, core/local.ts acceptToolInput), turn
  * load failures into state cards, tell the user when a host never delivers
  * tool input at all (Claude iOS, ext-apps #734 — the alternative is an
- * eternal spinner), and connect. In local mode the open result's `_meta`
- * may name the root id (openedRepo), a bonus some hosts drop, and a refused
- * open (refusedOpen) stops the load: the widget shows why and saves nothing.
+ * eternal spinner), and connect. In local mode the input and the open
+ * result go to the open gate (core/open-gate.ts), which decides when and
+ * with what the modeler opens: the result's text may name a modeler id
+ * (modelerIdOf) and the folder (openedFolder), its `_meta` the root id
+ * (openedRepo), a bonus some hosts drop; a refused open (refusedOpen) stops
+ * the load: the widget shows why and saves nothing. The no-input card waits
+ * while the gate holds: once it settled with nothing loaded, the card shows
+ * at once if the 8 s have passed, else at 8 s.
  */
 export function wireApp(
   app: App,
@@ -659,15 +675,26 @@ export function wireApp(
     onToolArgs: (args: ModelInput) => Promise<void>;
     /** designIQ local: the tool input names a path, no repo */
     local?: boolean;
-    /** designIQ local: the root id the open result named (lifecycle.bindRepo) */
-    onOpened?: (repo: string) => Promise<void>;
+    /** designIQ local: when the modeler opens, and with what (core/open-gate.ts); the input goes there instead
+     *  of onToolArgs */
+    gate?: OpenGate;
     /** designIQ local: the open call was refused (lifecycle.refuse) */
     onRefused?: () => void;
+    /** designIQ local: the clock of the no-input guard (the gate's) */
+    timers?: Timers;
   },
 ): void {
   const { chrome } = opts;
   const local = opts.local === true;
+  const gate = local ? opts.gate : undefined;
+  const timers = opts.timers ?? realTimers;
   let refused = false;
+  /** the 8 s passed while the gate held: the card waits for it to settle */
+  let due = false;
+  const noInput = (): void => {
+    chrome.setStatus(noInputStatus(local));
+    chrome.showState({ kind: "no-input" });
+  };
   app.ontoolinput = (params) => {
     if (refused) return;
     const verdict = acceptToolInput((params.arguments ?? {}) as Record<string, unknown>, local);
@@ -676,29 +703,37 @@ export function wireApp(
       chrome.showState({ kind: verdict.card });
       return;
     }
+    if (gate) return gate.input(verdict.input);
     opts.onToolArgs(verdict.input).catch((err: unknown) => showLoadFailure(chrome, err));
   };
-  const onOpened = opts.onOpened;
-  if (local && onOpened) {
+  if (local) {
     app.ontoolresult = (result) => {
       const reason = refusedOpen(result);
       if (reason !== undefined) {
         // a modeler opened on a file the server refused (another notation's,
         // say) must not load it, and above all never autosave over it
         refused = true;
+        gate?.refused();
         opts.onRefused?.();
         chrome.setStatus("The open call was refused");
         chrome.showState({ kind: "open-refused", error: reason });
         return;
       }
-      const repo = openedRepo(result);
-      if (repo) onOpened(repo).catch((err: unknown) => showLoadFailure(chrome, err));
+      gate?.result(openResultOf(result));
     };
+    gate?.onSettled(() => {
+      if (!due || refused || opts.hasLoaded()) return;
+      due = false;
+      noInput();
+    });
   }
-  setTimeout(() => {
+  timers.setTimeout(() => {
     if (refused || opts.hasLoaded()) return;
-    chrome.setStatus(noInputStatus(local));
-    chrome.showState({ kind: "no-input" });
+    if (gate?.holds()) {
+      due = true;
+      return;
+    }
+    noInput();
   }, 8000);
   app.connect().then(
     () => chrome.connected(),

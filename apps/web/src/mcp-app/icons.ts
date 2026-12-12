@@ -13,7 +13,8 @@
  * for the error notice under a mermaid fence, chevron-right for a <details>
  * summary and corner-up-left for a footnote's link back to its reference.
  * designIQ local's Open… tree draws each notation with the SPA's icon for it
- * (notationIcon) and a folder with folder / folder-open.
+ * (notationIcon) and a folder with folder / folder-open; its origin line
+ * draws corner-up-left too.
  * Phase 2 adds git-pull-request (Release → PR) and undo-2 / redo-2 (touch).
  */
 export const LUCIDE_ICONS = {

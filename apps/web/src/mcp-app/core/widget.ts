@@ -13,8 +13,9 @@
  * replay).
  *
  * Data path is ontoolinput + an app-initiated get_model_content — never the
- * tool result (Claude Desktop strips structuredContent, ext-apps #696), and
- * never a payload big enough to trip the hosts' ~150k-char result limit.
+ * model's text in the tool result (Claude Desktop strips structuredContent,
+ * ext-apps #696), and never a payload big enough to trip the hosts'
+ * ~150k-char result limit.
  *
  * designIQ local (ADR 0010; the boot's `local`) composes the same widget with
  * the plan of core/local.ts: no live upgrade, no Todos card, no deep link (its
@@ -23,15 +24,20 @@
  * models panel, models-panel.ts, with the actions of core/models-actions.ts
  * on the rules of core/switch.ts): a switch
  * saves the canvas first, loads the other model through the lifecycle and
- * tells the model which one the widget shows now. Everything else is the
- * Live Host's path.
+ * tells the model which one the widget shows now. In local mode the open
+ * result's text decides which model shows: the open gate
+ * (core/open-gate.ts) waits for it beside the tool input, and when it names
+ * a modeler id designIQ keeps a record of, the modeler opens what it showed
+ * last (core/restore.ts), writes each model it lands on
+ * (core/modeler-memory.ts) and says in its origin line which model Claude
+ * opened here (core/origin.ts). Everything else is the Live Host's path.
  * Bundle-only (imports the App and the DOM): never loaded by a test.
  */
 import { fileDeepLink, repoDeepLink } from "@designiq/contracts/deep-link";
 import { byId, modelStem } from "@designiq/notations";
 import type { App } from "@modelcontextprotocol/ext-apps";
 
-import { bootConfig, claimDocument, makeApp } from "../bridge.ts";
+import { bootConfig, claimDocument, makeApp, reportSwitch, widgetModelerMoved, widgetModelerState } from "../bridge.ts";
 import type { WidgetChrome } from "../chrome/contracts.ts";
 import { pageSignals } from "../chrome/visibility.ts";
 import { loadInlinedFont, WIDGET_FONT } from "../font.ts";
@@ -42,8 +48,12 @@ import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
 import { elsewhereDetail } from "./feedback.ts";
 import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
 import { liveHostAskText, localAskText, widgetPlan } from "./local.ts";
+import { type ModelerMemory, modelerMemory } from "./modeler-memory.ts";
 import { modelsActions } from "./models-actions.ts";
+import { openGate } from "./open-gate.ts";
+import { originLine } from "./origin.ts";
 import { widgetPorts } from "./ports.ts";
+import { createRestore, STATE_TIMEOUT_MS } from "./restore.ts";
 import type { SwitchHost } from "./switch.ts";
 
 export interface ExtrasContext<E extends WidgetEngine> {
@@ -110,6 +120,11 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
   let gone: DocRef | undefined;
   /** the notation's extras of the editor (dmn: the Checks card); none on a viewer */
   let extrasNow: WidgetExtras | undefined;
+  /** designIQ local: what this modeler shows and which model Claude opened in it, written to the record of its
+   *  modeler id while the server keeps one */
+  const memory: ModelerMemory | undefined = cfg.local
+    ? modelerMemory({ notation: spec.notation, moved: (args) => widgetModelerMoved(app, args) })
+    : undefined;
 
   /** the deep link: the document the widget shows (its own builder), else —
    *  a load that failed before or at the read — the file or the repo route */
@@ -198,6 +213,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     noun: spec.noun,
     local: cfg.local === true,
     emptyCard: plan.empty,
+    ...(memory ? { onLanded: (doc: DocRef) => memory.landed(doc) } : {}),
     // the editor (or the boot-flag viewer) first; a viewer for the superseded freeze
     mountEngine: (readonly) =>
       spec.engine(chrome.els.canvas, readonly, {
@@ -255,7 +271,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    * switch discards the canvas as the card said, and a close without one
    * brings the card back.
    */
-  function mountModels(life: WidgetLifecycle<E>): { open(): void; create(): void } {
+  function mountModels(life: WidgetLifecycle<E>): { open(): void; create(): void; host: SwitchHost } {
     const words = byId(spec.notation)?.noun ?? { singular: spec.noun, plural: `${spec.noun}s` };
     const host: SwitchHost = {
       flushNow: () => life.flushNow(),
@@ -267,6 +283,8 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         gone = undefined;
         leaveGone();
         panel.close();
+        // the user's own move: its landing is written as an open, and a late open result restores nothing over it
+        memory?.navigated();
         return life.load(input);
       },
     };
@@ -308,7 +326,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       if (gone) enterGone();
       run();
     };
-    return { open: () => show(() => panel.showOpen()), create: () => show(() => panel.showNew()) };
+    return { open: () => show(() => panel.showOpen()), create: () => show(() => panel.showNew()), host };
   }
 
   /** designIQ local: the change probe found the file gone, or back */
@@ -353,7 +371,45 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     });
   }
 
-  if (plan.models) models = mountModels(lc);
+  const switcher = plan.models ? mountModels(lc) : undefined;
+  if (switcher) models = switcher;
+
+  /** designIQ local: the open gate and what it opens (core/open-gate.ts, core/restore.ts), and the origin line */
+  function mountRestore(
+    life: WidgetLifecycle<E>,
+    mem: ModelerMemory,
+    host: SwitchHost,
+    version: (doc: DocRef) => Promise<string | null>,
+  ) {
+    const restore = createRestore({
+      lifecycle: {
+        load: (input) => life.load(input),
+        bindRepo: (repo) => life.bindRepo(repo),
+        document: () => life.document(),
+        state: () => life.state(),
+        settled: () => life.settled(),
+      },
+      state: (modeler) => widgetModelerState(app, { modeler, notation: spec.notation }, { timeout: STATE_TIMEOUT_MS }),
+      memory: mem,
+      toast: (t) => chrome.toast(t),
+      loadFailed: (err) => showLoadFailure(chrome, err),
+      // the draft a switch waits for (the DMN Checks card's test case): a late result restores nothing over it
+      draft: () => host.draft?.(),
+    });
+    originLine({
+      memory: mem,
+      document: () => life.document(),
+      version,
+      host,
+      discard: () => gone !== undefined,
+      toast: (t) => chrome.toast(t),
+      loadFailed: (err) => showLoadFailure(chrome, err),
+      switched: (doc) => reportSwitch(app, "opened", { path: doc.path }),
+      show: (view) => chrome.setOrigin(view),
+    });
+    return openGate({ onOpen: restore.open, onJoin: restore.join, onLate: (r) => void restore.late(r) });
+  }
+  const gate = memory && switcher && ports.version ? mountRestore(lc, memory, switcher.host, ports.version) : undefined;
 
   // the renderer (when the spec needs one) before the handshake: a failure is
   // a state card with Try again, never a widget that connects without a canvas
@@ -373,7 +429,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
           ...(cfg.local
             ? {
                 local: true,
-                onOpened: (repo: string) => lc?.bindRepo(repo) ?? Promise.resolve(),
+                ...(gate ? { gate } : {}),
                 onRefused: () => lc?.refuse(),
               }
             : {}),

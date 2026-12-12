@@ -66,7 +66,7 @@ test("tool input, Live Host: the repo is required, the arguments pass untouched"
   assert.equal(verdict.input, args, "the same object, as wireApp passed it before");
 });
 
-test("tool input, local: {path, root?} without a repo; a repo or id the model added is dropped", () => {
+test("tool input, local: {path, root?} without a repo; a repo, id or exactRoot the model added is dropped", () => {
   assert.deepEqual(acceptToolInput({ path: PATH }, true), { input: { path: PATH } });
   assert.deepEqual(acceptToolInput({ path: PATH, root: "/work/models" }, true), {
     input: { path: PATH, root: "/work/models" },
@@ -74,6 +74,8 @@ test("tool input, local: {path, root?} without a repo; a repo or id the model ad
   assert.deepEqual(acceptToolInput({ path: PATH, repo: "acme/models", id: "x", root: 7, scenario: { a: 1 } }, true), {
     input: { path: PATH, scenario: { a: 1 } },
   });
+  // the folder a modeler reads exactly is the open result's to name, never the model's
+  assert.deepEqual(acceptToolInput({ path: PATH, exactRoot: "/work/models" }, true), { input: { path: PATH } });
   for (const args of [{}, { root: "/work" }, { path: "" }, { path: 3 }]) {
     assert.deepEqual(acceptToolInput(args, true), { status: "Missing tool input (path)", card: "no-input" });
   }

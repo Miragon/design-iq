@@ -163,12 +163,12 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
   `widget_modeler_moved` read and move the record designIQ local keeps on this computer of each
   modeler an open call names (its folder, the model it shows, its Back), so that a modeler mounted
   again after a chat reload, maybe in the host's other server process, can show what it showed
-  last; the widget does not call them yet. The Live Host keeps no modeler's state.
+  last; the widget calls them since the same day. The Live Host keeps no modeler's state.
 
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 
-The seven `apps/web/dist` widgets (2026-12-03), with nine [local-mode changes][d-widgets] (counted
-2026-12-11; this section said six until then). Board and Markdown get none in phase 1: the arch
+The seven `apps/web/dist` widgets (2026-12-03), with ten [local-mode changes][d-widgets] (counted
+2026-12-11; this section said six, then nine, until then). Board and Markdown get none in phase 1: the arch
 rules `widgets-carry-no-board` and `widgets-draw-no-mermaid` forbid both, and lifting them is a
 decision of its own. A local modeler's "Open…" lists the models of all nine notations as a folder
 tree, one folder per call of the app-only `widget_list_folder` (2026-12-09). A row of another
@@ -181,7 +181,16 @@ quoted path, "Ask the assistant" too: a joiner inside a word or an emoji sequenc
 the backtick, which the rule refuses, is the one character that could end the quote), so the model
 opens it with its own `open_*` tool. The message waits up to ten minutes for the user's approval
 (2026-12-11). "New …" makes a model of any of the seven notations and hands one of another notation
-on the same way.
+on the same way. The tenth change (2026-12-11): a modeler remembers what it shows. It waits up to
+5 s for its open result beside the tool input, finds the modeler id in the result's text (the one
+part a chat reload is expected to replay reliably, not probed in Claude Desktop yet), asks for its
+record and opens the model it showed last from
+the record's folder, writes every model it lands on, and says in a line under its menu button
+which model Claude opened, with a button back to it. Without a record it opens what Claude opened,
+from the folder the open result names, exactly (2026-12-12): never searched upward, so a folder
+renamed or without its `designiq.yml` shows a card, not a parent folder's model of the same name; a
+result that comes after the tool input opened alone, and loaded nothing or landed from another
+folder, reads that input again from its folder, once the user's own load settled (2026-12-12).
 
 ### 8. Where the code lives
 

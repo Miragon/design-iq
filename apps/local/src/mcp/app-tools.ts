@@ -5,15 +5,16 @@
  * where the host honours it, so every call also carries the widget key the server
  * put into the widget HTML, compared in constant time before anything else.
  *
- * Arguments: LocalAppCallArgs {widgetKey, repo?, root?, path, notation?} beside each
- * tool's own fields. `repo` is the root id of the widget's first read (ContentWire.repo),
+ * Arguments: LocalAppCallArgs {widgetKey, repo?, root?, exactRoot?, path, notation?} beside
+ * each tool's own fields. `repo` is the root id of the widget's first read (ContentWire.repo),
  * which maps back only to a folder this process used, so an open modeler saves where it
- * loaded; a save needs it. A widget's read names its notation, and a path of another
- * one is refused. Wire shapes: the Live Host's (apps/live-host/src/http/
- * mcp.ts), so the widgets read both servers alike: {ok: true, ...PutContentResultWire}
- * or the conflict {ok: false, conflict: true, path, currentContent, baseVersion,
- * message}, ModelVersionWire, the stored test suite and its save with the
- * `currentYaml` conflict alias. Widget saves use lint "warn".
+ * loaded; a save needs it. Before it, `exactRoot` names the folder the open result named,
+ * read from only while it holds a designiq.yml itself, never searched upward as `root` is.
+ * A widget's read names its notation, and a path of another one is refused. Wire shapes:
+ * the Live Host's (apps/live-host/src/http/mcp.ts), so the widgets read both servers alike:
+ * {ok: true, ...PutContentResultWire} or the conflict {ok: false, conflict: true, path,
+ * currentContent, baseVersion, message}, ModelVersionWire, the stored test suite and its
+ * save with the `currentYaml` conflict alias. Widget saves use lint "warn".
  *
  * Near the size cap (domain/content-parts.ts): get_model_content answers
  * LocalContentWire, the Live Host's ContentWire without its `xml` alias and in parts
@@ -41,7 +42,8 @@
  * A modeler's own record (ports/modelers.ts), when the server keeps them: the open
  * result names the modeler id, `widget_modeler_state {modeler, notation}` answers what
  * the record says it shows (WidgetModelerStateWire, `known: false` for an id this
- * computer does not know or a record of another notation; no folder is resolved), and
+ * computer does not know, a record of another notation or one whose folder holds no
+ * designiq.yml any more; a stat, no folder is resolved), and
  * `widget_modeler_moved {modeler, notation, repo, path, via}` moves it after the checks
  * of a write: the modeler's folder (its root id) must be the record's and the model a
  * file in it. Neither creates a record for an id this computer did not mint. No Live
@@ -108,6 +110,7 @@ const appArgs = {
   widgetKey: z.string().optional().describe("internal to the designIQ modeler widget"),
   repo: z.string().optional().describe("internal to the designIQ modeler widget"),
   root: z.string().optional().describe("internal to the designIQ modeler widget"),
+  exactRoot: z.string().optional().describe("internal to the designIQ modeler widget"),
   path: z.string().describe("repo-relative model path"),
   notation: z.string().optional().describe("internal to the designIQ modeler widget: its notation"),
 };
@@ -118,6 +121,7 @@ const widgetArgs = {
   widgetKey: appArgs.widgetKey,
   repo: appArgs.repo,
   root: appArgs.root,
+  exactRoot: appArgs.exactRoot,
   notation: z.string().describe("internal to the designIQ modeler widget: its notation"),
 };
 /** WidgetListModelsArgs as the handler sees it: the key may be missing (refused), the rest as the wire says */
@@ -386,7 +390,7 @@ export function registerAppOnlyTools(
       _meta: meta(first),
     },
     app("get_model_content", async (a: AppArgs & Pick<LocalContentArgs, "from">) => {
-      const ctx = await tc.widgetRepo("get_model_content", { repo: a.repo, root: a.root });
+      const ctx = await tc.widgetRepo("get_model_content", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
       return readModel(ctx, a.path, {
         ...(a.from !== undefined ? { from: a.from } : {}),
         maxBytes: CONTENT_PART_MAX_BYTES - PART_FRAME_BYTES,
@@ -449,7 +453,7 @@ export function registerAppOnlyTools(
       _meta: meta(first),
     },
     app("model_version", async (a: AppArgs) => {
-      const ctx = await tc.widgetRepo("model_version", { repo: a.repo, root: a.root });
+      const ctx = await tc.widgetRepo("model_version", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
       return modelVersion(ctx, a.path);
     }),
   );
@@ -466,7 +470,7 @@ export function registerAppOnlyTools(
       _meta: meta(dmn),
     },
     app("get_decision_tests", async (a: AppArgs) => {
-      const ctx = await tc.widgetRepo("get_decision_tests", { repo: a.repo, root: a.root });
+      const ctx = await tc.widgetRepo("get_decision_tests", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
       return getDecisionTests(ctx, a.path);
     }),
   );
@@ -541,7 +545,7 @@ export function registerAppOnlyTools(
         if (a.notation !== undefined) checkModeler(a.notation);
       },
       async (a: ListArgs) => {
-        const ctx = await tc.widgetRepo("widget_list_models", { repo: a.repo, root: a.root });
+        const ctx = await tc.widgetRepo("widget_list_models", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
         return (await listWidgetModels(
           ctx,
           a.notation,
@@ -564,6 +568,7 @@ export function registerAppOnlyTools(
         widgetKey: appArgs.widgetKey,
         repo: appArgs.repo,
         root: appArgs.root,
+        exactRoot: appArgs.exactRoot,
         folder: z
           .string()
           .optional()
@@ -576,7 +581,7 @@ export function registerAppOnlyTools(
       "widget_list_folder",
       () => undefined,
       async (a: FolderArgs) => {
-        const ctx = await tc.widgetRepo("widget_list_folder", { repo: a.repo, root: a.root });
+        const ctx = await tc.widgetRepo("widget_list_folder", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
         return (await listWidgetFolder(ctx, a.folder)) satisfies WidgetFolderWire;
       },
     ),
@@ -668,7 +673,12 @@ export function registerAppOnlyTools(
             "widget_modeler_state: designIQ could not read this modeler's record on this computer just now.",
           );
         }
-        return record !== undefined && record.notation === a.notation
+        // a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown too: the
+        // modeler then reads the folder the open result names exactly (`exactRoot`), which refuses that folder, and
+        // no read climbs to a parent folder's designiq.yml
+        return record !== undefined &&
+          record.notation === a.notation &&
+          deps.probe.configFileAt(record.root) !== undefined
           ? stateWire(record)
           : { modeler: a.modeler, known: false };
       },

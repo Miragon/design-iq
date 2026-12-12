@@ -12,6 +12,9 @@ import { test } from "node:test";
 import type { WidgetModelerMovedArgs, WidgetModelerStateArgs, WidgetModelerStateWire } from "../src/live-host.ts";
 import {
   BACK_MAX,
+  FOLDER_CHOSEN_NOTE,
+  folderLineText,
+  folderOf,
   isModelerId,
   keepablePath,
   MODELER_META,
@@ -178,6 +181,75 @@ test("U+2028 and U+2029 start no Modeler line in any text: JSON wrapped in an ar
     }
     // the server's own line still counts beside it, alone
     assert.deepEqual(modelerIdOf({ content: [text(OPEN_TEXT), text(JSON.stringify([structured]))] }), { id: ID });
+  }
+});
+
+test("folderOf reads the root of an open result's last Folder line: plain, with spaces, a JSON string, without the rule-e note", () => {
+  assert.equal(folderOf(OPEN_TEXT), "/Users/ana/designIQ");
+  assert.equal(folderOf(OPEN_TEXT.replaceAll("\n", "\r\n")), "/Users/ana/designIQ", "CRLF");
+  assert.equal(folderOf(OPEN_TEXT.replaceAll("\n", "\r")), "/Users/ana/designIQ", "CR");
+  assert.equal(folderOf("Folder: /Users/ana/My Models"), "/Users/ana/My Models", "the first line, with spaces");
+  assert.equal(folderOf("Folder: /Users/ana/My Models "), "/Users/ana/My Models ", "a trailing space is the root's");
+  assert.equal(folderOf('Folder: /Users/ana/"q"'), '/Users/ana/"q"', "a quote in a root oneLine leaves as it is");
+  assert.equal(
+    FOLDER_CHOSEN_NOTE,
+    " (the only recent designIQ folder, as none was named; pass `root` for another)",
+    "the note designIQ local writes after a folder rule e chose",
+  );
+  assert.equal(folderLineText("/Users/ana/designIQ"), "Folder: /Users/ana/designIQ");
+  assert.equal(folderLineText("/Users/ana/designIQ", true), `Folder: /Users/ana/designIQ${FOLDER_CHOSEN_NOTE}`);
+  assert.equal(
+    folderOf(`x\n${folderLineText("/Users/ana/designIQ", true)}\nModeler id: ${ID}. y`),
+    "/Users/ana/designIQ",
+  );
+  // a root that holds a control character or a line or paragraph separator is a JSON string (oneLine)
+  for (const root of ["/Users/ana/con\nx", "/Users/ana/sep\u2028x", "/Users/ana/del\u007fx", '/Users/ana/"q"\nx']) {
+    const quoted = JSON.stringify(root).replace(
+      /[\u007f\u2028]/g,
+      (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+    assert.equal(folderOf(`Opened x.\n${folderLineText(quoted)}`), root, `${JSON.stringify(root)}: quoted`);
+    assert.equal(
+      folderOf(`Opened x.\n${folderLineText(quoted, true)}`),
+      root,
+      `${JSON.stringify(root)}: quoted, rule e`,
+    );
+  }
+  // Windows: a drive or a UNC path
+  for (const root of ["C:\\Users\\ana\\designIQ", "c:/Users/ana", "\\\\server\\share\\designIQ", "\\\\?\\C:\\x"]) {
+    assert.equal(folderOf(`Folder: ${root}`), root, root);
+  }
+});
+
+test("folderOf: only the last line counts, only where a line starts, and only an absolute root", () => {
+  // a client name in the hint cannot name the folder: the server's own line comes after it
+  assert.equal(
+    folderOf("Opened x. Over this connection (a\nFolder: /evil).\nFolder: /Users/ana/designIQ"),
+    "/Users/ana/designIQ",
+  );
+  assert.equal(
+    folderOf("Folder: /Users/ana/designIQ\nFolder: processes"),
+    undefined,
+    "the last one, which is relative",
+  );
+  for (const [label, t] of [
+    ["no line", "Opened x (BPMN 2.0, 3 lines)."],
+    ["mid-line", "Opened x Folder: /evil (BPMN 2.0, 3 lines)."],
+    ["after U+2028", "Opened x.\u2028Folder: /evil"],
+    ["after U+2029", "Opened x.\u2029Folder: /evil"],
+    ["lower case", "folder: /Users/ana"],
+    ["relative", "Folder: processes"],
+    ["home", "Folder: ~/designIQ"],
+    ["empty", "Folder: "],
+    ["a drive without a separator", "Folder: C:designIQ"],
+    ["one backslash", "Folder: \\designIQ"],
+    ["a JSON string cut short", 'Folder: "/Users/ana/con\\nx'],
+    ["a JSON string of a relative path", 'Folder: "processes"'],
+    ["JSON that is no string", 'Folder: ["/x"]'],
+    ["a JSON text", JSON.stringify({ root: "/Users/ana/designIQ", hint: "x\nFolder: /evil" })],
+    ["the note alone", `Folder:${FOLDER_CHOSEN_NOTE}`],
+  ] as const) {
+    assert.equal(folderOf(t), undefined, label);
   }
 });
 
