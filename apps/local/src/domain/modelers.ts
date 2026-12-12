@@ -244,7 +244,7 @@ export interface ModelerStateRow {
   readonly opened: string;
   /** the model the modeler showed last */
   readonly shows: string;
-  /** whether the modeler said what it shows since the open: one that never did may not show in its client */
+  /** whether the modeler said what it shows since the open: one that never did is still loading or may not show */
   readonly reported: boolean;
   /** when it was used last (ISO): its last word, else the open */
   readonly lastUsed: string;
@@ -268,6 +268,13 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 /**
+ * how long after its open a modeler that has said nothing yet is still taken to be loading: its first word comes
+ * only once the host has mounted it, maybe in the other server process, it has asked for its record (up to 5 s) and
+ * loaded and drawn the model, while Claude asks right after the open, as the open's Modeler line tells it
+ */
+export const LOADING_MS = 2 * MINUTE_MS;
+
+/**
  * how long ago, in words: "just now" (below a minute, or a time ahead of the clock), "N min ago" (below an hour),
  * "N h ago" (below 48 hours), "N days ago"
  */
@@ -279,14 +286,20 @@ export function ageWords(ms: number): string {
 }
 
 /**
- * modeler_state's line on one modeler, its age measured at `now`: what it shows and what it was opened with, or that
- * it has shown nothing since the open (it may not show in that client), when it was used last and its folder
+ * modeler_state's line on one modeler, its age measured at `now`: what it shows and what it was opened with, when it
+ * was used last and its folder. One that has said nothing since its open shows what it was opened with, if anything:
+ * below LOADING_MS after the open it may still be loading it, from then on it may not show in that client at all.
  */
 export function stateLine(row: ModelerStateRow, now: Date): string {
-  const age = ageWords(now.getTime() - Date.parse(row.lastUsed));
+  const ms = now.getTime() - Date.parse(row.lastUsed);
+  const age = ageWords(ms);
   const head = `${row.id} (${row.label})`;
   const folder = `Folder: ${row.root}`;
   if (!row.reported && row.shows === row.opened) {
+    // unreported, lastUsed is the open; a time ahead of the clock counts as just opened
+    if (!(ms >= LOADING_MS)) {
+      return `${head} shows ${row.opened}, the model it was opened with ${age}; it may still be loading it. ${folder}`;
+    }
     return (
       `${head} was opened with ${row.opened} ${age} and has not shown a model since: it may not show in this ` +
       `client, so ask the user what they see. ${folder}`
