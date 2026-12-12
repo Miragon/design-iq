@@ -1661,7 +1661,12 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    absolute path) and no root id, and `bindRepo` is skipped. Whichever of the host's two server
    processes answers adopts that folder, while a root id would name one only the process that
    opened it has used. Without a record the order is the one above: the load, then the root id of
-   the result's `_meta`.
+   the result's `_meta`. Since 2026-12-12 that load names the folder the open result names, when
+   the model passed no `root`: `structuredContent.root`, else the root of the text's last
+   `Folder:` line (`folderOf`, `@designiq/contracts/modeler`), which a replay of the text alone
+   keeps. Before, it named none, and the view's process, which had never used a folder the model's
+   process found by itself or a `use_folder` pinned there, detected its own: with two recent
+   folders it refused the read.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy
@@ -1858,9 +1863,12 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       When the tool input cannot be loaded either, the toast keeps its first sentence and the
       load's card says why (2026-12-11), as any load of the tool input that fails. A record
       whose folder holds no `designiq.yml` any more (renamed, moved, unmounted) is unknown, so
-      the tool input opens as delivered, as before, and no read climbs to a parent folder's
-      `designiq.yml` (2026-12-12). An unknown id, ids that disagree, a state call refused, failed
-      or out of time, or no id: the tool input as before, then the `_meta` root id. A state call refused, failed or out of time says nothing about the record, so that
+      no read of the record climbs to a parent folder's `designiq.yml` (2026-12-12), and the tool
+      input opens as without a record. An unknown id, ids that disagree, a state call refused,
+      failed or out of time, or no id: the tool input, read from the folder the open result names
+      unless Claude passed `root` (item 2, 2026-12-12), then the `_meta` root id; like a `root`
+      Claude passes, that folder is searched upward for its `designiq.yml`. A state call refused,
+      failed or out of time says nothing about the record, so that
       mount still writes its landings to the id, and the record follows what it shows instead
       of keeping an earlier mount's model for the next reload and for Claude (2026-12-12). A
       result that comes after an input opened alone restores only a clean canvas the user
