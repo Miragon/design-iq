@@ -89,6 +89,9 @@ export interface ModelerMemory {
    *  its landing is written as `via`, whatever an earlier load expected, and a late result restores nothing over it */
   navigated(via?: "open" | "back"): void;
   hasNavigated(): boolean;
+  /** how many loads the user started in this mount: Back gives up once another one started while it saved or
+   *  checked the models before (core/models-actions.ts) */
+  navigations(): number;
   /** the model Claude opened in this modeler: the record's, else the tool input's */
   opened(): string | undefined;
   /** what the modeler shows, the models it showed before and its visits, as far as this mount knows */
@@ -208,6 +211,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
       intent = via;
     },
     hasNavigated: () => navigations > 0,
+    navigations: () => navigations,
     opened: () => opened,
     history: () => mirror,
     back: () => mirror?.back ?? [],

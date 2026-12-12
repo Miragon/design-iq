@@ -248,6 +248,35 @@ test("a Back whose switch does not go ahead leaves no back behind: the next swit
   assert.equal(w.moves().at(-1)?.via, "open", "the user's own switch, not the Back that failed");
 });
 
+test("a model the user opens while Back checks the models before wins: Back gives up, the record keeps every step", async () => {
+  const s = server();
+  const w = await walked(s, [B, C]);
+  // Back waits for B's version check while the user opens A (Open…, the origin line)
+  let release!: () => void;
+  const checked = new Promise<void>((r) => (release = r));
+  w.f.reply("model_version", async (args) => {
+    if (args.path === B) await checked;
+    return { baseVersion: s.roots[ROOT]!.files.has(args.path as string) ? "b1" : null };
+  });
+  const from = w.f.calls.length;
+  const back = w.actions.back();
+  await until(() => w.names().slice(from).includes(`model_version ${B}`), "Back's check of B");
+  assert.equal((await switchModel(w.host, { repo: REPO, path: A })).ok, true);
+  await until(() => w.moves().length === 4, "the move to A");
+  release();
+  await back;
+  await tick(10);
+  await w.memory.settled();
+  assert.ok(shows(w, A), "the user's later choice stays");
+  assert.deepEqual(
+    w.moves().map((m) => `${String(m.via)} ${String(m.path)}`),
+    [`shown ${A}`, `open ${B}`, `open ${C}`, `open ${A}`],
+    "Back moved nothing",
+  );
+  assert.deepEqual(s.records.get(ID)?.back, [C, B], "the user's open kept the models before");
+  assert.deepEqual(w.chrome.toasts, [], "Back says nothing over the user's move");
+});
+
 test("a model the user opens while Back's read runs is written as the open it is, and Back says nothing", async () => {
   const s = server();
   const w = await walked(s, [B, C]);
