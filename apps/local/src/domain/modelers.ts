@@ -237,7 +237,7 @@ export function sameRoot(a: string, b: string, caseInsensitive: boolean): boolea
 
 /** how many models Open…'s Recent holds at most: the five the modeler shows, and the one it shows now, left out there */
 export const RECENT_MAX = 6;
-/** how many of the newest records Recent reads its visits from */
+/** how many records of the folder Recent reads its visits from, the ones changed most recently (another folder's never count) */
 export const RECENT_RECORDS = 50;
 /**
  * how many of their paths widget_list_folder looks for in its listing: more than RECENT_MAX, so a model that is gone

@@ -1613,14 +1613,16 @@ implement them later.
   row cap is counted unread. The widget asks it once per folder it opens, never for a folder no
   answer named. Since 2026-12-11 the models folder's answer (no `folder`; the models folder named
   as a `folder` gets none) also carries `recent?: WidgetModelWire[]`, Open…'s Recent ([Widget
-  changes](#widget-changes) 11): the visits of the 50 records changed most recently
-  (`RECENT_RECORDS`) whose root is this folder's (`sameRoot`, without case on macOS and Windows),
-  newest first by the time of each visit, each path once (`recentPaths` in
+  changes](#widget-changes) 11): the visits of the 50 records of this folder changed most
+  recently (`RECENT_RECORDS`; a record counts when its root is this folder's, `sameRoot`, without
+  case on macOS and Windows, and another folder's newer records never crowd them out), newest
+  first by the time of each visit, each path once (`recentPaths` in
   `src/domain/modelers.ts`, its first 20 looked for), then only the ones the listing holds, in its
   spelling (without case on macOS and Windows) and with their names, at most six (`RECENT_MAX`).
   Their rows count into the 100,000 bytes first, so the folder's own rows give way to them and
-  are counted in `more`; none, and the answer has no `recent`. Each Open… reads up to 50 records,
-  about 1 KB each and at most 256 KiB.
+  are counted in `more`; none, and the answer has no `recent`. Each Open… reads the records
+  newest first until it has 50 of this folder's, at worst every record kept (the pruning leaves
+  200 besides those changed within the hour), usually about 1 KB each and at most 256 KiB.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
   `create_model` writes, of any notation a modeler opens (New… offers all seven, the widget's own
   chosen at first), gated exactly as `create_model` (the models folder, the path gate,
@@ -2138,8 +2140,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       active as before. The group folds and unfolds as a folder does (→, ←, Enter, Space, a
       click), on the client alone, and is open again on the next Open…; Home reaches it,
       type-ahead finds it by its name, and the filter narrows its models with the rest but shows
-      no group while it holds text. Recent counts every modeler of the folder on this computer,
-      other chats' too and every notation a modeler opens: the user's own, paths only. A
+      no group while it holds text. Recent counts the folder's modelers on this computer (the
+      50 whose model changed most recently), other chats' too and every notation a modeler
+      opens: the user's own, paths only. A
       model of another folder never counts, nor one that is gone or no longer in the listing,
       and a chat on another computer, or a folder no modeler showed yet, shows none.
     - **What it does not cover.** No Forward and no chord yet. Two views of one result share one
@@ -2690,7 +2693,8 @@ Phase 1 ships these in CI:
   (newest first, each once, at most six, another folder never, without case where the disk has
   none), and `widget_list_folder` over stdio and in the use-case (`widget-folder.test.ts`,
   portable: only models the listing holds, in its spelling and with their names, none for a
-  sub-folder, a gone file or without records, the rows counted into the 100,000 bytes first);
+  sub-folder, a gone file or without records, the folder's own records read past 50 newer ones
+  of another folder, the rows counted into the 100,000 bytes first);
   in the widget the group's rows and keys (`widget-tree.test.ts`), its first row active and
   its folding without a server call (`widget-models-dom.test.ts`) and, in Chromium, the group
   above the tree, Home, the filter and its rows' switch and hand-off

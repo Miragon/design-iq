@@ -193,6 +193,37 @@ test("a remount's first landing on the model the record shows is no move: nothin
   assert.equal(modelers.moved(fresh, { path: C, via: "shown" })?.reportedAt, new Date(clock).toISOString());
 });
 
+test("latest with a filter: the newest records it keeps, read past newer ones it does not, up to the limit", () => {
+  const { modelers, dir } = store({ now: () => NOW });
+  const OTHER = "/Users/ana/elsewhere";
+  const mine = [0, 1].map(() => modelers.mint({ root: ROOT, notation: "bpmn", path: A })!);
+  const theirs = Array.from({ length: 50 }, () => modelers.mint({ root: OTHER, notation: "bpmn", path: B })!);
+  mine.forEach((id, i) => touch(join(dir, `${id}.json`), new Date(NOW.getTime() - (2 - i) * 60_000)));
+  // the other folder's 50 changed later than both of this folder's
+  theirs.forEach((id, i) => touch(join(dir, `${id}.json`), new Date(NOW.getTime() + (i + 1) * 1000)));
+  const here = (r: ModelerRecord): boolean => r.root === ROOT;
+  assert.deepEqual(
+    modelers.latest(50).map((r) => r.root),
+    Array<string>(50).fill(OTHER),
+    "no filter: the 50 changed most recently, whatever their folder",
+  );
+  assert.deepEqual(
+    modelers.latest(50, here).map((r) => r.modeler),
+    [mine[1], mine[0]],
+    "this folder's, newest first, past the 50 newer of the other",
+  );
+  assert.deepEqual(
+    modelers.latest(1, here).map((r) => r.modeler),
+    [mine[1]],
+    "at most the limit",
+  );
+  assert.deepEqual(
+    modelers.latest(5, () => false),
+    [],
+    "none kept: none",
+  );
+});
+
 test(
   "mode 0600 in a 0700 folder, no temp file left (skipped on win32)",
   { skip: process.platform === "win32" ? "Windows keeps no POSIX modes; the profile's ACL guards the file" : false },

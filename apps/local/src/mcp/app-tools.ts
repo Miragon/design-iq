@@ -586,10 +586,17 @@ export function registerAppOnlyTools(
       async (a: FolderArgs) => {
         const ctx = await tc.widgetRepo("widget_list_folder", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
         const caseInsensitive = deps.places?.caseInsensitive ?? false;
-        // the models folder's Recent: the visits of this folder's modelers on this computer, read fresh
+        // the models folder's Recent: the visits of this folder's modelers on this computer, read fresh; the
+        // newest records of this folder, so another folder's newer ones never crowd them out
+        const root = ctx.repo.root;
         const recent =
           a.folder === undefined && deps.modelers !== undefined
-            ? recentPaths(deps.modelers.latest(RECENT_RECORDS), ctx.repo.root, caseInsensitive, RECENT_CANDIDATES)
+            ? recentPaths(
+                deps.modelers.latest(RECENT_RECORDS, (r) => sameRoot(r.root, root, caseInsensitive)),
+                root,
+                caseInsensitive,
+                RECENT_CANDIDATES,
+              )
             : undefined;
         return (await listWidgetFolder(ctx, a.folder, {
           ...(recent !== undefined ? { recent } : {}),
