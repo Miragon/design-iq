@@ -545,7 +545,7 @@ export function updatedContext(name: string, path: string, value: unknown): stri
 }
 
 /**
- * Why designIQ local's Open… and New decision… wait for the Checks card: a
+ * Why designIQ local's Open…, New decision… and Back wait for the Checks card: a
  * test case it holds and has not saved (its name field is open), or one whose
  * save is out. The switch would drop it with the decision it belongs to.
  */

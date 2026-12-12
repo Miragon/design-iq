@@ -372,7 +372,7 @@ export function switchReport(kind: "opened" | "created", doc: { path: string; ro
   return root !== undefined ? `${line}, in the folder ${root}${end}` : `${line}${end}`;
 }
 
-/** tell the model which model the widget shows now (designIQ local's Open… and New …) */
+/** tell the model which model the widget shows now (designIQ local's Open…, New <noun>…, Back and origin line) */
 export const reportSwitch = (app: App, kind: "opened" | "created", doc: { path: string; root?: string }): void =>
   void app.updateModelContext({ content: [{ type: "text", text: switchReport(kind, doc) }] });
 
