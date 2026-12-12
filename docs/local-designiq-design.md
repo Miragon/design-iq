@@ -1801,11 +1801,12 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    modeler higher up in the chat can take a model from a newer one; a local modeler that was
    taken over therefore says "This model is open in another modeler" and sends the user to the
    modeler in this chat that opened it last, never to "the newest widget". The claim rides on a
-   `BroadcastChannel`, which in Claude Desktop delivers nothing between views: each runs in an
-   opaque-origin sandbox of its own (2026-12-11). There no modeler takes a model from another,
-   so two of them, restored after a reload (item 10) or not, can show one model at once, and
-   only the version every save sends (compare-and-set) protects the file: the later save of a
-   stale canvas gets the conflict card. The widget sends one
+   `BroadcastChannel`, which in Claude Desktop is expected to deliver nothing between views (from
+   a simulated host, where each view ran in an opaque-origin sandbox of its own, 2026-12-11;
+   probe Q1 on Claude Desktop is pending). Where it delivers nothing, no modeler takes a model
+   from another, so two of them, restored after a reload (item 10) or not, can show one model
+   at once, and only the version every save sends (compare-and-set) protects the file: the
+   later save of a stale canvas gets the conflict card. The widget sends one
    context line (or "created" for "opened"),
    ``The user opened `<path>` in the designIQ modeler, in the folder `<root>`.``,
    within the save report's 1 KB, the path and the folder each between backticks by the one rule
@@ -2496,6 +2497,11 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   while the modeler fills the side panel or the chat area; does the model call the right
   `open_*` tool with the path in the folder in use (an older modeler's folder after a
   `use_folder`), and does the new modeler take the side panel from the one that asked?
+- **Probe Q1, one model in two modelers** ([Widget changes](#widget-changes) 9, 2026-12-12): does
+  a view's `BroadcastChannel` reach another view of the same server in one chat (the ext-apps
+  spec calls the default sandbox origin "typically per-conversation")? If it does, the takeover
+  works in Claude Desktop as on the Live Host, and the sentences that say it does not happen there
+  (here and in [MCP integration](mcp-integration.md)) are dropped.
 - **Probe Q2, Q3 and Q7, a modeler after a chat reload** ([Widget changes](#widget-changes) 10,
   2026-12-11): does Claude Desktop replay the open result's text on a reload, a reopened chat and
   a restart without calling the tool again (Q2, Q3; if it calls it again, each reload names a new

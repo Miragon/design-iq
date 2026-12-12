@@ -807,11 +807,12 @@ after 5 s, 15 s and 60 s, then on the next edit.
 **One widget per model.** Opening the same model again in the chat supersedes the older
 widget: it saves a still-pending edit once, re-mounts its canvas as a viewer (zoom and
 fit still work), and says so in an info card ("This model is open in a newer widget",
-pill _Inactive_) whose one action is Open in designIQ. In Claude Desktop this takeover does not
-happen: each view runs in an opaque-origin sandbox of its own, where the `BroadcastChannel` it
-rests on reaches no other view (2026-12-11). Both widgets stay editable there, and neither
-overwrites the other's change unseen: live sync merges them, and a save without it sends the
-version it read, so the later one gets the conflict card.
+pill _Inactive_) whose one action is Open in designIQ. In Claude Desktop this takeover is
+expected not to happen: in a simulated host, where each view ran in an opaque-origin sandbox of
+its own, the `BroadcastChannel` it rests on reached no other view (2026-12-11; not checked in
+Claude Desktop yet). Where it does not, both widgets stay editable, and neither overwrites the
+other's change unseen: live sync merges them, and a save without it sends the version it read,
+so the later one gets the conflict card.
 
 The widget also carries the **todos** of the open process (as do the Wardley, Team Topology,
 Event Storming, Context Map and Value Chain widgets for their models): the **Todos** toggle (top-right,
