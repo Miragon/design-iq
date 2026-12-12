@@ -48,7 +48,7 @@ const REPO = "models@1a2b3c4d";
 /** the folder a process falls back to when a read names no root (the view's own process never used ROOT) */
 const ELSEWHERE = "/work/elsewhere";
 const ELSEWHERE_REPO = "elsewhere@5e6f7a8b";
-/** the folder above ROOT: a read named ROOT climbs to its designiq.yml once ROOT holds none (renamed, moved) */
+/** the folder above ROOT: a read named ROOT climbs to its designiq.yml once ROOT is still there but holds none */
 const PARENT = "/work";
 const PARENT_REPO = "work@9c0d1e2f";
 const A = "maps/tea.owm";
@@ -81,13 +81,17 @@ function server() {
     [ROOT]: { repo: REPO, files: new Set([A, B, C]) },
     [ELSEWHERE]: { repo: ELSEWHERE_REPO, files: new Set([A]) },
   };
+  /** folders on disk that are no content repository (one that lost its designiq.yml); a folder in neither this nor
+   *  `roots` does not exist (renamed, moved, unmounted) */
+  const dirs = new Set<string>();
   const rootOf = (repo: unknown): string | undefined => Object.entries(roots).find(([, r]) => r.repo === repo)?.[0];
-  /** the folder a read's `root` resolves to: the root, else the nearest folder above it that is a content
-   *  repository (designIQ local searches a named root upward for its designiq.yml), else the root as named */
-  const climb = (root: unknown): string | undefined => {
-    if (typeof root !== "string") return undefined;
-    for (let at = root; at !== ""; at = at.slice(0, Math.max(0, at.lastIndexOf("/")))) if (roots[at]) return at;
-    return root;
+  const parentOf = (at: string): string => at.slice(0, Math.max(0, at.lastIndexOf("/")));
+  /** the folder a read's `root` resolves to, as designIQ local's search does: a folder that does not exist is
+   *  refused, one that does is searched upward for its designiq.yml; an Error names the refusal */
+  const climb = (root: string): string | Error => {
+    if (!roots[root] && !dirs.has(root)) return new Error(`\`root\`: the folder ${root} does not exist.`);
+    for (let at = root; at !== ""; at = parentOf(at)) if (roots[at]) return at;
+    return new Error(`\`root\`: no designiq.yml in ${root} or above it (the search stops below the home folder).`);
   };
   const records = new Map<string, Kept>();
   /** the folder the answering process detects for a read that names none; `root` undefined: several recent
@@ -107,6 +111,7 @@ function server() {
   });
   return {
     roots,
+    dirs,
     records,
     detects,
     /** hold the reads of `path` back until the returned release runs */
@@ -123,24 +128,44 @@ function server() {
       const at = new Date().toISOString();
       records.set(id, { root, notation: "wardley", opened: path, shows: path, back: [], visits: [{ path, at }] });
     },
-    serve(f: FakeApp): void {
+    /** one of the host's server processes, answering `f`'s calls; returns the roots it used, which a root id maps
+     *  back to only while each is still a content repository (designIQ local's rootForId: a root id of a folder
+     *  this process never read from is refused) */
+    serve(f: FakeApp): Set<string> {
+      const used = new Set<string>();
+      /** the folder a widget's root id names in this process, or the refusal */
+      const byId = (repo: unknown): string | Error => {
+        const root = rootOf(repo);
+        return root !== undefined && used.has(root)
+          ? root
+          : new Error(
+              `The modeler's folder ${String(repo)} is not one this designIQ server has open now; open the model again.`,
+            );
+      };
       f.reply("get_model_content", async (args) => {
         await held.get(args.path as string);
-        const root = (args.repo !== undefined ? rootOf(args.repo) : climb(args.root)) ?? detects.root;
-        if (root === undefined) {
-          return new Error(
-            `Several designIQ content repositories found (rule e, recent folders):\n- ${ROOT}\n- ${ELSEWHERE}\n` +
-              "Ask the user which one to use, then call use_folder with that path or pass it as `root`.",
-          );
+        let root: string | Error | undefined;
+        if (args.repo !== undefined) root = byId(args.repo);
+        else if (typeof args.root === "string") root = climb(args.root);
+        else {
+          root =
+            detects.root ??
+            new Error(
+              `Several designIQ content repositories found (rule e, recent folders):\n- ${ROOT}\n- ${ELSEWHERE}\n` +
+                "Ask the user which one to use, then call use_folder with that path or pass it as `root`.",
+            );
         }
-        const folder = roots[root];
-        if (!folder?.files.has(args.path as string))
+        if (root instanceof Error) return root;
+        used.add(root);
+        const folder = roots[root]!;
+        if (!folder.files.has(args.path as string))
           return new Error(`get_model_content: ${String(args.path)} is gone.`);
         return { repo: folder.repo, path: args.path, content: `text of ${String(args.path)}`, baseVersion: "b1" };
       });
       f.reply("model_version", (args) => {
-        const root = rootOf(args.repo);
-        return { baseVersion: root && roots[root]!.files.has(args.path as string) ? "b1" : null };
+        const root = byId(args.repo);
+        if (root instanceof Error) return root;
+        return { baseVersion: roots[root]!.files.has(args.path as string) ? "b1" : null };
       });
       f.reply("widget_modeler_state", (args) => {
         const r = records.get(args.modeler as string);
@@ -156,7 +181,9 @@ function server() {
         const r = records.get(id);
         if (!r) return new Error(`${tool}: this computer knows no modeler with that id.`);
         if (r.notation !== args.notation) return new Error(`${tool}: that modeler opens another notation.`);
-        if (rootOf(args.repo) !== r.root) return new Error(`${tool}: this modeler shows models of another folder.`);
+        const root = byId(args.repo);
+        if (root instanceof Error) return root;
+        if (root !== r.root) return new Error(`${tool}: this modeler shows models of another folder.`);
         if (!roots[r.root]!.files.has(args.path as string))
           return new Error(`${tool}: ${String(args.path)} is no model file in this folder.`);
         const next = nextHistory(r, {
@@ -168,6 +195,7 @@ function server() {
         records.set(id, kept);
         return wire(id, kept);
       });
+      return used;
     },
   };
 }
@@ -186,7 +214,7 @@ function modeler(
   o: { state?: (args: Record<string, unknown>) => unknown; draft?: () => string | undefined } = {},
 ) {
   const f = fakeApp();
-  s.serve(f);
+  const used = s.serve(f);
   if (o.state) f.reply("widget_modeler_state", o.state);
   const engine: FakeEngine = fakeEngine();
   const chrome = fakeChrome();
@@ -256,7 +284,7 @@ function modeler(
     gate.result(openResultOf(r));
   const names = (): string[] => f.calls.map((c) => `${c.name} ${String(c.args.path ?? "")}`.trim());
   const moves = () => f.calls.filter((c) => c.name === "widget_modeler_moved").map((c) => c.args);
-  return { f, lc, engine, chrome, memory, gate, host, timers, binds, failures, shown, result, names, moves };
+  return { f, used, lc, engine, chrome, memory, gate, host, timers, binds, failures, shown, result, names, moves };
 }
 
 /** wait until `cond` holds: the lifecycle's reads and the memory's writes run on real promises */
@@ -1088,6 +1116,8 @@ test("Reload, the change probe and a bindRepo reload write nothing", async () =>
   const w = await firstModeler(s);
   const before = w.moves().length;
   s.roots[ELSEWHERE]!.files.add(B);
+  // a root id maps back only to a folder this process read from: it did from ELSEWHERE before
+  w.used.add(ELSEWHERE);
   await w.lc.reload();
   await w.lc.reload(); // the change probe reloads through the same call
   await w.lc.bindRepo(ELSEWHERE_REPO);
