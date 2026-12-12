@@ -2087,9 +2087,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       gone) is passed over, and so is a refusal of the path (another spelling of its name on macOS
       or Windows, which ignore case, or a folder there now; the bridge's `ToolRefusal`,
       2026-12-11); no answer at all (no connection, a timeout) counts as there (the read says what
-      is wrong), so one Back asks at most 20 times. The first model there opens through `switchModel`, its landing written
-      as `back` (`widget_modeler_moved`), so the record drops it and the newer entries, the ones
-      passed over among them, and the switch report tells Claude as for Open…. Passed over: "Back
+      is wrong), so one Back asks at most 20 times. The first model there opens through
+      `switchModel`, its landing written as `back` (`widget_modeler_moved`), so the record drops it
+      and the newer entries, the ones passed over among them, and the switch report tells Claude
+      its path only, as the origin line's does (Open… and New… name the folder too). Passed over: "Back
       went to `<file>`" ("`<file>` is gone: it was moved, renamed or deleted.", for two both names,
       for more the first and a count). None left: "No earlier model to go back to" ("The models
       this modeler showed before were moved, renamed or deleted."); the model stays, nothing is
