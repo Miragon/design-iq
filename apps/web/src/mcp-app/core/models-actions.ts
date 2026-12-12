@@ -86,6 +86,15 @@ export const BACK_NONE_LEFT: ToastSpec = {
   key: "back",
 };
 
+/** the server refused every check of the models Back could go to, none for being gone (`words`, its first refusal:
+ *  the folder this server does not have open now, a widget key rotated): the modeler stays */
+export const backRefused = (words: string): ToastSpec => ({
+  tone: "warning",
+  title: "Back did not go",
+  detail: words,
+  key: "back",
+});
+
 /** the canvas holds work that does not save (`reason`, the switch's words: unsavedReason's, or the DMN Checks
  *  card's for its unsaved test case): Back stays on `path` */
 export const backHeld = (path: string, reason: string): ToastSpec => ({
@@ -224,14 +233,21 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
         if (held !== undefined) return d.toast(backHeld(doc.path, held));
         const skipped: string[] = [];
         let to: string | undefined;
+        /** the server's words when it refused a check rather than answered it; whether any answer said gone */
+        let refusal: string | undefined;
+        let answeredGone = false;
         for (const path of [...memory.back()]) {
           let version: string | null | undefined;
           try {
             version = (await modelVersion(d.app, { repo: doc.repo, path })).baseVersion;
+            if (version === null) answeredGone = true;
           } catch (err) {
             // the server refused the path (another spelling of the name on a file system that ignores case, a
             // folder there now): no model there, as gone; no answer at all: the switch's own read says what is wrong
-            version = err instanceof ToolRefusal ? null : undefined;
+            if (err instanceof ToolRefusal) {
+              refusal ??= err.message;
+              version = null;
+            } else version = undefined;
           }
           if (overtaken()) return;
           if (version !== null) {
@@ -240,7 +256,10 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
           }
           skipped.push(path);
         }
-        if (to === undefined) return d.toast(BACK_NONE_LEFT);
+        // every check refused and none answered gone: a refusal of the folder or the key, which refuses every path,
+        // says nothing of the files, so its own words say why Back stays
+        if (to === undefined)
+          return d.toast(answeredGone || refusal === undefined ? BACK_NONE_LEFT : backRefused(refusal));
         let verdict: SwitchVerdict;
         try {
           // its load is written as `back` (SwitchHost.load): the record drops `to` and what was newer than it
