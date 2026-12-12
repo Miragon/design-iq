@@ -1895,8 +1895,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       moved, renamed or deleted since Claude opened it here.") and hides the line for the rest of
       the mount, a switch the canvas holds back says "Stayed on `<file>`" with the reason. A state
       card hides it ([chrome](mcp-app-widget-chrome.md) §3 has its place and size).
-    - **What it does not cover.** A record lives on the computer that minted it, for 90 days
-      without a change, and only while the host replays the same text: a chat on another
+    - **What it does not cover.** A record lives on the computer that minted it, until an open
+      after 90 days without a change prunes it (no read checks its age), and only while the host
+      replays the same text: a chat on another
       computer, a pruned record, or a host that calls the open again (a new id) shows the model
       Claude opened, as before. Two views of one result share an id, and the last move wins. An
       edit not saved at the reload is gone, as before. Unchecked: probe Q2, Q3 and Q7
