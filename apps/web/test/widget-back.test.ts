@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
+import { backSkipped } from "../src/mcp-app/core/models-actions.ts";
 import { switchModel } from "../src/mcp-app/core/switch.ts";
 import { tick } from "./fakes.ts";
 import {
@@ -54,6 +55,22 @@ async function walked(s: Server, to: readonly string[], o: Parameters<typeof mod
   await w.memory.settled();
   return w;
 }
+
+test("backSkipped names one gone model, both of two, and the first of more with a count", () => {
+  const said = (skipped: string[]) => backSkipped(A, skipped);
+  assert.deepEqual(said([B]), {
+    tone: "info",
+    title: "Back went to tea.owm",
+    detail: "coffee.owm is gone: it was moved, renamed or deleted.",
+    key: "back",
+  });
+  assert.equal(said([B, C]).detail, "coffee.owm and water.owm are gone: they were moved, renamed or deleted.");
+  assert.equal(
+    said([B, C, "maps/milk.owm"]).detail,
+    "coffee.owm and 2 other models are gone: they were moved, renamed or deleted.",
+  );
+  assert.equal(said([B, C, "maps/milk.owm"]).title, "Back went to tea.owm");
+});
 
 test("Back saves first, opens the model before and writes via back; the stack pops", async () => {
   const s = server();
