@@ -265,7 +265,7 @@ function modeler(
       },
       document: () => lc.document(),
       state: () => lc.state(),
-      loadInFlight: () => lc.loadInFlight(),
+      settled: () => lc.settled(),
     },
     state: (id) => widgetModelerState(f.app, { modeler: id, notation: "wardley" }, { timeout: STATE_TIMEOUT_MS }),
     memory,
@@ -926,7 +926,7 @@ test("a late result whose state call fails or runs out of time rereads a lone in
   }
 });
 
-test("a late result rereads a lone input whose folder is gone exactly, and nothing when Claude passed its own root or the lone read landed", async () => {
+test("a late result rereads a lone input whose folder is gone exactly, and nothing when Claude passed its own root or the lone read landed from the folder the result names", async () => {
   /** the result, then time for the restore's late step (its state call answers at once here) */
   const late = async (w: ReturnType<typeof modeler>, text: string): Promise<void> => {
     w.result({ content: [{ type: "text", text }] });
@@ -966,43 +966,133 @@ test("a late result rereads a lone input whose folder is gone exactly, and nothi
     );
     assert.equal(w.failures.length, 1, "Claude's root: the card stays");
   }
-  // the lone read landed, from the view process's own folder: the canvas shows a model, which stays
+  // the lone read landed from the folder the result names (the view's process detects that one): its root id is the
+  // result's, so the model shown stays
   {
     const s = server();
+    s.detects.root = ROOT;
     const w = modeler(s);
     w.gate.input({ path: A });
     w.timers.advance(RESULT_GRACE_MS);
     await until(() => shows(w, A), "the lone read landed");
-    await late(w, withoutId(openText(ID)));
-    assert.deepEqual(reads(w), [{ path: A, notation: "wardley" }], "landed: no second read");
-    assert.equal(w.lc.document()?.repo, ELSEWHERE_REPO, "landed: the model shown stays");
+    w.result({ content: [{ type: "text", text: withoutId(openText(ID)) }], _meta: { "designiq/repo": REPO } });
+    await tick(30);
+    await w.memory.settled();
+    assert.deepEqual(reads(w), [{ path: A, notation: "wardley" }], "landed there: no second read");
+    assert.equal(w.lc.document()?.repo, REPO, "landed there: the model shown stays");
     assert.deepEqual(w.failures, []);
   }
 });
 
-test("a late result rereads nothing over a load the user started (Try again on the card) that is still in flight", async () => {
-  const s = server();
-  const w = await aloneAndFailed(s);
-  // Try again: the lifecycle's last input again, as the card's button loads it
-  const release = s.hold(A);
-  const retry = w.lc.load(w.lc.lastInput()!).then(
-    () => undefined,
-    (err: unknown) => err,
-  );
-  await until(() => reads(w).length === 2, "Try again's read");
-  w.result({ content: [{ type: "text", text: withoutId(openText(ID)) }] });
-  await tick(30);
-  release();
-  assert.match(String(await retry), /Several designIQ content repositories found/, "Try again failed as the read did");
-  await tick(30);
-  assert.deepEqual(
-    reads(w),
-    [
-      { path: A, notation: "wardley" },
-      { path: A, notation: "wardley" },
-    ],
-    "nothing read over the user's own load",
-  );
+test("a late result rereads a lone input that landed in another folder (the view process's own) from the folder it names, over a clean canvas the user has not moved, with _meta and without", async () => {
+  for (const meta of [true, false]) {
+    const name = meta ? "with _meta" : "without _meta (no root id to compare: read again)";
+    const s = server();
+    const w = modeler(s);
+    w.gate.input({ path: A });
+    w.timers.advance(RESULT_GRACE_MS);
+    await until(() => shows(w, A), `${name}: the lone read landed`);
+    assert.equal(w.lc.document()?.repo, ELSEWHERE_REPO, `${name}: fixture: from the view process's own folder`);
+    w.result({
+      content: [{ type: "text", text: withoutId(openText(ID)) }],
+      ...(meta ? { _meta: { "designiq/repo": REPO } } : {}),
+    });
+    await until(() => w.lc.document()?.repo === REPO, `${name}: A, read again from the result's folder`);
+    await w.memory.settled();
+    assert.deepEqual(
+      reads(w),
+      [
+        { path: A, notation: "wardley" },
+        { path: A, exactRoot: ROOT, notation: "wardley" },
+      ],
+      `${name}: the second read names the folder the result names`,
+    );
+    assert.deepEqual(w.binds, meta ? [REPO] : [], `${name}: the _meta root id bound after the read`);
+    assert.deepEqual(w.failures, [], `${name}: no card`);
+    assert.equal(w.memory.opened(), A, name);
+    // the canvas now reads from that folder: a Reload and the change probe name its root id
+    await w.lc.reload();
+    assert.deepEqual(reads(w).at(-1), { path: A, repo: REPO, notation: "wardley" }, `${name}: a Reload`);
+  }
+});
+
+test("a late result over a load the user started (Try again on the card) waits for it: once it failed, the lone input is read again from the folder the result names; once it landed from that folder, nothing is", async () => {
+  for (const lands of [false, true]) {
+    const name = lands ? "Try again lands" : "Try again fails";
+    const s = server();
+    const w = await aloneAndFailed(s);
+    // Try again: the lifecycle's last input again, as the card's button loads it
+    const release = s.hold(A);
+    const retry = w.lc.load(w.lc.lastInput()!).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    await until(() => reads(w).length === 2, `${name}: Try again's read`);
+    w.result({ content: [{ type: "text", text: withoutId(openText(ID)) }], _meta: { "designiq/repo": REPO } });
+    await tick(30);
+    assert.equal(reads(w).length, 2, `${name}: nothing read over the user's own load`);
+    assert.deepEqual(w.binds, [], `${name}: nothing bound into it either`);
+    // the view's process finds the result's folder by itself now (another chat made it its only recent one)
+    if (lands) s.detects.root = ROOT;
+    release();
+    const outcome = await retry;
+    if (lands) {
+      assert.equal(outcome, undefined, `${name}: landed`);
+      await tick(30);
+      await w.memory.settled();
+      assert.equal(reads(w).length, 2, `${name}: the model the user's load landed on stays`);
+      assert.equal(w.lc.document()?.repo, REPO, name);
+      assert.deepEqual(w.binds, [REPO], `${name}: the root id bound, as it is`);
+      continue;
+    }
+    assert.match(String(outcome), /Several designIQ content repositories found/, `${name}: as the read did`);
+    await until(() => shows(w, A), `${name}: A, read again from the result's folder`);
+    await w.memory.settled();
+    assert.deepEqual(
+      reads(w),
+      [
+        { path: A, notation: "wardley" },
+        { path: A, notation: "wardley" },
+        { path: A, exactRoot: ROOT, notation: "wardley" },
+      ],
+      `${name}: then the folder the result names`,
+    );
+    assert.equal(w.lc.document()?.repo, REPO, name);
+    assert.deepEqual(w.binds, [REPO], name);
+    // a later Try again or Reload reads by the root id of the folder that landed, which this process used
+    await w.lc.reload();
+    assert.deepEqual(reads(w).at(-1), { path: A, repo: REPO, notation: "wardley" }, `${name}: a Reload`);
+    assert.equal(w.lc.document()?.repo, REPO, `${name}: the Reload landed`);
+  }
+});
+
+test("a late result rereads nothing over a lone input whose canvas the user moved from (Open…) or that holds a draft beside it", async () => {
+  // the user opened B with Open… after the lone read failed, and B failed too: the user's choice stays
+  {
+    const s = server();
+    const w = await aloneAndFailed(s);
+    await w.host.load({ path: B }).catch(() => undefined);
+    assert.equal(w.failures.length, 1, "fixture: one card so far, B's load failed in the host's hands");
+    w.result({ content: [{ type: "text", text: withoutId(openText(ID)) }], _meta: { "designiq/repo": REPO } });
+    await tick(30);
+    await w.memory.settled();
+    assert.deepEqual(
+      reads(w).map((r) => r.path),
+      [A, B],
+      "moved: A is not read again over the user's choice",
+    );
+    assert.equal(w.lc.document(), undefined, "moved: nothing landed");
+  }
+  // a draft beside the canvas (the DMN Checks card's unsaved test case): a load would drop it
+  {
+    const s = server();
+    const w = await aloneAndFailed(s, { draft: () => "The test case you are writing is not saved yet." });
+    w.result({ content: [{ type: "text", text: withoutId(openText(ID)) }], _meta: { "designiq/repo": REPO } });
+    await tick(30);
+    await w.memory.settled();
+    assert.deepEqual(reads(w), [{ path: A, notation: "wardley" }], "a draft: no second read");
+    assert.deepEqual(w.binds, [REPO], "a draft: the root id bound alone, as before");
+  }
 });
 
 test("a late result restores only a clean canvas the user has not moved; else it adopts the id when the repo matches and writes the current model via open", async () => {
