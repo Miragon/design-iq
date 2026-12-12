@@ -2083,7 +2083,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       or none starts empty.
     - **Choosing it.** First the switch's save (`settle` in `core/switch.ts`: `flushNow`, and a
       draft beside the canvas holds it too). When that leaves anything unsaved, Back checks nothing
-      and says "Stayed on `<file>`" with the reason (`unsavedReason`). Then `model_version` of each
+      and says "Stayed on `<file>`" with the switch's reason (`unsavedReason`, or the DMN Checks
+      card's for its unsaved test case). Then `model_version` of each
       model on the stack, newest first, in the folder the canvas reads from: a `null` (the file is
       gone) is passed over, and so is a refusal of the path (another spelling of its name on macOS
       or Windows, which ignore case, or a folder there now; the bridge's `ToolRefusal`,

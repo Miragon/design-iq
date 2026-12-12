@@ -86,7 +86,8 @@ export const BACK_NONE_LEFT: ToastSpec = {
   key: "back",
 };
 
-/** the canvas holds work that does not save (`reason`, unsavedReason's words): Back stays on `path` */
+/** the canvas holds work that does not save (`reason`, the switch's words: unsavedReason's, or the DMN Checks
+ *  card's for its unsaved test case): Back stays on `path` */
 export const backHeld = (path: string, reason: string): ToastSpec => ({
   tone: "warning",
   title: `Stayed on ${fileOf(path)}`,
