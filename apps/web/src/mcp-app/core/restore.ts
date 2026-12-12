@@ -15,7 +15,7 @@
  *    the read would make the read name a root id that process may never
  *    have used. When the record shows what Claude opened, the tool input
  *    loads (a DMN scenario stays); otherwise the record's model, with the
- *    tool input as the fallback when its read fails.
+ *    tool input as the fallback when its read or import fails.
  *  - no record (unknown, ids that disagree, a state call that failed or ran
  *    out of time, no id): the tool input as before, then the root id of the
  *    result's `_meta` (lifecycle.bindRepo). A state call that failed or ran
@@ -56,7 +56,7 @@ export interface OpenFacts {
 /** what a modeler loads, and what it falls back to */
 export interface OpenPlan {
   load?: ModelInput;
-  /** loaded instead when the read of `load` fails */
+  /** loaded instead when `load` fails (its read or its import) */
   fallback?: ModelInput;
   /** the root id bound after the load starts (lifecycle.bindRepo) */
   bind?: string;
@@ -95,10 +95,10 @@ export function planOpen(facts: OpenFacts, state: WidgetModelerStateWire | undef
   };
 }
 
-/** the toast when the record's model cannot be read: the modeler shows what Claude opened instead (`opened`),
- *  or, when that read failed too, nothing it could name (the failed load's card says why) */
+/** the toast when the record's model cannot be read or opened: the modeler shows what Claude opened instead
+ *  (`opened`), or, when that load failed too, nothing it could name (the failed load's card says why) */
 export function restoreFailed(shows: string, opened?: string): ToastSpec {
-  const why = "This modeler showed it last, but it cannot be read now.";
+  const why = "This modeler showed it last, but it cannot be opened now.";
   return {
     tone: "warning",
     title: `Could not reopen ${fileOf(shows)}`,
@@ -172,7 +172,7 @@ export function createRestore(deps: RestoreDeps): Restore {
     });
   }
 
-  /** load what the plan says; its fallback when the read failed */
+  /** load what the plan says; its fallback when that load failed (a read, or an import of a file changed outside) */
   async function run(plan: OpenPlan): Promise<void> {
     const load = plan.load;
     if (!load) return;
@@ -184,7 +184,8 @@ export function createRestore(deps: RestoreDeps): Restore {
       await landing;
     } catch (err) {
       const fallback = plan.fallback;
-      if (!(err instanceof LoadError && err.stage === "read" && fallback)) return deps.loadFailed(err);
+      // a model that reads but no longer imports falls back too: its card would offer only a retry of the same file
+      if (!(err instanceof LoadError && fallback)) return deps.loadFailed(err);
       let failed: { err: unknown } | undefined;
       try {
         await lifecycle.load(fallback);

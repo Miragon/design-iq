@@ -391,7 +391,8 @@ test("the restored read fails: the restore toast (exact copy), then A with root 
     {
       tone: "warning",
       title: "Could not reopen coffee.owm",
-      detail: "This modeler showed it last, but it cannot be read now. It shows tea.owm, the model Claude opened here.",
+      detail:
+        "This modeler showed it last, but it cannot be opened now. It shows tea.owm, the model Claude opened here.",
       key: "restore",
     },
   ]);
@@ -405,6 +406,38 @@ test("the restored read fails: the restore toast (exact copy), then A with root 
   assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);
   assert.equal(w.shown.at(-1), undefined, "it shows what Claude opened");
   assert.deepEqual(w.failures, [], "no card: the fallback landed");
+});
+
+test("the restored model reads but cannot be opened (its import fails): the same toast, then A with root R, and the record learns A", async () => {
+  const s = server();
+  await firstModeler(s);
+  const w = modeler(s);
+  // B was changed outside the modeler into a file the canvas cannot import
+  const importText = w.engine.importText.bind(w.engine);
+  w.engine.importText = async (text) => {
+    if (text === `text of ${B}`) throw new Error("bad import");
+    return importText(text);
+  };
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, A) && w.moves().length === 1, "the fallback to A");
+  await w.memory.settled();
+  assert.deepEqual(w.chrome.toasts, [
+    {
+      tone: "warning",
+      title: "Could not reopen coffee.owm",
+      detail:
+        "This modeler showed it last, but it cannot be opened now. It shows tea.owm, the model Claude opened here.",
+      key: "restore",
+    },
+  ]);
+  assert.deepEqual(
+    w.f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args.path),
+    [B, A],
+  );
+  assert.deepEqual(w.failures, [], "no card: the fallback landed");
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);
+  assert.equal(s.records.get(ID)?.shows, A, "the next reload starts on A too");
 });
 
 test("the restored read fails and so does the fallback's: the toast says only that it could not reopen the model, and the card follows", async () => {
@@ -421,7 +454,7 @@ test("the restored read fails and so does the fallback's: the toast says only th
     {
       tone: "warning",
       title: "Could not reopen coffee.owm",
-      detail: "This modeler showed it last, but it cannot be read now.",
+      detail: "This modeler showed it last, but it cannot be opened now.",
       key: "restore",
     },
   ]);
