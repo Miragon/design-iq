@@ -2247,9 +2247,10 @@ and the modelers on Windows are not checked yet.** The docs page, the README and
 description say exactly that, and say "the tools work" only once a green run backs it. The manifest
 lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
 `test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
-models, both servers' sessions, places, recent folders, the modelers' records (2026-12-11), line
-endings, import, the modeler's list, tree and create, `windows-*` and the smoke test on the
-`.mcpb`), the notations' and content-core's tests, on Node 24, with the line endings as committed.
+models, both servers' sessions, places, recent folders, the modelers' records (2026-12-11), what
+`modeler_state` tells Claude (2026-12-11), line endings, import, the modeler's list, tree and
+create, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's tests,
+on Node 24, with the line endings as committed.
 It leaves out the guard and plugin suites, which belong to the plugin kind and parse POSIX shells.
 The win32 branches below are also tested on Linux with the platform and the path flavour
 injected.
