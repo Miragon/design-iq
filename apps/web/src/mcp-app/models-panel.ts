@@ -8,8 +8,14 @@
  *  - Open…: the models of every notation in the folder as a tree (WAI-ARIA
  *    tree view, one flat list of treeitems with level, set size and place).
  *    The models folder comes first (widget_list_folder), then the folders
- *    down to the open model, which show open with it marked "Open now" and
- *    active; any other folder is asked for when it first opens. A row shows
+ *    down to the open model, which show open with it marked "Open now"; any
+ *    other folder is asked for when it first opens. Above the folders, while
+ *    the filter is blank, the group "Recent" holds the models the models
+ *    folder's answer names as shown there recently on this computer (from
+ *    the modelers' records), newest first, at most five and never the open
+ *    one, each with its folder beside its name; it folds as a folder does,
+ *    without a server call. Its first row is active, the list scrolled to the
+ *    top; without Recent the open model is the active row. A row shows
  *    the notation's icon and the model's name (its file name too where two
  *    of a folder share one), and says beforehand what choosing it does: a
  *    model of another notation a designIQ modeler opens says "Opens through
@@ -62,6 +68,7 @@ import {
   type ModelAction,
   MODELER_NOTATIONS,
   moreNote,
+  recentModels,
   searchRows,
   treeKey,
   type TreeMove,
@@ -163,6 +170,8 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   let search: { query: string; answer: WidgetListModelsWire } | undefined;
   /** folders the filter's tree shows closed */
   const collapsed = new Set<string>();
+  /** the group "Recent" shows open: folded and unfolded here alone, open again on each Open… */
+  let recentOpen = true;
   /** the query whose request failed, until the field's text changes */
   let failedFor: string | undefined;
   /** a list request in flight is answered only while it is the newest */
@@ -208,6 +217,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   });
   const tree = h("ul", { id: "models-tree", role: "tree", tabindex: "0", "aria-label": "Models in this folder" });
   const note = h("p", { class: "models-note", role: "status" });
+  const scroller = h("div", { class: "panel-scroll" }, tree, note);
   // what choosing the active row does, when it is a model of another notation or one no modeler opens yet: one line
   // per kind with its own text (HINTS), the description of each row of that kind whichever row is active, and shown
   // while one of them is
@@ -219,7 +229,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     "div",
     { class: "models-open" },
     h("div", { class: "models-row" }, filter),
-    h("div", { class: "panel-scroll" }, tree, note),
+    scroller,
     ...hints.map((hint) => hint.line),
   );
   // ── New <noun>… ──
@@ -282,9 +292,9 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   const rowId = (i: number): string => `models-row-${i}`;
   let active = -1;
 
-  /** every model an answer brought, the folders' and the filter's: what the filter narrows at once */
+  /** every model an answer brought, Recent's, the folders' and the filter's: what the filter narrows at once */
   function atHand(): WidgetFolderWire["models"] {
-    const out = [...(root?.models ?? [])];
+    const out = [...(root?.recent ?? []), ...(root?.models ?? [])];
     for (const state of folders.values()) out.push(...(state.answer?.models ?? []));
     out.push(...(search?.answer.models ?? []));
     return out;
@@ -309,7 +319,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   function computeRows(): TreeRow[] {
     if (!root) return [];
     const text = query();
-    if (text === "") return browseRows(root, folders, here());
+    if (text === "") return browseRows(root, folders, here(), recentOpen);
     const answer = answered();
     const where = answer ?? root;
     const matches = answer ? answer.models : filterModels(atHand(), text);
@@ -330,6 +340,9 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
 
   const actionable = (row: TreeRow | undefined): boolean =>
     row?.kind === "model" && (row.action === "switch" || row.action === "hand-off");
+  /** a folder or the group "Recent": Enter, Space, a click and the arrow keys open and close it */
+  type Foldable = TreeRow & { kind: "folder" | "group" };
+  const foldable = (row: TreeRow | undefined): row is Foldable => row?.kind === "folder" || row?.kind === "group";
 
   function rowNode(row: TreeRow, i: number): HTMLElement {
     const li = h("li", {
@@ -342,13 +355,14 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       "aria-selected": "false",
     });
     li.style.setProperty("--level", String(row.level));
-    if (row.kind === "folder") {
+    if (row.kind === "folder" || row.kind === "group") {
       li.setAttribute("aria-expanded", String(row.expanded));
       li.setAttribute("aria-label", `${row.label}, ${row.count} ${row.count === 1 ? "model" : "models"}`);
-      li.title = row.path;
+      li.title = row.kind === "folder" ? row.path : "Models shown recently in this folder on this computer";
+      const glyph = row.kind === "group" ? "rotate-ccw-clock" : row.expanded ? "folder-open" : "folder";
       li.append(
         icon("chevron-right", 14, "tree-chevron"),
-        h("span", { class: "tree-icon" }, icon(row.expanded ? "folder-open" : "folder")),
+        h("span", { class: "tree-icon" }, icon(glyph)),
         h("span", { class: "tree-label" }, row.label),
         h("span", { class: "tree-count" }, String(row.count)),
       );
@@ -361,6 +375,9 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
         h("span", { class: "tree-icon" }, icon(notationIcon(row.notation))),
         h("span", { class: "tree-label" }, row.label),
         row.file !== undefined ? h("span", { class: "tree-file" }, row.file) : "",
+        // a Recent row's folder, so two models of one name in two folders tell apart
+        row.folder !== undefined ? h("span", { class: "sr-only" }, ", in ") : "",
+        row.folder !== undefined ? h("span", { class: "tree-dir" }, row.folder) : "",
         h("span", { class: "sr-only" }, `, ${byId(row.notation)?.noun.singular ?? row.notation}`),
         tag ? h("span", { class: "models-tag" }, tag) : "",
       );
@@ -374,7 +391,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       touched = true;
       // the line under the tree may show now and take room from the rows: the row clicked stays in view
       paintActive(true);
-      if (row.kind === "folder") toggle(row);
+      if (foldable(row)) toggle(row);
       else if (actionable(row)) void choose(row);
     });
     return li;
@@ -438,8 +455,14 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     render();
   }
 
-  /** open or close a folder: the filter's in its own set, the folders' asked for when first opened */
-  function setExpanded(row: TreeRow & { kind: "folder" }, open: boolean): void {
+  /** open or close a folder: the filter's in its own set, the folders' asked for when first opened; the group
+   *  "Recent" here alone, never asking the server */
+  function setExpanded(row: Foldable, open: boolean): void {
+    if (row.kind === "group") {
+      recentOpen = open;
+      render();
+      return;
+    }
     if (query() !== "") {
       if (open) collapsed.delete(row.path);
       else collapsed.add(row.path);
@@ -452,9 +475,10 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     if (open && !state.answer && !state.loading) void loadFolder(row.path);
     render();
   }
-  const toggle = (row: TreeRow & { kind: "folder" }): void => setExpanded(row, !row.expanded);
+  const toggle = (row: Foldable): void => setExpanded(row, !row.expanded);
 
-  /** the models folder, then the folders down to the open model, which show open with it active */
+  /** the models folder, then the folders down to the open model, which show open; the first Recent row active,
+   *  else the open model */
   async function load(): Promise<void> {
     const epoch = ++loadEpoch;
     listEpoch++;
@@ -463,6 +487,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     root = undefined;
     folders.clear();
     collapsed.clear();
+    recentOpen = true;
     loadFailed = false;
     search = undefined;
     failedFor = undefined;
@@ -483,6 +508,12 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     }
     if (epoch !== loadEpoch) return;
     root = answer;
+    const recent = recentModels(answer, here());
+    if (recent.length > 0) {
+      // Recent above the tree: its first row, the list at its top, so the group shows whole above it
+      activeKey = `recent:${recent[0]!.path}`;
+      scroller.scrollTop = 0;
+    }
     const down = ancestorsOf(current, answer.folder);
     for (const path of down) folders.set(path, { loading: true, expanded: true });
     // a text typed while the folder loaded counts as typed now
@@ -563,7 +594,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     activeKey = rows[active]?.key;
     touched = true;
     const row = rows[active];
-    if (row?.kind === "folder" && (to.expand !== undefined || to.collapse !== undefined))
+    if (foldable(row) && (to.expand !== undefined || to.collapse !== undefined))
       setExpanded(row, to.expand !== undefined);
     else paintActive(true);
   }
@@ -579,7 +610,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     } else if (e.key === "Enter") {
       e.preventDefault();
       const row = rows[active];
-      if (row?.kind === "folder") toggle(row);
+      if (foldable(row)) toggle(row);
       else if (row) void choose(row);
     }
   });
@@ -596,7 +627,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       e.preventDefault();
       e.stopPropagation();
       const row = rows[active];
-      if (row?.kind === "folder") toggle(row);
+      if (foldable(row)) toggle(row);
       else if (row) void choose(row);
       return;
     }
