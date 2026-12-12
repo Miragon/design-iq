@@ -332,8 +332,9 @@ export function createRestore(deps: RestoreDeps): Restore {
       const doc = lifecycle.document();
       if (clean(lifecycle.state(), deps.draft?.()) && !memory.hasNavigated()) {
         memory.adopt(modeler, record);
-        // the canvas shows the record's model already, from its folder
-        if (doc?.repo === record.repo && doc.path === record.shows) return;
+        // the canvas shows the record's model already, from its folder: nothing loads, but the record learns the
+        // modeler shows it (a first word, so modeler_state no longer says it may not show in this client)
+        if (doc?.repo === record.repo && doc.path === record.shows) return memory.moveTo(doc, "shown");
         memory.expect("shown");
         await run(planOpen({ ...(input ? { input } : {}), modeler }, record));
         return;

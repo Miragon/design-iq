@@ -261,7 +261,10 @@ content, each between backticks, such as
 A path or a folder with a control or invisible character or a backtick is left out, and so is one
 too long for the note's 1 KB. Such a note reaches Claude where your client passes it on; Claude
 Desktop is reported not to ([claude-ai-mcp#826](https://github.com/anthropics/claude-ai-mcp/issues/826)).
-So name the model when you ask Claude about it: Claude then reads it through its outline.
+So since 2026-12-11, before Claude reads, changes or discusses "the model in the modeler", it asks
+designIQ which model each of its modelers in the chat shows now, also after a reload of the chat,
+and reads that one through its outline. When more than one modeler could be meant, Claude asks
+you which, unless you named the model. Naming the model still helps.
 
 ### An empty model
 
@@ -416,6 +419,11 @@ online is downloaded when designIQ reads it.
 - Each open names its modeler by an id such as `mdl-7KQ2ZX4WPA`, which Claude sees in the chat. The
   id is no key: reading and saving a model in the modeler still needs the key that only the
   modeler holds.
+- When Claude asks which model a modeler shows (since 2026-12-11), designIQ local answers with
+  modeler ids, notations, models' paths, folders and since when they show them, never a model's
+  content. Without an id it answers up to five modelers whose model changed most recently on this
+  computer, from any of your chats; with an id it may also name a newer modeler of the same
+  model, which can be one of another chat.
 
 ## For admins
 

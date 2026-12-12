@@ -12,6 +12,8 @@
  *   other server process, which serves the modeler's own calls, finds it at once. No
  *   lock: the open call writes a record once, its modeler moves it after that, and
  *   the last writer wins. A write that fails is one log line per process and no id.
+ *   A `shown` move to the model the record shows, once the modeler reported, is
+ *   no move: nothing is written (a remount's first landing is no use of it).
  * - Read: fresh on every call. A missing record is unknown. A corrupt one (not JSON,
  *   not this shape, another id inside) is unknown too and logs one line per process;
  *   so is one larger than designIQ writes (RECORD_MAX_BYTES), one it cannot read and
@@ -242,6 +244,9 @@ export function fsModelers(
       if (!isModelerId(id)) return undefined;
       const record = read(id, true);
       if (record === undefined || record === "busy") return undefined;
+      // a remount's first landing on what the record shows, once the modeler reported: no move, and no use of the
+      // modeler either, so nothing is written and its times (modeler_state's age, Recent's order) stay
+      if (via === "shown" && record.shows === model && record.reportedAt !== null) return record;
       const next = checked(applyMove(record, { via, path: model, at: now().toISOString() }));
       if (next === undefined || !write(next)) return undefined;
       return next;

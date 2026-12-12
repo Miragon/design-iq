@@ -5,7 +5,9 @@
  * What is registered depends on the kind, never on the client's declared UI
  * capability (docs/local-designiq-design.md#registration-and-the-kind): both kinds
  * get the model-visible tools; only the mcpb kind gets the `ui://` widget resources
- * and the app-only tools, whose every call carries the widget key.
+ * and the app-only tools, whose every call carries the widget key, and, with the
+ * modelers' records and a widget file found, the model-visible modeler_state, which
+ * its instructions name.
  *
  * One registration function per tool group, each in its own file beside this one,
  * on the same ToolContext, in the order tools/list shows them.
@@ -24,6 +26,7 @@ import { registerFolderTools } from "./folder-tools.ts";
 import { registerImportTools } from "./import-tools.ts";
 import { instructionsFor } from "./instructions.ts";
 import { registerModelTools } from "./model-tools.ts";
+import { registerModelerTools } from "./modeler-tools.ts";
 import { registerOpenTools } from "./open-tools.ts";
 import { registerOutlineTools } from "./outline-tools.ts";
 import { registerWidgetResources, servedWidgets } from "./widgets.ts";
@@ -35,14 +38,18 @@ export interface LocalServer {
 }
 
 export function createLocalServer(deps: ServerDeps): LocalServer {
+  const served = deps.kind === "mcpb" && deps.widgets ? servedWidgets(deps.widgets, deps.log) : [];
+  // a modeler can show (a widget file was found) and its records are kept: modeler_state is registered and the
+  // instructions name it; with no widget file every open says no modeler can show and names no modeler id
+  const modelers = deps.kind === "mcpb" && served.length > 0 && deps.modelers !== undefined;
   const server = new McpServer(
     {
       name: SERVER_NAME,
       title: SERVER_TITLE,
       version: deps.version,
     },
-    // the shipped registry's INSTRUCTIONS, unless a test hands in its own engines
-    { instructions: instructionsFor(editNotationsOf(deps.engines.registry ?? ENGINES)) },
+    // the shipped registry's INSTRUCTIONS (INSTRUCTIONS_WITH_MODELERS), unless a test hands in its own engines
+    { instructions: instructionsFor(editNotationsOf(deps.engines.registry ?? ENGINES), { modelers }) },
   );
 
   const timeout = deps.rootsTimeoutMs ?? ROOTS_TIMEOUT_MS;
@@ -62,7 +69,6 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
     ...(deps.places ? { places: deps.places } : {}),
   });
   const tools = createToolContext(server, deps, folders);
-  const served = deps.kind === "mcpb" && deps.widgets ? servedWidgets(deps.widgets, deps.log) : [];
 
   registerFolderTools(server, tools);
   registerModelTools(server, tools);
@@ -71,6 +77,7 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
   registerEditTools(server, tools);
   registerDecisionTools(server, tools);
   registerOpenTools(server, tools, served);
+  if (modelers) registerModelerTools(server, tools);
   if (deps.kind === "mcpb" && deps.widgets) {
     registerWidgetResources(server, served);
     registerAppOnlyTools(server, tools, deps.widgets, served);

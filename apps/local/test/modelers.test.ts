@@ -160,6 +160,36 @@ test("latest: newest first by the time each record changed", () => {
   assert.equal(modelers.latest(1)[0]?.modeler, ids[0], "a move makes it the newest");
 });
 
+test("a remount's first landing on the model the record shows is no move: nothing is written, so its times and its place in latest stay", () => {
+  let clock = NOW.getTime();
+  const { modelers, dir } = store({ now: () => new Date(clock) });
+  const old = modelers.mint({ root: ROOT, notation: "bpmn", path: A })!;
+  const recent = modelers.mint({ root: ROOT, notation: "bpmn", path: B })!;
+  // its first word after the open is written: the modeler reported what it shows
+  const reported = modelers.moved(old, { path: A, via: "shown" });
+  assert.equal(reported?.reportedAt, NOW.toISOString(), "the first shown sets reportedAt");
+  touch(join(dir, `${old}.json`), new Date(NOW.getTime() - 3 * DAY));
+  touch(join(dir, `${recent}.json`), new Date(NOW.getTime() - 10 * 60_000));
+  const file = join(dir, `${old}.json`);
+  const before = { text: readFileSync(file, "utf8"), mtime: statSync(file).mtimeMs };
+  // three days later the old chat is opened only to read it: its modeler lands on A again
+  clock += 3 * DAY;
+  const again = modelers.moved(old, { path: A, via: "shown" });
+  assert.deepEqual(again, reported, "the record as it was");
+  assert.deepEqual({ text: readFileSync(file, "utf8"), mtime: statSync(file).mtimeMs }, before, "nothing written");
+  assert.deepEqual(
+    modelers.latest(2).map((r) => r.modeler),
+    [recent, old],
+    "the modeler whose model changed most recently stays first",
+  );
+  // a landing on another model, or an open of the same one, is a move and is written
+  assert.equal(modelers.moved(old, { path: A, via: "open" })?.reportedAt, new Date(clock).toISOString());
+  assert.equal(modelers.latest(1)[0]?.modeler, old);
+  // a record that has said nothing yet takes its first shown, the same model as its open
+  const fresh = modelers.mint({ root: ROOT, notation: "bpmn", path: C })!;
+  assert.equal(modelers.moved(fresh, { path: C, via: "shown" })?.reportedAt, new Date(clock).toISOString());
+});
+
 test(
   "mode 0600 in a 0700 folder, no temp file left (skipped on win32)",
   { skip: process.platform === "win32" ? "Windows keeps no POSIX modes; the profile's ACL guards the file" : false },

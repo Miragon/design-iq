@@ -13,6 +13,11 @@
  * "/"-separated, of the record's notation), `back` the models its Back returns to and
  * `visits` the models it showed, both newest first and at most twenty.
  *
+ * What modeler_state tells Claude of a record (stateRow, stateLine): the id, the
+ * notation, what it shows, what it was opened with, since when it shows it, a newer
+ * modeler of the same model that shows another one (newerOf) and its folder, never a
+ * file's text.
+ *
  * Pure: the bytes of a new id, the record's JSON, the path flavour (path.posix,
  * path.win32) and the times come in, so a test on Linux reads Windows roots too.
  */
@@ -27,7 +32,7 @@ import {
   VISITS_MAX,
 } from "@designiq/contracts/modeler";
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
-import { byExtension } from "@designiq/notations";
+import { byExtension, byId } from "@designiq/notations";
 import { modelPathRefusal } from "@designiq/notations/paths";
 
 import type { PlatformPath } from "./places.ts";
@@ -226,3 +231,148 @@ export function recordText(r: ModelerRecord): string {
 export function sameRoot(a: string, b: string, caseInsensitive: boolean): boolean {
   return caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
+
+/** what modeler_state tells Claude of one record, in its text and as a row of its structuredContent */
+export interface ModelerStateRow {
+  readonly id: string;
+  readonly known: true;
+  readonly notation: string;
+  /** the notation's label ("BPMN 2.0") */
+  readonly label: string;
+  /** the folder's absolute path */
+  readonly root: string;
+  /** the model the open call named */
+  readonly opened: string;
+  /** the model the modeler showed last */
+  readonly shows: string;
+  /** whether the modeler said what it shows since the open: one that never did is still loading or may not show */
+  readonly reported: boolean;
+  /**
+   * since when it shows `shows` as far as designIQ knows (ISO): its last move, else the open. Not its last use: an
+   * edit or a save touches no record, and a remount's landing on the same model writes none (adapters/fs/modelers.ts)
+   */
+  readonly shownSince: string;
+  /**
+   * a newer modeler of the same model that shows another one (newerOf): after a chat reload that called the open
+   * again, the user may see that one in this one's place
+   */
+  readonly newer?: { readonly id: string; readonly shows: string; readonly openedAt: string };
+}
+
+/** since when a record's modeler shows what it shows (ISO): its last move, else the open */
+const shownSinceOf = (record: ModelerRecord): string => record.reportedAt ?? record.openedAt;
+
+/**
+ * The newest of `others` that was opened with the same model of the same folder (by its spelling, `caseInsensitive`
+ * as sameRoot) after `record` last moved, when it shows another model than `record` does. A host that calls the
+ * open again on a chat reload mounts such a modeler in this one's place while the conversation still holds this
+ * one's id, so what this record shows may not be what the user sees. One opened before this one's last move is no
+ * reload of it (this one moved after it), and one that shows the same model leaves no doubt which model it is.
+ */
+export function newerOf(
+  record: ModelerRecord,
+  others: readonly ModelerRecord[],
+  caseInsensitive: boolean,
+): ModelerRecord | undefined {
+  const since = Date.parse(shownSinceOf(record));
+  let newest: ModelerRecord | undefined;
+  for (const o of others) {
+    if (o.modeler === record.modeler || o.notation !== record.notation || o.opened !== record.opened) continue;
+    if (!sameRoot(o.root, record.root, caseInsensitive) || !(Date.parse(o.openedAt) > since)) continue;
+    if (newest === undefined || Date.parse(o.openedAt) > Date.parse(newest.openedAt)) newest = o;
+  }
+  return newest !== undefined && newest.shows !== record.shows ? newest : undefined;
+}
+
+/** modeler_state's row of `record`; `newer` the newer modeler newerOf found */
+export function stateRow(record: ModelerRecord, newer?: ModelerRecord): ModelerStateRow {
+  return {
+    id: record.modeler,
+    known: true,
+    notation: record.notation,
+    label: byId(record.notation)?.label ?? record.notation,
+    root: record.root,
+    opened: record.opened,
+    shows: record.shows,
+    reported: record.reportedAt !== null,
+    shownSince: shownSinceOf(record),
+    ...(newer !== undefined ? { newer: { id: newer.modeler, shows: newer.shows, openedAt: newer.openedAt } } : {}),
+  };
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/**
+ * how long after its open a modeler that has said nothing yet is still taken to be loading: its first word comes
+ * only once the host has mounted it, maybe in the other server process, it has asked for its record (up to 5 s) and
+ * loaded and drawn the model, while Claude asks right after the open, as the open's Modeler line tells it
+ */
+export const LOADING_MS = 2 * MINUTE_MS;
+
+/**
+ * how long ago, in words: "just now" (below a minute, or a time ahead of the clock), "N min ago" (below an hour),
+ * "N h ago" (below 48 hours), "N days ago"
+ */
+export function ageWords(ms: number): string {
+  if (!(ms >= MINUTE_MS)) return "just now";
+  if (ms < HOUR_MS) return `${Math.floor(ms / MINUTE_MS)} min ago`;
+  if (ms < 48 * HOUR_MS) return `${Math.floor(ms / HOUR_MS)} h ago`;
+  return `${Math.floor(ms / (24 * HOUR_MS))} days ago`;
+}
+
+/**
+ * modeler_state's line on one modeler, its ages measured at `now`: what it shows and what it was opened with, since
+ * when it shows it, a newer modeler of the same model that shows another one (newerOf) and its folder. One that has said
+ * nothing since its open shows what it was opened with, if anything: below LOADING_MS after the open it may still be
+ * loading it, from then on it may not show in that client at all.
+ */
+export function stateLine(row: ModelerStateRow, now: Date): string {
+  const at = now.getTime();
+  const ms = at - Date.parse(row.shownSince);
+  const age = ageWords(ms);
+  const head = `${row.id} (${row.label})`;
+  const newer =
+    row.newer !== undefined
+      ? ` Since then, ${row.newer.id} was opened with the same model in the same folder ` +
+        `(${ageWords(at - Date.parse(row.newer.openedAt))}) and shows ${row.newer.shows}: if a chat reload opened ` +
+        "it in this one's place, the user sees that, so ask the user which model they see."
+      : "";
+  const folder = `${newer} Folder: ${row.root}`;
+  if (!row.reported && row.shows === row.opened) {
+    // unreported, shownSince is the open; a time ahead of the clock counts as just opened
+    if (!(ms >= LOADING_MS)) {
+      return `${head} shows ${row.opened}, the model it was opened with ${age}; it may still be loading it.${folder}`;
+    }
+    return (
+      `${head} was opened with ${row.opened} ${age} and has not shown a model since: it may not show in this ` +
+      `client, so ask the user what they see.${folder}`
+    );
+  }
+  if (row.shows === row.opened) {
+    return `${head} shows ${row.shows}, the model it was opened with. Shown since ${age}.${folder}`;
+  }
+  return (
+    `${head} shows ${row.shows}; it was opened with ${row.opened}, and the user opened the other model since. ` +
+    `Shown since ${age}.${folder}`
+  );
+}
+
+/**
+ * modeler_state's line on an id this computer keeps no readable record of: none (another computer's, or pruned as
+ * old: unused for MODELER_MAX_AGE_DAYS or the oldest above MODELERS_MAX), or one it cannot read (corrupt, too large,
+ * unreadable, a newer designIQ's)
+ */
+export const unknownLine = (id: string): string =>
+  `${id} is not known on this computer: it was opened on another computer, its record was removed as old, or the ` +
+  "record cannot be read. Ask the user which model they mean.";
+
+/**
+ * modeler_state's answer without ids when it has no record to list: `kept` whether the folder holds records at all,
+ * which then all cannot be read
+ */
+export const noModelerLine = (kept: boolean): string =>
+  kept
+    ? "designIQ keeps records of modelers on this computer, but none of them can be read."
+    : `designIQ keeps no record of a modeler on this computer: none was opened here in the last ` +
+      `${MODELER_MAX_AGE_DAYS} days, or none could be recorded.`;

@@ -73,9 +73,11 @@ yet.
 ## Surfaces
 
 One npm package, `@miragon/design-iq-local` (bin `designiq-local`), is the one server on every
-surface, with the same model-visible tools. `--kind plugin|mcpb` changes the wording of the
-`open_*` hint, what `whereami` reports, whether the app-only tools are registered ([Registration
-and the kind](#registration-and-the-kind)) and which write tools require `root` ([Folder
+surface, with the same model-visible tools but `modeler_state`, the `mcpb` kind's only
+(2026-12-11). `--kind plugin|mcpb` changes the wording of the `open_*` hint, what `whereami`
+reports, whether the app-only tools and `modeler_state` are registered and which server
+instructions it sends (since 2026-12-11; [Registration and the kind](#registration-and-the-kind),
+[Guard hook](#guard-hook)) and which write tools require `root` ([Folder
 detection](#folder-detection)). It ships as two artifacts (interview, 2026-12-03):
 
 - **The Claude Code plugin `design-iq-local`**: an `.mcp.json` that starts the server, the guard
@@ -109,8 +111,8 @@ conditional ("if this app renders MCP Apps"), because Cowork declares the UI cap
 rendering.
 
 **Both artifacts in the Code tab.** The plugin (for the hook) and the extension (for the widget)
-both load there, and Claude sees two sets of the same model-visible tools (a consequence of the
-split, not a decision the user made). Both write through the same lock and compare-and-set
+both load there, and Claude sees two sets of the same model-visible tools, the extension's with
+`modeler_state` besides (2026-12-11; a consequence of the split, not a decision the user made). Both write through the same lock and compare-and-set
 ([Write path](#write-path)), so it does not matter which one Claude uses for an edit. The
 plugin's `open_*` hint sends the user to the desktop extension.
 
@@ -264,6 +266,9 @@ tests](#ci-tests)).
   G9).
 - **Engines** return text only to the host (`Applied.text`). `toWire(ChangeReport)` is the only
   serializer of an edit result, and a dry run returns the same report as an edit.
+- **`modeler_state`** (2026-12-11) answers paths, modeler ids, times and folders only, from the
+  modelers' records: it reads no model file and resolves no folder, and an argument that is no
+  modeler id is counted, never echoed ([Open hint](#open-hint)).
 - **Verified:** spike 3's self-test (2026-12-03, Node 20.20.2 and 24.23.0) found a canary in none
   of 112 model-visible results, 85 error texts and 1166 stderr lines, and the file's own words in
   no model-visible result. Spike 1: no canary in 23 model-visible results and 46 error texts. In
@@ -359,7 +364,10 @@ concluded: no host renders a plugin server's widget today ([Surfaces](#surfaces)
 there the key would only add exposure, and the Claude Code route has no tool that returns file
 text. Its `open_*` tools stay, with the plugin hint. When A2 or a later check shows a plugin
 widget rendering with working calls, the plugin kind gets them too, with the key; a test build
-turns them on for that check. Spike 3 registered them in both kinds.
+turns them on for that check. Spike 3 registered them in both kinds. The model-visible
+`modeler_state` (2026-12-11) is gated on the kind too: only the `mcpb` kind with its widgets and
+the modelers' records registers it and names it in its instructions, since only that kind shows a
+modeler ([Open hint](#open-hint)).
 
 ## Guard hook
 
@@ -468,7 +476,18 @@ run yet.
 **The server's instructions** carry the rule to every client that passes them on, also where no
 hook runs: "Never read, grep, cat or diff model files with your own tools; use `get_outline`,
 `validate`, `edit_text` or `edit_model`." Spike 3's instructions already said "Never read or print
-a model file yourself." The instruction-drift test checks the sentence.
+a model file yourself." The instruction-drift test checks the sentence. Since 2026-12-11 they are
+one text per kind: the `plugin` kind's (`INSTRUCTIONS`), which shows no modeler, stays as it was;
+the `mcpb` kind's (`INSTRUCTIONS_WITH_MODELERS`) says that the open result names the modeler's id
+when designIQ could record it and adds a paragraph: the user can open other models in a modeler
+and a reloaded chat's modeler shows the model it showed last, so before Claude reads, changes or
+discusses the model the user has open, it calls `modeler_state` with this conversation's ids. An
+open result that names no id (a path or folder a modeler does not keep, a record that could not
+be written) sends Claude to the path and folder it names, not to the list without ids, which
+Claude asks only when this conversation opened no model; when more than one modeler could be
+meant there, it asks the user which, unless the user named the model, and it never takes another
+conversation's modeler for one this conversation opened ([Open hint](#open-hint); 2026-12-12:
+the age a row gives is no measure of use, see below).
 
 ### What nothing covers
 
@@ -727,7 +746,11 @@ Node there is not verified; the place counts either way. So the start answer off
     and the open then names no id. The history moves by `nextHistory`
     (`@designiq/contracts/modeler`), a browser's Back without Forward: an open of another model
     puts the one shown first in `back`, Back to a model drops it and the newer entries, a first
-    landing puts nothing there, and the model shown is never in `back`.
+    landing puts nothing there, and the model shown is never in `back`. A first landing on the
+    model the record shows, once the modeler said what it shows, is no move and writes nothing
+    (2026-12-12): a remount of an old chat changes neither the record's times nor its mtime, so
+    it does not become the newest modeler for `modeler_state`. Pruning then ages a record by its
+    last move, not its last view.
   - **Read:** fresh on every call, never cached. A missing record is unknown, and so is a corrupt
     one (not JSON, not this shape, another id inside; a bad root, notation, `opened` or `shows`),
     with one log line per process. One larger than 256 KiB (42 paths of 1,000 units at up to 3
@@ -935,6 +958,7 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 | `simulate_decision`, `analyze_decision`, `run_decision_tests`                                                                                                                        | DMN, read and try a decision (`edit_model` changes it from phase 2); [DMN in phase 1](#dmn-in-phase-1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `use_folder(path)`, `whereami()`, `init_content_repo(…)`                                                                                                                             | the folder ([Content contract](#content-contract), [Folder detection](#folder-detection))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `open_modeler`, `open_decision_modeler`, `open_wardley_modeler`, `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`, `open_value_chain_modeler` | one per notation with a widget, named by `mcpAppToolName` so the bundles work unchanged; the result is one header line and a hint, never the text ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `modeler_state(ids?)`                                                                                                                                                                | the `mcpb` kind's only (2026-12-11): which model each modeler shows now, by the modeler ids the open results name, or without ids the five whose model changed most recently on this computer; paths, ids, times and folders only ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 There is no `view: "source"` on any tool.
 
@@ -963,8 +987,9 @@ no file of the user's, only designIQ's own record of what a modeler shows, and i
 same move again leaves what the modeler shows and its Back as they are; only its times move). The
 `open_*` tools stay read-only although they write a modeler's record before they answer ([Open
 hint](#open-hint)): that is designIQ's own state, as every call that resolves a folder writes the
-recent folders, read-only tools included, never a file of the user's. `test/server.test.ts` holds
-every registered tool to this table.
+recent folders, read-only tools included, never a file of the user's. `modeler_state`
+(2026-12-11) only reads those records, so it is a read. `test/server.test.ts` holds every
+registered tool to this table.
 
 ### Model lists
 
@@ -1344,7 +1369,7 @@ modeler it mounts. The text ends with one more line, after the folder line and t
 note:
 
 ```text
-Modeler id: mdl-7KQ2ZX4WPA. The user can open other models in this modeler.
+Modeler id: mdl-7KQ2ZX4WPA. The user can open other models in this modeler, so before you work on the model they have open, call modeler_state with this id.
 ```
 
 `structuredContent` repeats it as `modelerId` and `modelerLine`, and `_meta["designiq/modeler"]`
@@ -1377,6 +1402,87 @@ itself. The widget reads the id since 2026-12-11 with `modelerIdOf`, from the te
 passes on (the part a reload is expected to replay reliably), `structuredContent` and `_meta` alike, and asks
 for its record before it opens anything when the result comes in time; a result that comes after the
 tool input opened alone is asked for afterwards ([Widget changes](#widget-changes) 10).
+
+**`modeler_state`** (2026-12-11), model-visible, `mcpb` kind only. The note on the Modeler line
+names it: the user can open other models in a modeler, and after a chat reload a modeler shows the
+model it showed last ([Widget changes](#widget-changes) 10), so an open result in the conversation
+may name another model than the modeler shows. The modeler's own note on a switch reaches the
+model only where the host passes `ui/update-model-context` on, which Claude Desktop is reported
+not to do ([claude-ai-mcp#826][cam826]), so Claude asks the server, which reads the record the
+modeler's own calls moved, fresh, in whichever of the host's two server processes answers.
+
+- Input `{ids?}`, at most 20 ids of at most 40 characters each (the schema refuses more). With
+  ids, one line per id in the order given, each id once. Without ids, or with an empty list, the
+  five records changed most recently on this computer (by their file's mtime), from any
+  conversation, under the header "The designIQ modelers whose model changed most recently on this
+  computer, newest first, from any conversation (ask about this conversation's own by their
+  ids):". When
+  there is none it says "designIQ keeps no record of a modeler on this computer: none was opened
+  here in the last 90 days, or none could be recorded.", and when the folder holds records but
+  none can be read, "designIQ keeps records of modelers on this computer, but none of them can be
+  read." (2026-12-11).
+- One line per modeler, with since when it shows its model ("just now", "N min ago" below an
+  hour, "N h ago" below 48 hours, then "N days ago"), by its last move, else its open. That is
+  no measure of use (2026-12-12): an edit or a save touches no record, and a remount's first
+  landing on the model the record shows writes none, so merely opening an old chat does not
+  make its modelers the newest. So the line says "Shown since", not "Last used":
+
+  ```text
+  mdl-7KQ2ZX4WPA (BPMN 2.0) shows processes/billing.bpmn; it was opened with processes/order-to-cash.bpmn, and the user opened the other model since. Shown since 3 min ago. Folder: /Users/ana/designIQ
+  mdl-Q4RT2ZZ7KM (DMN) shows processes/credit-limit-check.dmn, the model it was opened with. Shown since 2 h ago. Folder: /Users/ana/designIQ
+  mdl-K2M4PQ6RST (BPMN 2.0) shows processes/order-to-cash.bpmn, the model it was opened with just now; it may still be loading it. Folder: /Users/ana/designIQ
+  mdl-BB2KQ7XWAA (Wardley Map) was opened with maps/tea.owm 5 min ago and has not shown a model since: it may not show in this client, so ask the user what they see. Folder: /Users/ana/designIQ
+  mdl-ZZZZZZZZZZ is not known on this computer: it was opened on another computer, its record was removed as old, or the record cannot be read. Ask the user which model they mean.
+  1 of the ids given is not a modeler id; an id looks like mdl-7KQ2ZX4WPA.
+  ```
+
+  A modeler that has not said what it shows since its open shows the model it was opened with,
+  if anything. Below two minutes after the open (`LOADING_MS`, 2026-12-11) its line says it may
+  still be loading it: its first word comes only once the host has mounted it, it has asked for
+  its record (up to 5 s) and loaded the model, while Claude asks right after the open, as the
+  Modeler line tells it, and should then work on that model rather than ask the user. From two
+  minutes on, the line says that it may not show in this client and to ask the user what they
+  see. A modeler whose record cannot be read (corrupt, too large, unreadable, written by a newer
+  designIQ) is not known either, and so is one whose record was pruned (unused for 90 days, or
+  among the oldest above 200 records). An argument is taken as the open result printed it: a
+  stray space around it, one pair of quotes or backticks and the Modeler line's period after it
+  are let go (`modelerIdArg`, 2026-12-11). One that is no modeler id then is counted ("2 of the
+  ids given are not modeler ids; …"), never echoed. Every answer ends "Read a model with
+  get_outline, passing its path and, as root, the folder its line names; never read or print a
+  model file yourself." (2026-12-11): a modeler may be of another folder than the one
+  `get_outline` finds by itself (an open with `root`, another conversation's modeler), and a path
+  alone would read the model of that name there.
+
+- An id's line names a newer modeler of the same model (2026-12-11): the newest one opened with
+  the same model of the same folder after this one last moved, when it shows another model
+  (`newerOf`, among the 50 records changed most recently). A host that calls the open again on a
+  chat reload instead of replaying its result (probe Q2 and Q3, [Pending
+  checks](#pending-checks)) mounts such a modeler in this one's place while the conversation keeps
+  this one's id, whose record names what the gone modeler showed last. The line then adds, before
+  its folder: "Since then, mdl-… was opened with the same model in the same folder (1 min ago) and
+  shows processes/order-to-cash.bpmn: if a chat reload opened it in this one's place, the user
+  sees that, so ask the user which model they see." A modeler opened before this one's last move
+  is no reload of it, one that shows the same model leaves no doubt, and a call without ids lists
+  each modeler on its own line.
+- `structuredContent` repeats the text and each row:
+  `{text, listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
+  `{id, known: true, notation, label, root, opened, shows, reported, shownSince, newer?}`, with
+  `shownSince` an ISO time, `reported` whether the modeler has said what it shows since the open and
+  `newer` the newer modeler the line names, `{id, shows, openedAt}`. `text` (2026-12-11) is the
+  answer's text whole, as `get_outline`'s: a client that hands the model `structuredContent`
+  instead of the text ([Structured content](#structured-content)) keeps the header, each line's
+  caveat and advice and the closing note.
+- It reads the records and nothing else (`ports/modelers.ts`): no folder is resolved, no model
+  file read and no `FolderState` changed. Annotations of a read.
+- It is registered only in the `mcpb` kind with its records and a widget file found
+  (`ServerDeps.modelers`; that kind always has its records and its widgets, but with no widget
+  file found every open says no modeler can show and names no id, 2026-12-12), after the
+  `open_*` tools, and only then do the server instructions name it ([Guard hook](#guard-hook)). The `plugin` kind shows no
+  modeler, and a twin there would read Claude Desktop's records, of the same user on the same
+  computer, as its own.
+- Claude may still skip it. Without ids, another chat's modeler can be the newest one; the header
+  says so, and the instructions tell Claude to ask the user which modeler is meant, unless the
+  user named the model (2026-12-12).
 
 ### App-only tools
 
@@ -1581,7 +1687,8 @@ full name exceeds 128 characters ([Claude Code MCP docs][doc-cc-mcp]). With plug
 `design-iq-local` and server `designiq-local` the longest is
 `mcp__plugin_design-iq-local_designiq-local__open_event_storming_modeler` (71). No dots in names
 ([claude-code#104045][cc104045]). Tools are deferred behind ToolSearch, so every description names
-designIQ, the notation and "modeler".
+designIQ, the notation and "modeler". `modeler_state`, the `mcpb` kind's only (2026-12-11), leads
+with "designIQ modelers:", which the install dialog's manifest leaves out.
 
 On per-notation tool names: `edit_process`'s description alone is 3,846 characters; nine
 notations at that density cost 9 to 11 KB of op tables, against about 9 KB for the generic set
@@ -1706,7 +1813,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    a context line goes between backticks by the hand-off's rule (item 9), whole or not at all: a
    path that rule refuses, or one the line has no room for, gives "User saved a model in the
    modeler widget. Its exact path cannot be quoted here.", since a cleaned or a cut path would
-   name another file.
+   name another file. Such a line reaches the model only where the host passes
+   `ui/update-model-context` on (item 9); since 2026-12-11 Claude learns which model a modeler
+   shows from `modeler_state` ([Open hint](#open-hint)), and these lines stay a bonus.
 7. **State cards name no designIQ app and no connector.** A load failure points to the assistant
    instead of "Open in designIQ", and the "No model received" card and its status line (no tool
    input within 8 s, or none with a path) ask the user to have the assistant open the model again
@@ -1834,8 +1943,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    for after the path is left out. Never the file, its name or its title
    (`core/models-actions.ts` composes it, `switchReport`
    in `bridge.ts` writes it; a canary test drives the composition on the real lifecycle). It reaches the model only where the host passes `ui/update-model-context` on, which
-   Claude Desktop is reported not to do ([claude-ai-mcp#826][cam826]; not checked here yet), so
-   the user docs ask the user to name the model when asking Claude about it.
+   Claude Desktop is reported not to do ([claude-ai-mcp#826][cam826]; not checked here yet). So
+   the line stays a bonus: since 2026-12-11 Claude asks `modeler_state` which model a modeler
+   shows, as the open result's Modeler line and the `mcpb` kind's instructions tell it ([Open
+   hint](#open-hint)), and the user docs say that Claude asks designIQ and, with two modelers,
+   asks the user which unless the model was named. Until then they asked the user to name the model.
    - **The empty card.** `WidgetEngine.isEmpty?()` says when a model holds only
      `create_model`'s starter: in BPMN one unnamed none start event without a flow, in DMN one
      decision table with no rule and no named column (`engines/empty.ts`), in the five Miragon
@@ -1891,8 +2003,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       of keeping an earlier mount's model for the next reload and for Claude (2026-12-12). A
       result that comes after an input opened alone restores only a clean canvas the user
       has not moved in this mount, with no draft beside it either (the DMN Checks card's unsaved
-      test case, which holds a switch too; 2026-12-11); otherwise it adopts the id when the canvas
-      reads from the record's folder, and writes the model shown as an `open`. A load still in
+      test case, which holds a switch too; 2026-12-11), and a clean canvas that shows the
+      record's model already from its folder loads nothing but writes it as `shown`, so
+      `modeler_state` does not say that modeler may not show in this client (2026-12-12);
+      otherwise it adopts the id when the canvas reads from the record's folder, and writes the
+      model shown as an `open`. A load still in
       flight then (the user's own switch) decides once it lands, so the user's move reaches the
       record (2026-12-11). Such a late result binds no `_meta` root id, unlike one without a
       record, which binds it as before: the record names the folder, and a bind would read the
@@ -2148,9 +2263,10 @@ and the modelers on Windows are not checked yet.** The docs page, the README and
 description say exactly that, and say "the tools work" only once a green run backs it. The manifest
 lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
 `test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
-models, both servers' sessions, places, recent folders, the modelers' records (2026-12-11), line
-endings, import, the modeler's list, tree and create, `windows-*` and the smoke test on the
-`.mcpb`), the notations' and content-core's tests, on Node 24, with the line endings as committed.
+models, both servers' sessions, places, recent folders, the modelers' records (2026-12-11), what
+`modeler_state` tells Claude (2026-12-11), line endings, import, the modeler's list, tree and
+create, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's tests,
+on Node 24, with the line endings as committed.
 It leaves out the guard and plugin suites, which belong to the plugin kind and parse POSIX shells.
 The win32 branches below are also tested on Linux with the platform and the path flavour
 injected.
@@ -2475,11 +2591,21 @@ Phase 1 ships these in CI:
   `structuredContent` alone and `_meta` alone, an id-shaped path, a Modeler line inside a JSON
   text's string and disagreeing sources, and `nextHistory`'s rules table-driven and over 300
   mixed moves. The leak sweep of `server.test.ts` holds every answer of the two modeler tools to
-  no canary and no widget key.
+  no canary and no widget key. `modeler-state-tool.test.ts` (portable): `modeler_state` by ids (a
+  modeler that moved on, one that did not, one just opened that has not reported yet and an
+  unknown id; ids that are none counted, never echoed; no canary, file syntax or key), without ids
+  (at most five, newest first, across folders, the ages by an injected clock), a modeler that never
+  reported still loading below two minutes after its open and possibly not showing from then on, a
+  modeler of another folder (the closing note passes that folder to `get_outline` as `root`), a
+  newer modeler of the same model that shows another one, named on the older id's line, a
+  move in the view's process answered by the model's process at once, and the `mcpb` kind with its
+  widgets and records only.
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
   file is still denied; the guard is held to a latency budget.
-- **The instruction-drift test** against `tools/list` and the server instructions, including the
-  sentence that keeps Claude's own tools off model files.
+- **The instruction-drift test** against `tools/list` and the server instructions, per kind
+  (since 2026-12-11: the `mcpb` kind's text also names `modeler_state`, which only that kind
+  registers), including the sentence that keeps Claude's own tools off model files, and the
+  paragraph and the open result's Modeler line that tell Claude to call `modeler_state`.
 - **Windows** (`local-windows`): the portable suite on `windows-latest`, and `windows-fs`, which
   holds a model from a PowerShell child (`[IO.File]::Open` with read sharing): a save waits and
   succeeds once it is let go, or is refused as `content/busy` past the wait, and a created model
@@ -2544,7 +2670,9 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
 - **Probe Q2, Q3 and Q7, a modeler after a chat reload** ([Widget changes](#widget-changes) 10,
   2026-12-11): does Claude Desktop replay the open result's text on a reload, a reopened chat and
   a restart without calling the tool again (Q2, Q3; if it calls it again, each reload names a new
-  modeler and the modeler shows the model Claude opened, as before)? Does a view's
+  modeler and the modeler shows the model Claude opened, as before, while the conversation may
+  keep the first id: `modeler_state` on it then names the newer modeler of the same model when it
+  shows another one, and tells Claude to ask the user, [Open hint](#open-hint))? Does a view's
   `widget_modeler_state` reach the other server process and find the record, and do the app-only
   tools bound to the first widget's resource work from the other six widgets (Q7; if not, the
   modeler shows the model Claude opened, as the existing eight tools would fail there too)?
@@ -2572,6 +2700,7 @@ GitHub issues (state as of 2026-12-03):
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | [claude-ai-mcp#274][cam274]    | Cowork plugin mode does not advertise extensions.io.modelcontextprotocol/ui; MCP App iframes never render for plugin-installed servers                                      | open                     |
 | [claude-ai-mcp#383][cam383]    | Cowork: connected local MCP server's tools missing from tool-discovery on first turn (search-before-connect race); agent then wrongly reports the connector 'not installed' | open                     |
+| [claude-ai-mcp#826][cam826]    | ui/update-model-context is accepted but never reaches the model (Claude Desktop 1.26832.0) (read 2026-12-11)                                                                | open                     |
 | [claude-ai-mcp#1085][cam1085]  | Cowork declares MCP capabilities it does not render: elicitation never surfaces on desktop, MCP Apps panels never mount on mobile (read 2026-12-05)                         | open                     |
 | [claude-ai-mcp#1069][cam1069]  | Claude Desktop 2.2553 (Windows): MCP Apps from a local stdio server no longer render …                                                                                      | open                     |
 | [claude-ai-mcp#1133][cam1133]  | Unified chat (cloud session): MCP App UI of a local MCP server never renders; the same server renders fine in a local Cowork session                                        | open                     |

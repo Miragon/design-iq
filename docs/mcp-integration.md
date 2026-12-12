@@ -60,7 +60,8 @@ Claude Code plugin is not published yet;
 build it. The extension and the plugin show up as Miragon Design. Since 2026-12-11 a modeler of
 the extension remembers on your computer which model it shows, so that after a reload of the chat
 it shows that model again and says which one Claude opened in it (not checked in Claude Desktop
-yet).
+yet), and Claude asks the extension's `modeler_state` which model each modeler shows before it
+works on the one you have open.
 
 ## Connect an AI client
 
