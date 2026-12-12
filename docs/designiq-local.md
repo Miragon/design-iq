@@ -289,7 +289,7 @@ button opens that model again, after your changes are saved, as **Open…** does
 
 The modeler keeps this on your computer, beside the list of recent folders ([Uninstall](#uninstall)).
 In a chat on another computer, after 90 days without use, or when the model it showed last cannot
-be read any more, it shows the model Claude opened, and a message says why when it could not
+be opened any more, it shows the model Claude opened, and a message says why when it could not
 reopen the other one. Your saved changes are in the files either way. A change you had not saved
 yet when you reloaded is gone, as before.
 
