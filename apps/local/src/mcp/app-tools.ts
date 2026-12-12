@@ -41,7 +41,8 @@
  * A modeler's own record (ports/modelers.ts), when the server keeps them: the open
  * result names the modeler id, `widget_modeler_state {modeler, notation}` answers what
  * the record says it shows (WidgetModelerStateWire, `known: false` for an id this
- * computer does not know or a record of another notation; no folder is resolved), and
+ * computer does not know or a record of another notation, and with `folderGone` for a
+ * record whose folder holds no designiq.yml any more; a stat, no folder is resolved), and
  * `widget_modeler_moved {modeler, notation, repo, path, via}` moves it after the checks
  * of a write: the modeler's folder (its root id) must be the record's and the model a
  * file in it. Neither creates a record for an id this computer did not mint. No Live
@@ -668,13 +669,15 @@ export function registerAppOnlyTools(
             "widget_modeler_state: designIQ could not read this modeler's record on this computer just now.",
           );
         }
-        // a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown too: the
-        // modeler then opens the tool input as delivered, and no read climbs to a parent folder's designiq.yml
-        return record !== undefined &&
-          record.notation === a.notation &&
-          deps.probe.configFileAt(record.root) !== undefined
-          ? stateWire(record)
-          : { modeler: a.modeler, known: false };
+        if (record === undefined || record.notation !== a.notation) return { modeler: a.modeler, known: false };
+        // a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown too, and the
+        // answer says why: the open result names that same folder, so the modeler opens the tool input as delivered
+        // (Claude's own root, else none) instead of reading from it, and no read climbs to a parent folder's
+        // designiq.yml
+        if (deps.probe.configFileAt(record.root) === undefined) {
+          return { modeler: a.modeler, known: false, folderGone: true };
+        }
+        return stateWire(record);
       },
     ),
   );

@@ -1528,8 +1528,10 @@ move after each landing on another model.
 
 - `widget_modeler_state {widgetKey, modeler, notation}` (annotations of a read) answers
   `WidgetModelerStateWire`: `{modeler, known: false}` when this computer keeps no readable record
-  of that id, keeps one of another notation or one whose folder holds no `designiq.yml` any more
-  (renamed, moved, unmounted; a stat, 2026-12-12), else
+  of that id or keeps one of another notation, `{modeler, known: false, folderGone: true}` when it
+  keeps one whose folder holds no `designiq.yml` any more (renamed, moved, unmounted; a stat,
+  2026-12-12), so the modeler reads nothing from that folder ([Widget changes](#widget-changes)
+  10), else
   `{modeler, known: true, root, repo, notation, opened, shows, back}`: the folder's absolute path
   as the open call resolved it, its root id (`rootIdOf`, so a late open result can compare it with
   the canvas's `ContentWire.repo`), the model the open named, the model the modeler showed last
@@ -1862,12 +1864,15 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       it last, but it cannot be opened now. It shows `<file>`, the model Claude opened here.").
       When the tool input cannot be loaded either, the toast keeps its first sentence and the
       load's card says why (2026-12-11), as any load of the tool input that fails. A record
-      whose folder holds no `designiq.yml` any more (renamed, moved, unmounted) is unknown, so
-      no read of the record climbs to a parent folder's `designiq.yml` (2026-12-12), and the tool
-      input opens as without a record. An unknown id, ids that disagree, a state call refused,
-      failed or out of time, or no id: the tool input, read from the folder the open result names
-      unless Claude passed `root` (item 2, 2026-12-12), then the `_meta` root id; like a `root`
-      Claude passes, that folder is searched upward for its `designiq.yml`. A state call refused,
+      whose folder holds no `designiq.yml` any more (renamed, moved, unmounted) is unknown, and
+      the answer says so (`folderGone`, 2026-12-12): the open result names that same folder, so
+      the tool input opens as delivered (Claude's `root`, else none) and never from it, at the
+      open, for an input that joins it and on a late result. No read climbs to a parent folder's
+      `designiq.yml` then, to open and autosave over a model of the same name there. An unknown
+      id, ids that disagree, a state call refused, failed or out of time, or no id: the tool
+      input, read from the folder the open result names unless Claude passed `root` (item 2,
+      2026-12-12), then the `_meta` root id; like a `root` Claude passes, that folder is searched
+      upward for its `designiq.yml`. A state call refused,
       failed or out of time says nothing about the record, so that
       mount still writes its landings to the id, and the record follows what it shows instead
       of keeping an earlier mount's model for the next reload and for Claude (2026-12-12). A

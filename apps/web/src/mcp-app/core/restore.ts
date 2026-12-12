@@ -22,19 +22,23 @@
  *    unless Claude named a root of its own, then the root id of the result's
  *    `_meta` (lifecycle.bindRepo). The folder, because the host's other server
  *    process may answer the read: one that never used the folder Claude opened
- *    the model in would detect one of its own, or none. A state call that
- *    failed or ran out of time says nothing about the record, so the landings
- *    still go to the id (ModelerMemory.follow) and the record follows the canvas.
+ *    the model in would detect one of its own, or none. A record whose folder
+ *    holds no designiq.yml any more is unknown too, and its answer says so
+ *    (`folderGone`): the result names that same folder, so the tool input
+ *    loads as delivered (Claude's root, else none), never from it. A state
+ *    call that failed or ran out of time says nothing about the record, so
+ *    the landings still go to the id (ModelerMemory.follow) and the record
+ *    follows the canvas.
  *
  * createRestore runs it on the lifecycle for the open gate
  * (core/open-gate.ts): the state call raced against STATE_TIMEOUT_MS, the
  * load, the restore toast and the fallback when the record's model cannot
- * be read, the input that joins an open that loaded nothing, and the result
- * that comes after an input opened alone: it restores only a clean canvas
- * (no draft beside it either) the user has not moved in this mount, and
- * otherwise only adopts the id, when the canvas reads from the record's
- * folder (a load in flight decides once it lands), and writes the model it
- * shows (core/modeler-memory.ts).
+ * be read, the input that joins an open that loaded nothing (planned with
+ * the open's result and answer), and the result that comes after an input
+ * opened alone: it restores only a clean canvas (no draft beside it either)
+ * the user has not moved in this mount, and otherwise only adopts the id,
+ * when the canvas reads from the record's folder (a load in flight decides
+ * once it lands), and writes the model it shows (core/modeler-memory.ts).
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -86,6 +90,13 @@ function recordFor(facts: OpenFacts, state: WidgetModelerStateWire | undefined):
   return state.modeler === facts.modeler ? state : undefined;
 }
 
+/** the record of this id is there, but its folder holds no designiq.yml any more (`folderGone`): the folder the
+ *  result names is that one, and a read from it would climb to a parent folder's designiq.yml */
+function folderGone(facts: OpenFacts, state: WidgetModelerStateWire | undefined): boolean {
+  if (facts.conflict || facts.modeler === undefined || state === undefined || state.known) return false;
+  return state.folderGone === true && state.modeler === facts.modeler;
+}
+
 export function planOpen(facts: OpenFacts, state: WidgetModelerStateWire | undefined): OpenPlan {
   const record = recordFor(facts, state);
   if (record) {
@@ -94,9 +105,10 @@ export function planOpen(facts: OpenFacts, state: WidgetModelerStateWire | undef
     return { load: { path: record.shows, root: record.root }, fallback: opened, opened: record.opened, record };
   }
   if (!facts.input) return {};
-  // Claude's own root wins; else the folder the result names, which the process that answers may never have used
-  const load =
-    facts.input.root === undefined && facts.folder !== undefined ? { ...facts.input, root: facts.folder } : facts.input;
+  // Claude's own root wins; else the folder the result names, which the process that answers may never have used,
+  // unless the record says that folder is gone: then the input as delivered
+  const folder = folderGone(facts, state) ? undefined : facts.folder;
+  const load = facts.input.root === undefined && folder !== undefined ? { ...facts.input, root: folder } : facts.input;
   return {
     load,
     ...(facts.repo !== undefined ? { bind: facts.repo } : {}),
@@ -160,6 +172,8 @@ export function createRestore(deps: RestoreDeps): Restore {
   const { lifecycle, memory } = deps;
   let input: ModelInput | undefined;
   let result: OpenResult | undefined;
+  /** what the open's state call answered: undefined without an id, or when it failed or ran out of time */
+  let answer: WidgetModelerStateWire | undefined;
   let planned = false;
   let loaded = false;
   let opening: Promise<void> = Promise.resolve();
@@ -223,6 +237,7 @@ export function createRestore(deps: RestoreDeps): Restore {
       opening = (async () => {
         const modeler = result?.conflict ? undefined : result?.modeler;
         const state = modeler !== undefined ? await stateOf(modeler) : undefined;
+        answer = state;
         // an input that joined while the state call ran counts
         const plan = planOpen({ ...(input ? { input } : {}), ...result }, state);
         planned = true;
@@ -239,14 +254,9 @@ export function createRestore(deps: RestoreDeps): Restore {
       // the open loaded something (the record's model): the input changes nothing
       if (loaded) return;
       input = next;
-      const plan = planOpen(
-        {
-          input: next,
-          ...(result?.repo !== undefined ? { repo: result.repo } : {}),
-          ...(result?.folder !== undefined ? { folder: result.folder } : {}),
-        },
-        undefined,
-      );
+      // the open's result and answer, now with the input: no record decided (it would have loaded), so the input
+      // reads from the folder the result names, unless the answer says that folder is gone
+      const plan = planOpen({ input: next, ...result }, answer);
       remember(plan, undefined);
       opening = run(plan);
     },
