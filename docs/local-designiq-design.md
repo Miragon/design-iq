@@ -1413,13 +1413,20 @@ own calls moved, fresh, in whichever of the host's two server processes answers.
   ```text
   mdl-7KQ2ZX4WPA (BPMN 2.0) shows processes/billing.bpmn; it was opened with processes/order-to-cash.bpmn, and the user opened the other model since. Last used 3 min ago. Folder: /Users/ana/designIQ
   mdl-Q4RT2ZZ7KM (DMN) shows processes/credit-limit-check.dmn, the model it was opened with. Last used 2 h ago. Folder: /Users/ana/designIQ
-  mdl-BB2KQ7XWAA (Wardley Map) was opened with maps/tea.owm 1 min ago and has not shown a model since: it may not show in this client, so ask the user what they see. Folder: /Users/ana/designIQ
+  mdl-K2M4PQ6RST (BPMN 2.0) shows processes/order-to-cash.bpmn, the model it was opened with just now; it may still be loading it. Folder: /Users/ana/designIQ
+  mdl-BB2KQ7XWAA (Wardley Map) was opened with maps/tea.owm 5 min ago and has not shown a model since: it may not show in this client, so ask the user what they see. Folder: /Users/ana/designIQ
   mdl-ZZZZZZZZZZ is not known on this computer: it was opened on another computer, or not used for 90 days. Ask the user which model they mean.
   1 of the ids given is not a modeler id; an id looks like mdl-7KQ2ZX4WPA.
   ```
 
-  A modeler whose record cannot be read (corrupt, too large, written by a newer designIQ) is not
-  known either. An argument that is no modeler id is counted ("2 of the ids given are not
+  A modeler that has not said what it shows since its open shows the model it was opened with,
+  if anything. Below two minutes after the open (`LOADING_MS`, 2026-12-11) its line says it may
+  still be loading it: its first word comes only once the host has mounted it, it has asked for
+  its record (up to 5 s) and loaded the model, while Claude asks right after the open, as the
+  Modeler line tells it, and should then work on that model rather than ask the user. From two
+  minutes on, the line says that it may not show in this client and to ask the user what they
+  see. A modeler whose record cannot be read (corrupt, too large, written by a newer designIQ) is
+  not known either. An argument that is no modeler id is counted ("2 of the ids given are not
   modeler ids; …"), never echoed. Every answer ends "Read a model with get_outline and its path;
   never read or print a model file yourself."
 
@@ -2542,10 +2549,12 @@ Phase 1 ships these in CI:
   text's string and disagreeing sources, and `nextHistory`'s rules table-driven and over 300
   mixed moves. The leak sweep of `server.test.ts` holds every answer of the two modeler tools to
   no canary and no widget key. `modeler-state-tool.test.ts` (portable): `modeler_state` by ids (a
-  modeler that moved on, one that did not, one that never reported and an unknown id; ids that are
-  none counted, never echoed; no canary, file syntax or key), without ids (at most five, newest
-  first, across folders, the ages by an injected clock), a move in the view's process answered by
-  the model's process at once, and the `mcpb` kind with its widgets and records only.
+  modeler that moved on, one that did not, one just opened that has not reported yet and an
+  unknown id; ids that are none counted, never echoed; no canary, file syntax or key), without ids
+  (at most five, newest first, across folders, the ages by an injected clock), a modeler that never
+  reported still loading below two minutes after its open and possibly not showing from then on, a
+  move in the view's process answered by the model's process at once, and the `mcpb` kind with its
+  widgets and records only.
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
   file is still denied; the guard is held to a latency budget.
 - **The instruction-drift test** against `tools/list` and the server instructions, per kind

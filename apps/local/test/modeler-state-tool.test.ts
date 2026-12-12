@@ -126,8 +126,8 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
       `${switched.id} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. ` +
         `Last used AGE. Folder: ${repo}`,
       `${same.id} (DMN) shows ${DMN}, the model it was opened with. Last used AGE. Folder: ${repo}`,
-      `${silent.id} (Wardley Map) was opened with ${MAP} AGE and has not shown a model since: it may not show in ` +
-        `this client, so ask the user what they see. Folder: ${repo}`,
+      `${silent.id} (Wardley Map) shows ${MAP}, the model it was opened with AGE; it may still be loading it. ` +
+        `Folder: ${repo}`,
       UNKNOWN(unknown),
       "2 of the ids given are not modeler ids; an id looks like mdl-7KQ2ZX4WPA.",
       END,
@@ -194,7 +194,12 @@ test("two processes: after the view's process moved, the model's process answers
   const id = String((await a.call("open_modeler", { path: X })).structured?.modelerId);
   assert.ok(isModelerId(id), "A names a modeler");
   const before = await a.call(TOOL, { ids: [id] });
-  assert.match(before.text, new RegExp(`^${id} \\(BPMN 2\\.0\\) was opened with ${X} `), "nothing reported yet");
+  assert.ok(
+    aged(before.text).startsWith(
+      `${id} (BPMN 2.0) shows ${X}, the model it was opened with AGE; it may still be loading it. Folder: ${repo}\n`,
+    ),
+    "nothing reported yet, just opened: still loading",
+  );
   // the view mounts in B: its first read from the record's folder, its first landing, then another model
   const first = await b.app<{ repo: string }>("get_model_content", { path: X, root: repo, notation: "bpmn" });
   await b.app(MOVED, { modeler: id, notation: "bpmn", repo: first.repo, path: X, via: "shown" });
@@ -397,8 +402,8 @@ test("without ids: at most five, newest first, across folders, each naming its f
       r.text,
       [
         HEADER,
-        `${min1} (Wardley Map) was opened with ${MAP} 1 min ago and has not shown a model since: it may not show in ` +
-          `this client, so ask the user what they see. Folder: ${rootA}`,
+        `${min1} (Wardley Map) shows ${MAP}, the model it was opened with 1 min ago; it may still be loading it. ` +
+          `Folder: ${rootA}`,
         `${min3} (BPMN 2.0) shows ${X}; it was opened with ${Y}, and the user opened the other model since. Last used ` +
           `3 min ago. Folder: ${rootB}`,
         `${hours2} (DMN) shows ${DMN}, the model it was opened with. Last used 2 h ago. Folder: ${rootA}`,
@@ -441,6 +446,47 @@ test("without ids: at most five, newest first, across folders, each naming its f
     const one = await desk.call({ ids: ["nope"] });
     assert.equal(one.text, `1 of the ids given is not a modeler id; an id looks like mdl-7KQ2ZX4WPA.\n${END}`);
     assert.deepEqual(one.structured, { listed: "ids", modelers: [], unknown: [], invalid: 1 });
+  } finally {
+    await desk.close();
+  }
+});
+
+test("never reported: still loading below two minutes after the open, may not show in this client from then on", async () => {
+  const dir = join(tempDir("designiq-state-"), "modelers");
+  let clock = NOW;
+  const now = (): Date => new Date(clock);
+  const modelers = fsModelers(dir, () => undefined, { now });
+  const desk = await inProcess({ modelers, now });
+  try {
+    const root = realpathSync.native(tempDir("designiq-a-"));
+    const id = modelers.mint({ root, notation: "bpmn", path: X });
+    assert.ok(id !== undefined, "fixture: minted");
+    const loading = (age: string): string =>
+      `${id} (BPMN 2.0) shows ${X}, the model it was opened with ${age}; it may still be loading it. Folder: ${root}`;
+    const silent = (age: string): string =>
+      `${id} (BPMN 2.0) was opened with ${X} ${age} and has not shown a model since: it may not show in this ` +
+      `client, so ask the user what they see. Folder: ${root}`;
+    for (const [after, line] of [
+      [0, loading("just now")],
+      [5000, loading("just now")],
+      [MIN + 30_000, loading("1 min ago")],
+      [2 * MIN - 1, loading("1 min ago")],
+      [2 * MIN, silent("2 min ago")],
+      [3 * HOUR, silent("3 h ago")],
+    ] as const) {
+      clock = NOW + after;
+      const r = await desk.call({ ids: [id] });
+      assert.equal(r.text.split("\n")[0], line, `${after} ms after the open`);
+    }
+    // once it has said what it shows, its age no longer matters
+    clock = NOW + 10_000;
+    assert.ok(modelers.moved(id, { path: X, via: "shown" }), "fixture: shown");
+    const shown = await desk.call({ ids: [id] });
+    assert.equal(
+      shown.text.split("\n")[0],
+      `${id} (BPMN 2.0) shows ${X}, the model it was opened with. Last used just now. Folder: ${root}`,
+      "reported: shows it",
+    );
   } finally {
     await desk.close();
   }
