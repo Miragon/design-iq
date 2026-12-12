@@ -186,14 +186,24 @@ export interface CallOptions {
   timeout?: number;
 }
 
+/** the server answered the call with its refusal (the result's `isError`), in its own words: told apart from a
+ *  call that got no answer at all (no connection, the SDK's timeout), which throws any other error */
+export class ToolRefusal extends Error {}
+
 /** one tool call → parsed JSON payload; tool `isError` becomes a throw with
  *  the server's agent-readable message (the widget shows it verbatim) —
  *  decoding is the shared @designiq/mcp-kit codec, the inverse of the server's ok().
+ *  The throw is a ToolRefusal, so a caller can tell the server's answer from no answer.
  *  `options` go to the SDK's request (its own 60 s timeout without them) */
 async function call<T>(app: App, name: string, args: Record<string, unknown>, options?: CallOptions): Promise<T> {
   const widgetKey = APP_ONLY_TOOLS.has(name) ? widgetKeys.get(app) : undefined;
   const sent = widgetKey ? { ...args, widgetKey } : args;
-  return unwrapToolResult<T>(await app.callServerTool({ name, arguments: sent }, options), name);
+  const result = await app.callServerTool({ name, arguments: sent }, options);
+  try {
+    return unwrapToolResult<T>(result, name);
+  } catch (err) {
+    throw result.isError && err instanceof Error ? new ToolRefusal(err.message) : err;
+  }
 }
 
 // ── the widget core (core/widget.ts): the notation-generic tools ────────────

@@ -11,8 +11,9 @@
  * (core/modeler-memory.ts: the record's, else the mirror's): it saves the
  * canvas first, as a switch does, and stays with the reason when that left
  * something unsaved; then it asks `model_version` of each model before, newest
- * first, passes over one that is gone (null) and opens the first that is
- * there, as a switch, written as `back` so the stack pops. A toast says which
+ * first, passes over one that is gone (null, or a path the server refuses:
+ * another spelling of its name on macOS or Windows) and opens the first that
+ * is there, as a switch, written as `back` so the stack pops. A toast says which
  * models it passed over, or that none is left; nothing is written then.
  *
  * What the model hears of a switch or a create is decided here: one context
@@ -38,6 +39,7 @@ import {
   askAssistant,
   modelVersion,
   reportSwitch,
+  ToolRefusal,
   widgetCreateModel,
   widgetListFolder,
   widgetListModels,
@@ -214,8 +216,10 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
           let version: string | null | undefined;
           try {
             version = (await modelVersion(d.app, { repo: doc.repo, path })).baseVersion;
-          } catch {
-            version = undefined; // no answer: the switch's own read says what is wrong
+          } catch (err) {
+            // the server refused the path (another spelling of the name on a file system that ignores case, a
+            // folder there now): no model there, as gone; no answer at all: the switch's own read says what is wrong
+            version = err instanceof ToolRefusal ? null : undefined;
           }
           if (version !== null) {
             to = path;

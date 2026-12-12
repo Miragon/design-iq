@@ -115,6 +115,48 @@ test("Back skips a gone model and says so", async () => {
   ]);
 });
 
+test("Back passes over a model the server refuses as over a gone one; only no answer leaves it to the read", async () => {
+  const s = server();
+  const w = await walked(s, [B, C]);
+  // B renamed to another spelling on a file system that ignores case (macOS, Windows): the path gate refuses it
+  const spelling = `Refused: ${B} differs from the name on disk in letter case or Unicode form.`;
+  const version = (args: Record<string, unknown>) =>
+    args.path === B
+      ? new Error(spelling)
+      : { baseVersion: s.roots[ROOT]!.files.has(args.path as string) ? "b1" : null };
+  w.f.reply("model_version", version);
+  const from = w.f.calls.length;
+  await w.actions.back();
+  await until(() => shows(w, A) && w.moves().length === 4, "back on A");
+  await w.memory.settled();
+  assert.deepEqual(w.names().slice(from), [
+    `model_version ${B}`,
+    `model_version ${A}`,
+    `get_model_content ${A}`,
+    `widget_modeler_moved ${A}`,
+  ]);
+  assert.deepEqual(w.failures, [], "no card: the canvas shows A");
+  assert.equal(w.moves().at(-1)?.via, "back");
+  assert.deepEqual(s.records.get(ID)?.back, [], "the refused model left the stack with the step past it");
+  assert.deepEqual(w.chrome.toasts, [
+    {
+      tone: "info",
+      title: "Back went to tea.owm",
+      detail: "coffee.owm is gone: it was moved, renamed or deleted.",
+      key: "back",
+    },
+  ]);
+
+  // no answer at all (no connection, a timeout) says nothing of the file: the switch's own read decides
+  const w2 = await walked(server(), [B, C]);
+  w2.f.reply("model_version", () => {
+    throw new Error("Request timed out");
+  });
+  await w2.actions.back();
+  await until(() => shows(w2, B) && w2.moves().length === 4, "back on B");
+  assert.deepEqual(w2.chrome.toasts, []);
+});
+
 test("Back with no model left stays and says so", async () => {
   const s = server();
   const w = await walked(s, [B, C]);
