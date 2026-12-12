@@ -177,8 +177,9 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
 
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 
-The seven `apps/web/dist` widgets (2026-12-03), with ten [local-mode changes][d-widgets] (counted
-2026-12-11; this section said six, then nine, until then). Board and Markdown get none in phase 1: the arch
+The seven `apps/web/dist` widgets (2026-12-03), with eleven [local-mode changes][d-widgets]
+(counted 2026-12-11; this section said six, then nine, then ten, until then). Board and Markdown
+get none in phase 1: the arch
 rules `widgets-carry-no-board` and `widgets-draw-no-mermaid` forbid both, and lifting them is a
 decision of its own. A local modeler's "Open…" lists the models of all nine notations as a folder
 tree, one folder per call of the app-only `widget_list_folder` (2026-12-09). A row of another
@@ -201,6 +202,10 @@ from the folder the open result names, exactly (2026-12-12): never searched upwa
 renamed or without its `designiq.yml` shows a card, not a parent folder's model of the same name; a
 result that comes after the tool input opened alone, and loaded nothing or landed from another
 folder, reads that input again from its folder, once the user's own load settled (2026-12-12).
+The eleventh (2026-12-11): the menu's Back, after Open… and New …, returns to the model the
+modeler showed before, a browser's Back without Forward over at most 20 models (the record's
+`back`, so it goes on after a chat reload). It saves the canvas first, passes over a model that is
+gone and says so, and has no keyboard shortcut.
 
 ### 8. Where the code lives
 
