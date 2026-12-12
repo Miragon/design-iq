@@ -248,6 +248,11 @@ test("each folder is a menu item named Show the folder <path>; the first focus i
     folders.every((f) => f.localName === "button" && f.getAttribute("type") === "button"),
     "buttons: Enter and Space click",
   );
+  assert.deepEqual(
+    folders.map((f) => f.getAttribute("aria-haspopup")),
+    ["dialog", "dialog"],
+    "each opens the tree, as Open… does",
+  );
   assert.equal(path.textContent, "processes/finance/invoice.bpmn", "the eye reads the path as before");
   assert.deepEqual(
     [...path.querySelectorAll<HTMLElement>(".path-sep")].map((s) => s.getAttribute("aria-hidden")),

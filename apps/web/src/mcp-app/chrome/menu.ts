@@ -17,7 +17,8 @@
  *
  * designIQ local (menu-model pathFolders): the header's path is a group
  * "Path" whose folders are menu items above the commands, link-styled
- * buttons named "Show the folder <path>" that open Open… at that folder;
+ * buttons named "Show the folder <path>" that open Open… at that folder
+ * (aria-haspopup="dialog", as Open…);
  * the separators are hidden from screen readers and the file name is text.
  * The roving focus walks them first (Home, ↑ from the first command), the
  * type-ahead by the folder's own name, but the menu opens on its first
@@ -165,6 +166,8 @@ export const mountMenu: MountMenu = (deps) => {
           tabindex: "-1",
           "data-key": key,
           "aria-label": name,
+          // it opens the models panel and moves the focus there, as Open… does
+          "aria-haspopup": "dialog",
           title: offer.hint ?? name,
         },
         segment.label,
