@@ -64,6 +64,7 @@
  * Colours from chrome.css and models.css on the ui-kit aliases.
  */
 import type { WidgetFolderWire, WidgetListModelsWire } from "@designiq/contracts/live-host";
+import { MODELER_NOTATIONS } from "@designiq/mcp-kit/widgets";
 import { byId } from "@designiq/notations";
 
 import type { PanelHandle, WidgetChrome } from "./chrome/contracts.ts";
@@ -76,7 +77,6 @@ import {
   type FolderState,
   listsFolder,
   type ModelAction,
-  MODELER_NOTATIONS,
   moreNote,
   recentModels,
   searchRows,

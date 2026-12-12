@@ -27,7 +27,7 @@
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
 import type { WidgetFolderWire, WidgetModelWire } from "@designiq/contracts/live-host";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { MODELER_NOTATIONS } from "@designiq/mcp-kit/widgets";
 import { modelStem } from "@designiq/notations";
 
 /**
@@ -38,9 +38,6 @@ import { modelStem } from "@designiq/notations";
  * modeler yet", and the line under the tree says to ask Claude in the chat).
  */
 export type ModelAction = "current" | "switch" | "hand-off" | "none";
-
-/** the notations a designIQ modeler opens, in the widgets' order: what New… offers */
-export const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
 
 const MODELERS: ReadonlySet<string> = new Set(MODELER_NOTATIONS);
 

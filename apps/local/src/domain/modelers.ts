@@ -34,7 +34,7 @@ import {
   nextHistory,
   VISITS_MAX,
 } from "@designiq/contracts/modeler";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { MODELER_NOTATIONS } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId } from "@designiq/notations";
 import { modelPathRefusal } from "@designiq/notations/paths";
 
@@ -96,9 +96,6 @@ export type ParsedRecord =
   | { readonly ok: true; readonly record: ModelerRecord }
   | { readonly ok: false; readonly why: "corrupt" }
   | { readonly ok: false; readonly why: "newer"; readonly version: number };
-
-/** the notations a designIQ modeler opens: the only ones a record names */
-const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
 
 /** a control character or a line or paragraph separator: never in a root designIQ keeps */
 const UNKEPT = /[\p{Cc}\u2028\u2029]/u;

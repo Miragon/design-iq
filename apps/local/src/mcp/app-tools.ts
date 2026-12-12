@@ -74,7 +74,7 @@ import type {
 import { isModelerId, keepablePath, type ModelerVia } from "@designiq/contracts/modeler";
 import type { SaveTestsResult } from "@designiq/decisions/sidecar";
 import type { TestCase } from "@designiq/decisions/tests";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { MCP_APP_WIDGETS, MODELER_NOTATIONS } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId } from "@designiq/notations";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -136,9 +136,6 @@ type CreateArgs = Omit<WidgetCreateModelArgs, "widgetKey" | "repo"> & { widgetKe
 type StateArgs = Omit<WidgetModelerStateArgs, "widgetKey"> & { widgetKey?: string };
 /** WidgetModelerMovedArgs as the handler sees it: a missing key or root id is refused, not a schema error */
 type MovedArgs = Omit<WidgetModelerMovedArgs, "widgetKey" | "repo"> & { widgetKey?: string; repo?: string };
-
-/** the notations a designIQ modeler opens: the only ones the modeler's own calls take */
-const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
 
 /** one test case of a decision suite, the wire shape of `<stem>.tests.yaml` (as the Live Host's) */
 const testCaseSchema = z.object({
