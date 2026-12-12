@@ -519,22 +519,33 @@ test("a record that cannot be read just now is no unknown modeler: its state and
   assert.equal(after.known, true, "the next call reads it");
 });
 
-test("widget_modeler_state: a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown, so the modeler opens the tool input as delivered", async (t) => {
+test("widget_modeler_state: a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown and says why (folderGone), so the modeler opens the tool input as delivered and never reads from that folder; an unknown id and another notation say no such thing", async (t) => {
   const { modelers, call } = await inProcess(t);
   const root = realpathSync.native(makeRepo({ [X]: bpmnProcess("order", "Order") }));
   const id = modelers.mint({ root, notation: "bpmn", path: X })!;
-  const known = async (): Promise<unknown> =>
-    (JSON.parse((await call(STATE, { modeler: id, notation: "bpmn" })).text) as { known: unknown }).known;
-  assert.equal(await known(), true, "fixture: its folder is there");
+  const state = async (modeler = id, notation = "bpmn"): Promise<Record<string, unknown>> =>
+    JSON.parse((await call(STATE, { modeler, notation })).text) as Record<string, unknown>;
+  const gone = { modeler: id, known: false, folderGone: true };
+  assert.equal((await state()).known, true, "fixture: its folder is there");
   // renamed: the record's folder is gone
   renameSync(root, `${root}-2024`);
-  assert.equal(await known(), false, "a renamed folder");
+  assert.deepEqual(await state(), gone, "a renamed folder");
+  // a modeler of another notation does not know the record, wherever its folder is
+  assert.deepEqual(await state(id, "dmn"), { modeler: id, known: false }, "a renamed folder, another notation");
   renameSync(`${root}-2024`, root);
-  assert.equal(await known(), true, "back in its place");
+  assert.equal((await state()).known, true, "back in its place");
   // its designiq.yml removed: no read climbs to a parent folder's
   rmSync(join(root, "designiq.yml"));
-  assert.equal(await known(), false, "a folder without its designiq.yml");
+  assert.deepEqual(await state(), gone, "a folder without its designiq.yml");
   assert.equal(modelers.get(id)?.root, root, "the record itself stays as it is");
+  // unknown for a reason that is no folder: the modeler reads from the folder the open result names
+  assert.deepEqual(
+    await state("mdl-ZZZZZZZZZZ"),
+    { modeler: "mdl-ZZZZZZZZZZ", known: false },
+    "an id this computer does not know",
+  );
+  const other = modelers.mint({ root: repo, notation: "bpmn", path: X })!;
+  assert.deepEqual(await state(other, "dmn"), { modeler: other, known: false }, "another notation, its folder there");
 });
 
 test("whereami names the modeler records folder and count in the mcpb kind, not in the plugin kind", async () => {
