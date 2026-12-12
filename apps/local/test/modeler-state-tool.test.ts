@@ -474,6 +474,86 @@ test("without ids: at most five, newest first, across folders, each naming its f
   }
 });
 
+test("by ids: a newer modeler of the same model, opened after this one's last use, that shows another model is named", async () => {
+  // a host that calls the open again on a chat reload mounts a new modeler of the opened model, while the
+  // conversation still holds the first open's id: that id's record names what the gone modeler showed last
+  const dir = join(tempDir("designiq-state-"), "modelers");
+  let clock = NOW;
+  const now = (): Date => new Date(clock);
+  const modelers = fsModelers(dir, () => undefined, { now });
+  const desk = await inProcess({ modelers, now });
+  const at = (ms: number): string => {
+    clock = NOW + ms;
+    return new Date(clock).toISOString();
+  };
+  const mint = (root: string, path: string, ms: number): string => {
+    at(ms);
+    const id = modelers.mint({ root, notation: "bpmn", path });
+    assert.ok(id !== undefined, "fixture: minted");
+    return id;
+  };
+  const move = (id: string, path: string, via: "shown" | "open", ms: number): void => {
+    at(ms);
+    assert.ok(modelers.moved(id, { path, via }), "fixture: moved");
+  };
+  try {
+    const root = realpathSync.native(tempDir("designiq-a-"));
+    const other = realpathSync.native(tempDir("designiq-b-"));
+    const first = mint(root, X, 0);
+    move(first, X, "shown", 10_000);
+    // opened before the first one's last use: the first one was still in use after it, so no reload replaced it
+    const earlier = mint(root, X, 30_000);
+    move(first, Y, "open", 60_000);
+    // the same path in another folder, after the last use: another model
+    mint(other, X, 2 * MIN);
+    const again = mint(root, X, 5 * MIN);
+    move(again, X, "shown", 5 * MIN + 10_000);
+    at(6 * MIN);
+
+    const r = await desk.call({ ids: [first, again, earlier] });
+    const [firstLine, againLine, earlierLine] = r.text.split("\n");
+    assert.equal(
+      firstLine,
+      `${first} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. Last used ` +
+        `5 min ago. Since then, ${again} was opened with the same model in the same folder (1 min ago) and shows ` +
+        `${X}: if a chat reload opened it in this one's place, the user sees that, so ask the user which model they ` +
+        `see. Folder: ${root}`,
+      "the newer modeler of the same model is named, with what it shows",
+    );
+    assert.equal(
+      againLine,
+      `${again} (BPMN 2.0) shows ${X}, the model it was opened with. Last used just now. Folder: ${root}`,
+      "the newest one: no note",
+    );
+    assert.ok(!earlierLine?.includes("Since then"), "a modeler that shows what the newer one shows: no note");
+    const rows = r.structured?.modelers as Array<{ id: string; newer?: unknown }>;
+    assert.deepEqual(
+      rows[0]?.newer,
+      { id: again, shows: X, openedAt: new Date(NOW + 5 * MIN).toISOString() },
+      "structuredContent: the newer modeler",
+    );
+    assert.equal("newer" in (rows[1] ?? {}), false, "no newer: no field");
+
+    // the newer one moved on to what the first one shows: no doubt which model, no note
+    move(again, Y, "open", 6 * MIN);
+    at(7 * MIN);
+    const same = await desk.call({ ids: [first] });
+    assert.ok(!same.text.includes("Since then"), "both show the same model: no note");
+    // the first one used again after the newer one's open: it is in use, no note
+    move(again, X, "open", 7 * MIN);
+    move(first, X, "open", 8 * MIN);
+    move(first, Y, "open", 8 * MIN + 1000);
+    at(9 * MIN);
+    const inUse = await desk.call({ ids: [first] });
+    assert.ok(!inUse.text.includes("Since then"), "used after the newer one's open: no note");
+    // without ids: no note, both are listed
+    const recent = await desk.call();
+    assert.ok(!recent.text.includes("Since then"), "the recent list names each modeler on its own line");
+  } finally {
+    await desk.close();
+  }
+});
+
 test("never reported: still loading below two minutes after the open, may not show in this client from then on", async () => {
   const dir = join(tempDir("designiq-state-"), "modelers");
   let clock = NOW;

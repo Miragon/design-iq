@@ -1433,13 +1433,25 @@ own calls moved, fresh, in whichever of the host's two server processes answers.
   open with `root`, another conversation's modeler), and a path alone would read the model of that
   name there.
 
+- An id's line names a newer modeler of the same model (2026-12-11): the newest one opened with
+  the same model of the same folder after this one was used last, when it shows another model
+  (`newerOf`, among the 50 records changed most recently). A host that calls the open again on a
+  chat reload instead of replaying its result (probe Q2 and Q3, [Pending
+  checks](#pending-checks)) mounts such a modeler in this one's place while the conversation keeps
+  this one's id, whose record names what the gone modeler showed last. The line then adds, before
+  its folder: "Since then, mdl-… was opened with the same model in the same folder (1 min ago) and
+  shows processes/order-to-cash.bpmn: if a chat reload opened it in this one's place, the user
+  sees that, so ask the user which model they see." A modeler opened before this one's last use
+  is no reload of it, one that shows the same model leaves no doubt, and a call without ids lists
+  each modeler on its own line.
 - `structuredContent` repeats the text and each row:
   `{text, listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
-  `{id, known: true, notation, label, root, opened, shows, reported, lastUsed}`, with `lastUsed`
-  an ISO time and `reported` whether the modeler has said what it shows since the open. `text`
-  (2026-12-11) is the answer's text whole, as `get_outline`'s: a client that hands the model
-  `structuredContent` instead of the text ([Structured content](#structured-content)) keeps the
-  header, each line's caveat and advice and the closing note.
+  `{id, known: true, notation, label, root, opened, shows, reported, lastUsed, newer?}`, with
+  `lastUsed` an ISO time, `reported` whether the modeler has said what it shows since the open and
+  `newer` the newer modeler the line names, `{id, shows, openedAt}`. `text` (2026-12-11) is the
+  answer's text whole, as `get_outline`'s: a client that hands the model `structuredContent`
+  instead of the text ([Structured content](#structured-content)) keeps the header, each line's
+  caveat and advice and the closing note.
 - It reads the records and nothing else (`ports/modelers.ts`): no folder is resolved, no model
   file read and no `FolderState` changed. Annotations of a read.
 - It is registered only in the `mcpb` kind with its widgets and its records
@@ -2560,6 +2572,7 @@ Phase 1 ships these in CI:
   (at most five, newest first, across folders, the ages by an injected clock), a modeler that never
   reported still loading below two minutes after its open and possibly not showing from then on, a
   modeler of another folder (the closing note passes that folder to `get_outline` as `root`), a
+  newer modeler of the same model that shows another one, named on the older id's line, a
   move in the view's process answered by the model's process at once, and the `mcpb` kind with its
   widgets and records only.
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
@@ -2632,7 +2645,9 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
 - **Probe Q2, Q3 and Q7, a modeler after a chat reload** ([Widget changes](#widget-changes) 10,
   2026-12-11): does Claude Desktop replay the open result's text on a reload, a reopened chat and
   a restart without calling the tool again (Q2, Q3; if it calls it again, each reload names a new
-  modeler and the modeler shows the model Claude opened, as before)? Does a view's
+  modeler and the modeler shows the model Claude opened, as before, while the conversation may
+  keep the first id: `modeler_state` on it then names the newer modeler of the same model when it
+  shows another one, and tells Claude to ask the user, [Open hint](#open-hint))? Does a view's
   `widget_modeler_state` reach the other server process and find the record, and do the app-only
   tools bound to the first widget's resource work from the other six widgets (Q7; if not, the
   modeler shows the model Claude opened, as the existing eight tools would fail there too)?

@@ -8,7 +8,10 @@
  *
  * Input {ids?}: the modeler ids the open_* results named (at most twenty), one line per
  * id in the order given, once each; without ids the five records changed most recently
- * on this computer, from any conversation. It reads the records fresh (ports/modelers.ts),
+ * on this computer, from any conversation. An id's line names a newer modeler of the
+ * same model that shows another one (domain/modelers.ts newerOf, among the NEWER_SCAN
+ * records changed most recently): a host that calls the open again on a chat reload
+ * mounts it in that modeler's place while the conversation keeps the first id. It reads the records fresh (ports/modelers.ts),
  * since the modeler's own calls move them in the host's other server process, and reads
  * nothing else: no folder is resolved and no model file is read. An argument that is no
  * modeler id is counted, never echoed. Paths, ids, times (relative in the text, ISO in
@@ -24,7 +27,15 @@ import { isModelerId } from "@designiq/contracts/modeler";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { MODELER_MAX_AGE_DAYS, type ModelerStateRow, stateLine, stateRow, unknownLine } from "../domain/modelers.ts";
+import {
+  MODELER_MAX_AGE_DAYS,
+  type ModelerRecord,
+  type ModelerStateRow,
+  newerOf,
+  stateLine,
+  stateRow,
+  unknownLine,
+} from "../domain/modelers.ts";
 import type { ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { modelResult } from "./results.ts";
@@ -35,6 +46,8 @@ export const MODELER_IDS_MAX = 20;
 const ID_ARG_MAX = 40;
 /** how many modelers a call without ids lists */
 export const RECENT_MODELERS = 5;
+/** how many of the records changed most recently a call with ids looks through for a newer modeler (newerOf) */
+export const NEWER_SCAN = 50;
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
@@ -51,6 +64,7 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
   const modelers = deps.modelers;
   if (modelers === undefined) return;
   const now = deps.now ?? (() => new Date());
+  const caseInsensitive = deps.places?.caseInsensitive ?? false;
 
   server.registerTool(
     "modeler_state",
@@ -84,7 +98,7 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
         let invalid = 0;
         const listed = ids === undefined || ids.length === 0 ? "recent" : "ids";
         if (listed === "recent") {
-          const recent = modelers.latest(RECENT_MODELERS).map(stateRow);
+          const recent = modelers.latest(RECENT_MODELERS).map((record) => stateRow(record));
           if (recent.length === 0) {
             lines.push(
               `No designIQ modeler on this computer has been opened in the last ${MODELER_MAX_AGE_DAYS} days.`,
@@ -101,6 +115,9 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
           }
         } else {
           const seen = new Set<string>();
+          // read once, when the first known id needs them: a newer modeler of the same model (newerOf)
+          let scanned: ModelerRecord[] | undefined;
+          const others = (): ModelerRecord[] => (scanned ??= modelers.latest(NEWER_SCAN));
           for (const id of ids ?? []) {
             // never echoed: only an id's own shape reaches the answer or a file name
             if (!isModelerId(id)) {
@@ -114,7 +131,7 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
               unknown.push(id);
               lines.push(unknownLine(id));
             } else {
-              const row = stateRow(record);
+              const row = stateRow(record, newerOf(record, others(), caseInsensitive));
               rows.push(row);
               lines.push(stateLine(row, at));
             }
