@@ -50,7 +50,7 @@ import { rootIdOf } from "../src/domain/folder.ts";
 import { createLocalServer } from "../src/mcp/create-server.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
 import { fault } from "./fs-fault.ts";
-import { homeDir, leaks, type Recorded, Session, type SessionOptions, widgetFixture } from "./mcp-session.ts";
+import { APP_ONLY, homeDir, leaks, type Recorded, Session, type SessionOptions, widgetFixture } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const STATE = "widget_modeler_state";
@@ -544,7 +544,7 @@ test("widget_modeler_state: a record whose folder holds no designiq.yml any more
   );
 });
 
-test("the view's process reads the folder the open result names exactly (exactRoot): while it holds its designiq.yml; once it lost it or was renamed the read is refused, never a parent repository's model of the same name", async () => {
+test("the view's process reads the folder the open result names exactly (exactRoot), and Open… lists and shows it as a tree: while it holds its designiq.yml, past a folder of its own; once it lost it or was renamed each is refused, never a parent repository's model of the same name", async () => {
   const parent = repoAt(tempDir("designiq-parent-"));
   const models = repoAt(join(parent, "models"));
   const { a, b } = await twoProcesses("exactRoot");
@@ -556,6 +556,20 @@ test("the view's process reads the folder the open result names exactly (exactRo
   assert.equal(read.repo, rootIdOf(models), "B reads from that very folder");
   const listed = await b.app<{ repo: string }>("widget_list_models", { exactRoot: folder, notation: "bpmn" });
   assert.equal(listed.repo, rootIdOf(models), "Open… lists it too");
+  // the tree is Open…'s first call, and B has a folder of its own now (another chat's use_folder pinned it): the
+  // tree still lists the folder the result names, never B's own
+  const pinned = await b.call("use_folder", { path: repo });
+  assert.equal(pinned.isError, false, "fixture: B pinned another folder");
+  const tree = await b.app<{ repo: string; root: string }>("widget_list_folder", { exactRoot: folder });
+  assert.deepEqual([tree.repo, tree.root], [rootIdOf(models), models], "Open…'s tree lists that very folder");
+  // every app-only tool that takes the open call's `root` takes the folder the open result names too: a key its
+  // schema leaves out never reaches the handler
+  const { tools } = await b.client.listTools();
+  const keysOf = (t: (typeof tools)[number]): string[] =>
+    Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
+  const withRoot = tools.filter((t) => (APP_ONLY as readonly string[]).includes(t.name) && keysOf(t).includes("root"));
+  assert.equal(withRoot.length, 8, "fixture: eight app-only tools take `root`");
+  for (const t of withRoot) assert.ok(keysOf(t).includes("exactRoot"), `${t.name}: takes exactRoot beside root`);
   // its designiq.yml removed: `root` would climb to the parent's, exactRoot is refused
   rmSync(join(models, "designiq.yml"));
   const lost = await b.call("get_model_content", { path: X, exactRoot: folder, notation: "bpmn" });
@@ -567,6 +581,9 @@ test("the view's process reads the folder the open result names exactly (exactRo
   assert.ok(lost.text.includes(models), "it names the folder");
   const list = await b.call("widget_list_models", { exactRoot: folder, notation: "bpmn" });
   assert.equal(list.isError, true, "Open… is refused as the read is");
+  const lostTree = await b.call("widget_list_folder", { exactRoot: folder });
+  assert.equal(lostTree.isError, true, "Open…'s tree is refused too");
+  assert.match(lostTree.text, /^The folder .* this model was opened in holds no designiq\.yml any more; /);
   const climbed = await b.app<{ repo: string }>("get_model_content", { path: X, root: folder, notation: "bpmn" });
   assert.equal(climbed.repo, rootIdOf(parent), "fixture: `root` climbs to the parent repository");
   // renamed
@@ -575,6 +592,9 @@ test("the view's process reads the folder the open result names exactly (exactRo
   const renamed = await b.call("get_model_content", { path: X, exactRoot: folder, notation: "bpmn" });
   assert.equal(renamed.isError, true, "refused");
   assert.match(renamed.text, /does not exist any more \(renamed, moved or unmounted\); open the model again\.$/);
+  const renamedTree = await b.call("widget_list_folder", { exactRoot: folder });
+  assert.equal(renamedTree.isError, true, "Open…'s tree is refused too");
+  assert.match(renamedTree.text, /does not exist any more \(renamed, moved or unmounted\); open the model again\.$/);
 });
 
 test("whereami names the modeler records folder and count in the mcpb kind, not in the plugin kind", async () => {

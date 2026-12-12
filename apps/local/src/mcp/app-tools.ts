@@ -569,6 +569,7 @@ export function registerAppOnlyTools(
         widgetKey: appArgs.widgetKey,
         repo: appArgs.repo,
         root: appArgs.root,
+        exactRoot: appArgs.exactRoot,
         folder: z
           .string()
           .optional()
