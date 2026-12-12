@@ -14,10 +14,12 @@
  * summary and corner-up-left for a footnote's link back to its reference.
  * designIQ local's Open… tree draws each notation with the SPA's icon for it
  * (notationIcon) and a folder with folder / folder-open; its origin line
- * draws corner-up-left too.
+ * draws corner-up-left too, and its menu's Back arrow-left.
  * Phase 2 adds git-pull-request (Release → PR) and undo-2 / redo-2 (touch).
  */
 export const LUCIDE_ICONS = {
+  // designIQ local's Back (the menu)
+  "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
   // the legend (Context Maps, Team Topologies): what the notation's shapes and marks mean
   "book-open":
     '<path d="M12 5v16"/>' +

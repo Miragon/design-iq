@@ -1,10 +1,11 @@
 /**
  * designIQ local as a modeler's two server processes see it, and one modeler
  * composed on it as core/widget.ts composes it in local mode, for the suites
- * of what a modeler remembers (widget-restore.test.ts): the real lifecycle
- * over the local ports, the modeler memory, the restore, the open gate and
- * the origin line, on a recording App whose replies read and write one
- * shared server: the folders on disk and the modelers' records.
+ * of what a modeler remembers (widget-restore.test.ts, widget-back.test.ts):
+ * the real lifecycle over the local ports, the modeler memory, the restore,
+ * the open gate, the origin line and the menu's actions
+ * (core/models-actions.ts), on a recording App whose replies read and write
+ * one shared server: the folders on disk and the modelers' records.
  */
 import assert from "node:assert/strict";
 
@@ -14,6 +15,7 @@ import { nextHistory } from "@designiq/contracts/modeler";
 import { modelVersion, widgetModelerMoved, widgetModelerState } from "../src/mcp-app/bridge.ts";
 import { createWidgetLifecycle, type LifecycleDeps, type WidgetLifecycle } from "../src/mcp-app/core/lifecycle.ts";
 import { type ModelerMemory, modelerMemory } from "../src/mcp-app/core/modeler-memory.ts";
+import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
 import { openGate, openResultOf } from "../src/mcp-app/core/open-gate.ts";
 import { originLine, type OriginView } from "../src/mcp-app/core/origin.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
@@ -153,6 +155,7 @@ export function server() {
           return new Error(`get_model_content: ${String(args.path)} is gone.`);
         return { repo: folder.repo, path: args.path, content: `text of ${String(args.path)}`, baseVersion: "b1" };
       });
+      f.reply("save_model_content", (args) => ({ ok: true, path: args.path, baseVersion: "b2", warnings: [] }));
       f.reply("model_version", (args) => {
         const root = byId(args.repo);
         if (root instanceof Error) return root;
@@ -197,15 +200,21 @@ export function stopModelers(): void {
   for (const lc of made.splice(0)) lc.refuse();
 }
 
-/** one modeler as core/widget.ts composes it in local mode, on its own App; `draft`: the notation's extras hold
- *  an unsaved draft beside the canvas (the DMN Checks card's test case, SwitchHost.draft) */
+/** one modeler as core/widget.ts composes it in local mode, on its own App; `state` and `save` answer those calls
+ *  instead of the server; `draft`: the notation's extras hold an unsaved draft beside the canvas (the DMN Checks
+ *  card's test case, SwitchHost.draft) */
 export function modeler(
   s: Server,
-  o: { state?: (args: Record<string, unknown>) => unknown; draft?: () => string | undefined } = {},
+  o: {
+    state?: (args: Record<string, unknown>) => unknown;
+    save?: (args: Record<string, unknown>) => unknown;
+    draft?: () => string | undefined;
+  } = {},
 ) {
   const f = fakeApp();
   const used = s.serve(f);
   if (o.state) f.reply("widget_modeler_state", o.state);
+  if (o.save) f.reply("save_model_content", o.save);
   const engine: FakeEngine = fakeEngine();
   const chrome = fakeChrome();
   const timers = manualTimers();
@@ -269,12 +278,41 @@ export function modeler(
     loadFailed: (err) => void failures.push(err),
     show: (view) => void shown.push(view),
   });
+  /** the menu's Open…, New <noun>… and Back, on the same switch host */
+  const actions = modelsActions({
+    app: f.app,
+    notation: "wardley",
+    host,
+    linkTarget: () => lc.linkTarget(),
+    lastInput: () => lc.lastInput(),
+    gone: () => false,
+    loadFailed: (err) => void failures.push(err),
+    toast: chrome.port.toast,
+    memory,
+  });
   /** what wireApp hands the gate of a delivered result */
   const result = (r: { content?: unknown[]; structuredContent?: unknown; _meta?: Record<string, unknown> }): void =>
     gate.result(openResultOf(r));
   const names = (): string[] => f.calls.map((c) => `${c.name} ${String(c.args.path ?? "")}`.trim());
   const moves = () => f.calls.filter((c) => c.name === "widget_modeler_moved").map((c) => c.args);
-  return { f, used, lc, engine, chrome, memory, gate, host, timers, binds, failures, shown, result, names, moves };
+  return {
+    f,
+    used,
+    lc,
+    engine,
+    chrome,
+    memory,
+    gate,
+    host,
+    actions,
+    timers,
+    binds,
+    failures,
+    shown,
+    result,
+    names,
+    moves,
+  };
 }
 
 /** wait until `cond` holds: the lifecycle's reads and the memory's writes run on real promises */

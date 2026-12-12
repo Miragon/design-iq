@@ -70,8 +70,9 @@ export function unsavedReason(s: LifecycleState): string | undefined {
   return undefined;
 }
 
-/** save what the canvas holds; the reason it may not be left, if any */
-async function settle(host: SwitchHost, discard: boolean): Promise<string | undefined> {
+/** save what the canvas holds; the reason it may not be left, if any (Back settles first, then checks where it
+ *  goes: core/models-actions.ts) */
+export async function settle(host: SwitchHost, discard: boolean): Promise<string | undefined> {
   // a draft beside the canvas first: the flush cannot save it (a file that is gone takes it along)
   const draft = discard ? undefined : host.draft?.();
   if (draft !== undefined) return draft;
