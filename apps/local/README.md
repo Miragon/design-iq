@@ -195,7 +195,7 @@ shows now, each in backticks by the same rule or left out, nothing of the file, 
 `ui/update-model-context`, which Claude Desktop is reported not to pass on (claude-ai-mcp#826).
 So Claude asks the model-visible `modeler_state` (since 2026-12-11, the `mcpb` kind's only), as
 its instructions and the open result's Modeler line tell it: by the ids the open results name, or
-the modelers used most recently, which model each modeler shows, from their records. A model that
+the modelers whose model changed most recently, which model each modeler shows, from their records. A model that
 holds only its starter shows an empty card until the first edit, and a model whose file was moved
 or deleted outside the modeler shows a card that offers both ways on and saves nothing until the
 file is back. The widget side is item 9 of the design's

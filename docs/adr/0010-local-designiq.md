@@ -167,7 +167,7 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
   last; the widget calls them since the same day. The Live Host keeps no modeler's state.
 - **`modeler_state`** (2026-12-11), model-visible and registered in the `mcpb` kind only, with its
   widgets and those records: by the modeler ids the open results name, or without ids the
-  modelers used most recently on this computer, it tells Claude which model each modeler shows,
+  modelers whose model changed most recently on this computer, it tells Claude which model each modeler shows,
   paths, ids, times and folders only. The user can open other models in a modeler and a reloaded
   chat's modeler shows the model it showed last, while the widget's `ui/update-model-context` is
   reported not to reach the model in Claude Desktop (claude-ai-mcp#826). So the `mcpb` kind's

@@ -2,8 +2,8 @@
  * modeler_state, the model-visible tool that tells Claude which model each designIQ
  * modeler shows (src/mcp/modeler-tools.ts, domain/modelers.ts stateLine;
  * docs/local-designiq-design.md#tools): by the ids the open results named, one line per
- * id in the order given (what it shows, what it was opened with, when it was used last,
- * its folder), or without ids the modelers used most recently on this computer. It
+ * id in the order given (what it shows, what it was opened with, since when it shows it,
+ * its folder), or without ids the modelers whose model changed most recently on this computer. It
  * reads the records fresh, so a move the view's server process wrote is answered by the
  * model's process at once. Paths, ids, times and folders only: never a file's text,
  * never the widget key, never an argument that is no modeler id. Only the mcpb kind
@@ -45,8 +45,8 @@ const END =
   "Read a model with get_outline, passing its path and, as root, the folder its line names; never read or print a " +
   "model file yourself.";
 const HEADER =
-  "The designIQ modelers used most recently on this computer, newest first, from any conversation (ask about " +
-  "this conversation's own by their ids):";
+  "The designIQ modelers whose model changed most recently on this computer, newest first, from any conversation " +
+  "(ask about this conversation's own by their ids):";
 const NONE =
   "designIQ keeps no record of a modeler on this computer: none was opened here in the last 90 days, or none could " +
   "be recorded.";
@@ -56,9 +56,9 @@ const UNKNOWN = (id: string): string =>
   "record cannot be read. Ask the user which model they mean.";
 const DESCRIPTION =
   "designIQ modelers: which model each designIQ modeler beside the chat shows now, by the modeler ids the open_* " +
-  "results name, or without ids the modelers used most recently on this computer. The user can open other models " +
-  "in a modeler, and after a chat reload a modeler shows the model it showed last, so call this before you read, " +
-  "change or discuss the model the user has open. Paths only, never a file's text.";
+  "results name, or without ids the modelers whose model changed most recently on this computer. The user can open " +
+  "other models in a modeler, and after a chat reload a modeler shows the model it showed last, so call this before " +
+  "you read, change or discuss the model the user has open. Paths only, never a file's text.";
 const TEA = readFileSync(new URL("../../../packages/notations/test/fixtures/tea.owm", import.meta.url), "utf8");
 const DMN_TEXT = (planted: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <!-- ${planted} -->
@@ -129,8 +129,8 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
     aged(r.text),
     [
       `${switched.id} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. ` +
-        `Last used AGE. Folder: ${repo}`,
-      `${same.id} (DMN) shows ${DMN}, the model it was opened with. Last used AGE. Folder: ${repo}`,
+        `Shown since AGE. Folder: ${repo}`,
+      `${same.id} (DMN) shows ${DMN}, the model it was opened with. Shown since AGE. Folder: ${repo}`,
       `${silent.id} (Wardley Map) shows ${MAP}, the model it was opened with AGE; it may still be loading it. ` +
         `Folder: ${repo}`,
       UNKNOWN(unknown),
@@ -140,7 +140,7 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
     "one line per id in the order given, once each; the invalid ones counted",
   );
   // structuredContent repeats the text and each row: what the text says and nothing more
-  const lastUsed = (id: string): unknown => {
+  const shownSince = (id: string): unknown => {
     const record = recordOf(state, id);
     return record.reportedAt ?? record.openedAt;
   };
@@ -153,7 +153,7 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
     opened,
     shows,
     reported,
-    lastUsed: lastUsed(id),
+    shownSince: shownSince(id),
   });
   // and the text itself, so a client that hands the model structuredContent alone keeps every caveat and hint
   assert.deepEqual(r.structured, {
@@ -167,7 +167,7 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
     unknown: [unknown],
     invalid: 2,
   });
-  for (const m of r.structured?.modelers as Array<{ lastUsed: string }>) assert.match(m.lastUsed, ISO, "ISO times");
+  for (const m of r.structured?.modelers as Array<{ shownSince: string }>) assert.match(m.shownSince, ISO, "ISO times");
   // an argument that is no modeler id is never echoed
   assert.ok(!r.raw.includes("../state"), "the invalid id is not echoed");
   assert.deepEqual(leaks(recorded, [canaries.arg]), [], "the canary passed as an id is not echoed");
@@ -214,7 +214,7 @@ test("two processes: after the view's process moved, the model's process answers
   const after = await a.call(TOOL, { ids: [id] });
   assert.ok(
     aged(after.text).startsWith(
-      `${id} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. Last used AGE. ` +
+      `${id} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. Shown since AGE. ` +
         `Folder: ${repo}\n`,
     ),
     "A answers B's move at once",
@@ -404,7 +404,7 @@ test("without ids: at most five, newest first, across folders, each naming its f
       made.push(id);
       return id;
     };
-    // seven modelers, two folders; the two oldest by their last use are left out
+    // seven modelers, two folders; the two oldest by their last move are left out
     modeler(rootA, "bpmn", X, 20 * DAY);
     modeler(rootB, "dmn", DMN, 10 * DAY, [{ path: DMN, via: "shown", at: 10 * DAY }]);
     const days = modeler(rootA, "bpmn", X, 5 * DAY, [
@@ -428,17 +428,17 @@ test("without ids: at most five, newest first, across folders, each naming its f
         HEADER,
         `${min1} (Wardley Map) shows ${MAP}, the model it was opened with 1 min ago; it may still be loading it. ` +
           `Folder: ${rootA}`,
-        `${min3} (BPMN 2.0) shows ${X}; it was opened with ${Y}, and the user opened the other model since. Last used ` +
+        `${min3} (BPMN 2.0) shows ${X}; it was opened with ${Y}, and the user opened the other model since. Shown since ` +
           `3 min ago. Folder: ${rootB}`,
-        `${hours2} (DMN) shows ${DMN}, the model it was opened with. Last used 2 h ago. Folder: ${rootA}`,
-        `${hours47} (Wardley Map) shows ${MAP}, the model it was opened with. Last used 47 h ago. Folder: ${rootB}`,
-        `${days} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. Last used ` +
+        `${hours2} (DMN) shows ${DMN}, the model it was opened with. Shown since 2 h ago. Folder: ${rootA}`,
+        `${hours47} (Wardley Map) shows ${MAP}, the model it was opened with. Shown since 47 h ago. Folder: ${rootB}`,
+        `${days} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. Shown since ` +
           `3 days ago. Folder: ${rootA}`,
         END,
       ].join("\n"),
       "the five newest, newest first, each with its folder",
     );
-    const rows = r.structured?.modelers as Array<{ id: string; lastUsed: string; root: string }>;
+    const rows = r.structured?.modelers as Array<{ id: string; shownSince: string; root: string }>;
     assert.equal(r.structured?.listed, "recent");
     assert.equal(r.structured?.text, r.text, "structuredContent: the text with its header");
     assert.deepEqual(
@@ -447,11 +447,11 @@ test("without ids: at most five, newest first, across folders, each naming its f
       "structuredContent: the same five, in order",
     );
     assert.deepEqual(
-      rows.map((m) => m.lastUsed),
+      rows.map((m) => m.shownSince),
       [NOW - MIN - 5000, NOW - 3 * MIN, NOW - 2 * HOUR, NOW - 47 * HOUR - 30 * MIN, NOW - 3 * DAY].map((t) =>
         new Date(t).toISOString(),
       ),
-      "lastUsed: the last word, else the open, as ISO",
+      "shownSince: the last move, else the open, as ISO",
     );
     // by ids, the oldest is still there, in the order given
     const byIds = await desk.call({ ids: [made[0]!, min1] });
@@ -477,7 +477,7 @@ test("without ids: at most five, newest first, across folders, each naming its f
   }
 });
 
-test("by ids: a newer modeler of the same model, opened after this one's last use, that shows another model is named", async () => {
+test("by ids: a newer modeler of the same model, opened after this one's last move, that shows another model is named", async () => {
   // a host that calls the open again on a chat reload mounts a new modeler of the opened model, while the
   // conversation still holds the first open's id: that id's record names what the gone modeler showed last
   const dir = join(tempDir("designiq-state-"), "modelers");
@@ -504,10 +504,10 @@ test("by ids: a newer modeler of the same model, opened after this one's last us
     const other = realpathSync.native(tempDir("designiq-b-"));
     const first = mint(root, X, 0);
     move(first, X, "shown", 10_000);
-    // opened before the first one's last use: the first one was still in use after it, so no reload replaced it
+    // opened before the first one's last move: the first one moved after it, so no reload replaced it
     const earlier = mint(root, X, 30_000);
     move(first, Y, "open", 60_000);
-    // the same path in another folder, after the last use: another model
+    // the same path in another folder, after the last move: another model
     mint(other, X, 2 * MIN);
     const again = mint(root, X, 5 * MIN);
     move(again, X, "shown", 5 * MIN + 10_000);
@@ -517,7 +517,7 @@ test("by ids: a newer modeler of the same model, opened after this one's last us
     const [firstLine, againLine, earlierLine] = r.text.split("\n");
     assert.equal(
       firstLine,
-      `${first} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. Last used ` +
+      `${first} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. Shown since ` +
         `5 min ago. Since then, ${again} was opened with the same model in the same folder (1 min ago) and shows ` +
         `${X}: if a chat reload opened it in this one's place, the user sees that, so ask the user which model they ` +
         `see. Folder: ${root}`,
@@ -525,7 +525,7 @@ test("by ids: a newer modeler of the same model, opened after this one's last us
     );
     assert.equal(
       againLine,
-      `${again} (BPMN 2.0) shows ${X}, the model it was opened with. Last used just now. Folder: ${root}`,
+      `${again} (BPMN 2.0) shows ${X}, the model it was opened with. Shown since just now. Folder: ${root}`,
       "the newest one: no note",
     );
     assert.ok(!earlierLine?.includes("Since then"), "a modeler that shows what the newer one shows: no note");
@@ -611,7 +611,7 @@ test("never reported: still loading below two minutes after the open, may not sh
     const shown = await desk.call({ ids: [id] });
     assert.equal(
       shown.text.split("\n")[0],
-      `${id} (BPMN 2.0) shows ${X}, the model it was opened with. Last used just now. Folder: ${root}`,
+      `${id} (BPMN 2.0) shows ${X}, the model it was opened with. Shown since just now. Folder: ${root}`,
       "reported: shows it",
     );
   } finally {

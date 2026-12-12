@@ -278,7 +278,7 @@ test(
     assert.equal(
       manifest.tools.find((t) => t.name === "modeler_state")?.description,
       "Which model each designIQ modeler beside the chat shows now, by the modeler ids the open_* results name, or " +
-        "without ids the modelers used most recently on this computer",
+        "without ids the modelers whose model changed most recently on this computer",
       "the install dialog lists modeler_state",
     );
     assert.equal(s.resources.size, 7, "seven widget resources");

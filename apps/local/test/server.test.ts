@@ -2104,8 +2104,8 @@ test("the mcpb instructions and the open line tell Claude to call modeler_state"
     "result in this conversation may name another model than the modeler shows. Before you read, change or " +
     'discuss the model the user has open ("this model", "the model in the modeler"), call `modeler_state` with ' +
     "the ids from this conversation's open results and work on the model it says the modeler shows. Without ids " +
-    "it lists the modelers used most recently on this computer, from any conversation: when more than one could " +
-    "be meant, take the one used most recently if the user was just working in it, else ask the user which.";
+    "it lists the modelers whose model changed most recently on this computer, from any conversation: when more " +
+    "than one could be meant, ask the user which, unless the user named the model.";
   assert.ok(INSTRUCTIONS_WITH_MODELERS.split("\n\n").includes(paragraph), "mcpb: the paragraph on modeler_state");
   assert.match(
     INSTRUCTIONS_WITH_MODELERS,

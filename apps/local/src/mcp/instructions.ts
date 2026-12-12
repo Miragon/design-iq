@@ -117,8 +117,8 @@ const MODELERS =
   "this conversation may name another model than the modeler shows. Before you read, change or discuss the model " +
   'the user has open ("this model", "the model in the modeler"), call `modeler_state` with the ids from this ' +
   "conversation's open results and work on the model it says the modeler shows. Without ids it lists the modelers " +
-  "used most recently on this computer, from any conversation: when more than one could be meant, take the one " +
-  "used most recently if the user was just working in it, else ask the user which.";
+  "whose model changed most recently on this computer, from any conversation: when more than one could be meant, " +
+  "ask the user which, unless the user named the model.";
 
 /** the instructions of the plugin kind, which shows no modeler: edit_model changes the registry's EDIT_NOTATIONS */
 export const INSTRUCTIONS = instructionsFor(EDIT_NOTATIONS);

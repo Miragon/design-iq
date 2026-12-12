@@ -482,8 +482,8 @@ the `mcpb` kind's (`INSTRUCTIONS_WITH_MODELERS`) says that the open result names
 and adds a paragraph: the user can open other models in a modeler and a reloaded chat's modeler
 shows the model it showed last, so before Claude reads, changes or discusses the model the user
 has open, it calls `modeler_state` with this conversation's ids; without ids, when more than one
-modeler could be meant, it takes the one used most recently if the user was just working in it,
-else asks ([Open hint](#open-hint)).
+modeler could be meant, it asks the user which, unless the user named the model ([Open
+hint](#open-hint); 2026-12-12: the age a row gives is no measure of use, see below).
 
 ### What nothing covers
 
@@ -742,7 +742,11 @@ Node there is not verified; the place counts either way. So the start answer off
     and the open then names no id. The history moves by `nextHistory`
     (`@designiq/contracts/modeler`), a browser's Back without Forward: an open of another model
     puts the one shown first in `back`, Back to a model drops it and the newer entries, a first
-    landing puts nothing there, and the model shown is never in `back`.
+    landing puts nothing there, and the model shown is never in `back`. A first landing on the
+    model the record shows, once the modeler said what it shows, is no move and writes nothing
+    (2026-12-12): a remount of an old chat changes neither the record's times nor its mtime, so
+    it does not become the newest modeler for `modeler_state`. Pruning then ages a record by its
+    last move, not its last view.
   - **Read:** fresh on every call, never cached. A missing record is unknown, and so is a corrupt
     one (not JSON, not this shape, another id inside; a bad root, notation, `opened` or `shows`),
     with one log line per process. One larger than 256 KiB (42 paths of 1,000 units at up to 3
@@ -950,7 +954,7 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 | `simulate_decision`, `analyze_decision`, `run_decision_tests`                                                                                                                        | DMN, read and try a decision (`edit_model` changes it from phase 2); [DMN in phase 1](#dmn-in-phase-1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `use_folder(path)`, `whereami()`, `init_content_repo(…)`                                                                                                                             | the folder ([Content contract](#content-contract), [Folder detection](#folder-detection))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `open_modeler`, `open_decision_modeler`, `open_wardley_modeler`, `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`, `open_value_chain_modeler` | one per notation with a widget, named by `mcpAppToolName` so the bundles work unchanged; the result is one header line and a hint, never the text ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `modeler_state(ids?)`                                                                                                                                                                | the `mcpb` kind's only (2026-12-11): which model each modeler shows now, by the modeler ids the open results name, or without ids the five used most recently on this computer; paths, ids, times and folders only ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `modeler_state(ids?)`                                                                                                                                                                | the `mcpb` kind's only (2026-12-11): which model each modeler shows now, by the modeler ids the open results name, or without ids the five whose model changed most recently on this computer; paths, ids, times and folders only ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 There is no `view: "source"` on any tool.
 
@@ -1406,18 +1410,22 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
 - Input `{ids?}`, at most 20 ids of at most 40 characters each (the schema refuses more). With
   ids, one line per id in the order given, each id once. Without ids, or with an empty list, the
   five records changed most recently on this computer (by their file's mtime), from any
-  conversation, under the header "The designIQ modelers used most recently on this computer,
-  newest first, from any conversation (ask about this conversation's own by their ids):". When
+  conversation, under the header "The designIQ modelers whose model changed most recently on this
+  computer, newest first, from any conversation (ask about this conversation's own by their
+  ids):". When
   there is none it says "designIQ keeps no record of a modeler on this computer: none was opened
   here in the last 90 days, or none could be recorded.", and when the folder holds records but
   none can be read, "designIQ keeps records of modelers on this computer, but none of them can be
   read." (2026-12-11).
-- One line per modeler, with how long ago it was used last ("just now", "N min ago" below an
-  hour, "N h ago" below 48 hours, then "N days ago"), by its last move, else its open:
+- One line per modeler, with since when it shows its model ("just now", "N min ago" below an
+  hour, "N h ago" below 48 hours, then "N days ago"), by its last move, else its open. That is
+  no measure of use (2026-12-12): an edit or a save touches no record, and a remount's first
+  landing on the model the record shows writes none, so merely opening an old chat does not
+  make its modelers the newest. So the line says "Shown since", not "Last used":
 
   ```text
-  mdl-7KQ2ZX4WPA (BPMN 2.0) shows processes/billing.bpmn; it was opened with processes/order-to-cash.bpmn, and the user opened the other model since. Last used 3 min ago. Folder: /Users/ana/designIQ
-  mdl-Q4RT2ZZ7KM (DMN) shows processes/credit-limit-check.dmn, the model it was opened with. Last used 2 h ago. Folder: /Users/ana/designIQ
+  mdl-7KQ2ZX4WPA (BPMN 2.0) shows processes/billing.bpmn; it was opened with processes/order-to-cash.bpmn, and the user opened the other model since. Shown since 3 min ago. Folder: /Users/ana/designIQ
+  mdl-Q4RT2ZZ7KM (DMN) shows processes/credit-limit-check.dmn, the model it was opened with. Shown since 2 h ago. Folder: /Users/ana/designIQ
   mdl-K2M4PQ6RST (BPMN 2.0) shows processes/order-to-cash.bpmn, the model it was opened with just now; it may still be loading it. Folder: /Users/ana/designIQ
   mdl-BB2KQ7XWAA (Wardley Map) was opened with maps/tea.owm 5 min ago and has not shown a model since: it may not show in this client, so ask the user what they see. Folder: /Users/ana/designIQ
   mdl-ZZZZZZZZZZ is not known on this computer: it was opened on another computer, its record was removed as old, or the record cannot be read. Ask the user which model they mean.
@@ -1442,20 +1450,20 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   alone would read the model of that name there.
 
 - An id's line names a newer modeler of the same model (2026-12-11): the newest one opened with
-  the same model of the same folder after this one was used last, when it shows another model
+  the same model of the same folder after this one last moved, when it shows another model
   (`newerOf`, among the 50 records changed most recently). A host that calls the open again on a
   chat reload instead of replaying its result (probe Q2 and Q3, [Pending
   checks](#pending-checks)) mounts such a modeler in this one's place while the conversation keeps
   this one's id, whose record names what the gone modeler showed last. The line then adds, before
   its folder: "Since then, mdl-… was opened with the same model in the same folder (1 min ago) and
   shows processes/order-to-cash.bpmn: if a chat reload opened it in this one's place, the user
-  sees that, so ask the user which model they see." A modeler opened before this one's last use
+  sees that, so ask the user which model they see." A modeler opened before this one's last move
   is no reload of it, one that shows the same model leaves no doubt, and a call without ids lists
   each modeler on its own line.
 - `structuredContent` repeats the text and each row:
   `{text, listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
-  `{id, known: true, notation, label, root, opened, shows, reported, lastUsed, newer?}`, with
-  `lastUsed` an ISO time, `reported` whether the modeler has said what it shows since the open and
+  `{id, known: true, notation, label, root, opened, shows, reported, shownSince, newer?}`, with
+  `shownSince` an ISO time, `reported` whether the modeler has said what it shows since the open and
   `newer` the newer modeler the line names, `{id, shows, openedAt}`. `text` (2026-12-11) is the
   answer's text whole, as `get_outline`'s: a client that hands the model `structuredContent`
   instead of the text ([Structured content](#structured-content)) keeps the header, each line's
@@ -1468,8 +1476,8 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   modeler, and a twin there would read Claude Desktop's records, of the same user on the same
   computer, as its own.
 - Claude may still skip it. Without ids, another chat's modeler can be the newest one; the header
-  says so, and the instructions tell Claude to take the one used most recently only when the user
-  was just working in it, else to ask.
+  says so, and the instructions tell Claude to ask the user which modeler is meant, unless the
+  user named the model (2026-12-12).
 
 ### App-only tools
 
@@ -1934,7 +1942,7 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    the line stays a bonus: since 2026-12-11 Claude asks `modeler_state` which model a modeler
    shows, as the open result's Modeler line and the `mcpb` kind's instructions tell it ([Open
    hint](#open-hint)), and the user docs say that Claude asks designIQ and, with two modelers,
-   takes the one used most recently or asks. Until then they asked the user to name the model.
+   asks the user which unless the model was named. Until then they asked the user to name the model.
    - **The empty card.** `WidgetEngine.isEmpty?()` says when a model holds only
      `create_model`'s starter: in BPMN one unnamed none start event without a flow, in DMN one
      decision table with no rule and no named column (`engines/empty.ts`), in the five Miragon
