@@ -323,19 +323,19 @@ const known = (over: Partial<Extract<WidgetModelerStateWire, { known: true }>> =
   ...over,
 });
 
-test("planOpen, known and moved: loads shows from the record root without the input's other arguments; opened = record.opened; no bind", () => {
+test("planOpen, known and moved: loads shows from the record root, exactly, without the input's other arguments; opened = record.opened; no bind", () => {
   const input: ModelInput = { path: A, root: "/somewhere/else", scenario: "s1" };
   const plan = planOpen({ input, modeler: ID, repo: REPO }, known());
-  assert.deepEqual(plan.load, { path: B, root: ROOT }, "the record's folder, not the open call's root");
-  assert.deepEqual(plan.fallback, { path: A, root: ROOT, scenario: "s1" }, "the input, read from the record root");
+  assert.deepEqual(plan.load, { path: B, exactRoot: ROOT }, "the record's folder exactly, not the open call's root");
+  assert.deepEqual(plan.fallback, { path: A, exactRoot: ROOT, scenario: "s1" }, "the input, from the record root");
   assert.equal(plan.opened, A);
   assert.equal(plan.bind, undefined, "no bind: the first read names the root, and its process adopts it");
   assert.deepEqual(plan.record, known());
 });
 
-test("planOpen, shows = opened: the input with the record root (the scenario stays)", () => {
+test("planOpen, shows = opened: the input with the record root, exactly (the scenario stays)", () => {
   const plan = planOpen({ input: { path: A, scenario: "s1" }, modeler: ID, repo: REPO }, known({ shows: A, back: [] }));
-  assert.deepEqual(plan.load, { path: A, root: ROOT, scenario: "s1" });
+  assert.deepEqual(plan.load, { path: A, exactRoot: ROOT, scenario: "s1" });
   assert.equal(plan.fallback, undefined, "nothing else to fall back to");
   assert.equal(plan.bind, undefined);
   assert.equal(plan.opened, A);
@@ -361,9 +361,9 @@ test("planOpen, unknown, conflict, failed or no id: the input as today, bind = _
 });
 
 test("planOpen, no input: a known record loads shows; an unknown one plans nothing", () => {
-  assert.deepEqual(planOpen({ modeler: ID }, known()).load, { path: B, root: ROOT });
-  assert.deepEqual(planOpen({ modeler: ID }, known()).fallback, { path: A, root: ROOT });
-  assert.deepEqual(planOpen({ modeler: ID }, known({ shows: A, back: [] })).load, { path: A, root: ROOT });
+  assert.deepEqual(planOpen({ modeler: ID }, known()).load, { path: B, exactRoot: ROOT });
+  assert.deepEqual(planOpen({ modeler: ID }, known()).fallback, { path: A, exactRoot: ROOT });
+  assert.deepEqual(planOpen({ modeler: ID }, known({ shows: A, back: [] })).load, { path: A, exactRoot: ROOT });
   assert.deepEqual(planOpen({ modeler: ID, repo: REPO }, { modeler: ID, known: false }), {});
   assert.deepEqual(planOpen({ repo: REPO }, undefined), {});
 });
@@ -428,8 +428,8 @@ test("planOpen without a record: structuredContent.root wins over the text, eith
   }
   // a known record decides: the result's folder changes nothing
   const plan = planOpen({ input, ...openResultOf({ content: text, structuredContent: { root: other } }) }, known());
-  assert.deepEqual(plan.load, { path: B, root: ROOT }, "the record's folder");
-  assert.deepEqual(plan.fallback, { path: A, root: ROOT });
+  assert.deepEqual(plan.load, { path: B, exactRoot: ROOT }, "the record's folder");
+  assert.deepEqual(plan.fallback, { path: A, exactRoot: ROOT });
 });
 
 test("planOpen, a record whose folder is gone or pruned (known false): the folder the result names, exactly, as without a record, with Claude's own root too; its read refuses a folder that is gone", () => {
@@ -484,7 +484,7 @@ test("widget 1 loads A and switches to B: moved via shown for A, then via open f
   assert.deepEqual(w.binds, [], "a known record binds nothing");
 });
 
-test("widget 2, with input A and a text-only result (no structuredContent, no _meta): its calls hold no get_model_content of A and one of B with root R and no repo; no bindRepo; origin names A; its first landing writes via shown", async () => {
+test("widget 2, with input A and a text-only result (no structuredContent, no _meta): its calls hold no get_model_content of A and one of B with root R exactly and no repo; no bindRepo; origin names A; its first landing writes via shown", async () => {
   const s = server();
   await firstModeler(s);
   const w = modeler(s);
@@ -495,7 +495,7 @@ test("widget 2, with input A and a text-only result (no structuredContent, no _m
   const reads = w.f.calls.filter((c) => c.name === "get_model_content");
   assert.deepEqual(
     reads.map((c) => c.args),
-    [{ path: B, root: ROOT, notation: "wardley" }],
+    [{ path: B, exactRoot: ROOT, notation: "wardley" }],
     "one read of B from the record's folder, none of A",
   );
   assert.deepEqual(w.f.calls[0], {
@@ -620,6 +620,39 @@ test("a modeler whose open result names a folder that is gone (renamed, or witho
   assert.equal(j.lc.document(), undefined, "not the parent folder's model");
 });
 
+test("a known record's folder that loses its designiq.yml right after the state call (a checkout, say): the record's read and its fallback read that folder exactly, and neither opens the parent folder's model of the same path", async () => {
+  const s = server();
+  await firstModeler(s);
+  const text = [{ type: "text", text: openText(ID) }];
+  const w = modeler(s, {
+    // known when asked, then gone before the read reaches the server
+    state: (args) => {
+      const r = s.records.get(args.modeler as string)!;
+      const answer = { modeler: ID, known: true, root: r.root, repo: REPO, notation: r.notation };
+      const shown = { opened: r.opened, shows: r.shows, back: [...r.back] };
+      folderGone(s, true);
+      s.roots[PARENT]!.files.add(B);
+      return { ...answer, ...shown };
+    },
+  });
+  w.gate.input({ path: A });
+  w.result({ content: text, _meta: { "designiq/repo": REPO } });
+  await until(() => w.failures.length === 1 || w.lc.document() !== undefined, "the reads' outcome");
+  await w.memory.settled();
+  assert.deepEqual(
+    reads(w),
+    [
+      { path: B, exactRoot: ROOT, notation: "wardley" },
+      { path: A, exactRoot: ROOT, notation: "wardley" },
+    ],
+    "the record's model, then its fallback, both from the record's folder exactly",
+  );
+  assert.equal(w.lc.document(), undefined, "nothing of the parent folder");
+  assert.match(String(w.failures[0]), /holds no designiq\.yml any more/, "the card says the folder lost it");
+  assert.deepEqual(w.moves(), [], "nothing written");
+  assert.equal(w.chrome.toasts.at(-1)?.title, "Could not reopen coffee.owm");
+});
+
 test("the origin line's button opens what Claude opened: checks the version, switches, writes via open and hides", async () => {
   const s = server();
   await firstModeler(s);
@@ -636,7 +669,7 @@ test("the origin line's button opens what Claude opened: checks the version, swi
   assert.deepEqual(s.records.get(ID)?.back, [B]);
 });
 
-test("the restored read fails: the restore toast (exact copy), then A with root R", async () => {
+test("the restored read fails: the restore toast (exact copy), then A with root R exactly", async () => {
   const s = server();
   await firstModeler(s);
   s.roots[ROOT]!.files.delete(B);
@@ -657,8 +690,8 @@ test("the restored read fails: the restore toast (exact copy), then A with root 
   assert.deepEqual(
     w.f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args),
     [
-      { path: B, root: ROOT, notation: "wardley" },
-      { path: A, root: ROOT, notation: "wardley" },
+      { path: B, exactRoot: ROOT, notation: "wardley" },
+      { path: A, exactRoot: ROOT, notation: "wardley" },
     ],
   );
   assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);

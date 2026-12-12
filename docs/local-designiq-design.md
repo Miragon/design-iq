@@ -1658,12 +1658,15 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    it and autosave its own export over it. When the host passes on a refused open result, the
    widget drops the load it started from the tool input, shows the refusal and saves nothing.
    Since 2026-12-11 a modeler whose open result names a modeler id with a record on this computer
-   (item 10) reads first from the record's folder: its first read names `root` (the record's
-   absolute path) and no root id, and `bindRepo` is skipped. Whichever of the host's two server
-   processes answers adopts that folder, while a root id would name one only the process that
-   opened it has used. Without a record the order is the one above: the load, then the root id of
-   the result's `_meta`. Since 2026-12-12 that load names the folder the open result names:
-   `structuredContent.root`, else the root of the text's last
+   (item 10) reads first from the record's folder: its first read names the record's absolute
+   path and no root id, and `bindRepo` is skipped. Whichever of the host's two server processes
+   answers adopts that folder, while a root id would name one only the process that opened it has
+   used. It names it as `exactRoot` (below; `root` until the review of 2026-12-12): the state call
+   found its `designiq.yml`, and a folder that lost it in between (a checkout, say) is refused
+   rather than searched upward to a parent folder's model of the same path, for the record's
+   model and for the fallback to the tool input alike. Without a record the order is the one
+   above: the load, then the root id of the result's `_meta`. Since 2026-12-12 that load names
+   the folder the open result names: `structuredContent.root`, else the root of the text's last
    `Folder:` line (`folderOf`, `@designiq/contracts/modeler`), which a replay of the text alone
    keeps. Before, it named none, and the view's process, which had never used a folder the model's
    process found by itself or a `use_folder` pinned there, detected its own: with two recent

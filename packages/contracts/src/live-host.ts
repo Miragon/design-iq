@@ -982,9 +982,10 @@ export interface LocalAppCallArgs {
   repo?: string;
   /** the open call's `root` argument, passed through on the first read when the model gave one */
   root?: string;
-  /** designIQ local: the folder the open result named (its absolute content root), on a read that names no
-   *  root id yet. Read from that very folder while it holds a designiq.yml, refused otherwise: never searched
-   *  upward as `root` is, so a folder renamed, moved or without its designiq.yml opens no parent folder's model */
+  /** designIQ local: the folder the modeler's record or its open result named (an absolute content root), on a
+   *  read that names no root id yet. Read from that very folder while it holds a designiq.yml, refused otherwise:
+   *  never searched upward as `root` is, so a folder renamed, moved or without its designiq.yml opens no parent
+   *  folder's model */
   exactRoot?: string;
   /** repo-relative model path */
   path: string;
