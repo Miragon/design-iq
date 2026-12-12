@@ -6,7 +6,8 @@
  * capability (docs/local-designiq-design.md#registration-and-the-kind): both kinds
  * get the model-visible tools; only the mcpb kind gets the `ui://` widget resources
  * and the app-only tools, whose every call carries the widget key, and, with the
- * modelers' records, the model-visible modeler_state, which its instructions name.
+ * modelers' records and a widget file found, the model-visible modeler_state, which
+ * its instructions name.
  *
  * One registration function per tool group, each in its own file beside this one,
  * on the same ToolContext, in the order tools/list shows them.
@@ -37,8 +38,10 @@ export interface LocalServer {
 }
 
 export function createLocalServer(deps: ServerDeps): LocalServer {
-  // a modeler can show and its records are kept: modeler_state is registered and the instructions name it
-  const modelers = deps.kind === "mcpb" && deps.widgets !== undefined && deps.modelers !== undefined;
+  const served = deps.kind === "mcpb" && deps.widgets ? servedWidgets(deps.widgets, deps.log) : [];
+  // a modeler can show (a widget file was found) and its records are kept: modeler_state is registered and the
+  // instructions name it; with no widget file every open says no modeler can show and names no modeler id
+  const modelers = deps.kind === "mcpb" && served.length > 0 && deps.modelers !== undefined;
   const server = new McpServer(
     {
       name: SERVER_NAME,
@@ -66,7 +69,6 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
     ...(deps.places ? { places: deps.places } : {}),
   });
   const tools = createToolContext(server, deps, folders);
-  const served = deps.kind === "mcpb" && deps.widgets ? servedWidgets(deps.widgets, deps.log) : [];
 
   registerFolderTools(server, tools);
   registerModelTools(server, tools);
