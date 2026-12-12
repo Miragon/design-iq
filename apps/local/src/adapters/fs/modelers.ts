@@ -16,7 +16,11 @@
  *   not this shape, another id inside) is unknown too and logs one line per process;
  *   so is one larger than designIQ writes (RECORD_MAX_BYTES), one it cannot read and
  *   one a newer designIQ wrote (a higher version). None of them is ever written over:
- *   a move of an unknown modeler is no move.
+ *   a move of an unknown modeler is no move. A read that fails only for a moment
+ *   (BUSY_READ: on Windows another program holding the file, tried again for about
+ *   1.6 s first by lookup and moved; too many files open) is no move either, but
+ *   lookup says "busy", so the modeler's calls do not take it for a modeler this
+ *   computer does not know. It logs nothing.
  * - Pruning, on every mint: a record not changed for MODELER_MAX_AGE_DAYS goes, and
  *   above MODELERS_MAX records the oldest by mtime go, but never one changed within
  *   PRUNE_SPARE_MS: each is stat'ed again right before its removal, which spares a
@@ -47,11 +51,16 @@ import {
   TEMP_NAME,
 } from "../../domain/modelers.ts";
 import type { Modelers } from "../../ports/modelers.ts";
-import { renameSyncRetrying } from "./held-file.ts";
+import { renameSyncRetrying, whileHeld } from "./held-file.ts";
 
 /** how many ids a mint tries when the first ones' files exist already */
 const MINT_TRIES = 3;
 const DAY_MS = 24 * 3600 * 1000;
+
+/** the errors of a read that passes: a file busy or locked a moment, too many files open in this process or system */
+const BUSY_READ: ReadonlySet<string> = new Set(["EBUSY", "EAGAIN", "EMFILE", "ENFILE"]);
+/** on Windows also what another program holding the file makes a read fail with; on POSIX these are the file's mode */
+const BUSY_READ_WIN32: ReadonlySet<string> = new Set([...BUSY_READ, "EPERM", "EACCES"]);
 
 const codeOf = (e: unknown): string => {
   const code = (e as { code?: unknown } | null)?.code;
@@ -85,17 +94,21 @@ export function fsModelers(
   };
   const fileOf = (id: string): string => join(dir, `${id}.json`);
 
-  /** the record of `id` (a modeler id), or undefined: none, or one designIQ leaves alone */
-  const read = (id: string): ModelerRecord | undefined => {
+  /**
+   * the record of `id` (a modeler id), or undefined: none, or one designIQ leaves alone; "busy" when it cannot be read
+   * just now. `wait`: on win32 a held file is tried again for about 1.6 s (the modeler's own calls, not a listing)
+   */
+  const read = (id: string, wait = false): ModelerRecord | "busy" | undefined => {
     const file = fileOf(id);
     let text: string;
     try {
       if (statSync(file).size > RECORD_MAX_BYTES) return keep(file, "is larger than designIQ writes");
-      text = readFileSync(file, "utf8");
+      text = whileHeld(() => readFileSync(file, "utf8"), wait ? platform : "");
     } catch (e) {
       const code = codeOf(e);
       // no record of that id (or no folder for any)
       if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+      if ((windows ? BUSY_READ_WIN32 : BUSY_READ).has(code)) return "busy";
       return keep(file, `is unreadable (${code})`);
     }
     const parsed = parseRecord(text, path);
@@ -219,12 +232,16 @@ export function fsModelers(
       return undefined;
     },
     get(id) {
-      return isModelerId(id) ? read(id) : undefined;
+      const record = isModelerId(id) ? read(id) : undefined;
+      return record === "busy" ? undefined : record;
+    },
+    lookup(id) {
+      return isModelerId(id) ? read(id, true) : undefined;
     },
     moved(id, { path: model, via }) {
       if (!isModelerId(id)) return undefined;
-      const record = read(id);
-      if (record === undefined) return undefined;
+      const record = read(id, true);
+      if (record === undefined || record === "busy") return undefined;
       const next = checked(applyMove(record, { via, path: model, at: now().toISOString() }));
       if (next === undefined || !write(next)) return undefined;
       return next;
@@ -239,7 +256,7 @@ export function fsModelers(
       for (const { id } of dated) {
         if (out.length >= limit) break;
         const record = read(id);
-        if (record !== undefined) out.push(record);
+        if (record !== undefined && record !== "busy") out.push(record);
       }
       return out;
     },

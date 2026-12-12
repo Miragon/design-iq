@@ -13,7 +13,7 @@
  * A failing assertion names the case, never the widget key.
  */
 import assert from "node:assert/strict";
-import {
+import fs, {
   chmodSync,
   cpSync,
   existsSync,
@@ -29,9 +29,19 @@ import { after, before, test } from "node:test";
 
 import { isModelerId, MODELER_META, modelerIdOf, OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { type BpmnEngineRunner, InlineRunner } from "@designiq/model-engines";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 
+import { fsFolderProbe } from "../src/adapters/fs/folder-probe.ts";
+import { fsImportSource } from "../src/adapters/fs/import-source.ts";
+import { fsModelers } from "../src/adapters/fs/modelers.ts";
+import { fsRepoInit } from "../src/adapters/fs/repo-init.ts";
+import { FileContentStore } from "../src/adapters/fs/store.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
+import { createLocalServer } from "../src/mcp/create-server.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
+import { fault } from "./fs-fault.ts";
 import { leaks, type Recorded, Session, type SessionOptions, widgetFixture } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
 
@@ -391,6 +401,65 @@ test(
     assert.equal(readFileSync(file, "utf8"), before, "the record stays as it was");
   },
 );
+
+test("a record that cannot be read just now is no unknown modeler: its state and its move are refused in other words, and the next call reads it", async (t) => {
+  const key = "0123456789abcdef".repeat(4);
+  const dir = join(tempDir("designiq-state-"), "modelers");
+  const modelers = fsModelers(dir, () => undefined, { platform: "linux" });
+  const id = modelers.mint({ root: repo, notation: "bpmn", path: X })!;
+  const engine: BpmnEngineRunner = { run: () => Promise.reject(new Error("no BPMN engine in this test")) };
+  const { server } = createLocalServer({
+    kind: "mcpb",
+    version: "0.0.0-test",
+    env: { cwd: tempDir("designiq-cwd-"), home: tempDir("designiq-home-") },
+    probe: fsFolderProbe,
+    store: new FileContentStore(),
+    repoInit: fsRepoInit,
+    importSource: fsImportSource(),
+    engines: { bpmn: engine, runner: new InlineRunner({}) },
+    log: () => undefined,
+    runtime: {
+      pid: 0,
+      node: process.version,
+      platform: "test",
+      startedAt: "",
+      kindSource: "test",
+      envNames: [],
+      build: { from: "source", commit: null },
+    },
+    widgets: { dir: undefined, html: new Map(), key, keyKept: false, matches: (given) => given === key },
+    modelers,
+  });
+  const client = new Client({ name: "designiq-modeler-busy-test", version: "0.0.0" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  await client.connect(clientSide);
+  t.after(() => client.close());
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = await client.callTool({ name, arguments: { ...args, widgetKey: key } });
+    const text = ((r.content ?? []) as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n");
+    return { isError: r.isError === true, text };
+  };
+  // too many files open in the process that serves the modeler's calls: a moment, not a modeler this computer lost
+  const busy = fault(fs, "readFileSync", (_, args) => (args[0] === join(dir, `${id}.json`) ? "EMFILE" : undefined));
+  t.after(() => busy.restore());
+  const state = await call(STATE, { modeler: id, notation: "bpmn" });
+  const move = await call(MOVED, { modeler: id, notation: "bpmn", repo: rootIdOf(repo), path: Y, via: "open" });
+  busy.restore();
+  assert.ok(busy.calls() > 0, "fixture: the record's read failed");
+  assert.deepEqual(state, {
+    isError: true,
+    text: `${STATE}: designIQ could not read this modeler's record on this computer just now.`,
+  });
+  // not "knows no modeler with that id", the words that make the widget give up the id
+  assert.deepEqual(move, {
+    isError: true,
+    text: `${MOVED}: designIQ could not keep what this modeler shows on this computer.`,
+  });
+  assert.equal(modelers.get(id)?.shows, X, "nothing moved");
+  const after = JSON.parse((await call(STATE, { modeler: id, notation: "bpmn" })).text) as Record<string, unknown>;
+  assert.equal(after.known, true, "the next call reads it");
+});
 
 test("whereami names the modeler records folder and count in the mcpb kind, not in the plugin kind", async () => {
   const state = tempDir("designiq-state-");

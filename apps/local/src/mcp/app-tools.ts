@@ -660,7 +660,14 @@ export function registerAppOnlyTools(
       },
       async (a: StateArgs): Promise<WidgetModelerStateWire> => {
         // read fresh: the other server process of the host may have moved it a moment ago
-        const record = modelers.get(a.modeler);
+        const record = modelers.lookup(a.modeler);
+        // not "known: false": the modeler takes this as no answer, not as a modeler this computer does not know
+        if (record === "busy") {
+          throw new Refusal(
+            "modeler/busy",
+            "widget_modeler_state: designIQ could not read this modeler's record on this computer just now.",
+          );
+        }
         return record !== undefined && record.notation === a.notation
           ? stateWire(record)
           : { modeler: a.modeler, known: false };
@@ -697,7 +704,15 @@ export function registerAppOnlyTools(
       },
       async (a: MovedArgs): Promise<WidgetModelerStateWire> => {
         const tool = "widget_modeler_moved";
-        const record = modelers.get(a.modeler);
+        const notKept = (): Refusal =>
+          new Refusal(
+            "modeler/not-kept",
+            // the log says why only for the first failed write of a process, and nothing for a record gone meanwhile
+            `${tool}: designIQ could not keep what this modeler shows on this computer.`,
+          );
+        const record = modelers.lookup(a.modeler);
+        // a record that cannot be read just now: no move, but no reason for the modeler to give up its id
+        if (record === "busy") throw notKept();
         // never a record for an id this computer did not mint
         if (record === undefined) {
           throw new Refusal("modeler/unknown", `${tool}: this computer knows no modeler with that id.`);
@@ -715,13 +730,7 @@ export function registerAppOnlyTools(
           throw new Refusal("modeler/no-file", `${tool}: ${a.path} is no model file in this folder.`);
         }
         const moved = modelers.moved(a.modeler, { path: a.path, via: a.via satisfies ModelerVia });
-        if (moved === undefined) {
-          throw new Refusal(
-            "modeler/not-kept",
-            // the log says why only for the first failed write of a process, and nothing for a record gone meanwhile
-            `${tool}: designIQ could not keep what this modeler shows on this computer.`,
-          );
-        }
+        if (moved === undefined) throw notKept();
         return stateWire(moved);
       },
       // paths and a folder: the answer fits one message

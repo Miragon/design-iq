@@ -733,8 +733,11 @@ Node there is not verified; the place counts either way. So the start answer off
     with one log line per process. One larger than 256 KiB (42 paths of 1,000 units at up to 3
     bytes each fit well below it), one designIQ cannot read and one a newer designIQ wrote (a
     higher `version`) are unknown too and never written over: a move of an unknown modeler is
-    refused. A bad entry of `back` or `visits` is dropped. designIQ never makes a record for an id
-    it did not mint.
+    refused. A read that fails only for a moment (on Windows another program holding the record,
+    tried again for about 1.6 s first; too many files open) is no move either, but the modeler's
+    own calls refuse it in other words than an unknown modeler, so the modeler keeps its id. A bad
+    entry of `back` or `visits` is dropped. designIQ never makes a record for an id it did not
+    mint.
   - **Pruning**, on every mint: a record not changed for 90 days goes, and above 200 records the
     oldest by mtime go, but never one changed within the hour: each is stat'ed again right before
     its removal, which spares a record the other process just renamed into place. A temp file
@@ -1524,7 +1527,10 @@ them yet.
   the canvas's `ContentWire.repo`), the model the open named, the model the modeler showed last
   and its Back, newest first. It reads the record fresh and resolves no folder, so it changes no
   `FolderState`. After the key it refuses a notation no modeler opens and a text that is no
-  modeler id, in the move's words (checks 2 and 3 below).
+  modeler id, in the move's words (checks 2 and 3 below), and a record it cannot read just now
+  (the paragraph above): "widget_modeler_state: designIQ could not read this modeler's record on
+  this computer just now." (`modeler/busy`), so the widget takes it for no answer, not for an
+  unknown modeler.
 - `widget_modeler_moved {widgetKey, modeler, notation, repo, path, via}`, `via` one of `shown`
   (its first landing), `open` (Open…, a switch, New…) or `back`, moves the record by
   `nextHistory` and answers the record it wrote, as `widget_modeler_state` would. Its annotations
@@ -1540,7 +1546,8 @@ them yet.
      than 1,000 characters." (`modeler/path-not-kept`, every rule of `keepablePath`);
   6. a record this computer keeps: "widget_modeler_moved: this computer knows no modeler with that
      id." (`modeler/unknown`); a modeler whose record is gone, unreadable or of another computer is
-     never given a new one;
+     never given a new one. A record that cannot be read just now is `modeler/not-kept` (below)
+     instead, so the widget keeps the id;
   7. a record of that notation: "widget_modeler_moved: that modeler opens another notation."
      (`modeler/other-notation`);
   8. the root id the widget loaded from, as for every write (`folder/repo-required`,
