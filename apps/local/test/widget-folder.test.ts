@@ -14,13 +14,15 @@
  * A failing assertion names the case, never a canary or the key.
  */
 import assert from "node:assert/strict";
-import { realpathSync, rmSync } from "node:fs";
+import { realpathSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
+import { fsModelers } from "../src/adapters/fs/modelers.ts";
 import { listWidgetFolder } from "../src/application/models.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import { WIDGET_LIST_MAX_BYTES } from "../src/domain/model-list.ts";
+import { RECENT_RECORDS } from "../src/domain/modelers.ts";
 import { bpmnProcess, canary, contextFor, makeRepo } from "./fixtures.ts";
 import { FILE_SYNTAX, leaks, type Recorded, Session, type SessionOptions } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
@@ -305,6 +307,34 @@ test("the models folder's answer carries recent: only listed files, in their spe
   // the other folder's answer: its own modeler only
   const theirs = parse((await other.call(TOOL, { root: elsewhere })).text) as Folder & { recent?: Folder["models"] };
   assert.deepEqual(theirs.recent, [{ path: "processes/order.bpmn", notation: "bpmn", name: "Elsewhere" }]);
+});
+
+test("recent reads this folder's newest records: 50 records of another folder changed later leave it as it was", async () => {
+  const state = tempDir("designiq-state-");
+  const work = realpathSync.native(makeRepo({ "processes/order.bpmn": bpmnProcess("order", "Order") }));
+  const s = await open("mcpb recent past others", {
+    kind: "mcpb",
+    ui: true,
+    env: { DESIGNIQ_ROOT: work, DESIGNIQ_STATE_DIR: state },
+  });
+  assert.equal((await s.call("open_modeler", { path: "processes/order.bpmn" })).isError, false, "opened");
+  // another folder's modelers on this computer, as many as Recent reads and all changed after this folder's one
+  const dir = join(state, "modelers");
+  const others = fsModelers(dir, () => undefined);
+  const elsewhere = tempDir("designiq-elsewhere-");
+  const changed = new Date(Date.now() + 60_000);
+  for (let i = 0; i < RECENT_RECORDS; i++) {
+    const id = others.mint({ root: elsewhere, notation: "bpmn", path: "processes/order.bpmn" });
+    assert.ok(id, "fixture: another folder's record");
+    utimesSync(join(dir, `${id}.json`), changed, changed);
+  }
+  assert.equal(others.count(), RECENT_RECORDS + 1, "fixture: every record kept");
+  const answer = parse((await s.call(TOOL, { root: work })).text) as Folder & { recent?: Folder["models"] };
+  assert.deepEqual(
+    answer.recent,
+    [{ path: "processes/order.bpmn", notation: "bpmn", name: "Order" }],
+    "this folder's own record still counts",
+  );
 });
 
 test("recent in the use-case: only the listing's models, in its spelling (case-folded where the disk is), at most six, each once; nothing for a sub-folder", async () => {

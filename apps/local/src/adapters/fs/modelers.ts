@@ -251,7 +251,7 @@ export function fsModelers(
       if (next === undefined || !write(next)) return undefined;
       return next;
     },
-    latest(limit) {
+    latest(limit, keep) {
       const dated = names().flatMap((name) => {
         const m = mtimeOf(join(dir, name));
         return m === undefined ? [] : [{ id: name.slice(0, -".json".length), m }];
@@ -261,7 +261,7 @@ export function fsModelers(
       for (const { id } of dated) {
         if (out.length >= limit) break;
         const record = read(id);
-        if (record !== undefined && record !== "busy") out.push(record);
+        if (record !== undefined && record !== "busy" && (keep === undefined || keep(record))) out.push(record);
       }
       return out;
     },
