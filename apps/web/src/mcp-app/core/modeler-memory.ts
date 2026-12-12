@@ -22,6 +22,11 @@
  * `modeler/unknown` or `modeler/other-folder`, recognised by its words, since
  * an app-only result carries no code) drops the id for this mount.
  *
+ * An id whose record could not be asked for (the state call failed or ran
+ * out of time) is followed without a record: the canvas shows what Claude
+ * opened, and its landings are written all the same, so a record that
+ * still names an earlier mount's model learns what this one shows.
+ *
  * Without an id the mirror still moves, by the same nextHistory the server
  * runs (@designiq/contracts/modeler), so the origin line (and Back, a later
  * change) works the same in a modeler designIQ keeps no record of.
@@ -66,6 +71,10 @@ export interface ModelerMemory {
   adoptOnLanding(id: string, record: KnownModeler): void;
   /** no record: the path Claude opened in this modeler (the tool input's) */
   openedWith(path: string): void;
+  /** the open result names `id`, but its record could not be asked for (the state call failed or ran out of time):
+   *  the canvas shows what Claude opened, as without a record, and its landings are written to `id` all the same,
+   *  so the record follows the canvas; the server's refusal drops an id that is not this modeler's */
+  follow(id: string): void;
   /** the next landing on another path came this way (the origin line's open; `back` once the menu has Back) */
   expect(via: ModelerVia): void;
   /** the lifecycle landed on `doc` (LifecycleDeps.onLanded) */
@@ -163,6 +172,12 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
     openedWith(path) {
       if (opened === path) return;
       opened = path;
+      changed();
+    },
+    follow(next) {
+      waiting = undefined;
+      if (id === next) return;
+      id = next;
       changed();
     },
     expect(via) {

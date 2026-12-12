@@ -430,7 +430,7 @@ test("the restored read fails and so does the fallback's: the toast says only th
   assert.deepEqual(w.moves(), []);
 });
 
-test("an unknown id, a state call refused for the key, and one that never answers (timer): A as today, nothing written under that id", async () => {
+test("an unknown id, a state call refused for the key, and one that never answers (timer): A as today, no record made under that id", async () => {
   const cases: Array<[string, ((args: Record<string, unknown>) => unknown) | undefined]> = [
     ["unknown", undefined],
     [
@@ -457,10 +457,89 @@ test("an unknown id, a state call refused for the key, and one that never answer
       `${name}: the input as it came`,
     );
     assert.deepEqual(w.binds, [REPO], `${name}: the _meta root id is bound, as before`);
-    assert.deepEqual(w.moves(), [], `${name}: nothing written`);
+    // a known false writes nothing; a state call with no answer tries the id once, which the server refuses
+    assert.deepEqual(
+      w.moves().map((m) => m.via),
+      name === "unknown" ? [] : ["shown"],
+      `${name}: what was tried`,
+    );
     assert.equal(s.records.size, 0, `${name}: no record made`);
-    assert.equal(w.memory.id(), undefined, name);
+    assert.equal(w.memory.id(), undefined, `${name}: no id kept`);
   }
+});
+
+test("a state call that fails or never answers on a known record: A as before, and this mount's landings still reach the record, so the next reload shows where the user left it", async () => {
+  const cases: Array<[string, () => unknown]> = [
+    [
+      "fails",
+      () => new Error("widget_modeler_state: designIQ could not read this modeler's record on this computer just now."),
+    ],
+    ["never answers", () => new Promise(() => {})],
+  ];
+  for (const [name, state] of cases) {
+    const s = server();
+    await firstModeler(s);
+    const w = modeler(s, { state });
+    w.gate.input({ path: A });
+    w.result({ content: [{ type: "text", text: openText(ID) }], _meta: { "designiq/repo": REPO } });
+    if (name === "never answers") {
+      await tick(10);
+      w.timers.advance(STATE_TIMEOUT_MS);
+    }
+    await until(() => shows(w, A) && w.moves().length === 1, `${name}: A, written`);
+    await w.memory.settled();
+    assert.deepEqual(
+      w.f.calls.find((c) => c.name === "get_model_content")?.args,
+      { path: A, notation: "wardley" },
+      `${name}: the input as it came, as without a record`,
+    );
+    assert.deepEqual(w.binds, [REPO], `${name}: the _meta root id is bound, as before`);
+    assert.equal(w.memory.id(), ID, `${name}: the id stays`);
+    assert.equal(s.records.get(ID)?.shows, A, `${name}: the record says what the canvas shows`);
+    assert.equal((await switchModel(w.host, { repo: REPO, path: C })).ok, true);
+    await until(() => w.moves().length === 2, `${name}: the switch to C`);
+    await w.memory.settled();
+    assert.deepEqual(
+      w.moves().map((m) => [m.path, m.via]),
+      [
+        [A, "shown"],
+        [C, "open"],
+      ],
+      name,
+    );
+    // the next reload whose state call answers restores C, where the user left this mount
+    const next = modeler(s);
+    next.gate.input({ path: A });
+    next.result({ content: [{ type: "text", text: openText(ID) }] });
+    await until(() => shows(next, C), `${name}: the next mount on C`);
+  }
+  // a text-only replay read from the view process's own folder: the server refuses the move there, and the id drops
+  const s = server();
+  await firstModeler(s);
+  const w = modeler(s, { state: () => new Error("no answer") });
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, A) && w.moves().length === 1, "A from elsewhere");
+  await w.memory.settled();
+  assert.equal(w.lc.document()?.repo, ELSEWHERE_REPO);
+  assert.equal(w.memory.id(), undefined, "another folder: dropped");
+  assert.equal(s.records.get(ID)?.shows, B, "the record is left as it was");
+});
+
+test("a late result whose state call fails: the canvas stays, and the record learns what it shows", async () => {
+  const s = server();
+  await firstModeler(s);
+  const w = modeler(s, { state: () => new Error("no answer") });
+  w.gate.input({ path: A, root: ROOT });
+  w.timers.advance(5000);
+  await until(() => shows(w, A), "the input alone after the grace");
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w.moves().length === 1, "the canvas written");
+  await w.memory.settled();
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);
+  assert.ok(shows(w, A), "nothing restored");
+  assert.equal(s.records.get(ID)?.shows, A);
+  assert.equal(w.memory.id(), ID);
 });
 
 test("a late result restores only a clean canvas the user has not moved; else it adopts the id when the repo matches and writes the current model via open", async () => {

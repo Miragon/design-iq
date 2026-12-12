@@ -1856,7 +1856,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       sentence and the read's card says why (2026-12-11). An import that fails shows its card, as
       any load. An unknown id, ids that disagree, a state call
       refused, failed or out of time, or no id: the tool input as before, then the `_meta` root
-      id. A result that comes after an input opened alone restores only a clean canvas the user
+      id. A state call refused, failed or out of time says nothing about the record, so that
+      mount still writes its landings to the id, and the record follows what it shows instead
+      of keeping an earlier mount's model for the next reload and for Claude (2026-12-12). A
+      result that comes after an input opened alone restores only a clean canvas the user
       has not moved in this mount, with no draft beside it either (the DMN Checks card's unsaved
       test case, which holds a switch too; 2026-12-11); otherwise it adopts the id when the canvas
       reads from the record's folder, and writes the model shown as an `open`. A load still in
@@ -1871,7 +1874,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       probe and a `bindRepo` reload land on the same path and write nothing. An id a late result
       adopts after the mount landed is owed one write: the next landing goes out on the same path
       too, so a late restore whose read failed and fell back to the model shown before tells the
-      record, which named the model it could not read (2026-12-11). Writes go out one at a time
+      record, which named the model it could not read (2026-12-11). An id whose state call had
+      no answer is followed without a record: the first landing writes `shown`, a late result's
+      the model the canvas shows (2026-12-12). Writes go out one at a time
       and a failed one is dropped; a refusal that the record is not this modeler's ("knows no
       modeler with that id", "shows models of another folder", read from its words since an
       app-only failure carries no code) stops the writes for this mount. Without an id the widget
