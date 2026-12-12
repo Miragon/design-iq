@@ -290,7 +290,19 @@ first text block (`unwrapToolResult`) anyway, and Desktop is reported to strip
 both; the product drops the copy. Widgets never depend on `structuredContent` or result `_meta`
 ([claude-code#103809][cc103809], [claude-ai-mcp#1384][cam1384], [claude-code#99677][cc99677]).
 On 2026-12-04 the Code tab did deliver both to the `.mcpb` widget; that is a bonus, not a
-contract.
+contract. The open result's modeler id ([Open hint](#open-hint), 2026-12-11) follows the same
+rule. On a chat reload Claude is expected to replay the stored result without calling the tool
+again, with only its content text replayed reliably (from reports and a simulated host; probes on
+Claude Desktop are pending), so the id is read from the text first. Should Claude call the open
+tool again instead, that open mints a new id and the modeler shows what Claude opened, as before.
+`modelerIdOf`
+(`@designiq/contracts/modeler`) takes every line of a text block that starts
+`Modeler id: <id>.`, of a text block that is JSON only its `modelerId` and none of its lines (the
+Code tab hands `structuredContent` on as the text), then `structuredContent.modelerId` and
+`_meta["designiq/modeler"]`, each only when it is a whole id. One id found in any number of
+places is the modeler's; two different ones count as none (a conflict), so nothing is restored
+from a result that disagrees with itself, and a refused open (`isError`) names none. An id-shaped
+token inside a path (`processes/mdl-AAAAAAAAAA.bpmn`) is no line of its own and never counts.
 
 ### Widget key
 
@@ -327,6 +339,10 @@ carries a key:
   [claude-code#108122][cc108122] saw them left out instead. The guard hook denies reading
   designIQ's `ui://` resources in Claude Code. The Code-tab canary run (pending, A4 to A6)
   decides whether the key moves into a per-open nonce in the open result's `_meta`.
+- **The modeler id is no key** (2026-12-11). The id an open result names ([Open hint](#open-hint))
+  is no key and not that nonce: it shows in the transcript and the model reads it, it authorizes
+  nothing (every app-only call that takes it checks the widget key first), and the record it names
+  holds paths and times only. Whoever knows an id but not the key learns nothing from the server.
 
 ### Registration and the kind
 
@@ -576,7 +592,10 @@ the only recent folder.
   ``(the only recent designIQ folder, as none was named; pass `root` for another)``, the first
   three tools add the line too, and `structuredContent` and the DMN JSON carry `via: "e"`.
   Before 2026-12-05 the outlines, the edits and the DMN tools named no folder, so an edit in a
-  folder rule e chose said only the model's path.
+  folder rule e chose said only the model's path. Since 2026-12-11 the line and the
+  outside-roots note show a root that holds a control character or a line or paragraph
+  separator as a JSON string, those separators and the control characters JSON leaves as they
+  are escaped too, so the line stays one line ([Open hint](#open-hint)).
 - **An open modeler stays with its folder.** A save goes to the root the widget loaded from; a
   roots change or another conversation's `use_folder` cannot redirect it ([Widget
   changes](#widget-changes); spike 3 self-test step 14: identical bytes in two folders, the save
@@ -678,9 +697,60 @@ Node there is not verified; the place counts either way. So the start answer off
   so the list never shrinks to the one folder written next (before 2026-12-05 it did, and rule e
   could then pick that folder). One file serves both kinds; two processes may race, and the last
   writer wins. It stays when the extension is removed, as the models do.
+- **The modelers' records** (2026-12-11, `src/domain/modelers.ts`, `src/adapters/fs/modelers.ts`)
+  lie beside the state file, in the `mcpb` kind only, since only it shows a modeler:
+  - `~/Library/Application Support/designIQ/modelers/` on macOS;
+  - `%LOCALAPPDATA%\designIQ\modelers\` on Windows;
+  - `${XDG_STATE_HOME:-~/.local/state}/designiq/modelers/` on Linux;
+  - `$DESIGNIQ_STATE_DIR/modelers/` before all of them (tests).
+
+  Not beside the widget key next to the server, whose folder belongs to one install of the
+  extension: like the recent folders, the records stay across an update. One file per
+  modeler, `<id>.json`, which the open call that names the id writes before it answers
+  ([Open hint](#open-hint)) and the modeler's `widget_modeler_moved` moves
+  ([App-only tools](#app-only-tools)). Schema version 1, paths and times only, never a file's text:
+  `{version: 1, modeler, root, notation, opened, openedAt, shows, reportedAt, back, visits}`:
+  the folder's absolute path as the open resolved it (so the host's other process, which may
+  never have used that folder, reads from it), the notation, the model the open named and when,
+  the model the modeler showed last, when it last said so (`null` before its first word), the
+  models its Back returns to and the models it showed (`visits`, for a later Recent), both newest
+  first and at most twenty. Paths are repo-relative, "/"-separated, a model's path of that
+  notation and kept by the rule of the Modeler line (at most 1,000 UTF-16 units, no control
+  character or line separator, no backslash, no `..` or empty segment), and a root is absolute and
+  at most 4,096 characters, without such a character.
+  - **Write:** a temp file `.<id>.json.<uuid>.tmp` beside it (`wx`, mode 0600), renamed over it,
+    in a folder created with mode 0700; on Windows no modes, and a rename another program refuses
+    is tried again for about 1.6 s. Synchronous, so the open call's answer leaves the record on
+    disk. No lock: the open call writes a record once, its modeler moves it after that, and the
+    last writer wins. A write that fails is one log line per process
+    (`modeler records in <dir> not written (<code>); modelers remember nothing until they can be`),
+    and the open then names no id. The history moves by `nextHistory`
+    (`@designiq/contracts/modeler`), a browser's Back without Forward: an open of another model
+    puts the one shown first in `back`, Back to a model drops it and the newer entries, a first
+    landing puts nothing there, and the model shown is never in `back`.
+  - **Read:** fresh on every call, never cached. A missing record is unknown, and so is a corrupt
+    one (not JSON, not this shape, another id inside; a bad root, notation, `opened` or `shows`),
+    with one log line per process. One larger than 256 KiB (42 paths of 1,000 units at up to 3
+    bytes each fit well below it), one designIQ cannot read and one a newer designIQ wrote (a
+    higher `version`) are unknown too and never written over: a move of an unknown modeler is
+    refused. A read that fails only for a moment (on Windows another program holding the record,
+    tried again for about 1.6 s first; too many files open) is no move either, but the modeler's
+    own calls refuse it in other words than an unknown modeler, so the modeler keeps its id. A bad
+    entry of `back` or `visits` is dropped. designIQ never makes a record for an id it did not
+    mint.
+  - **Pruning**, on every mint: a record not changed for 90 days goes, and above 200 records the
+    oldest by mtime go, but never one changed within the hour: each is stat'ed again right before
+    its removal, which spares a record the other process just renamed into place. A temp file
+    older than an hour goes too. Only `mdl-<ten characters>.json` and the temp files' names are
+    touched, and an error is swallowed.
+
+  It stays when the extension is removed, as the state file does.
+
 - **`whereami`** shows `designIQ workspace: <path>` (exists, with or without `designiq.yml`; not
   created; or not offered and why) and `recent folders: N (state file <path>): <paths>`, by path
-  in both kinds (decided 2026-12-05). The recent folders are the user's own list across
+  in both kinds (decided 2026-12-05), and in the `mcpb` kind `modeler records: <folder> (N)`, the
+  modelers' folder and how many records it holds (`modelers: {dir, count}`, `null` in the `plugin`
+  kind; 2026-12-11), never what a record says. The recent folders are the user's own list across
   conversations, and every start answer offers them by path; a count in `whereami` beside a
   start answer that names them protected nothing. Which of them this `mcpb` process serves now
   stays a count (`other folders this process used`), since that says what another conversation
@@ -888,8 +958,13 @@ bytes, and `create_model`, `import_model` and `init_content_repo`, which never w
 (so they are also idempotent: the same file imported again is "already imported"), still write to
 the user's disk, as the modeler's `widget_create_model` does (not marked idempotent: its repeat is
 refused). `use_folder` writes no file but changes the
-folder later calls use, so it is neither. `test/server.test.ts` holds every registered tool to
-this table.
+folder later calls use, so it is neither; nor is `widget_modeler_moved` (2026-12-11), which writes
+no file of the user's, only designIQ's own record of what a modeler shows, and is idempotent (the
+same move again leaves what the modeler shows and its Back as they are; only its times move). The
+`open_*` tools stay read-only although they write a modeler's record before they answer ([Open
+hint](#open-hint)): that is designIQ's own state, as every call that resolves a folder writes the
+recent folders, read-only tools included, never a file of the user's. `test/server.test.ts` holds
+every registered tool to this table.
 
 ### Model lists
 
@@ -1263,6 +1338,43 @@ it: `client` (the name), `connection` (`local-agent-mode`, `claude-ai` or `other
 It answers the 2026-12-03 runs, where Claude claimed an open modeler and improvised. Verified:
 self-test; Claude relayed the declared hint on the user's Mac (2026-12-04).
 
+**The modeler id** (2026-12-11). Where a modeler may show (`may-show` and `may-not-show`: the
+`mcpb` kind with that modeler's widget file, the UI capability declared or not), the open names the
+modeler it mounts. The text ends with one more line, after the folder line and the outside-roots
+note:
+
+```text
+Modeler id: mdl-7KQ2ZX4WPA. The user can open other models in this modeler.
+```
+
+`structuredContent` repeats it as `modelerId` and `modelerLine`, and `_meta["designiq/modeler"]`
+carries the id beside `_meta["designiq/repo"]`; the text still starts with "Opened". The id is
+`mdl-` and ten upper-case base32 characters (A to Z, 2 to 7), 50 random bits, one letter case so
+that its record's file name is one name on APFS and NTFS; `@designiq/contracts/modeler` holds its
+shape, the line, the `_meta` keys and `modelerIdOf` for designIQ local's writer (in both of the
+host's server processes) and the widget's reader ([Structured content](#structured-content)). Each open names a new modeler, the same model
+opened again too. Before it answers, the open writes the modeler's record
+([Data at rest](#the-designiq-workspace-and-recent-folders)): the host mounts the modeler only
+after the result, maybe in its other server process. The open names no id, and answers as before,
+when that record cannot be written (one log line per process), in the `plugin` and `no-widget`
+states, for a path a modeler does not keep (a control character, a line or paragraph separator,
+U+2028 or U+2029, a backslash, a `..` or empty segment, more than 1,000 UTF-16 units), and in a
+folder whose path holds a control character or a line or paragraph separator. These checks only
+keep the server from naming an id next to such a name; the name itself could still forge one. The
+header prints the path and the folder line and the outside-roots note the root, so a file or a
+folder named `x` + line break + `Modeler id: mdl-AAAAAAAAAA. y` would put a Modeler line into
+the text, the only one there, which `modelerIdOf` would take for the server's. So such a path or
+root shows in the text as a JSON string, its line and paragraph separators and the control
+characters JSON leaves as they are (DEL, C1) escaped too (2026-12-11), and no line of the text
+starts inside a name. For `modelerIdOf` a line starts only at the start of a text or after a line
+feed or a carriage return, never after U+2028 or U+2029, which JavaScript's `^` with the `m`
+flag reads as line breaks (2026-12-12): `structuredContent` keeps `path` and `root` as they are,
+and JSON leaves those two separators in a string as they are but escapes a line feed and a
+carriage return, so no string inside a text that holds JSON (whole, in an array, behind a prefix
+or cut short) starts a line. Of a text block that is a JSON object it reads only its
+`modelerId`. The client's name, which the `local-agent-mode-*` hint quotes, comes from the host
+itself. The widget does not read the id yet.
+
 ### App-only tools
 
 `visibility: ["app"]`, widget key required, `mcpb` kind only: `get_model_content`,
@@ -1400,6 +1512,59 @@ implement them later.
 A `notation` the call names must be one a modeler opens: Markdown and the board are refused, in
 the list as in a create (where it is required). A create whose path has another notation's
 extension is refused (`path/wrong-notation`), as a read is.
+
+Two more read and move a modeler's record (2026-12-11), on the same terms (the key first, the
+app-only error policy, bound to the first served widget's resource), in the `mcpb` kind of a
+server that keeps the records (`ServerDeps.modelers`; the server always does in that kind). Like
+the three above they have no Live Host implementation, but unlike those, whose wire types a Live
+Host may implement later, they have no Live Host counterpart by design: the Live Host keeps no
+modeler's state. Their wire types are in `@designiq/contracts/live-host`, marked designIQ local
+only. They carry paths, a folder and its root id, never a file's text. The widget does not call
+them yet.
+
+- `widget_modeler_state {widgetKey, modeler, notation}` (annotations of a read) answers
+  `WidgetModelerStateWire`: `{modeler, known: false}` when this computer keeps no readable record
+  of that id or keeps one of another notation, else
+  `{modeler, known: true, root, repo, notation, opened, shows, back}`: the folder's absolute path
+  as the open call resolved it, its root id (`rootIdOf`, so a late open result can compare it with
+  the canvas's `ContentWire.repo`), the model the open named, the model the modeler showed last
+  and its Back, newest first. It reads the record fresh and resolves no folder, so it changes no
+  `FolderState`. After the key it refuses a notation no modeler opens and a text that is no
+  modeler id, in the move's words (checks 2 and 3 below), and a record it cannot read just now
+  (the paragraph above): "widget_modeler_state: designIQ could not read this modeler's record on
+  this computer just now." (`modeler/busy`), so the widget takes it for no answer, not for an
+  unknown modeler.
+- `widget_modeler_moved {widgetKey, modeler, notation, repo, path, via}`, `via` one of `shown`
+  (its first landing), `open` (Open…, a switch, New…) or `back`, moves the record by
+  `nextHistory` and answers the record it wrote, as `widget_modeler_state` would. Its annotations
+  are `use_folder`'s (`readOnlyHint` and `destructiveHint` false, idempotent): it writes no file of
+  the user's. The checks, in order, each a refusal that writes nothing:
+  1. the widget key (`widget/key-required`, `widget/key-rotated`, `widget/key-mismatch`);
+  2. a notation a modeler opens (`notation/no-modeler`);
+  3. a modeler id: "Refused: that is not a modeler id (mdl- and ten characters A to Z or 2 to 7)."
+     (`modeler/invalid-id`), so no other text becomes a file name;
+  4. a path of that notation (`path/wrong-notation`);
+  5. a path a modeler keeps: "Refused: a modeler keeps no path with a control character, a line
+     or paragraph separator, a backslash, a leading slash or an empty or .. segment, nor one longer
+     than 1,000 characters." (`modeler/path-not-kept`, every rule of `keepablePath`);
+  6. a record this computer keeps: "widget_modeler_moved: this computer knows no modeler with that
+     id." (`modeler/unknown`); a modeler whose record is gone, unreadable or of another computer is
+     never given a new one. A record that cannot be read just now is `modeler/not-kept` (below)
+     instead, so the widget keeps the id;
+  7. a record of that notation: "widget_modeler_moved: that modeler opens another notation."
+     (`modeler/other-notation`);
+  8. the root id the widget loaded from, as for every write (`folder/repo-required`,
+     `folder/unknown-repo`);
+  9. that folder is the record's, compared without case on macOS and Windows: "widget_modeler_moved:
+     this modeler shows models of another folder." (`modeler/other-folder`); a modeler never
+     changes folder;
+  10. the model is a file there, through the path gate (`model_version`'s read): "widget_modeler_moved:
+      <path> is no model file in this folder." (`modeler/no-file`).
+
+  A record that cannot be written after the checks, or that is gone or unreadable by then, is
+  "widget_modeler_moved: designIQ could not keep what this modeler shows on this computer."
+  (`modeler/not-kept`, a code of designIQ local's own). The server log names why only for the
+  first failed write of a process, so the text sends nobody there.
 
 **Not registered:** the todo tools, `mint_ws_ticket`, release and git tools.
 
@@ -1856,11 +2021,12 @@ and the modelers on Windows are not checked yet.** The docs page, the README and
 description say exactly that, and say "the tools work" only once a green run backs it. The manifest
 lists `win32` (2026-12-05), so the checks below can run on the released file. `local-windows` runs
 `test:portable` (folder, path gate, lock, create, write path, widget key, the two-process race,
-models, both servers' sessions, places, recent folders, line endings, import, the modeler's list,
-tree and create, `windows-*` and the smoke test on the `.mcpb`), the notations' and content-core's
-tests, on Node 24, with the line endings as committed. It leaves out the guard and plugin suites,
-which belong to the plugin kind and parse POSIX shells. The win32 branches below are also tested
-on Linux with the platform and the path flavour injected.
+models, both servers' sessions, places, recent folders, the modelers' records (2026-12-11), line
+endings, import, the modeler's list, tree and create, `windows-*` and the smoke test on the
+`.mcpb`), the notations' and content-core's tests, on Node 24, with the line endings as committed.
+It leaves out the guard and plugin suites, which belong to the plugin kind and parse POSIX shells.
+The win32 branches below are also tested on Linux with the platform and the path flavour
+injected.
 
 Before the job's first run, its suites ran with Windows' own Node (24.23.0, `node.exe` under Wine
 10 on Linux, 2026-12-05): Windows' path module, drive letters, `USERPROFILE` and the working
@@ -2164,6 +2330,25 @@ Phase 1 ships these in CI:
   400 rounds) and the **stale-lock test** (two processes break one stale lock).
 - **The two-conversation pin test**: two simulated conversations, a pin set in one, a write
   without `root` in the other is refused.
+- **The modelers' records** (2026-12-11; `modelers.test.ts` and `modeler-records.test.ts` in the
+  portable suite, `modeler.test.ts` of `@designiq/contracts`): an open names one id on its last
+  line, in `structuredContent` and in `_meta`, the record on disk when the answer arrives; the
+  `plugin` kind, a missing widget and a path or folder with a line break, U+0085, U+2028 or
+  U+2029 name none and put no Modeler line of their own into the text, nor into the Code tab's
+  JSON text, also for a name that holds one (POSIX only: Windows keeps no such name). Two server
+  processes on one state folder and one key, as Claude Desktop runs them: the view's process
+  reads the record the model's process wrote, reads from its folder and moves it, and the model's
+  process reads the move at once. Every refusal of `widget_modeler_moved` in its order, nothing written. The id's
+  32 characters, the file's modes, an id that is no modeler id never reaching the file system, a
+  corrupt, oversized, unreadable or newer record left byte for byte, pruning with the second stat
+  (a record renamed into place between the two is kept; no two foreign names differ by letter
+  case alone, which APFS and NTFS keep as one file), a folder that takes no file, Windows' missing
+  modes and held renames, and two forked contenders that move one record 200 times while every
+  read parses. `modelerIdOf` against a replayed text alone, the Code tab's JSON text,
+  `structuredContent` alone and `_meta` alone, an id-shaped path, a Modeler line inside a JSON
+  text's string and disagreeing sources, and `nextHistory`'s rules table-driven and over 300
+  mixed moves. The leak sweep of `server.test.ts` holds every answer of the two modeler tools to
+  no canary and no widget key.
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
   file is still denied; the guard is held to a latency budget.
 - **The instruction-drift test** against `tools/list` and the server instructions, including the

@@ -10,7 +10,9 @@
  *   answer says why instead of offering it;
  * - the state file of the recent designIQ folders (paths only): Application Support
  *   on macOS, LOCALAPPDATA on Windows, XDG_STATE_HOME on Linux, DESIGNIQ_STATE_DIR
- *   before all of them (tests).
+ *   before all of them (tests);
+ * - the modelers' records (paths and times only, one file per modeler id,
+ *   adapters/fs/modelers.ts), in the folder `modelers` beside that state file.
  *
  * Pure: the platform, the home folder, the environment's values and the path flavour
  * (path.posix, path.win32) come in, so a test on Linux checks Windows' paths too.
@@ -25,6 +27,8 @@ export type PlatformPath = typeof posix;
 export const WORKSPACE_NAME = "designIQ";
 /** the state file's name in its folder */
 export const STATE_FILE_NAME = "state.json";
+/** the name of the folder of the modelers' records, beside the state file */
+export const MODELERS_DIR_NAME = "modelers";
 
 /** the environment values the places depend on, as the process has them */
 export interface PlacesEnv {
@@ -133,6 +137,12 @@ export function stateFile(input: PlacesInput): string {
   }
   const state = absolute(input.env.XDG_STATE_HOME) ?? p.join(home, ".local", "state");
   return p.join(state, "designiq", STATE_FILE_NAME);
+}
+
+/** the folder of the modelers' records: `modelers` beside the state file, so DESIGNIQ_STATE_DIR moves both */
+export function modelersDir(input: PlacesInput): string {
+  const p = input.path;
+  return p.join(p.dirname(stateFile(input)), MODELERS_DIR_NAME);
 }
 
 /** whether the platform's usual file system compares folder names without case (APFS, NTFS) */

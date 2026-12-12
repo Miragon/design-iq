@@ -302,9 +302,9 @@ update, download the newest `miragon-design.mcpb` (the same link as above) and o
 version has the same extension id, so Claude Desktop is expected to install it in place of the
 older one. If **Settings > Extensions** still lists the older version afterwards (a version from
 before the extension was called Miragon Design shows up as **designIQ local**), uninstall it there
-(your models and the list of recent folders stay, see [Uninstall](#uninstall)) and open the new
-file again. Claude Desktop is reported not to install the same version again, so a file you
-already installed changes nothing. To see which version runs, ask Claude to call `whereami` of
+(your models, the list of recent folders and, since 2026-12-11, the modelers' records stay, see
+[Uninstall](#uninstall)) and open the new file again. Claude Desktop is reported not to install
+the same version again, so a file you already installed changes nothing. To see which version runs, ask Claude to call `whereami` of
 Miragon Design; its first line starts with `Miragon Design` and the version, and the line after
 it names the commit the file was built from (`build: commit 1a2b3c4`), which tells two files of
 one version apart, such as test builds.
@@ -314,7 +314,12 @@ one version apart, such as test builds.
 In **Settings > Extensions**, open Miragon Design and uninstall it. Your models stay where they
 are, the designIQ workspace too. So does the list of recent folders, which holds folder paths
 only: `~/Library/Application Support/designIQ/state.json` on macOS,
-`%LOCALAPPDATA%\designIQ\state.json` on Windows. Delete it by hand if you want it gone.
+`%LOCALAPPDATA%\designIQ\state.json` on Windows. So does the folder `modelers` beside it, which
+holds one small file per modeler Claude opened (since 2026-12-11): the folder, the model it opened,
+the model it showed last and the ones before, paths and times only, never a model's content.
+Each time Claude opens a model in a modeler, designIQ removes the files there that have not
+changed for 90 days, and the oldest ones while there are more than 200. Delete the list and the
+folder by hand if you want them gone.
 
 ## Windows
 
@@ -392,9 +397,12 @@ online is downloaded when designIQ reads it.
   answers are part of your conversation with Claude.
 - The modelers read and save the model files on your computer through designIQ local, with a
   key that only the modeler holds.
-- Outside your designIQ folders, designIQ local writes the list of recent folders, paths only
-  (see [Uninstall](#uninstall)), and, in its own extension folder, the file with the modelers'
-  key.
+- Outside your designIQ folders, designIQ local writes the list of recent folders and, beside it,
+  one file per modeler with the models it opened and showed, paths and times only (see
+  [Uninstall](#uninstall)), and, in its own extension folder, the file with the modelers' key.
+- Each open names its modeler by an id such as `mdl-7KQ2ZX4WPA`, which Claude sees in the chat. The
+  id is no key: reading and saving a model in the modeler still needs the key that only the
+  modeler holds.
 
 ## For admins
 
@@ -423,8 +431,8 @@ Ask Claude: "Call whereami of Miragon Design." It answers with what the server s
 names only: its version, the build (the commit the file was built from; "with uncommitted changes
 to tracked files" when the build had some, "commit unknown" when it was built with no git checkout
 of designIQ, "from source" when the server runs from the repository's sources), the Node it runs
-on, the client, the folder of this call and how it was chosen, the designIQ workspace and the
-recent folders.
+on, the client, the folder of this call and how it was chosen, the designIQ workspace, the
+recent folders and, since 2026-12-11, the folder of the modelers' records and how many it holds.
 
 | What you see                                               | What helps                                                                                                                                                                          |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

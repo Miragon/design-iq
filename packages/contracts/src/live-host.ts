@@ -1165,6 +1165,54 @@ export interface WidgetCreateModelWire {
   root: string;
 }
 
+/** designIQ local only (ADR 0010): the arguments of the app-only `widget_modeler_state`,
+ *  which a modeler calls with the modeler id its open result names (modelerIdOf of
+ *  @designiq/contracts/modeler) to learn what it showed last, from the record designIQ
+ *  keeps on this computer. The Live Host has no such tool */
+export interface WidgetModelerStateArgs {
+  /** WidgetBootWire.widgetKey; a call without the right key is refused */
+  widgetKey: string;
+  /** the modeler id (isModelerId of @designiq/contracts/modeler) */
+  modeler: string;
+  /** the widget's registry notation, one a modeler opens */
+  notation: string;
+}
+
+/** designIQ local only (ADR 0010): the arguments of the app-only `widget_modeler_moved`,
+ *  which a modeler calls each time it lands on a model: the model it shows now and how
+ *  it got there (ModelerVia of @designiq/contracts/modeler). The Live Host has no such tool */
+export interface WidgetModelerMovedArgs extends WidgetModelerStateArgs {
+  /** the root id the widget loaded from (ContentWire.repo): a move is a write and needs it */
+  repo: string;
+  /** the model it shows now, repo-relative and "/"-separated, of the widget's notation */
+  path: string;
+  /** its first landing (`shown`), an open (Open…, a switch, New…) or Back */
+  via: "shown" | "open" | "back";
+}
+
+/** designIQ local only (ADR 0010): the answer of `widget_modeler_state` and `widget_modeler_moved`:
+ *  `known: false` when this computer keeps no record of that modeler for that notation (another
+ *  computer, a record pruned, unreadable or written by a newer designIQ), else what the modeler
+ *  shows, the model its open call named and its Back, paths only */
+export type WidgetModelerStateWire =
+  | { modeler: string; known: false }
+  | {
+      modeler: string;
+      known: true;
+      /** the folder's absolute path, as the open call resolved it: the modeler reads from there */
+      root: string;
+      /** the root id of `root`, as in ContentWire.repo */
+      repo: string;
+      /** the registry notation id */
+      notation: string;
+      /** the model the open call named, repo-relative */
+      opened: string;
+      /** the model the modeler showed last, repo-relative */
+      shows: string;
+      /** the models Back returns to, newest first, at most BACK_MAX; never `shows` */
+      back: string[];
+    };
+
 /** the boot payload the Live Host bakes into the modeler widgets' HTML
  *  (the __DESIGNIQ_BOOT__ marker, http/mcp.ts) — parsed back by the widgets'
  *  bridge.ts. The widget iframe is sandboxed on the HOST's origin, so this is

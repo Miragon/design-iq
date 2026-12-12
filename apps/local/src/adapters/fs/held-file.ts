@@ -6,8 +6,9 @@
  * meanwhile; elsewhere, and for any other error, the first error is what happens.
  * For the writers that are synchronous by design: the widget key at start
  * (widget-key.ts), the state file of the recent folders (recents.ts), a new
- * file's temp file (create-file.ts) and the removal of a lock or a takeover
- * marker (lock.ts). The model files go through content-core's replaceFile, which
+ * file's temp file (create-file.ts), the removal of a lock or a takeover
+ * marker (lock.ts) and a modeler's record (modelers.ts), whose read by the
+ * modeler's own calls waits too. The model files go through content-core's replaceFile, which
  * waits without blocking.
  */
 import { renameSync, unlinkSync } from "node:fs";
@@ -22,19 +23,23 @@ function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** renameSync(from, to), tried again on win32 after each of WINDOWS_RENAME_DELAYS_MS (about 1.6 s) while `to` is held */
-export function renameSyncRetrying(from: string, to: string, platform: string): void {
+/** `run()`, tried again on win32 after each of WINDOWS_RENAME_DELAYS_MS (about 1.6 s) while the file it touches is held */
+export function whileHeld<T>(run: () => T, platform: string): T {
   const delays = platform === "win32" ? WINDOWS_RENAME_DELAYS_MS : [];
   for (let attempt = 0; ; attempt++) {
     try {
-      renameSync(from, to);
-      return;
+      return run();
     } catch (e) {
       const delay = delays[attempt];
       if (delay === undefined || !isBusyError(e)) throw e;
       pause(delay);
     }
   }
+}
+
+/** renameSync(from, to), tried again on win32 after each of WINDOWS_RENAME_DELAYS_MS (about 1.6 s) while `to` is held */
+export function renameSyncRetrying(from: string, to: string, platform: string): void {
+  whileHeld(() => renameSync(from, to), platform);
 }
 
 /**

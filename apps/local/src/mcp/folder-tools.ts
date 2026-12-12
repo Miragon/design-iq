@@ -354,6 +354,9 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       (report.stateFile !== undefined ? ` (state file ${report.stateFile})` : " (none kept)") +
       (report.recents.length > 0 ? `: ${report.recents.join(", ")}` : ""),
   ];
+  // the mcpb kind's modelers remember what they show: where, and how many records; paths only, no record's content
+  const modelers = deps.modelers ? { dir: deps.modelers.dir, count: deps.modelers.count() } : null;
+  if (modelers !== null) lines.push(`modeler records: ${modelers.dir} (${modelers.count})`);
   if (!current.ok) lines.push("", current.message);
   const text = lines.join("\n");
   return modelResult(text, {
@@ -398,6 +401,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       stateFile: report.stateFile ?? null,
       rules: report.rules.map((rule) => ({ ...rule, name: RULE_NAMES[rule.id] })),
     },
+    modelers,
   });
 }
 

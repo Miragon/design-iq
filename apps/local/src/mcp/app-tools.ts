@@ -38,6 +38,15 @@
  * folder), and `widget_create_model` makes one from create_model's starter text,
  * gated as create_model is, and answers WidgetCreateModelWire.
  *
+ * A modeler's own record (ports/modelers.ts), when the server keeps them: the open
+ * result names the modeler id, `widget_modeler_state {modeler, notation}` answers what
+ * the record says it shows (WidgetModelerStateWire, `known: false` for an id this
+ * computer does not know or a record of another notation; no folder is resolved), and
+ * `widget_modeler_moved {modeler, notation, repo, path, via}` moves it after the checks
+ * of a write: the modeler's folder (its root id) must be the record's and the model a
+ * file in it. Neither creates a record for an id this computer did not mint. No Live
+ * Host twin: the Live Host keeps no modeler's state.
+ *
  * No model-visible tool has these names, and no description points the model to
  * them. A call without the right key is refused with a text that sends the model
  * to the open_* tools.
@@ -54,7 +63,11 @@ import type {
   WidgetListFolderArgs,
   WidgetListModelsArgs,
   WidgetListModelsWire,
+  WidgetModelerMovedArgs,
+  WidgetModelerStateArgs,
+  WidgetModelerStateWire,
 } from "@designiq/contracts/live-host";
+import { isModelerId, keepablePath, type ModelerVia } from "@designiq/contracts/modeler";
 import type { SaveTestsResult } from "@designiq/decisions/sidecar";
 import type { TestCase } from "@designiq/decisions/tests";
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
@@ -80,6 +93,8 @@ import {
   PART_FRAME_BYTES,
   twiceEscapedBytes,
 } from "../domain/content-parts.ts";
+import { rootIdOf } from "../domain/folder.ts";
+import { type ModelerRecord, sameRoot } from "../domain/modelers.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext, WidgetDeps } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -111,6 +126,10 @@ type ListArgs = Omit<WidgetListModelsArgs, "widgetKey"> & { widgetKey?: string }
 type FolderArgs = Omit<WidgetListFolderArgs, "widgetKey"> & { widgetKey?: string };
 /** WidgetCreateModelArgs as the handler sees it: a missing key or root id is refused, not a schema error */
 type CreateArgs = Omit<WidgetCreateModelArgs, "widgetKey" | "repo"> & { widgetKey?: string; repo?: string };
+/** WidgetModelerStateArgs as the handler sees it: a missing key is refused, not a schema error */
+type StateArgs = Omit<WidgetModelerStateArgs, "widgetKey"> & { widgetKey?: string };
+/** WidgetModelerMovedArgs as the handler sees it: a missing key or root id is refused, not a schema error */
+type MovedArgs = Omit<WidgetModelerMovedArgs, "widgetKey" | "repo"> & { widgetKey?: string; repo?: string };
 
 /** the notations a designIQ modeler opens: the only ones the modeler's own calls take */
 const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
@@ -172,6 +191,39 @@ function checkModeler(notation: string): void {
     "notation/no-modeler",
     `Refused: no designIQ modeler opens that notation; the modelers open ${MODELER_NOTATIONS.join(", ")}.`,
   );
+}
+
+/** a modeler's own calls name a modeler id: anything else is refused before a path is made of it */
+function checkModelerId(id: string): void {
+  if (isModelerId(id)) return;
+  throw new Refusal(
+    "modeler/invalid-id",
+    "Refused: that is not a modeler id (mdl- and ten characters A to Z or 2 to 7).",
+  );
+}
+
+/** a modeler keeps a path it can quote: no control character, no line separator, nothing longer than 1,000 units */
+function checkKeepable(path: string): void {
+  if (keepablePath(path)) return;
+  throw new Refusal(
+    "modeler/path-not-kept",
+    "Refused: a modeler keeps no path with a control character, a line or paragraph separator, a backslash, " +
+      "a leading slash or an empty or .. segment, nor one longer than 1,000 characters.",
+  );
+}
+
+/** what a modeler's record tells its widget: paths, the folder and its root id */
+function stateWire(record: ModelerRecord): WidgetModelerStateWire {
+  return {
+    modeler: record.modeler,
+    known: true,
+    root: record.root,
+    repo: rootIdOf(record.root),
+    notation: record.notation,
+    opened: record.opened,
+    shows: record.shows,
+    back: [...record.back],
+  };
 }
 
 /**
@@ -573,6 +625,115 @@ export function registerAppOnlyTools(
         } satisfies WidgetCreateModelWire;
       },
       // a path and a folder: the answer fits one message
+      { write: true },
+    ),
+  );
+
+  const modelers = deps.modelers;
+  if (modelers === undefined) return;
+  // what a modeler's record changes: designIQ's own state, no file of the user's; the same move again leaves what it
+  // shows and its Back as they are (only its times move)
+  const STATE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+  const modelerArgs = {
+    widgetKey: appArgs.widgetKey,
+    modeler: z.string().describe("internal to the designIQ modeler widget: its modeler id"),
+    notation: widgetArgs.notation,
+  };
+
+  registerAppTool(
+    server,
+    "widget_modeler_state",
+    {
+      title: "Get modeler state (designIQ modeler widget only)",
+      description:
+        "Internal to the designIQ modeler widget (needs its key): what this modeler showed last, from the record " +
+        "designIQ keeps on this computer.",
+      inputSchema: z.object(modelerArgs),
+      annotations: READ,
+      _meta: meta(first),
+    },
+    keyed(
+      "widget_modeler_state",
+      (a: StateArgs) => {
+        checkModeler(a.notation);
+        checkModelerId(a.modeler);
+      },
+      async (a: StateArgs): Promise<WidgetModelerStateWire> => {
+        // read fresh: the other server process of the host may have moved it a moment ago
+        const record = modelers.lookup(a.modeler);
+        // not "known: false": the modeler takes this as no answer, not as a modeler this computer does not know
+        if (record === "busy") {
+          throw new Refusal(
+            "modeler/busy",
+            "widget_modeler_state: designIQ could not read this modeler's record on this computer just now.",
+          );
+        }
+        return record !== undefined && record.notation === a.notation
+          ? stateWire(record)
+          : { modeler: a.modeler, known: false };
+      },
+    ),
+  );
+
+  registerAppTool(
+    server,
+    "widget_modeler_moved",
+    {
+      title: "Report what a modeler shows (designIQ modeler widget only)",
+      description:
+        "Internal to the designIQ modeler widget (needs its key): the model this modeler shows now, kept on this " +
+        "computer.",
+      inputSchema: z.object({
+        ...modelerArgs,
+        repo: appArgs.repo,
+        path: z.string().describe("internal to the designIQ modeler widget: the model it shows now"),
+        via: z
+          .enum(["shown", "open", "back"])
+          .describe("internal to the designIQ modeler widget: its first landing, an open or Back"),
+      }),
+      annotations: STATE,
+      _meta: meta(first),
+    },
+    keyed(
+      "widget_modeler_moved",
+      (a: MovedArgs) => {
+        checkModeler(a.notation);
+        checkModelerId(a.modeler);
+        checkNotation(a.path, a.notation);
+        checkKeepable(a.path);
+      },
+      async (a: MovedArgs): Promise<WidgetModelerStateWire> => {
+        const tool = "widget_modeler_moved";
+        const notKept = (): Refusal =>
+          new Refusal(
+            "modeler/not-kept",
+            // the log says why only for the first failed write of a process, and nothing for a record gone meanwhile
+            `${tool}: designIQ could not keep what this modeler shows on this computer.`,
+          );
+        const record = modelers.lookup(a.modeler);
+        // a record that cannot be read just now: no move, but no reason for the modeler to give up its id
+        if (record === "busy") throw notKept();
+        // never a record for an id this computer did not mint
+        if (record === undefined) {
+          throw new Refusal("modeler/unknown", `${tool}: this computer knows no modeler with that id.`);
+        }
+        if (record.notation !== a.notation) {
+          throw new Refusal("modeler/other-notation", `${tool}: that modeler opens another notation.`);
+        }
+        const ctx = await tc.widgetRepo(tool, { repo: a.repo, write: true });
+        // a modeler never changes folder
+        if (!sameRoot(ctx.repo.root, record.root, deps.places?.caseInsensitive ?? false)) {
+          throw new Refusal("modeler/other-folder", `${tool}: this modeler shows models of another folder.`);
+        }
+        // the path gate, and the file is there
+        if ((await modelVersion(ctx, a.path)).baseVersion === null) {
+          throw new Refusal("modeler/no-file", `${tool}: ${a.path} is no model file in this folder.`);
+        }
+        const moved = modelers.moved(a.modeler, { path: a.path, via: a.via satisfies ModelerVia });
+        if (moved === undefined) throw notKept();
+        return stateWire(moved);
+      },
+      // paths and a folder: the answer fits one message
       { write: true },
     ),
   );

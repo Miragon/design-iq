@@ -19,11 +19,24 @@
  * first read (ContentWire.repo); the result's _meta["designiq/repo"] carries it too, as
  * a bonus for hosts that pass result _meta on.
  *
+ * Where a modeler may show (may-show, may-not-show), the open names it: a new modeler
+ * id (@designiq/contracts/modeler) on the text's last line, "Modeler id: <id>. <note>",
+ * which Claude is expected to replay on a chat reload, and as structuredContent.modelerId and
+ * _meta["designiq/modeler"]. Its record (ports/modelers.ts: the folder, the model, what
+ * the modeler shows) is written before the answer, since the host mounts the modeler
+ * after it, maybe in its other server process. No id when the record cannot be
+ * written, nor for a path a modeler does not keep or a folder whose path holds a
+ * control character or a line separator. Such a path or folder shows as a JSON
+ * string (oneLine of domain/modelers.ts), so no line of the text starts inside it
+ * and no line is ever a Modeler line but the server's own. The tools stay read-only:
+ * they write designIQ's own state, as every folder resolve does, never a file of the user's.
+ *
  * Registration never depends on the declared capability. In the mcpb kind an open_*
  * tool with a served widget names its `ui://` resource; in the plugin kind (no
  * resources, no app-only tools) and for a widget whose file is missing it is a plain
  * tool, so no host tries to mount a modeler that cannot load.
  */
+import { keepablePath, MODELER_META, modelerLine, OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
 import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId } from "@designiq/notations";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
@@ -33,6 +46,7 @@ import { z } from "zod";
 import { aboveCap } from "../application/models.ts";
 import { withArticle } from "../domain/article.ts";
 import type { Kind } from "../domain/folder.ts";
+import { keepableRoot, oneLine } from "../domain/modelers.ts";
 import { SERVER_TITLE } from "../domain/names.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext } from "./context.ts";
@@ -80,7 +94,7 @@ export function openHint(
   lines: number,
   client: { name: string | undefined; connection: Connection } = { name: undefined, connection: "other" },
 ): string {
-  const opened = `Opened ${path} (${label}, ${lines} ${lines === 1 ? "line" : "lines"}).`;
+  const opened = `Opened ${oneLine(path)} (${label}, ${lines} ${lines === 1 ? "line" : "lines"}).`;
   switch (state) {
     case "may-show":
       return mayShowAfterNextMessage(state, client.connection)
@@ -109,6 +123,9 @@ export function openHint(
       );
   }
 }
+
+/** what the open result's Modeler line tells Claude */
+export const MODELER_NOTE = "The user can open other models in this modeler.";
 
 /** lines of a text the way an editor counts them */
 export function lineCount(text: string): number {
@@ -167,8 +184,16 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
         const connection = connectionOf(client);
         const state = modelerState(deps.kind, servedWidget !== undefined, declared);
         const hint = openHint(state, path, label, lines, { name: client, connection });
+        // a modeler that may show is named, its record written before the answer; not for a path or a folder a
+        // record does not keep (the text quotes those on one line, oneLine)
+        const folder = at.ctx.repo.root;
+        const modeler =
+          (state === "may-show" || state === "may-not-show") && keepablePath(path) && keepableRoot(folder)
+            ? deps.modelers?.mint({ root: folder, notation: widget.notation, path })
+            : undefined;
+        const line = modeler !== undefined ? modelerLine(modeler, MODELER_NOTE) : undefined;
         return modelResult(
-          `${hint}${folderLine(at)}${outsideNote(at)}`,
+          `${hint}${folderLine(at)}${outsideNote(at)}${line !== undefined ? `\n${line}` : ""}`,
           {
             path,
             notation: widget.notation,
@@ -182,8 +207,9 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
             mayShowAfterNextMessage: mayShowAfterNextMessage(state, connection),
             hint,
             ...(at.outsideRoots ? { outsideRoots: true } : {}),
+            ...(modeler !== undefined ? { modelerId: modeler, modelerLine: line } : {}),
           },
-          { "designiq/repo": at.ctx.id },
+          { [OPEN_RESULT_REPO_META]: at.ctx.id, ...(modeler !== undefined ? { [MODELER_META]: modeler } : {}) },
         );
       },
       { debug: deps.debug },
