@@ -222,10 +222,18 @@ A modeler stays open while you move on to another model. Its menu starts with th
 
 - **Open…** shows every model in your designIQ folder as a folder tree, whatever its kind, each
   with its icon and its name. The folders down to the model you have open show open, and that
-  model is marked "Open now". Click a folder or press the right and left arrow keys to open and
-  close it; the up and down arrow keys move through the tree, typing a name's first letters jumps
-  to it, Enter opens the model and Escape closes the tree. Type into the field above the tree to
-  filter by name or path across all folders. A model of the modeler's own kind opens in place.
+  model is marked "Open now". Since 2026-12-11 **Recent** heads the tree: up to five models of
+  this folder that its modelers showed most recently on this computer, newest first, one in a
+  sub-folder with that folder beside its name, without the model you have open. It counts the
+  modelers of every chat on this computer in this folder, and a model that was moved, renamed or
+  deleted since drops out. When Recent has models, the first one is selected, so Enter in the
+  field above the tree opens the model shown most recently besides yours; otherwise the model you
+  have open is selected. Recent closes and opens as a folder does and is open again the next
+  time. Click a folder or press the right and left arrow keys to open and close it; the up and
+  down arrow keys move through the tree, typing a name's first letters jumps to it, Enter opens
+  the model and Escape closes the tree. Type into the field above the tree to filter by name or
+  path across all folders; Recent hides while you filter. A model of the modeler's own kind opens
+  in place, from Recent as from the tree.
   A model of another kind says "Opens through Claude": it opens in its own modeler, and while
   you are on its row the line under the tree says "Choosing it asks Claude in the chat to open
   it in its own designIQ modeler." When you choose it, the modeler saves your work, then asks
@@ -437,6 +445,9 @@ online is downloaded when designIQ reads it.
   content. Without an id it answers up to five modelers whose model changed most recently on this
   computer, from any of your chats; with an id it may also name a newer modeler of the same
   model, which can be one of another chat.
+- Open…'s Recent (since 2026-12-11) lists the models of that folder that the modelers of any of
+  your chats on this computer showed, paths and names only. It goes to the modeler, as the rest of
+  Open…'s tree does, never into a message to Claude.
 
 ## For admins
 

@@ -732,8 +732,8 @@ Node there is not verified; the place counts either way. So the start answer off
   the folder's absolute path as the open resolved it (so the host's other process, which may
   never have used that folder, reads from it), the notation, the model the open named and when,
   the model the modeler showed last, when it last said so (`null` before its first word), the
-  models its Back returns to and the models it showed (`visits`, for a later Recent), both newest
-  first and at most twenty. Paths are repo-relative, "/"-separated, a model's path of that
+  models its Back returns to and the models it showed (`visits`, which Open…'s Recent reads), both
+  newest first and at most twenty. Paths are repo-relative, "/"-separated, a model's path of that
   notation and kept by the rule of the Modeler line (at most 1,000 UTF-16 units, no control
   character or line separator, no backslash, no `..` or empty segment), and a root is absolute and
   at most 4,096 characters, without such a character.
@@ -767,7 +767,10 @@ Node there is not verified; the place counts either way. So the start answer off
     older than an hour goes too. Only `mdl-<ten characters>.json` and the temp files' names are
     touched, and an error is swallowed.
 
-  It stays when the extension is removed, as the state file does.
+  It stays when the extension is removed, as the state file does. Open…'s Recent (2026-12-11)
+  keeps no file of its own: `widget_list_folder` derives it from the records' `visits` on each
+  call, so there is no second file, no list two processes write in turn, and nothing more to
+  remove.
 
 - **`whereami`** shows `designIQ workspace: <path>` (exists, with or without `designiq.yml`; not
   created; or not offered and why) and `recent folders: N (state file <path>): <paths>`, by path
@@ -1591,7 +1594,7 @@ implement them later.
   file for the name; a model left out is read only when its path alone does not decide the
   query. Neither the query nor a name reaches the log.
 - `widget_list_folder {widgetKey, repo, root?, exactRoot?, folder?}` answers
-  `WidgetFolderWire {repo, root, folder, folders: [{path, models}], models, moreFolders, more}`
+  `WidgetFolderWire {repo, root, folder, folders: [{path, models}], models, moreFolders, more, recent?}`
   (`models` as `widget_list_models` gives them): one folder of the models folder for the "Open…"
   tree, the models folder itself when the call names none. From the same scan as
   `widget_list_models` (one per notation and stem, no hidden or `node_modules` folder, which the
@@ -1608,7 +1611,19 @@ implement them later.
   in such a folder too. The caps are `widget_list_models`' (500 rows, folders and models together, the folders
   first, and 100,000 bytes); `moreFolders` and `more` count what is left out, and a model past the
   row cap is counted unread. The widget asks it once per folder it opens, never for a folder no
-  answer named.
+  answer named. Since 2026-12-11 the models folder's answer (no `folder`; the models folder named
+  as a `folder` gets none) also carries `recent?: WidgetModelWire[]`, Open…'s Recent ([Widget
+  changes](#widget-changes) 11): the visits of the 50 records of this folder changed most
+  recently (`RECENT_RECORDS`; a record counts when its root is this folder's, `sameRoot`, without
+  case on macOS and Windows, and another folder's newer records never crowd them out), newest
+  first by the time of each visit, each path once (`recentPaths` in
+  `src/domain/modelers.ts`, its first 20 looked for), then only the ones the listing holds, in its
+  spelling (the exact one first, then without case on macOS and Windows, so a case-sensitive
+  volume's twin in another case never stands in) and with their names, at most six (`RECENT_MAX`).
+  Their rows count into the 100,000 bytes first, so the folder's own rows give way to them and
+  are counted in `moreFolders` and `more`; none, and the answer has no `recent`. Each Open… reads the records
+  newest first until it has 50 of this folder's, at worst every record kept (the pruning leaves
+  200 besides those changed within the hour), usually about 1 KB each and at most 256 KiB.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
   `create_model` writes, of any notation a modeler opens (New… offers all seven, the widget's own
   chosen at first), gated exactly as `create_model` (the models folder, the path gate,
@@ -1840,7 +1855,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    2026-12-09): the models folder's `widget_list_folder` answer first, then the folders down to the
    open model, which show open with it marked "Open now" and active; any other folder is asked for
    when it first opens ("Loading…" under it meanwhile; a failed one closes again and the callout
-   says why). A folder row shows how many models it holds; a
+   says why). Since 2026-12-11 the group "Recent" heads the tree while the filter is blank, and
+   then its first row is the active one, with the list scrolled to its top (item 11). A folder
+   row shows how many models it holds; a
    model row its notation's Lucide icon (the SPA's `notation-icon.tsx`, held to it by a test) and
    its name, else its file stem, with the file name where two models of a folder share a name, the
    path on hover and the notation's noun for screen readers. A row says beforehand what choosing it
@@ -2064,7 +2081,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       ([Pending checks](#pending-checks)).
 11. **Navigation like an editor** (2026-12-11), local mode only: the menu's Back
     (`core/models-actions.ts` `back`, `core/menu-model.ts`), a browser's Back without Forward over
-    the models the modeler showed before.
+    the models the modeler showed before, and Open…'s Recent, the models shown recently in the
+    folder.
     - **The entry.** Always there in local mode, after "Open…" and "New <noun>…" (after "Open…" in
       a viewer), so the menu keeps its shape: "Back to `<stem>`" with Lucide `arrow-left` and the
       model's path as its title, for the newest model of the modeler's `back`, or a disabled "Back"
@@ -2108,6 +2126,27 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       no longer shows the model it left (2026-12-11). A Back whose load shows a card leaves no
       `back` behind, so Try again lands as an `open`; work made meanwhile that does not save keeps
       the model, with "Stayed on". A second click while a Back runs does nothing.
+    - **Recent** (2026-12-11, `core/tree.ts`, `models-panel.ts`). Open… heads its tree with the
+      group "Recent" (Lucide `rotate-ccw-clock`, which Lucide also calls `history`; aria-label
+      "Recent, `<n>` models", title "Models shown recently in this folder on this computer"):
+      the models folder's `widget_list_folder` answer names up to six (`recent`, from the
+      records' `visits`, [App-only tools](#app-only-tools)), and the group shows at most five,
+      newest first, never the model the canvas shows, and no group when none is left. Its rows
+      are keyed `recent:<path>`, apart from the same model's row in the tree, carry their
+      folder relative to the models folder beside the name (muted mono, as a twin's file name;
+      none for a model directly in the models folder),
+      and choose as the tree's rows do: a model of the widget's notation switches, one of
+      another notation says "Opens through Claude" and is handed to Claude. When the group has
+      rows, its first row is active and the list starts at its top, so Enter in the filter
+      field opens the model shown most recently but the open one; otherwise the open model is
+      active as before. The group folds and unfolds as a folder does (→, ←, Enter, Space, a
+      click), on the client alone, and is open again on the next Open…; Home reaches it,
+      type-ahead finds it by its name, and the filter narrows its models with the rest but shows
+      no group while it holds text. Recent counts the folder's modelers on this computer (the
+      50 whose model changed most recently), other chats' too and every notation a modeler
+      opens: the user's own, paths only. A
+      model of another folder never counts, nor one that is gone or no longer in the listing,
+      and a chat on another computer, or a folder no modeler showed yet, shows none.
     - **What it does not cover.** No Forward and no chord yet. Two views of one result share one
       record, so their moves interleave in one stack (item 10: the last move wins).
 
@@ -2652,7 +2691,17 @@ Phase 1 ships these in CI:
   modeler of another folder (the closing note passes that folder to `get_outline` as `root`), a
   newer modeler of the same model that shows another one, named on the older id's line, a
   move in the view's process answered by the model's process at once, and the `mcpb` kind with its
-  widgets and records only.
+  widgets and records only. Open…'s Recent (2026-12-11): `recentPaths` over every modeler's visits
+  (newest first, each once, at most six, another folder never, the root without case where the
+  disk has none, each spelling of a path kept), and `widget_list_folder` over stdio and in the
+  use-case (`widget-folder.test.ts`, portable: only models the listing holds, in its spelling and
+  with their names, the exact spelling before a twin in another case, none for a
+  sub-folder, a gone file or without records, the folder's own records read past 50 newer ones
+  of another folder, the rows counted into the 100,000 bytes first);
+  in the widget the group's rows and keys (`widget-tree.test.ts`), its first row active and
+  its folding without a server call (`widget-models-dom.test.ts`) and, in Chromium, the group
+  above the tree, Home, the filter and its rows' switch and hand-off
+  (`widget-models-tree.browser.test.ts`).
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
   file is still denied; the guard is held to a latency budget.
 - **The instruction-drift test** against `tools/list` and the server instructions, per kind

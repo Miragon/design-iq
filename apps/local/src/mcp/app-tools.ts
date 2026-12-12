@@ -36,8 +36,10 @@
  * `query`), `widget_list_folder {folder?}` one folder of the models folder for the
  * tree (WidgetFolderWire: its folders with their counts, its models' paths,
  * notations and names, within the same caps, a folder gated as list_models'
- * folder), and `widget_create_model` makes one from create_model's starter text,
- * gated as create_model is, and answers WidgetCreateModelWire.
+ * folder; the models folder's also `recent`, the models this folder's modelers
+ * showed most recently, from their records), and `widget_create_model` makes
+ * one from create_model's starter text, gated as create_model is, and answers
+ * WidgetCreateModelWire.
  *
  * A modeler's own record (ports/modelers.ts), when the server keeps them: the open
  * result names the modeler id, `widget_modeler_state {modeler, notation}` answers what
@@ -96,7 +98,7 @@ import {
   twiceEscapedBytes,
 } from "../domain/content-parts.ts";
 import { rootIdOf } from "../domain/folder.ts";
-import { type ModelerRecord, sameRoot } from "../domain/modelers.ts";
+import { type ModelerRecord, RECENT_CANDIDATES, RECENT_RECORDS, recentPaths, sameRoot } from "../domain/modelers.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext, WidgetDeps } from "./context.ts";
 import { guarded } from "./errors.ts";
@@ -563,7 +565,8 @@ export function registerAppOnlyTools(
       description:
         "Internal to the designIQ modeler widget (needs its key): one folder of the models folder it loaded from, " +
         "for its Open… tree: the folders in it with how many models each holds, and its models' paths and names, " +
-        "no file contents; at most 500, and how many more.",
+        "no file contents; at most 500, and how many more. The models folder's answer also names the models its " +
+        "modelers showed there recently on this computer.",
       inputSchema: z.object({
         widgetKey: appArgs.widgetKey,
         repo: appArgs.repo,
@@ -582,7 +585,23 @@ export function registerAppOnlyTools(
       () => undefined,
       async (a: FolderArgs) => {
         const ctx = await tc.widgetRepo("widget_list_folder", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
-        return (await listWidgetFolder(ctx, a.folder)) satisfies WidgetFolderWire;
+        const caseInsensitive = deps.places?.caseInsensitive ?? false;
+        // the models folder's Recent: the visits of this folder's modelers on this computer, read fresh; the
+        // newest records of this folder, so another folder's newer ones never crowd them out
+        const root = ctx.repo.root;
+        const recent =
+          a.folder === undefined && deps.modelers !== undefined
+            ? recentPaths(
+                deps.modelers.latest(RECENT_RECORDS, (r) => sameRoot(r.root, root, caseInsensitive)),
+                root,
+                caseInsensitive,
+                RECENT_CANDIDATES,
+              )
+            : undefined;
+        return (await listWidgetFolder(ctx, a.folder, {
+          ...(recent !== undefined ? { recent } : {}),
+          caseInsensitive,
+        })) satisfies WidgetFolderWire;
       },
     ),
   );

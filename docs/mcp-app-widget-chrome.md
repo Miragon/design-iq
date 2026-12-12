@@ -910,6 +910,7 @@ New (all are rendered in the final design):
 | `keyboard`                 | Keyboard shortcuts…                 |
 | `folder-open`              | Open…, an open folder in its tree   |
 | `folder`                   | a closed folder in Open…'s tree     |
+| `rotate-ccw-clock`         | Recent in Open…'s tree (`history`)  |
 | `file-plus`                | `New <noun>…`                       |
 | `corner-up-left`           | the origin line (designIQ local)    |
 | `arrow-left`               | Back (designIQ local)               |

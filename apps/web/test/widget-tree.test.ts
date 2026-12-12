@@ -3,8 +3,8 @@
  * docs/local-designiq-design.md "Widget changes" 9): what choosing a model does
  * in this widget, the rows of the browsed folders (one widget_list_folder answer
  * each, opened on demand) and of a filter (widget_list_models across notations,
- * its matches under their folders), the WAI-ARIA tree keys and type-ahead, and
- * the folders down to the open model.
+ * its matches under their folders), the WAI-ARIA tree keys and type-ahead, the
+ * folders down to the open model, and the group "Recent" above the folders.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -42,13 +42,14 @@ const answer = (
 });
 const m = (path: string, notation: string, name: string | null = null): WidgetModelWire => ({ path, notation, name });
 
-/** a row as one line: indent, kind, label, the rest */
+/** a row as one line: indent, kind, label, the rest (a Recent row's folder in angle brackets) */
 function lines(rows: readonly TreeRow[]): string[] {
   return rows.map((r) => {
     const indent = "  ".repeat(r.level - 1);
-    if (r.kind === "folder") return `${indent}${r.expanded ? "v" : ">"} ${r.label} (${r.count})`;
+    if (r.kind === "folder" || r.kind === "group") return `${indent}${r.expanded ? "v" : ">"} ${r.label} (${r.count})`;
     if (r.kind === "note") return `${indent}- ${r.text}`;
-    return `${indent}${r.label}${r.file ? ` [${r.file}]` : ""} {${r.notation} ${r.action}}`;
+    const where = r.folder !== undefined ? ` <${r.folder}>` : "";
+    return `${indent}${r.label}${r.file ? ` [${r.file}]` : ""}${where} {${r.notation} ${r.action}}`;
   });
 }
 
@@ -156,6 +157,79 @@ test("two models of one folder with the same name show their file names; one wit
     "Tea {wardley switch}",
     "team {team-topology hand-off}",
   ]);
+});
+
+test("browseRows puts Recent first with keys recent:<path>, without the current model, at most five, none while filtering", () => {
+  const recent = [
+    // the model the modeler shows: left out
+    m("processes/maps/tea.owm", "wardley", "Tea shop"),
+    m("processes/order.bpmn", "bpmn", "Order"),
+    m("processes/maps/coffee.owm", "wardley", "Coffee"),
+    m("processes/maps/old/tea-2019.owm", "wardley", "Tea shop 2019"),
+    m("processes/sales/discount.dmn", "dmn", "Discount"),
+    m("processes/sales/flow.storm", "event-storming"),
+    // the sixth beside the current one: past five
+    m("processes/sales/extra.owm", "wardley", "Extra"),
+  ];
+  const withRecent: WidgetFolderWire = { ...ROOT, recent };
+  const rows = browseRows(withRecent, new Map(), HERE);
+  assert.deepEqual(lines(rows), [
+    "v Recent (5)",
+    "  Order {bpmn hand-off}",
+    "  Coffee <maps> {wardley switch}",
+    "  Tea shop 2019 <maps/old> {wardley switch}",
+    "  Discount <sales> {dmn hand-off}",
+    "  flow <sales> {event-storming hand-off}",
+    "> maps (3)",
+    "> sales (1)",
+    "Release notes {markdown none}",
+    "Order {bpmn hand-off}",
+    "wall {board none}",
+  ]);
+  // keys of their own, apart from the same model's row in the tree, where a switch opens them
+  assert.deepEqual(
+    rows.slice(0, 3).map((r) => r.key),
+    ["group:recent", "recent:processes/order.bpmn", "recent:processes/maps/coffee.owm"],
+  );
+  assert.equal(rows[9]!.key, "model:processes/order.bpmn");
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length, "every key once");
+  const coffee = rows[2]!;
+  assert.equal(coffee.kind === "model" && `${coffee.repo} ${coffee.root}`, `${REPO} /work`, "the answer's folder");
+  // the ARIA: the group is the first of the top level, its rows a set of their own below it
+  const group = rows[0]!;
+  assert.deepEqual([group.level, group.setsize, group.posinset, group.parent], [1, 6, 1, -1]);
+  assert.deepEqual([coffee.level, coffee.setsize, coffee.posinset, coffee.parent], [2, 5, 2, 0]);
+  const maps = rows[6]!;
+  assert.deepEqual([maps.level, maps.setsize, maps.posinset, maps.parent], [1, 6, 2, -1]);
+  // folded: the group stays, its rows go
+  assert.deepEqual(lines(browseRows(withRecent, new Map(), HERE, false)).slice(0, 2), ["> Recent (5)", "> maps (3)"]);
+  // the keys fold and unfold it as a folder; type-ahead finds it by its label
+  assert.deepEqual(treeKey(rows, 0, "ArrowLeft"), { active: 0, collapse: "group:recent" });
+  assert.deepEqual(treeKey(rows, 0, "ArrowRight"), { active: 1 }, "→ on the open group: its first row");
+  assert.deepEqual(treeKey(rows, 2, "ArrowLeft"), { active: 0 }, "← on a Recent row: the group");
+  const folded = browseRows(withRecent, new Map(), HERE, false);
+  assert.deepEqual(treeKey(folded, 0, "ArrowRight"), { active: 0, expand: "group:recent" });
+  assert.equal(typeAhead(rows, -1, "rec"), 0);
+  // no Recent, or only the model shown: no group
+  assert.equal(lines(browseRows(ROOT, new Map(), HERE))[0], "> maps (3)");
+  assert.equal(lines(browseRows({ ...ROOT, recent: [] }, new Map(), HERE))[0], "> maps (3)");
+  assert.equal(lines(browseRows({ ...ROOT, recent: recent.slice(0, 1) }, new Map(), HERE))[0], "> maps (3)");
+  // a models folder `.`: a Recent row's folder is its own path's
+  const flat = answer(".", [["maps", 1]], [], { moreFolders: 0, more: 0 });
+  const flatRows = browseRows(
+    { ...flat, recent: [m("maps/a.owm", "wardley", "A"), m("b.owm", "wardley", "B")] },
+    new Map(),
+    HERE,
+  );
+  assert.deepEqual(lines(flatRows).slice(0, 3), [
+    "v Recent (2)",
+    "  A <maps> {wardley switch}",
+    "  B {wardley switch}",
+  ]);
+  // the filter's rows: never a group, whatever the answer brought
+  const matches = [m("processes/order.bpmn", "bpmn", "Order")];
+  const searched = searchRows(matches, "processes", new Set(), { repo: REPO, root: "/work" }, HERE);
+  assert.deepEqual(lines(searched), ["Order {bpmn hand-off}"]);
 });
 
 test("a filter's rows: its matches under their folders, every folder open with the count of matches below it", () => {
