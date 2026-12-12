@@ -15,8 +15,9 @@
  * another spelling of its name on macOS or Windows) and opens the first that
  * is there, as a switch, written as `back` so the stack pops. A toast says which
  * models it passed over, or that none is left; nothing is written then.
- * A model the user opens while Back's own read runs is written as the open
- * it is, and Back says nothing over it.
+ * A model the user opens while Back saves or checks (Open…, the origin line)
+ * wins: Back gives up and says nothing, and one opened while Back's own read
+ * runs is written as the open it is.
  *
  * What the model hears of a switch or a create is decided here: one context
  * line with the path of the document the lifecycle shows after the load and
@@ -110,7 +111,7 @@ export interface ModelsActionsDeps {
   /** the chrome's toast: what came of a hand-off, of a Back */
   toast(t: ToastSpec): void;
   /** what this modeler showed before, which Back walks (core/modeler-memory.ts); absent: Back does nothing */
-  memory?: Pick<ModelerMemory, "back" | "expect">;
+  memory?: Pick<ModelerMemory, "back" | "expect" | "navigations">;
 }
 
 export interface ModelsActions {
@@ -208,9 +209,17 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
       const doc = d.host.document();
       if (backing || !memory || !doc || memory.back().length === 0) return;
       backing = true;
+      const since = memory.navigations();
+      /** the canvas moved on while Back saved or checked (the user's Open… or origin line, a load in flight):
+       *  that move stands, and the stack Back read is no longer the modeler's */
+      const overtaken = (): boolean => {
+        const now = d.host.document();
+        return memory.navigations() !== since || now?.repo !== doc.repo || now.path !== doc.path;
+      };
       try {
         // saved first: a canvas that keeps its model needs no model before checked
         const held = await settle(d.host, d.gone());
+        if (overtaken()) return;
         if (held !== undefined) return d.toast(backHeld(doc.path, held));
         const skipped: string[] = [];
         let to: string | undefined;
@@ -223,6 +232,7 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
             // folder there now): no model there, as gone; no answer at all: the switch's own read says what is wrong
             version = err instanceof ToolRefusal ? null : undefined;
           }
+          if (overtaken()) return;
           if (version !== null) {
             to = path;
             break;
