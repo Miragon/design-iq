@@ -1618,7 +1618,8 @@ implement them later.
   case on macOS and Windows, and another folder's newer records never crowd them out), newest
   first by the time of each visit, each path once (`recentPaths` in
   `src/domain/modelers.ts`, its first 20 looked for), then only the ones the listing holds, in its
-  spelling (without case on macOS and Windows) and with their names, at most six (`RECENT_MAX`).
+  spelling (the exact one first, then without case on macOS and Windows, so a case-sensitive
+  volume's twin in another case never stands in) and with their names, at most six (`RECENT_MAX`).
   Their rows count into the 100,000 bytes first, so the folder's own rows give way to them and
   are counted in `more`; none, and the answer has no `recent`. Each Open… reads the records
   newest first until it has 50 of this folder's, at worst every record kept (the pruning leaves
@@ -2690,9 +2691,10 @@ Phase 1 ships these in CI:
   newer modeler of the same model that shows another one, named on the older id's line, a
   move in the view's process answered by the model's process at once, and the `mcpb` kind with its
   widgets and records only. Open…'s Recent (2026-12-11): `recentPaths` over every modeler's visits
-  (newest first, each once, at most six, another folder never, without case where the disk has
-  none), and `widget_list_folder` over stdio and in the use-case (`widget-folder.test.ts`,
-  portable: only models the listing holds, in its spelling and with their names, none for a
+  (newest first, each once, at most six, another folder never, the root without case where the
+  disk has none, each spelling of a path kept), and `widget_list_folder` over stdio and in the
+  use-case (`widget-folder.test.ts`, portable: only models the listing holds, in its spelling and
+  with their names, the exact spelling before a twin in another case, none for a
   sub-folder, a gone file or without records, the folder's own records read past 50 newer ones
   of another folder, the rows counted into the 100,000 bytes first);
   in the widget the group's rows and keys (`widget-tree.test.ts`), its first row active and
