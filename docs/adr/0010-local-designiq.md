@@ -202,7 +202,7 @@ from the folder the open result names, exactly (2026-12-12): never searched upwa
 renamed or without its `designiq.yml` shows a card, not a parent folder's model of the same name; a
 result that comes after the tool input opened alone, and loaded nothing or landed from another
 folder, reads that input again from its folder, once the user's own load settled (2026-12-12).
-The eleventh (2026-12-11): the menu's Back, after Open… and New …, returns to the model the
+The eleventh (2026-12-11): the menu's Back, after Open… and New…, returns to the model the
 modeler showed before, a browser's Back without Forward over at most 20 models (the record's
 `back`, so it goes on after a chat reload). It saves the canvas first, passes over a model that is
 gone and says so, and has no keyboard shortcut.
