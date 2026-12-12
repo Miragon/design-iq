@@ -14,7 +14,9 @@
  *    that holds create_model's starter alone (LifecycleDeps.emptyCard).
  *  - acceptToolInput: a local open tool takes {path, root?}; the root id the
  *    widget then names comes from the server (the first read, the open
- *    result's `_meta`: openedRepo), never from the model's arguments.
+ *    result's `_meta`: openedRepo), never from the model's arguments. A
+ *    first read without Claude's root names the folder the open result
+ *    names (openedFolder) when no record decides (core/restore.ts).
  *  - localAskText: "Ask the assistant" names the path (in backticks, only
  *    when it can be quoted as it is, quotablePath), a one-line error without
  *    the parser's message and the tools that answer without file text,
@@ -28,7 +30,7 @@
  * DOM-free and alias-free (`.ts` relative imports): node --test loads it.
  */
 import type { WidgetBootWire } from "@designiq/contracts/live-host";
-import { OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
+import { folderOf, OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
 
 import type { ModelInput, StateKind } from "./lifecycle.ts";
 
@@ -64,20 +66,40 @@ export function openedRepo(result: { _meta?: unknown; isError?: boolean } | unde
 }
 
 /**
+ * The folder an open result names (its absolute root): `structuredContent.root`, else the
+ * last Folder line of its text (folderOf), which a replay keeps when it keeps only the text.
+ * A modeler that no record decides reads from it (core/restore.ts planOpen): the open's
+ * process may be the only one that knows the folder Claude opened it in.
+ */
+export function openedFolder(
+  result: { content?: unknown; structuredContent?: unknown; isError?: boolean } | undefined,
+): string | undefined {
+  if (!result || result.isError) return undefined;
+  const structured = result.structuredContent;
+  const root =
+    structured !== null && typeof structured === "object" ? (structured as Record<string, unknown>).root : undefined;
+  if (typeof root === "string" && root !== "") return root;
+  return folderOf(textOf(result.content));
+}
+
+/** the text blocks of a result's content, one after the other */
+function textOf(content: unknown): string {
+  const blocks = Array.isArray(content) ? (content as unknown[]) : [];
+  return blocks
+    .flatMap((b) => {
+      const block = b as { type?: unknown; text?: unknown } | null;
+      return block?.type === "text" && typeof block.text === "string" ? [block.text] : [];
+    })
+    .join("\n");
+}
+
+/**
  * The reason designIQ local refused the open call (its result's text), when the
  * host passed the failed result on; undefined for an open that went through.
  */
 export function refusedOpen(result: { isError?: boolean; content?: unknown } | undefined): string | undefined {
   if (!result?.isError) return undefined;
-  const blocks = Array.isArray(result.content) ? (result.content as unknown[]) : [];
-  const text = blocks
-    .flatMap((b) => {
-      const block = b as { type?: unknown; text?: unknown } | null;
-      return block?.type === "text" && typeof block.text === "string" ? [block.text] : [];
-    })
-    .join("\n")
-    .trim();
-  return text || "The open call was refused.";
+  return textOf(result.content).trim() || "The open call was refused.";
 }
 
 export type ToolInputVerdict = { input: ModelInput } | { status: string; card: StateKind };

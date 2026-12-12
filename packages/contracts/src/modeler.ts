@@ -16,6 +16,9 @@
  *   in Claude Desktop) to replay the stored result and only its content text
  *   reliably, so the widget reads the text first (modelerIdOf); an open called again
  *   names a new id.
+ * - The open result names its folder on a line of its own, "Folder: <root>"
+ *   (folderLineText), and in structuredContent (`root`). A modeler whose result
+ *   names no record it can follow reads the model from that folder (folderOf).
  * - A modeler keeps repo-relative paths only, "/"-separated and short enough to
  *   quote (keepablePath), and its history moves as a browser's Back without
  *   Forward (nextHistory).
@@ -42,6 +45,51 @@ export const MODELER_LINE = /(?<![^\r\n])Modeler id: (mdl-[A-Z2-7]{10})\.(?=\s|$
 
 /** the open result's last line: the id and a note for Claude */
 export const modelerLine = (id: string, note: string): string => `Modeler id: ${id}. ${note}`;
+
+/** what designIQ local's folder line says after the root of a folder it chose by rule e, the only recent one */
+export const FOLDER_CHOSEN_NOTE = " (the only recent designIQ folder, as none was named; pass `root` for another)";
+
+/**
+ * The line that names the folder a result of designIQ local acted on, the open result's too:
+ * "Folder: <root>", the root as one line (`oneLine` of designIQ local: as it is, or a JSON
+ * string when it holds a control character or a line or paragraph separator), and
+ * FOLDER_CHOSEN_NOTE when rule e chose it. The server writes it after "\n".
+ */
+export const folderLineText = (root: string, chosen = false): string =>
+  `Folder: ${root}${chosen ? FOLDER_CHOSEN_NOTE : ""}`;
+
+/**
+ * A folder line, anchored as MODELER_LINE: only at the start of the text or after "\n" or
+ * "\r", never after U+2028 or U+2029, and up to the line's end. Global: read it with matchAll.
+ */
+export const FOLDER_LINE = /(?<![^\r\n])Folder: ([^\r\n]*)/g;
+
+/** an absolute path: POSIX ("/…"), a Windows drive ("C:\\…", "C:/…") or a UNC path ("\\\\server\\…") */
+const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\])/;
+
+/**
+ * The folder an open result's text names: the root of its last folder line (folderLineText),
+ * without FOLDER_CHOSEN_NOTE, a JSON string read as oneLine wrote it, and only an absolute
+ * path. The last line, since the server puts its own after the hint, whose words may quote a
+ * client's name; a last line whose root is no absolute path names none. A modeler whose open
+ * result names no record of its own reads from it, so whichever of the host's two server
+ * processes answers its first read finds the folder Claude opened the model in.
+ */
+export function folderOf(text: string): string | undefined {
+  let line: string | undefined;
+  for (const match of text.matchAll(FOLDER_LINE)) line = match[1];
+  if (line === undefined) return undefined;
+  const written = line.endsWith(FOLDER_CHOSEN_NOTE) ? line.slice(0, -FOLDER_CHOSEN_NOTE.length) : line;
+  let root: unknown = written;
+  if (written.startsWith('"')) {
+    try {
+      root = JSON.parse(written);
+    } catch {
+      return undefined;
+    }
+  }
+  return typeof root === "string" && ABSOLUTE.test(root) ? root : undefined;
+}
 
 /** the open result's `_meta` key that names the modeler id */
 export const MODELER_META = "designiq/modeler";

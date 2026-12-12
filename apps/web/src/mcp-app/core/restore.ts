@@ -17,10 +17,14 @@
  *    loads (a DMN scenario stays); otherwise the record's model, with the
  *    tool input as the fallback when its read or import fails.
  *  - no record (unknown, ids that disagree, a state call that failed or ran
- *    out of time, no id): the tool input as before, then the root id of the
- *    result's `_meta` (lifecycle.bindRepo). A state call that failed or ran
- *    out of time says nothing about the record, so the landings still go to
- *    the id (ModelerMemory.follow) and the record follows the canvas.
+ *    out of time, no id): the tool input, read from the folder the open
+ *    result names (`structuredContent.root`, else its text's Folder line)
+ *    unless Claude named a root of its own, then the root id of the result's
+ *    `_meta` (lifecycle.bindRepo). The folder, because the host's other server
+ *    process may answer the read: one that never used the folder Claude opened
+ *    the model in would detect one of its own, or none. A state call that
+ *    failed or ran out of time says nothing about the record, so the landings
+ *    still go to the id (ModelerMemory.follow) and the record follows the canvas.
  *
  * createRestore runs it on the lifecycle for the open gate
  * (core/open-gate.ts): the state call raced against STATE_TIMEOUT_MS, the
@@ -51,6 +55,8 @@ export interface OpenFacts {
   conflict?: true;
   /** the root id of the result's `_meta` */
   repo?: string;
+  /** the folder the result names (OpenResult.folder) */
+  folder?: string;
 }
 
 /** what a modeler loads, and what it falls back to */
@@ -88,8 +94,11 @@ export function planOpen(facts: OpenFacts, state: WidgetModelerStateWire | undef
     return { load: { path: record.shows, root: record.root }, fallback: opened, opened: record.opened, record };
   }
   if (!facts.input) return {};
+  // Claude's own root wins; else the folder the result names, which the process that answers may never have used
+  const load =
+    facts.input.root === undefined && facts.folder !== undefined ? { ...facts.input, root: facts.folder } : facts.input;
   return {
-    load: facts.input,
+    load,
     ...(facts.repo !== undefined ? { bind: facts.repo } : {}),
     ...(facts.input.path !== undefined ? { opened: facts.input.path } : {}),
   };
@@ -230,7 +239,14 @@ export function createRestore(deps: RestoreDeps): Restore {
       // the open loaded something (the record's model): the input changes nothing
       if (loaded) return;
       input = next;
-      const plan = planOpen({ input: next, ...(result?.repo !== undefined ? { repo: result.repo } : {}) }, undefined);
+      const plan = planOpen(
+        {
+          input: next,
+          ...(result?.repo !== undefined ? { repo: result.repo } : {}),
+          ...(result?.folder !== undefined ? { folder: result.folder } : {}),
+        },
+        undefined,
+      );
       remember(plan, undefined);
       opening = run(plan);
     },

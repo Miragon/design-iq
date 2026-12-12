@@ -7,7 +7,9 @@
  * last (core/restore.ts). Claude is expected to replay the stored result on
  * a reload, and only its text reliably (not probed in Claude Desktop yet), so
  * the gate reads what wireApp hands it of the result (openResultOf), the text
- * first, never `structuredContent` alone.
+ * first, never `structuredContent` alone. Beside the modeler id it names the
+ * folder the model was opened in, which a modeler without a record reads from
+ * (`structuredContent.root`, else the text's Folder line).
  *
  *  - A result with an id opens at once, with the input when it came first.
  *  - A result without an id (none, or ids that disagree) waits for the input
@@ -28,7 +30,7 @@
 import { modelerIdOf } from "@designiq/contracts/modeler";
 
 import type { ModelInput } from "./lifecycle.ts";
-import { openedRepo } from "./local.ts";
+import { openedFolder, openedRepo } from "./local.ts";
 
 /** how long an input waits for its open result: a first open's roots answer (4 s) and a cold second process */
 export const RESULT_GRACE_MS = 5000;
@@ -45,11 +47,14 @@ export const realTimers: Timers = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-/** what an open result names: the modeler id (or that its ids disagree) and the root id of its `_meta` */
+/** what an open result names: the modeler id (or that its ids disagree), the root id of its `_meta` and its folder */
 export interface OpenResult {
   modeler?: string;
   conflict?: true;
   repo?: string;
+  /** the folder Claude opened the model in, an absolute root (openedFolder: structuredContent.root, else the
+   *  text's Folder line) */
+  folder?: string;
 }
 
 /** what the gate opens with: the tool input, the result, or both */
@@ -64,10 +69,12 @@ export function openResultOf(
 ): OpenResult {
   const found = modelerIdOf(result);
   const repo = openedRepo(result);
+  const folder = openedFolder(result);
   return {
     ...(found.id !== undefined ? { modeler: found.id } : {}),
     ...(found.conflict ? { conflict: true as const } : {}),
     ...(repo !== undefined ? { repo } : {}),
+    ...(folder !== undefined ? { folder } : {}),
   };
 }
 

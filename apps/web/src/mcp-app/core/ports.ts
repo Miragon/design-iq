@@ -57,9 +57,10 @@ const hostRef = (input: ModelInput, notation: string): ModelRef => ({
 });
 
 /**
- * designIQ local's read: the adopted root id, else the open call's root, and the
- * widget's notation, so the server refuses a path of another one (a Wardley
- * modeler opened on a .bpmn would otherwise load it and autosave over it)
+ * designIQ local's read: the adopted root id, else the open call's root or the
+ * folder its result names (core/restore.ts planOpen), and the widget's
+ * notation, so the server refuses a path of another one (a Wardley modeler
+ * opened on a .bpmn would otherwise load it and autosave over it)
  */
 function localRef(input: ModelInput, notation: string): LocalContentRef {
   const path = input.path ?? "";

@@ -28,7 +28,14 @@ import fs, {
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-import { isModelerId, MODELER_META, modelerIdOf, OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
+import {
+  FOLDER_CHOSEN_NOTE,
+  folderOf,
+  isModelerId,
+  MODELER_META,
+  modelerIdOf,
+  OPEN_RESULT_REPO_META,
+} from "@designiq/contracts/modeler";
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { type BpmnEngineRunner, InlineRunner } from "@designiq/model-engines";
 import { Client } from "@modelcontextprotocol/client";
@@ -43,7 +50,7 @@ import { rootIdOf } from "../src/domain/folder.ts";
 import { createLocalServer } from "../src/mcp/create-server.ts";
 import { bpmnProcess, makeRepo } from "./fixtures.ts";
 import { fault } from "./fs-fault.ts";
-import { leaks, type Recorded, Session, type SessionOptions, widgetFixture } from "./mcp-session.ts";
+import { homeDir, leaks, type Recorded, Session, type SessionOptions, widgetFixture } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const STATE = "widget_modeler_state";
@@ -228,6 +235,50 @@ test(
     }
   },
 );
+
+/** a content repository at `root` holding X */
+function repoAt(root: string): string {
+  mkdirSync(join(root, "processes"), { recursive: true });
+  writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(root, X), bpmnProcess("order", "Order"));
+  return realpathSync.native(root);
+}
+
+test("the open result's text reads back as its folder (folderOf), as a modeler reads it when no record decides: a plain root, one with spaces, a folder rule e chose, a root the line quotes", async () => {
+  const spaced = repoAt(join(tempDir("designiq-local-"), "My Models"));
+  const roots: Array<[string, string]> = [
+    ["plain", repo],
+    ["spaces", spaced],
+  ];
+  if (!POSIX_ONLY) {
+    const parent = tempDir("designiq-local-");
+    for (const name of ["con\nx", "sep\u2028x", "del\u007fx"])
+      roots.push([JSON.stringify(name), repoAt(join(parent, name))]);
+  }
+  const s = await open("folderOf named", {
+    kind: "mcpb",
+    ui: true,
+    env: { DESIGNIQ_STATE_DIR: tempDir("designiq-state-") },
+  });
+  for (const [label, root] of roots) {
+    const r = await s.call("open_modeler", { path: X, root });
+    assert.equal(r.isError, false, `${label}: opened`);
+    assert.ok(r.text.split("\n").includes(`Folder: ${quoted(root)}`), `${label}: the Folder line`);
+    assert.equal(folderOf(r.text), root, `${label}: read back from the text`);
+    assert.equal(r.structured?.root, root, `${label}: structuredContent names the same folder`);
+  }
+  // a new chat names no folder: rule e chooses the only recent one, and the line says so after the root
+  const env = { HOME: homeDir(), DESIGNIQ_STATE_DIR: tempDir("designiq-state-") };
+  const earlier = await open("folderOf earlier chat", { kind: "mcpb", env, cwd: "/" });
+  assert.equal((await earlier.call("list_models", { root: spaced })).isError, false, "the earlier chat");
+  await earlier.close();
+  const chat = await open("folderOf rule e", { kind: "mcpb", ui: true, env, cwd: "/" });
+  const r = await chat.call("open_modeler", { path: X });
+  assert.equal(r.isError, false, "rule e: opened");
+  assert.ok(r.text.split("\n").includes(`Folder: ${spaced}${FOLDER_CHOSEN_NOTE}`), "rule e: the line names how");
+  assert.equal(r.structured?.via, "e", "rule e: chosen so");
+  assert.equal(folderOf(r.text), spaced, "rule e: read back without the note");
+});
 
 /** two server processes of one host: one state folder, one widget key, as Claude Desktop runs them */
 async function twoProcesses(tag: string): Promise<{ a: Session; b: Session; state: string }> {
