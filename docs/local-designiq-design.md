@@ -2067,8 +2067,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
     - **The entry.** Always there in local mode, after "Open…" and "New <noun>…" (after "Open…" in
       a viewer), so the menu keeps its shape: "Back to `<stem>`" with Lucide `arrow-left` and the
       model's path as its title, for the newest model of the modeler's `back`, or a disabled "Back"
-      with the hint "No earlier model in this modeler" while it is empty. Under a decision card it
-      is disabled with "Decide on the open question first", as Open… is. A plain menu item (no
+      with the hint "No earlier model in this modeler" while it is empty. Under a decision card a
+      Back that has a model to go to is disabled with "Decide on the open question first", as
+      Open… is; an empty Back keeps its own hint. A plain menu item (no
       dialog), reached by the type-ahead's "b"; choosing it closes the menu and leaves the focus on
       the menu button. No keyboard chord: the host and the canvas may own Alt+Left and Cmd+[. The
       menu follows the memory (`core/modeler-memory.ts`): the record's `back` once the open result
