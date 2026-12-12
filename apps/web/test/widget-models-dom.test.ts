@@ -539,19 +539,81 @@ test("showOpen(at) opens the folders down to at with it active; the models folde
     ],
   );
   r.close();
+});
 
-  // a folder that is gone since: the callout says so, the models folder shows
-  const g = await panelOf({
+test("showOpen(at) at a folder the tree does not list: the callout says so and the tree opens at its top", async () => {
+  // gone since, or holding no model the tree lists: the server answers it empty, without a refusal
+  // (apps/local widget-folder.test.ts), as serverFolder does
+  const g = await panelOf({ models: NESTED });
+  g.panel.showOpen("maps/gone");
+  await tick();
+  assert.deepEqual(g.calls, ["folder", "folder maps/gone"]);
+  assert.equal(g.$(".models-error")!.hidden, false);
+  assert.equal(g.$(".models-error")!.textContent, "The tree lists no model in maps/gone.");
+  assert.deepEqual(
+    g.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows3", true],
+      ["teams1", false],
+      ["one, Wardley MapOpen now", false],
+      ["Tea shop, Wardley Map", false],
+    ],
+    "the top: its first row active",
+  );
+  assert.equal(g.filter().getAttribute("aria-activedescendant"), g.items()[0]!.id, "Enter in the field reaches it");
+  // the same answer from the server's refusal: its words, and the top
+  g.close();
+  const refused = await panelOf({
     models: NESTED,
     slow: (call) => (call === "folder maps/gone" ? Promise.reject(new Error("no such folder")) : Promise.resolve()),
   });
-  g.panel.showOpen("maps/gone");
+  refused.panel.showOpen("maps/gone");
   await tick();
-  assert.equal(g.$(".models-error")!.hidden, false);
-  assert.equal(g.$(".models-error")!.textContent, "Could not list the models in maps/gone: no such folder");
-  assert.equal(g.items()[0]!.text, "flows3");
-  assert.equal(g.tree().getAttribute("aria-activedescendant"), null, "no row to make active");
-  g.close();
+  assert.equal(refused.$(".models-error")!.textContent, "Could not list the models in maps/gone: no such folder");
+  assert.equal(refused.items()[0]!.selected, true);
+  refused.close();
+
+  // below a folder that is there, with Recent: its folder shows open, Recent's first row is active
+  const r = await panelOf({
+    models: NESTED,
+    recent: [{ path: "maps/tea.owm", notation: "wardley", name: "Tea shop" }],
+  });
+  r.panel.showOpen("maps/flows/gone");
+  await tick();
+  assert.deepEqual(r.calls, ["folder", "folder maps/flows", "folder maps/flows/gone"]);
+  assert.equal(r.$(".models-error")!.textContent, "The tree lists no model in maps/flows/gone.");
+  assert.deepEqual(
+    r
+      .items()
+      .slice(0, 4)
+      .map((i) => [i.text, i.selected]),
+    [
+      ["Recent1", false],
+      ["Tea shop, Wardley Map", true],
+      ["flows3", false],
+      ["old1", false],
+    ],
+  );
+  // a folder the tree finds again clears it, as a new Open… does
+  r.panel.showOpen("maps/flows");
+  await tick();
+  assert.equal(r.$(".models-error")!.hidden, true);
+  r.close();
+
+  // left out of its folder's answer, which holds more than it lists: the filter finds its models
+  const c = await panelOf({ models: NESTED, cap: 1 });
+  c.panel.showOpen("maps/teams");
+  await tick();
+  assert.deepEqual(c.calls, ["folder", "folder maps/teams"]);
+  assert.equal(c.$(".models-error")!.textContent, "maps/teams is not among the folders shown. Type to filter.");
+  assert.deepEqual(
+    c.items().map((i) => [i.text, i.selected]),
+    [
+      ["flows3", true],
+      ["Showing 1 of 4. Type to filter.", false],
+    ],
+  );
+  c.close();
 });
 
 test("the filter is a combobox over the tree: a screen reader hears the row Enter in the field chooses, and what it does", async () => {

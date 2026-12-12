@@ -4,8 +4,9 @@
  * the rows of the browsed folders (one widget_list_folder answer each, a
  * folder asked for when it first opens), the rows of a filter
  * (widget_list_models across notations: its matches under their folders,
- * every folder open), the WAI-ARIA tree keys, type-ahead, and the folders
- * down to the open model, which open when the tree shows. models-panel.ts
+ * every folder open), the WAI-ARIA tree keys, type-ahead, the folders
+ * down to the open model, which open when the tree shows, and whether the
+ * answers list a folder (Open… at a folder, listsFolder). models-panel.ts
  * renders the rows; the panel is one flat list of treeitems whose level,
  * set size and place the rows carry.
  *
@@ -429,4 +430,20 @@ export function ancestorsOf(path: string | undefined, root: string): string[] {
     out.push(at);
   }
   return out;
+}
+
+/**
+ * Whether the answers at hand list the folder `at` below the models folder (`root`, its answer): each folder down to
+ * it named in the answer of the one above, the models folder's first, so its row shows once they are open. Not a
+ * folder gone since or one holding no model the tree lists (the server answers it empty and the answer above names
+ * it not), one an answer left out (that answer holds more than it lists), nor one below a folder whose answer is not
+ * in.
+ */
+export function listsFolder(root: WidgetFolderWire, folders: ReadonlyMap<string, FolderState>, at: string): boolean {
+  let above: WidgetFolderWire | undefined = root;
+  for (const path of ancestorsOf(`${at}/_`, root.folder)) {
+    if (!above?.folders.some((f) => f.path === path)) return false;
+    above = folders.get(path)?.answer;
+  }
+  return true;
 }
