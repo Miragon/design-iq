@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.21.1](https://github.com/Miragon/design-iq/compare/v5.21.0...v5.21.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** drop the board-renderer DOMPurify override now that @miragon/board-renderer 0.2.2 ships 3.5.1 ([#568](https://github.com/Miragon/design-iq/issues/568)) ([266944d](https://github.com/Miragon/design-iq/commit/266944de924402f975737bd2e2a11b8bddb3520b))
+* **vscode:** keep a bound document's mtime and report its size in bytes, so saves pass ([#532](https://github.com/Miragon/design-iq/issues/532)) ([fc9597e](https://github.com/Miragon/design-iq/commit/fc9597e72897f4fcc567298bf93121322d002132)), closes [#522](https://github.com/Miragon/design-iq/issues/522)
+* **vscode:** merge a refused remote edit and a save instead of reverting a peer's change ([#531](https://github.com/Miragon/design-iq/issues/531)) ([992af1d](https://github.com/Miragon/design-iq/commit/992af1de991c95f0ec41983c6464b7dafc8ba42f)), closes [#521](https://github.com/Miragon/design-iq/issues/521)
+
 ## [5.21.0](https://github.com/Miragon/design-iq/compare/v5.20.0...v5.21.0) (2026-12-10)
 
 
