@@ -2733,9 +2733,9 @@ Phase 1 ships these in CI:
   to `openAt`, waiting under a decision card (`widget-menu-dom.test.ts`), whether the answers
   list a folder (`widget-tree.test.ts`), Open… at a folder, at the models folder, at a folder
   the server answers empty or refuses and at one an answer above left out
-  (`widget-models-dom.test.ts`) and, in
-  Chromium, a folder chosen in the menu shown open, active and in view at 400 px, its link
-  style and a long path wrapping inside the menu (`widget-models-tree.browser.test.ts`).
+  (`widget-models-dom.test.ts`) and, in Chromium, a folder reached with ↑ from the first
+  command and chosen with Enter, shown open, active and in view at 400 px, its link style and
+  a long path wrapping inside the menu (`widget-models-tree.browser.test.ts`).
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
   file is still denied; the guard is held to a latency budget.
 - **The instruction-drift test** against `tools/list` and the server instructions, per kind

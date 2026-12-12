@@ -706,7 +706,11 @@ test("choosing finance in the menu path shows the tree with finance active and i
     expect(folder.getClientRects()).toHaveLength(1);
     expect(folder.getBoundingClientRect().height, "one line").toBeLessThan(20);
 
-    await userEvent.click(folder);
+    // the keys: the menu opened on its first command, ↑ reaches the last folder, Enter chooses it
+    expect(document.activeElement, "the first command").toBe($('#menu [data-key="open-model"]'));
+    await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement, "↑: the last folder").toBe(folder);
+    await userEvent.keyboard("{Enter}");
     expect(menu.hidden, "the menu closes").toBe(true);
     await expect.poll(() => active()).toBe("finance");
     await expect.poll(() => view()).toContain("v finance2");
