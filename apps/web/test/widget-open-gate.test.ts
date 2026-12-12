@@ -145,3 +145,44 @@ test("what the gate hears of a delivered result: the modeler id wherever the hos
   assert.deepEqual(openResultOf({ isError: true, content: [{ type: "text", text }] }), {});
   assert.deepEqual(openResultOf(undefined), {});
 });
+
+test("what the gate hears of the folder a delivered result names: structuredContent.root, else the text's last Folder line", () => {
+  const text = (folder: string) =>
+    `Opened maps/tea.owm (Wardley Map, 12 lines).\n${folder}\nModeler id: ${ID}. The user can open other models in this modeler.`;
+  const block = (t: string) => [{ type: "text", text: t }];
+  assert.deepEqual(openResultOf({ content: block(text("Folder: /work/models")) }), {
+    modeler: ID,
+    folder: "/work/models",
+  });
+  assert.deepEqual(
+    openResultOf({
+      content: block(
+        text("Folder: /work/models (the only recent designIQ folder, as none was named; pass `root` for another)"),
+      ),
+    }).folder,
+    "/work/models",
+    "rule e's note is no part of the root",
+  );
+  assert.equal(
+    openResultOf({ content: block(text("Folder: /work/models")), structuredContent: { root: "/work/other" } }).folder,
+    "/work/other",
+    "structuredContent.root wins",
+  );
+  assert.equal(
+    openResultOf({ content: block(text("Folder: /work/models")), structuredContent: { root: "" } }).folder,
+    "/work/models",
+    "an empty structuredContent.root: the text's",
+  );
+  assert.equal(
+    openResultOf({ content: [...block("Opened maps/tea.owm."), ...block("Folder: /work/models")] }).folder,
+    "/work/models",
+    "the text of every block",
+  );
+  assert.equal(openResultOf({ content: block(text("Folder: maps")) }).folder, undefined, "a relative path: none");
+  assert.equal(openResultOf({ content: block(`Modeler id: ${ID}. Note.`) }).folder, undefined, "no Folder line");
+  assert.deepEqual(
+    openResultOf({ isError: true, content: block(text("Folder: /work/models")), structuredContent: { root: "/x" } }),
+    {},
+    "a refused open names none",
+  );
+});

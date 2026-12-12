@@ -58,6 +58,11 @@ const openText = (id: string, path = A): string =>
   `Folder: ${ROOT}\n` +
   `Modeler id: ${id}. The user can open other models in this modeler.`;
 
+/** the open result's text without its Folder line: a host that cut it */
+const withoutFolder = (text: string): string => text.replace(/\nFolder: [^\n]*/, "");
+/** the open result's text without its Modeler line: an open that named no modeler */
+const withoutId = (text: string): string => text.replace(/\nModeler id: [^\n]*$/, "");
+
 interface Kept {
   root: string;
   notation: string;
@@ -301,6 +306,62 @@ test("planOpen, no input: a known record loads shows; an unknown one plans nothi
   assert.deepEqual(planOpen({ repo: REPO }, undefined), {});
 });
 
+test("planOpen without a deciding record: the opened path from the folder the open result's text names (no id, a state call that failed, known false, ids that disagree), the bind as before", () => {
+  const input: ModelInput = { path: A, scenario: "s1" };
+  const text = (t: string) => ({ content: [{ type: "text", text: t }] });
+  const meta = { _meta: { "designiq/repo": REPO } };
+  for (const [name, result, state] of [
+    ["a text-only result without an id", text(withoutId(openText(ID))), undefined],
+    ["an id whose state call failed or ran out of time", text(openText(ID)), undefined],
+    ["an id designIQ keeps no record of", text(openText(ID)), { modeler: ID, known: false as const }],
+    ["ids that disagree", { ...text(openText(ID)), structuredContent: { modelerId: "mdl-AAAAAAAAAA" } }, known()],
+  ] as const) {
+    const plan = planOpen({ input, ...openResultOf(result) }, state);
+    assert.deepEqual(plan.load, { path: A, scenario: "s1", root: ROOT }, `${name}: read from the result's folder`);
+    assert.equal(plan.bind, undefined, `${name}: no _meta, no bind`);
+    assert.equal(plan.opened, A, name);
+    assert.equal(plan.record, undefined, name);
+    assert.equal(plan.fallback, undefined, name);
+    const bound = planOpen({ input, ...openResultOf({ ...result, ...meta }) }, state);
+    assert.deepEqual(bound.load, { path: A, scenario: "s1", root: ROOT }, `${name}, with _meta: the same read`);
+    assert.equal(bound.bind, REPO, `${name}, with _meta: the root id bound after it, as before`);
+  }
+  assert.deepEqual(input, { path: A, scenario: "s1" }, "the tool input itself is left as it came");
+});
+
+test("planOpen without a record: structuredContent.root wins over the text, Claude's own root over both, and a result that names no folder leaves the input as it came", () => {
+  const input: ModelInput = { path: A };
+  const text = [{ type: "text", text: openText(ID) }];
+  const other = "/work/other";
+  assert.deepEqual(
+    planOpen({ input, ...openResultOf({ content: text, structuredContent: { root: other } }) }, undefined).load,
+    { path: A, root: other },
+    "structuredContent.root",
+  );
+  assert.deepEqual(
+    planOpen({ input, ...openResultOf({ content: text, structuredContent: { root: "" } }) }, undefined).load,
+    { path: A, root: ROOT },
+    "an empty structuredContent.root: the text's",
+  );
+  const own: ModelInput = { path: A, root: "/claude/named" };
+  assert.equal(
+    planOpen({ input: own, ...openResultOf({ content: text, structuredContent: { root: other } }) }, undefined).load,
+    own,
+    "Claude's own root",
+  );
+  for (const [name, result] of [
+    ["no Folder line", { content: [{ type: "text", text: withoutFolder(openText(ID)) }] }],
+    ["a Folder line of a relative path", { content: [{ type: "text", text: `Opened ${A}.\nFolder: maps` }] }],
+    ["no text", { _meta: { "designiq/repo": REPO } }],
+  ] as const) {
+    assert.equal(planOpen({ input, ...openResultOf(result) }, undefined).load, input, `${name}: the input as it came`);
+  }
+  // a known record decides: the result's folder changes nothing
+  const plan = planOpen({ input, ...openResultOf({ content: text, structuredContent: { root: other } }) }, known());
+  assert.deepEqual(plan.load, { path: B, root: ROOT }, "the record's folder");
+  assert.deepEqual(plan.fallback, { path: A, root: ROOT });
+});
+
 // ── on the real lifecycle ───────────────────────────────────────────────────
 
 /** widget 1: opened by the model on A with the id in its result, then the user switched to B */
@@ -360,6 +421,46 @@ test("widget 2, with input A and a text-only result (no structuredContent, no _m
   assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: B, via: "shown" }]);
   assert.deepEqual(s.records.get(ID)?.back, [A], "a landing that is no navigation keeps Back");
   assert.deepEqual(w.chrome.toasts, []);
+});
+
+test("a modeler mounted again whose result names no record (no id, an unknown one, a state call that fails) reads the opened path from the folder its text names, not from the view process's own", async () => {
+  const cases: Array<[string, string, ((args: Record<string, unknown>) => unknown) | undefined]> = [
+    ["no id", withoutId(openText(ID)), undefined],
+    ["unknown", openText(ID), undefined],
+    ["the state call fails", openText(ID), () => new Error("no answer")],
+  ];
+  for (const [name, text, state] of cases) {
+    const s = server();
+    const w = modeler(s, state ? { state } : {});
+    w.gate.input({ path: A });
+    w.result({ content: [{ type: "text", text }] });
+    await until(() => shows(w, A), `${name}: A`);
+    await w.memory.settled();
+    assert.deepEqual(
+      w.f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args),
+      [{ path: A, root: ROOT, notation: "wardley" }],
+      `${name}: one read, from the folder the result names`,
+    );
+    assert.equal(w.lc.document()?.repo, REPO, `${name}: the canvas reads from that folder`);
+    assert.deepEqual(w.binds, [], `${name}: no _meta, nothing bound`);
+    assert.deepEqual(w.failures, [], `${name}: no card`);
+    assert.deepEqual(w.chrome.toasts, [], `${name}: no toast`);
+  }
+  // the result first, naming an id designIQ keeps no record of: the open loads nothing, and the input that joins
+  // it reads from the result's folder too
+  const s = server();
+  const w = modeler(s);
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => !w.gate.holds(), "the open without an input settled");
+  assert.equal(w.lc.hasLoaded(), false, "nothing to load yet");
+  w.gate.input({ path: A });
+  await until(() => shows(w, A), "the joined input: A");
+  assert.deepEqual(
+    w.f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args),
+    [{ path: A, root: ROOT, notation: "wardley" }],
+    "the joined input, read from the folder the result names",
+  );
+  assert.equal(w.lc.document()?.repo, REPO);
 });
 
 test("the origin line's button opens what Claude opened: checks the version, switches, writes via open and hides", async () => {
@@ -486,8 +587,8 @@ test("an unknown id, a state call refused for the key, and one that never answer
     await w.memory.settled();
     assert.deepEqual(
       w.f.calls.find((c) => c.name === "get_model_content")?.args,
-      { path: A, notation: "wardley" },
-      `${name}: the input as it came`,
+      { path: A, root: ROOT, notation: "wardley" },
+      `${name}: the input, read from the folder the result names`,
     );
     assert.deepEqual(w.binds, [REPO], `${name}: the _meta root id is bound, as before`);
     // a known false writes nothing; a state call with no answer tries the id once, which the server refuses
@@ -523,8 +624,8 @@ test("a state call that fails or never answers on a known record: A as before, a
     await w.memory.settled();
     assert.deepEqual(
       w.f.calls.find((c) => c.name === "get_model_content")?.args,
-      { path: A, notation: "wardley" },
-      `${name}: the input as it came, as without a record`,
+      { path: A, root: ROOT, notation: "wardley" },
+      `${name}: the input from the folder the result names, as without a record`,
     );
     assert.deepEqual(w.binds, [REPO], `${name}: the _meta root id is bound, as before`);
     assert.equal(w.memory.id(), ID, `${name}: the id stays`);
@@ -546,12 +647,13 @@ test("a state call that fails or never answers on a known record: A as before, a
     next.result({ content: [{ type: "text", text: openText(ID) }] });
     await until(() => shows(next, C), `${name}: the next mount on C`);
   }
-  // a text-only replay read from the view process's own folder: the server refuses the move there, and the id drops
+  // a text-only replay without its Folder line read from the view process's own folder: the server refuses the
+  // move there, and the id drops
   const s = server();
   await firstModeler(s);
   const w = modeler(s, { state: () => new Error("no answer") });
   w.gate.input({ path: A });
-  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  w.result({ content: [{ type: "text", text: withoutFolder(openText(ID)) }] });
   await until(() => shows(w, A) && w.moves().length === 1, "A from elsewhere");
   await w.memory.settled();
   assert.equal(w.lc.document()?.repo, ELSEWHERE_REPO);
