@@ -95,6 +95,7 @@ export const mountMenu: MountMenu = (deps) => {
     if (item.dialog) b.setAttribute("aria-haspopup", "dialog");
     if (item.disabled) b.setAttribute("aria-disabled", "true");
     if (item.hint) b.title = item.hint;
+    else if (item.title) b.title = item.title;
     b.onclick = () => activate(item);
     return b;
   }

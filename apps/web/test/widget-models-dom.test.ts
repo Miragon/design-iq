@@ -45,7 +45,12 @@ test("a local widget's menu opens with Open… and New <noun>…; choosing one r
   ] as const) {
     const chosen: string[] = [];
     const w = await chromeOf(kind, {
-      models: { open: () => void chosen.push("open"), create: () => void chosen.push("create") },
+      models: {
+        open: () => void chosen.push("open"),
+        create: () => void chosen.push("create"),
+        back: () => void chosen.push("back"),
+        previous: () => undefined,
+      },
     });
     w.trigger.click();
     assert.deepEqual(w.labels().slice(0, 2), ["Open…", `New ${noun}…`], kind);
@@ -154,7 +159,12 @@ async function panelOf(
   // the menu's entries reach the panel mounted after the chrome
   const late: { panel?: ModelsPanel } = {};
   const w = await chromeOf("miragon", {
-    models: { open: () => late.panel?.showOpen(), create: () => late.panel?.showNew() },
+    models: {
+      open: () => late.panel?.showOpen(),
+      create: () => late.panel?.showNew(),
+      back() {},
+      previous: () => undefined,
+    },
   });
   const { mountModelsPanel } = await import("../src/mcp-app/models-panel.ts");
   const panel = mountModelsPanel({
@@ -762,7 +772,12 @@ test("New <noun>… makes a model of any notation a modeler opens: the choice, t
 test("a gone file's card: what happened, Open another model and New <noun>…; back, the menu button is there", async () => {
   const chosen: string[] = [];
   const w = await chromeOf("miragon", {
-    models: { open: () => void chosen.push("open"), create: () => void chosen.push("create") },
+    models: {
+      open: () => void chosen.push("open"),
+      create: () => void chosen.push("create"),
+      back: () => void chosen.push("back"),
+      previous: () => undefined,
+    },
   });
   w.chrome.showState({ kind: "file-gone", unsaved: true });
   const state = w.document.getElementById("state")!;

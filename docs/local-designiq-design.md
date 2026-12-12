@@ -1647,10 +1647,10 @@ move after each landing on another model.
   this computer just now." (`modeler/busy`), so the widget takes it for no answer, not for an
   unknown modeler.
 - `widget_modeler_moved {widgetKey, modeler, notation, repo, path, via}`, `via` one of `shown`
-  (its first landing), `open` (Open…, a switch, New…) or `back`, moves the record by
-  `nextHistory` and answers the record it wrote, as `widget_modeler_state` would. Its annotations
-  are `use_folder`'s (`readOnlyHint` and `destructiveHint` false, idempotent): it writes no file of
-  the user's. The checks, in order, each a refusal that writes nothing:
+  (its first landing), `open` (Open…, a switch, New…) or `back` (the menu's Back), moves the
+  record by `nextHistory` and answers the record it wrote, as `widget_modeler_state` would. Its
+  annotations are `use_folder`'s (`readOnlyHint` and `destructiveHint` false, idempotent): it
+  writes no file of the user's. The checks, in order, each a refusal that writes nothing:
   1. the widget key (`widget/key-required`, `widget/key-rotated`, `widget/key-mismatch`);
   2. a notation a modeler opens (`notation/no-modeler`);
   3. a modeler id: "Refused: that is not a modeler id (mdl- and ten characters A to Z or 2 to 7)."
@@ -1832,7 +1832,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
 9. **Other models in the modeler** (B2, 2026-12-06), local mode only (`widgetPlan` in
    `core/local.ts`); the Live Host's widgets keep their menu and cards. The menu starts with
    "Open…" and "New <noun>…" (no New in a viewer), and both open one panel
-   (`models-panel.ts`). "Open…" shows the models of every notation in the folder as a tree
+   (`models-panel.ts`); Back follows them (item 11, 2026-12-11). "Open…" shows the models of
+   every notation in the folder as a tree
    (`core/tree.ts`, the WAI-ARIA tree view: one flat list of treeitems with level, set size and
    place, `aria-activedescendant` on the tree and on the filter field, a combobox whose popup is
    the tree, so a screen reader hears the row Enter in the field chooses and what it does;
@@ -2007,7 +2008,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       record's model already from its folder loads nothing but writes it as `shown`, so
       `modeler_state` does not say that modeler may not show in this client (2026-12-12);
       otherwise it adopts the id when the canvas reads from the record's folder, and writes the
-      model shown as an `open`. A load still in
+      model shown as an `open`. When the user moved in this mount before, the models the mount
+      showed are written first, oldest first, as the `open`s they were, so the record keeps this
+      mount's steps ahead of its own and Back walks them as it would without a record
+      (2026-12-11). A load still in
       flight then (the user's own switch) decides once it lands, so the user's move reaches the
       record (2026-12-11). Such a late result binds no `_meta` root id, unlike one without a
       record, which binds it as before: the record names the folder, and a bind would read the
@@ -2028,7 +2032,7 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       draft (2026-12-12).
     - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
       of a mount writes `shown`; a later one writes only when its path changed, as the move it
-      was (the origin line and a switch `open`, Back `back` later). Reload, Try again, the change
+      was (the origin line and a switch `open`, Back `back`, item 11). Reload, Try again, the change
       probe and a `bindRepo` reload land on the same path and write nothing. An id a late result
       adopts after the mount landed is owed one write: the next landing goes out on the same path
       too, so a late restore whose read failed and fell back to the model shown before tells the
@@ -2048,7 +2052,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       readers), spoken once. Its click moves the focus to the menu button, checks the file
       (`model_version`), and switches as Open… does: a gone file says "`<file>` is gone" ("It was
       moved, renamed or deleted since Claude opened it here.") and hides the line for the rest of
-      the mount, a switch the canvas holds back says "Stayed on `<file>`" with the reason. A state
+      the mount, a switch the canvas holds back says "Stayed on `<file>`" with the reason, and a
+      switch a newer load overtook says nothing, as Back does (2026-12-12). A state
       card hides it ([chrome](mcp-app-widget-chrome.md) §3 has its place and size).
     - **What it does not cover.** A record lives on the computer that minted it, until an open
       after 90 days without a change prunes it (no read checks its age), and only while the host
@@ -2057,6 +2062,54 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       Claude opened, as before. Two views of one result share an id, and the last move wins. An
       edit not saved at the reload is gone, as before. Unchecked: probe Q2, Q3 and Q7
       ([Pending checks](#pending-checks)).
+11. **Navigation like an editor** (2026-12-11), local mode only: the menu's Back
+    (`core/models-actions.ts` `back`, `core/menu-model.ts`), a browser's Back without Forward over
+    the models the modeler showed before.
+    - **The entry.** Always there in local mode, after "Open…" and "New <noun>…" (after "Open…" in
+      a viewer), so the menu keeps its shape: "Back to `<stem>`" with Lucide `arrow-left` and the
+      model's path as its title, for the newest model of the modeler's `back`, or a disabled "Back"
+      with the hint "No earlier model in this modeler" while it is empty. Under a decision card a
+      Back that has a model to go to is disabled with "Decide on the open question first", as
+      Open… is; an empty Back keeps its own hint. A plain menu item (no
+      dialog), reached by the type-ahead's "b"; choosing it closes the menu and leaves the focus on
+      the menu button. No keyboard chord: the host and the canvas may own Alt+Left and Cmd+[. The
+      menu follows the memory (`core/modeler-memory.ts`): the record's `back` once the open result
+      named an id designIQ keeps (item 10), else the widget's own history by the same
+      `nextHistory`, so Back works without a record too, for this mount. The Live Host's widgets
+      have none.
+    - **The stack.** An open of another model (Open…, New…, the origin line) puts the model left on
+      top, a Back to a model drops it and every newer entry, the model shown is never in it, and it
+      holds at most 20 (`BACK_MAX`, the oldest goes). A restored modeler adopts the record's stack,
+      so Back goes on where it was after a chat reload; a chat on another computer, a pruned record
+      or none starts empty.
+    - **Choosing it.** First the switch's save (`settle` in `core/switch.ts`: `flushNow`, and a
+      draft beside the canvas holds it too). When that leaves anything unsaved, Back checks nothing
+      and says "Stayed on `<file>`" with the switch's reason (`unsavedReason`, or the DMN Checks
+      card's for its unsaved test case). Then `model_version` of each
+      model on the stack, newest first, in the folder the canvas reads from: a `null` (the file is
+      gone) is passed over, and so is a refusal of the path (another spelling of its name on macOS
+      or Windows, which ignore case, or a folder there now; the bridge's `ToolRefusal`,
+      2026-12-11); no answer at all (no connection, a timeout) counts as there (the read says what
+      is wrong), so one Back asks at most 20 times. The first model there opens through
+      `switchModel`, its landing written as `back` (`widget_modeler_moved`), so the record drops it
+      and the newer entries, the ones passed over among them, and the switch report tells Claude
+      its path only, as the origin line's does (Open… and New… name the folder too). Passed over: "Back
+      went to `<file>`" ("`<file>` is gone: it was moved, renamed or deleted.", for two both names,
+      for more the first and a count). None left: "No earlier model to go back to" ("The models
+      this modeler showed before were moved, renamed or deleted."); the model stays, nothing is
+      written and the stack is kept, since a file may come back. When the server refused every
+      check and answered none as gone, the refusal is of the folder or the key (a server process
+      that no longer knows the root id, a rotated widget key), which says nothing of the files:
+      "Back did not go" with the server's own words, and the model stays (2026-12-12). Back's own load says it is a
+      `back` as it starts (`SwitchHost.load`), as every load the user starts says how it came, so
+      a model the user opens while Back's read runs is written as the `open` it is and Back says
+      nothing over it (2026-12-11). A model the user opens while Back saves or checks (Open…, the
+      origin line) wins too: Back gives up without a word once another load started or the canvas
+      no longer shows the model it left (2026-12-11). A Back whose load shows a card leaves no
+      `back` behind, so Try again lands as an `open`; work made meanwhile that does not save keeps
+      the model, with "Stayed on". A second click while a Back runs does nothing.
+    - **What it does not cover.** No Forward and no chord yet. Two views of one result share one
+      record, so their moves interleave in one stack (item 10: the last move wins).
 
 **Where a modeler opens** (2026-12-09) is the server's choice: the content of each `ui://`
 resource's `resources/read` carries `_meta.ui.preferredDisplayMode: "fullscreen"`
