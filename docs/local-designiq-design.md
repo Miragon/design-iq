@@ -1998,8 +1998,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       of keeping an earlier mount's model for the next reload and for Claude (2026-12-12). A
       result that comes after an input opened alone restores only a clean canvas the user
       has not moved in this mount, with no draft beside it either (the DMN Checks card's unsaved
-      test case, which holds a switch too; 2026-12-11); otherwise it adopts the id when the canvas
-      reads from the record's folder, and writes the model shown as an `open`. A load still in
+      test case, which holds a switch too; 2026-12-11), and a clean canvas that shows the
+      record's model already from its folder loads nothing but writes it as `shown`, so
+      `modeler_state` does not say that modeler may not show in this client (2026-12-12);
+      otherwise it adopts the id when the canvas reads from the record's folder, and writes the
+      model shown as an `open`. A load still in
       flight then (the user's own switch) decides once it lands, so the user's move reaches the
       record (2026-12-11). Such a late result binds no `_meta` root id, unlike one without a
       record, which binds it as before: the record names the folder, and a bind would read the
