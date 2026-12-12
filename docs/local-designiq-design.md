@@ -1430,12 +1430,14 @@ own calls moved, fresh, in whichever of the host's two server processes answers.
   minutes on, the line says that it may not show in this client and to ask the user what they
   see. A modeler whose record cannot be read (corrupt, too large, unreadable, written by a newer
   designIQ) is not known either, and so is one whose record was pruned (unused for 90 days, or
-  among the oldest above 200 records). An argument that is no modeler id is counted ("2 of the ids given are not
-  modeler ids; …"), never echoed. Every answer ends "Read a model with get_outline, passing its
-  path and, as root, the folder its line names; never read or print a model file yourself."
-  (2026-12-11): a modeler may be of another folder than the one `get_outline` finds by itself (an
-  open with `root`, another conversation's modeler), and a path alone would read the model of that
-  name there.
+  among the oldest above 200 records). An argument is taken as the open result printed it: a
+  stray space around it, one pair of quotes or backticks and the Modeler line's period after it
+  are let go (`modelerIdArg`, 2026-12-11). One that is no modeler id then is counted ("2 of the
+  ids given are not modeler ids; …"), never echoed. Every answer ends "Read a model with
+  get_outline, passing its path and, as root, the folder its line names; never read or print a
+  model file yourself." (2026-12-11): a modeler may be of another folder than the one
+  `get_outline` finds by itself (an open with `root`, another conversation's modeler), and a path
+  alone would read the model of that name there.
 
 - An id's line names a newer modeler of the same model (2026-12-11): the newest one opened with
   the same model of the same folder after this one was used last, when it shows another model

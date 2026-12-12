@@ -13,8 +13,9 @@
  * records changed most recently): a host that calls the open again on a chat reload
  * mounts it in that modeler's place while the conversation keeps the first id. It reads the records fresh (ports/modelers.ts),
  * since the modeler's own calls move them in the host's other server process, and reads
- * nothing else: no folder is resolved and no model file is read. An argument that is no
- * modeler id is counted, never echoed. Paths, ids, times (relative in the text, ISO in
+ * nothing else: no folder is resolved and no model file is read. An argument is taken
+ * as the open result printed it, a stray space, quotes or the Modeler line's period
+ * let go (modelerIdArg); one that is no modeler id then is counted, never echoed. Paths, ids, times (relative in the text, ISO in
  * structuredContent) and folders only. structuredContent repeats the text whole, its
  * header, caveats and closing note included, beside the rows (results.ts: Claude Code
  * hands it to the model instead of the text).
@@ -42,8 +43,18 @@ import { modelResult } from "./results.ts";
 
 /** how many ids one call takes */
 export const MODELER_IDS_MAX = 20;
-/** the longest id argument the schema takes: an id is 14 characters, room for a stray space or quote */
+/** the longest id argument the schema takes: an id is 14 characters, room for a stray space or quote (modelerIdArg) */
 const ID_ARG_MAX = 40;
+
+/**
+ * an id argument as the open result printed it: the id, let go of a stray space around it, one pair of quotes or
+ * backticks and the Modeler line's period after it ("mdl-7KQ2ZX4WPA."); undefined for anything else
+ */
+export function modelerIdArg(raw: string): string | undefined {
+  const m = /^\s*(?:(["'`])(mdl-[A-Z2-7]{10})\.?\1|(mdl-[A-Z2-7]{10}))\.?\s*$/.exec(raw);
+  const id = m?.[2] ?? m?.[3];
+  return id !== undefined && isModelerId(id) ? id : undefined;
+}
 /** how many modelers a call without ids lists */
 export const RECENT_MODELERS = 5;
 /** how many of the records changed most recently a call with ids looks through for a newer modeler (newerOf) */
@@ -116,9 +127,10 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
           // read once, when the first known id needs them: a newer modeler of the same model (newerOf)
           let scanned: ModelerRecord[] | undefined;
           const others = (): ModelerRecord[] => (scanned ??= modelers.latest(NEWER_SCAN));
-          for (const id of ids ?? []) {
+          for (const raw of ids ?? []) {
             // never echoed: only an id's own shape reaches the answer or a file name
-            if (!isModelerId(id)) {
+            const id = modelerIdArg(raw);
+            if (id === undefined) {
               invalid += 1;
               continue;
             }

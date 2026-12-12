@@ -619,6 +619,30 @@ test("never reported: still loading below two minutes after the open, may not sh
   }
 });
 
+test("an id as the open result printed it: a stray space, quotes or backticks around it and the line's period are let go", async () => {
+  const modelers = fsModelers(join(tempDir("designiq-state-"), "modelers"), () => undefined);
+  const desk = await inProcess({ modelers });
+  try {
+    const root = realpathSync.native(tempDir("designiq-a-"));
+    const id = modelers.mint({ root, notation: "bpmn", path: X });
+    assert.ok(id !== undefined, "fixture: minted");
+    const given = [` ${id}`, `${id}.`, `\`${id}\``, `"${id}."`, `'${id}' `, `\t${id}\n`];
+    const r = await desk.call({ ids: given });
+    const lines = r.text.split("\n");
+    assert.equal(lines.length, 2, "one line for the id, once, and the closing note");
+    assert.ok(lines[0]?.startsWith(`${id} (BPMN 2.0) `), "the id's line");
+    assert.equal(r.structured?.invalid, 0, "none counted as invalid");
+    // anything else stays no modeler id, counted and never echoed
+    const odd = [id.toLowerCase(), `${id}..`, `${id} x`, `"${id}'`, `${id}A`, `x${id}`, `"${id}`];
+    const refused = await desk.call({ ids: odd });
+    assert.equal(refused.structured?.invalid, odd.length, "each counted");
+    assert.deepEqual(refused.structured?.modelers, [], "none read");
+    assert.ok(!refused.text.includes(id), "none echoed");
+  } finally {
+    await desk.close();
+  }
+});
+
 test("registered only with the mcpb kind's widgets and records; the instructions name it only then", async () => {
   const modelers = fsModelers(join(tempDir("designiq-state-"), "modelers"), () => undefined);
   for (const [label, opts, has] of [
