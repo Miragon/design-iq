@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MentionIndex, nameShape } from "../mentions.ts";
+import { longKeys } from "./long-keys.ts";
 
 /** a letter, a digit or `_` of any script: a character a FEEL name runs on with */
 const NAME_CHAR = /[\p{L}\p{N}_]/u;
@@ -109,4 +110,31 @@ test("the empty name, and one longer than the text, are mentioned nowhere", () =
   assert.equal(index.mentions(nameShape("")), false);
   assert.equal(index.mentions(nameShape("xx")), false);
   assert.equal(index.work.runs, 0);
+});
+
+test("runs longer than 16,383 code units are looked up by the numbers of their pieces, not as Map keys", () => {
+  // V8 hashes a longer string by its length alone, so each one a Map looks up is compared with every one as long
+  const runs = Array.from({ length: 6 }, (_, k) => `${"y".repeat(16_400)}${100 + k}`);
+  const text = `${runs.join(" ")} .${runs[3]}`;
+  const names = [
+    runs[5]!,
+    `${runs[5]!}0`,
+    `${"y".repeat(16_400)}999`,
+    `${runs[2]!} ${runs[3]!}`,
+    `.${runs[3]!}`,
+    `${runs[4]!} y`,
+  ];
+  for (const failedMax of [32, 0]) {
+    const index = new MentionIndex(text, { failedMax });
+    let answers: boolean[] = [];
+    assert.deepEqual(
+      longKeys(() => (answers = names.map((name) => index.mentions(nameShape(name))))),
+      {},
+    );
+    assert.deepEqual(
+      answers,
+      names.map((name) => mentions(text, name)),
+    );
+    assert.deepEqual(answers, [true, false, false, true, true, false]);
+  }
 });

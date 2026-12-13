@@ -41,6 +41,7 @@ import {
   type RuleCells,
   Steps,
 } from "./overlap.ts";
+import { TextNumbers } from "./text-numbers.ts";
 
 export { numberDigits, numberText };
 
@@ -221,8 +222,9 @@ function exponentIn(parse: FeelParse, text: string): string | undefined {
  * What exponentMessage said of each literal in the analysis running now: a file holds few distinct literals, and
  * asking the engine again for each cell took 1.7 of the 3.9 seconds of a table of 15,000 rules whose 180,000 cells
  * write `1e5`. analyzeDecision empties it as it starts and ends, so it holds one file's literals at most, for one
- * analysis. A literal longer than 16,383 code units is not kept: V8 hashes a longer string by its length alone, so a
- * map of many as long compares each one it looks up with all of them (MAX_STRING_UNITS).
+ * analysis. A literal longer than 16,383 code units is not kept: V8 hashes a longer string by its length alone, and
+ * a map's first lookup of a string finds it among the strings of its hash in V8's one table of strings for the
+ * process, so it would be compared with every one as long (MAX_STRING_UNITS, text-numbers.ts).
  */
 const exponentMessages = new Map<string, string>();
 
@@ -271,8 +273,8 @@ export const SHADOW_BUDGET = 4_000_000;
 
 /** a trie node of the rules' input entries: one level per column */
 interface EntryNode {
-  /** the entries that test a value, by their trimmed text */
-  readonly tests: Map<string, EntryNode>;
+  /** the entries that test a value, by the number of their trimmed text (entryNumbersOf) */
+  readonly tests: Map<number, EntryNode>;
   /** the entries that accept anything ("-" or "") */
   any?: EntryNode;
   /** the first rule below this node (rules are added in their order), and its results (their id, resultsKeyOf) */
@@ -293,8 +295,13 @@ function boundLiterals(view: DecisionView): Set<string> {
   return bound;
 }
 
-/** a rule's entries with "-" and "" alike: two rules subsume each other when these are the same */
-const identityOf = (when: readonly string[]): string => JSON.stringify(when.map((e) => (isAny(e) ? null : e.trim())));
+/**
+ * A rule's entries as numbers, each its trimmed text's of the table's TextNumbers, -1 for "-" and "" alike: two rules
+ * subsume each other when these are the same. Keyed by the text itself, a table whose cells were distinct literals of
+ * 16,408 code units took 2.7 seconds at 960 rules, now 0.37 (text-numbers.ts)
+ */
+const entryNumbersOf = (when: readonly string[], texts: TextNumbers): number[] =>
+  when.map((e) => (isAny(e) ? -1 : texts.numberOf(e.trim())));
 
 /**
  * A rule's results as the engine compares them under ANY, whose legality
@@ -336,8 +343,8 @@ function resultsKeyOf(
  * to each of them. Subsumption is conservative: an earlier rule subsumes a
  * later one of as many entries where each of its entries accepts anything or
  * is the later one's test (both trimmed); any other pair is unknown. Two
- * rules that subsume each other are duplicates: their identities
- * (identityOf) are one. The earlier rules' input entries form a trie per
+ * rules that subsume each other are duplicates: their identities (the
+ * numbers of their entries, entryNumbersOf, joined) are one. The earlier rules' input entries form a trie per
  * arity, and a later rule's search follows, column by column, the entries
  * that accept anything and the one that tests what it tests. Each node keeps
  * the first rule below it, so the search goes depth first towards the
@@ -369,8 +376,8 @@ function resultsKeyOf(
  */
 class EarlierRules {
   readonly #byArity = new Map<number, EntryNode>();
-  /** the first rule of each identity (identityOf): the identical earlier rule, for ANY and past the bound */
-  readonly #identical = new Map<string, number>();
+  /** the first rule of each identity (its number): the identical earlier rule, for ANY and past the bound */
+  readonly #identical = new Map<number, number>();
   /** the nodes the searches take from their stacks, counted for the whole analysis */
   readonly #steps: Steps;
   /** the index of the rule whose search passed the bound: it and the rules after it are searched no more */
@@ -381,13 +388,11 @@ class EarlierRules {
   }
 
   /**
-   * adds the rule at `index`, after every rule before it, with its identity (identityOf) and its results (the id of
-   * its resultsKeyOf); past the bound, its identity alone. `identical` is the first rule of its identity added before
-   * it (identical), which this rule's identity is kept as where there is none: an identity is looked up once and
-   * kept once, as a lookup of one longer than 16,383 code units compares it with every one as long (V8 hashes it by
-   * its length alone)
+   * adds the rule at `index`, after every rule before it, with its entries' numbers (entryNumbersOf), its identity
+   * and its results (the id of its resultsKeyOf); past the bound, its identity alone. `identical` is the first rule
+   * of its identity added before it (identical), which this rule's identity is kept as where there is none
    */
-  add(when: readonly string[], identity: string, identical: number | undefined, outputs: number, index: number): void {
+  add(when: readonly number[], identity: number, identical: number | undefined, outputs: number, index: number): void {
     if (identical === undefined) this.#identical.set(identity, index);
     if (this.stoppedAt !== undefined) return;
     const nodeAt = (node: EntryNode | undefined): EntryNode => {
@@ -397,38 +402,37 @@ class EarlierRules {
     };
     let node = nodeAt(this.#byArity.get(when.length));
     this.#byArity.set(when.length, node);
-    for (const entry of when) {
-      if (isAny(entry)) {
+    for (const key of when) {
+      if (key === -1) {
         node = node.any = nodeAt(node.any);
         continue;
       }
-      const key = entry.trim();
       const child = nodeAt(node.tests.get(key));
       node.tests.set(key, child);
       node = child;
     }
   }
 
-  /** the first rule added so far of the identity given (identityOf) */
-  identical(identity: string): number | undefined {
+  /** the first rule added so far of the identity given */
+  identical(identity: number): number | undefined {
     return this.#identical.get(identity);
   }
 
   /**
-   * The smallest index of a rule added so far that subsumes `when`, the rule
-   * at `index`, whose first identical rule added so far is `identical`
+   * The smallest index of a rule added so far that subsumes the rule at
+   * `index`, whose entries' numbers are `when` and whose first identical
+   * rule added so far is `identical`
    * (identical); with `outputs`, the id of its results key (ANY), of one that
    * is identical to it or has another key. Once the searches pass the bound,
    * the first rule identical to it.
    */
-  first(when: readonly string[], identical: number | undefined, index: number, outputs?: number): number | undefined {
+  first(when: readonly number[], identical: number | undefined, index: number, outputs?: number): number | undefined {
     if (this.stoppedAt !== undefined) return identical;
     const root = this.#byArity.get(when.length);
     if (!root) return undefined;
     const bound = (node: EntryNode): number =>
       outputs === undefined || node.firstOutputs !== outputs ? node.first : (node.other ?? Infinity);
     let best = outputs === undefined ? Infinity : (identical ?? Infinity);
-    const keys = when.map((e) => e.trim());
     // depth first, on a stack of its own rather than one call per column (a table of some 8,000 input columns
     // overflowed the call stack): the nodes still to search and their depths, the last one next. A node is left
     // out when it is taken from the stack, against the best found by then, as a call for it would have
@@ -447,12 +451,12 @@ class EarlierRules {
       const node = nodes.pop()!;
       const depth = depths.pop()!;
       if (bound(node) >= best) continue;
-      if (depth === keys.length) {
+      if (depth === when.length) {
         best = bound(node);
         continue;
       }
       const any = node.any;
-      const test = node.tests.get(keys[depth]!);
+      const test = node.tests.get(when[depth]!);
       // the child whose first rule comes first, first (pushed last): its search may leave the other one out
       if (any !== undefined && test !== undefined && bound(test) < bound(any)) {
         push(any, depth + 1);
@@ -493,14 +497,12 @@ function exampleWords(example: ReadonlyArray<readonly [string, ExampleValue]>): 
 /**
  * An output column's allowed values as the output-value-not-allowed check reads them, once per column: each trimmed,
  * in a set a rule's trimmed entry is looked up in, and the few its message names. Trimmed and compared again for
- * each rule, 4,000 rules against 20,000 allowed values took 5 seconds. A value longer than 16,383 code units stays
- * out of the set and is compared as before, as V8 hashes a longer string by its length alone, so a set of many as
- * long compares each one it takes with all of them (MAX_STRING_UNITS). The editing engine tells a finding's column
- * by it too.
+ * each rule, 4,000 rules against 20,000 allowed values took 5 seconds. The values are numbered by their text
+ * (TextNumbers), so one longer than 16,383 code units is looked up by its pieces' numbers too. The editing engine
+ * tells a finding's column by it too.
  */
 export class AllowedOutputValues {
-  readonly #trimmed = new Set<string>();
-  readonly #long: string[] = [];
+  readonly #trimmed = new TextNumbers();
   /**
    * the values a message names: at most six, each cut after 40 characters as an id is (shortId) and a cut string
    * closed again as an example's value is (exampleValue), then how many more, as an example's words do
@@ -511,9 +513,7 @@ export class AllowedOutputValues {
 
   constructor(allowed: readonly string[]) {
     for (const value of allowed) {
-      const trimmed = value.trim();
-      if (trimmed.length > MAX_STRING_UNITS) this.#long.push(trimmed);
-      else this.#trimmed.add(trimmed);
+      this.#trimmed.numberOf(value.trim());
     }
     const shown = allowed.slice(0, 6).map((value) => {
       const word = shortId(value);
@@ -527,8 +527,7 @@ export class AllowedOutputValues {
 
   /** whether `entry` is one of the values, both trimmed */
   has(entry: string): boolean {
-    const trimmed = entry.trim();
-    return trimmed.length > MAX_STRING_UNITS ? this.#long.includes(trimmed) : this.#trimmed.has(trimmed);
+    return this.#trimmed.find(entry.trim()) !== undefined;
   }
 }
 
@@ -831,6 +830,9 @@ function analyzeTable(
   // shadowing / duplicates — only where subsumption is certain
   const named = new Set<number>();
   const earlierRules = new EarlierRules(bounds.shadow);
+  // each distinct trimmed entry, and each distinct rule identity, as a number
+  const entryTexts = new TextNumbers();
+  const identities = new TextNumbers();
   const isResult: boolean[] = [];
   if (policy === "ANY") for (const c of resultColumnsOf(view)) isResult[c] = true;
   // each distinct results key once, as a number: the search compares those at every node of a rule's path
@@ -897,9 +899,10 @@ function analyzeTable(
     // results certainly differ: a pair that may agree is no claim.
     const outputs =
       policy === "ANY" ? resultIdOf(resultsKeyOf(rule, cells[later]!, isResult, hiding, numbers)) : undefined;
-    const identity = identityOf(rule.when);
+    const entries = entryNumbersOf(rule.when, entryTexts);
+    const identity = identities.numberOf(entries.join(","));
     const identical = earlierRules.identical(identity);
-    const earlier = earlierRules.first(rule.when, identical, later, outputs);
+    const earlier = earlierRules.first(entries, identical, later, outputs);
     if (earlier !== undefined) {
       const before = view.rules[earlier]!;
       // a duplicate where this rule subsumes the earlier one too, that is where the two are identical: then the
@@ -932,7 +935,7 @@ function analyzeTable(
         });
       }
     }
-    earlierRules.add(rule.when, identity, identical, outputs ?? 0, later);
+    earlierRules.add(entries, identity, identical, outputs ?? 0, later);
   }
   if (earlierRules.stoppedAt !== undefined) {
     const left = "are named only as a duplicate of an earlier rule";
@@ -1219,13 +1222,20 @@ function profileVariables(view: DerivedDecision, variables: readonly DecisionVar
     });
   }
   return variables.map((variable) => {
-    const literals = new Set<string>();
+    // each literal once, in the order the columns and rules first write it, numbered by its text (TextNumbers)
+    const seen = new TextNumbers();
+    const literals: string[] = [];
+    const literal = (l: string): void => {
+      const before = seen.size;
+      seen.numberOf(l);
+      if (seen.size > before) literals.push(l);
+    };
     const boundaries = new Set<number>();
     for (const { decision, input, n } of columnsOf.get(variable.name) ?? []) {
-      for (const value of input.inputValues) for (const l of literalsOf(value)) literals.add(l);
+      for (const value of input.inputValues) for (const l of literalsOf(value)) literal(l);
       for (const rule of decision.rules) {
         const entry = rule.when[n] ?? "";
-        for (const l of literalsOf(entry)) literals.add(l);
+        for (const l of literalsOf(entry)) literal(l);
         for (const b of boundariesOf(entry)) boundaries.add(b);
       }
     }
@@ -1233,7 +1243,7 @@ function profileVariables(view: DerivedDecision, variables: readonly DecisionVar
       name: variable.name,
       typeRef: variable.typeRef,
       source: variable.source,
-      literals: [...literals],
+      literals,
       boundaries: [...boundaries].sort((a, b) => a - b),
     };
   });

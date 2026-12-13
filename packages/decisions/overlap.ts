@@ -311,8 +311,9 @@ function escapedString(inner: string): string | undefined {
 /**
  * At most this many code units in a string the check reads, in a cell, an
  * allowed value or a result: V8 hashes a longer string by its length alone,
- * so a set of many such strings of one length is one chain, and each lookup
- * compares it with all of them (2 columns of 200 allowed strings of 17,000
+ * and a set's first lookup of a string finds it among the strings of its
+ * hash in V8's one table of strings for the process, so each such string is
+ * compared with every one as long (2 columns of 200 allowed strings of 17,000
  * characters and 40 rules took 12 seconds). A longer one makes no claim.
  */
 export const MAX_STRING_UNITS = 16_383;
@@ -1478,8 +1479,9 @@ export const NULL_RESULT = 0;
  * computes a result, a text longer than a string the check reads one of its
  * own, which no other equals (two such rules may agree all the same, which
  * makes no claim). Compared by their text, results of 16,400 code units that
- * differ at their end were one hash chain in a map (V8 hashes a longer string
- * by its length alone: 1,430 rules took 11 seconds), and one result of 3,885
+ * differ at their end were each compared with all the others as long (V8
+ * hashes a longer string by its length alone, MAX_STRING_UNITS: 1,430 rules
+ * took 11 seconds), and one result of 3,885
  * tabs in 2,000 rules was compared whole for each pair (3.5 seconds).
  */
 export class ResultNumbers {

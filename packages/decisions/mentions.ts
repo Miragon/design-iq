@@ -18,8 +18,12 @@
  * of them took 6.6. A MentionIndex reads a decision's text once into its runs
  * of name characters, so a name of one word is a lookup, and a name that holds
  * another character is searched where its first word can start a run.
+ * A run longer than 16,383 code units is keyed by its number (TextNumbers),
+ * not by itself: V8 hashes such a string by its length alone.
  * Isomorphic: regexes and a typed array, nothing Node-bound.
  */
+
+import { MAX_HASHED_UNITS, TextNumbers } from "./text-numbers.ts";
 
 /** a letter, a digit or `_` of any script: a character a FEEL name runs on with */
 const NAME_CHAR = /[\p{L}\p{N}_]/u;
@@ -149,7 +153,9 @@ export interface MentionWork {
 export class MentionIndex {
   readonly #text: string;
   readonly #failedMax: number;
-  #runs: Map<string, number[]> | undefined;
+  #runs: Map<string | number, number[]> | undefined;
+  /** the runs longer than MAX_HASHED_UNITS, each keyed in #runs by its number here */
+  #long: TextNumbers | undefined;
   #others: string | undefined;
   readonly work: MentionWork = { runs: 0, occurrences: 0, candidates: 0, searches: 0 };
 
@@ -159,17 +165,35 @@ export class MentionIndex {
     this.#failedMax = options.failedMax ?? FAILED_MAX;
   }
 
+  /**
+   * the key of the run `run` in #runs: itself, or where it is longer than MAX_HASHED_UNITS its number, which `add`
+   * gives it where it has none (else undefined: no run of the text is that one)
+   */
+  #keyOf(run: string, add: boolean): string | number | undefined {
+    if (run.length <= MAX_HASHED_UNITS) return run;
+    this.#long ??= new TextNumbers();
+    return add ? this.#long.numberOf(run) : this.#long.find(run);
+  }
+
   /** each maximal run of name characters, with the places it starts in order */
-  #runIndex(): Map<string, number[]> {
+  #runIndex(): Map<string | number, number[]> {
     if (this.#runs !== undefined) return this.#runs;
-    const runs = new Map<string, number[]>();
+    const runs = new Map<string | number, number[]>();
     for (const run of this.#text.matchAll(RUNS)) {
-      const starts = runs.get(run[0]);
+      const key = this.#keyOf(run[0], true)!;
+      const starts = runs.get(key);
       if (starts) starts.push(run.index);
-      else runs.set(run[0], [run.index]);
+      else runs.set(key, [run.index]);
     }
     this.work.runs++;
     return (this.#runs = runs);
+  }
+
+  /** the places the run `word` starts, in order; undefined where no run of the text is `word` */
+  #startsOf(word: string): number[] | undefined {
+    const runs = this.#runIndex();
+    const key = this.#keyOf(word, false);
+    return key === undefined ? undefined : runs.get(key);
   }
 
   /**
@@ -217,13 +241,12 @@ export class MentionIndex {
     const text = this.#text;
     const name = shape.name;
     if (shape.kind === "never" || name.length > text.length) return false;
-    if (shape.kind === "word") return this.#runIndex().has(name);
+    if (shape.kind === "word") return this.#startsOf(name) !== undefined;
     if (shape.kind === "others") return this.#otherStretches().includes(name);
     // a lone surrogate at an edge of the name: every occurrence searched, as before
     if (shape.kind !== "words") return this.#search(name, false, Infinity) === true;
-    const runs = this.#runIndex();
-    const firsts = runs.get(shape.first);
-    const lasts = runs.get(shape.last);
+    const firsts = this.#startsOf(shape.first);
+    const lasts = this.#startsOf(shape.last);
     if (firsts === undefined || lasts === undefined) return false;
     const searched = this.#search(name, shape.firstAt === 0, this.#failedMax);
     if (typeof searched === "boolean") return searched;

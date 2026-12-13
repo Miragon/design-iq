@@ -90,6 +90,18 @@ small tables after one that spent the bound twelve times main's analysis. The IN
 cuts every id at 40 characters; its `decision` and `rule` hold an id only where the message
 names it whole.
 
+The analysis keys no map or set by a text of the file longer than 16,383 code units. A cell's
+entry, a rule's identity (its entries), a literal of a variable's profile, an allowed output
+value and a run of name characters the mention search reads in a decision's text (below) are
+each numbered by their text (`text-numbers.ts`), a longer text by the numbers of its pieces of
+16,383 units. V8 hashes a longer string by its length alone, and the first
+lookup of a string in a map, a set or an object finds it among the strings of its hash in V8's
+one table of strings for the process, so each such text was compared with every one as long:
+a FIRST table of 960 rules whose cells are distinct string literals of 16,408 units took 2.7
+seconds of CPU time, now 0.37, and one of 480 rules 0.54, now 0.21, as fast as cells of 16,006
+units. Maps keyed by an id or a variable's name stay as they are: the reader and the engine key
+the same strings before the analysis does.
+
 ### What a finding writes
 
 A finding writes an id or a name of the file (a decision's id, a rule's, a column's label or
@@ -191,9 +203,8 @@ string in a time its length bounds, and a cell with a comment is not read, as a 
 comment starts no string): the engine parses a cell again for each value it is asked about
 (`not`, 10,000 U+2028 and `(0)`, overlapped by 30 later rules, took 8.8 seconds). A string
 longer than 16,383 code units as written is not read either (`MAX_STRING_UNITS`): V8 hashes
-a longer string by its length alone, so a set of many as long is one chain, and each lookup
-compares it with all of them (two columns of 200 allowed strings of 17,000 characters and 40
-rules took 12 seconds); in a cell such a string makes no claim, a column that allows one is
+a longer string by its length alone, so each one a set looks up is compared with every one as
+long (two columns of 200 allowed strings of 17,000 characters and 40 rules took 12 seconds); in a cell such a string makes no claim, a column that allows one is
 not read, and as a result it counts as computed. Each string the check reads is kept as one
 copy per analysis, so a lookup tells two equal ones equal at once (240 blank allowed values
 of 16,383 code units that a rule listed too, compared with its copies for each pair of 400
