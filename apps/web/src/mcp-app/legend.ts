@@ -10,6 +10,9 @@
  * every row's meaning is part of its text for a screen reader.
  * It starts closed, as the guide's legend does in every container (§5.10),
  * and an open on load would pull the focus into the widget.
+ * It goes with its modeler: destroy disposes the panel and takes the toggle,
+ * the panel and the rows' tooltips off the page, so a modeler mounted later
+ * in the same page (designIQ local's one widget) adds one of each again.
  */
 import type { WidgetChrome } from "./chrome/contracts.ts";
 import { h } from "./chrome/dom.ts";
@@ -59,8 +62,11 @@ export function mountLegend(chrome: WidgetChrome, render: (body: HTMLElement) =>
   return {
     onDocument: () => handle.setAvailable(true),
     destroy() {
-      handle.setAvailable(false);
       untip();
+      toggle.remove();
+      panel.remove();
+      // after the removal: the shell's re-measure on the dispose sees the cluster without the toggle
+      handle.dispose();
     },
   };
 }
