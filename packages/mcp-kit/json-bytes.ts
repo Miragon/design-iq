@@ -58,9 +58,10 @@ export function jsonBytes(value: unknown, options: JsonBytesOptions = {}): numbe
   /** the bytes of a string as JSON writes it, quotes included */
   const text = (s: string): void => {
     bytes += 2 * quote;
-    for (let from = 0; from < s.length && bytes <= limit; from += CHUNK) {
-      const end = Math.min(s.length, from + CHUNK);
-      for (let i = from; i < end; i++) {
+    // a chunk goes on where the one before stopped reading: past its end, when it ended in a pair
+    for (let i = 0; i < s.length && bytes <= limit;) {
+      const end = Math.min(s.length, i + CHUNK);
+      for (; i < end; i++) {
         const unit = s.charCodeAt(i);
         if (unit === 0x22 || unit === 0x5c) {
           // \" and \\: once more \\\" and \\\\
@@ -85,7 +86,6 @@ export function jsonBytes(value: unknown, options: JsonBytesOptions = {}): numbe
 
   /** whether `v` is written (false: left out, as undefined, a function and a symbol are) */
   const write = (key: string, v: unknown, depth: number): boolean => {
-    if (bytes > limit) return true;
     if (v !== null && (typeof v === "object" || typeof v === "bigint")) {
       const toJSON = (v as { toJSON?: unknown }).toJSON;
       if (typeof toJSON === "function") v = (toJSON as (key: string) => unknown).call(v, key);
@@ -93,6 +93,9 @@ export function jsonBytes(value: unknown, options: JsonBytesOptions = {}): numbe
     if (v instanceof Number) v = Number(v);
     else if (v instanceof String) v = String(v);
     else if (v instanceof Boolean) v = v.valueOf();
+    // left out, whatever the count: its key is then taken back, also where the key took the count past the limit
+    if (v === undefined || typeof v === "function" || typeof v === "symbol") return false;
+    if (bytes > limit) return true;
     if (v === null) {
       bytes += 4;
       return true;

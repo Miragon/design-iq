@@ -27,9 +27,11 @@ const RESULT_FRAME_BYTES = jsonBytes({ content: [{ type: "text", text: "" }] });
 export const ok = (value: unknown, { maxBytes }: { maxBytes?: number } = {}): ToolResult => {
   if (maxBytes !== undefined) {
     const limit = maxBytes - RESULT_FRAME_BYTES;
+    // a text as its JSON string holds it, its two quotes aside (the frame has them): counted to past the limit and
+    // its quotes, so a count that stopped there stays past the limit once they are taken off
     const bytes =
       typeof value === "string"
-        ? jsonBytes(value, { limit }) - 2
+        ? jsonBytes(value, { limit: limit + 2 }) - 2
         : jsonBytes(value, { indent: 2, escaped: true, limit });
     if (bytes > limit) {
       return fail(

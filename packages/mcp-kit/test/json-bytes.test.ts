@@ -134,3 +134,38 @@ test("jsonBytes throws where JSON.stringify does: a bigint, a cycle", () => {
   const shared = { a: 1 };
   assert.equal(jsonBytes([shared, shared]), once([shared, shared]));
 });
+
+test("jsonBytes counts a surrogate pair at the end of a chunk once", () => {
+  // the count reads a string in chunks of 65,536 code units: a pair whose low half began the next chunk was counted
+  // as a pair and once more as a lone half (four bytes and six more)
+  for (const at of [65_535, 131_071, 65_534]) {
+    const s = `${"a".repeat(at)}\u{1F600}${"b".repeat(10)}`;
+    assert.equal(jsonBytes(s), once(s), `a pair at ${at}`);
+    assert.equal(jsonBytes(s, { escaped: true }), twice(s), `a pair at ${at}, escaped`);
+    assert.equal(jsonBytes({ s }, { indent: 2, escaped: true }), twice({ s }, 2), `a pair at ${at}, in an answer`);
+  }
+});
+
+test("jsonBytes with a limit tells whether the JSON fits it: more than the limit exactly when it does not fit", () => {
+  // a key whose value JSON leaves out took the count past the limit before the value was read, and stayed counted:
+  // {"a":"x"} (9 bytes) counted 13 under a limit of 9
+  const values: unknown[] = [
+    { a: "x", skipped: undefined },
+    { a: "x", skipped: () => 1, also: Symbol("s"), b: 1 },
+    { first: undefined, a: "x" },
+    [{ a: "x", z: undefined }, "y"],
+    { s: `${"a".repeat(65_535)}\u{1F600}`, gone: undefined },
+  ];
+  for (const value of values) {
+    for (const indent of [undefined, 2]) {
+      for (const escaped of [false, true]) {
+        const exact = escaped ? twice(value, indent) : once(value, indent);
+        const what = `${JSON.stringify(value).slice(0, 40)} indent ${indent} escaped ${escaped}`;
+        for (const limit of [exact - 1, exact, exact + 1, exact + 5]) {
+          const counted = jsonBytes(value, { limit, escaped, ...(indent === undefined ? {} : { indent }) });
+          assert.equal(counted > limit, exact > limit, `${what}, limit ${limit}: counted ${counted} of ${exact}`);
+        }
+      }
+    }
+  }
+});

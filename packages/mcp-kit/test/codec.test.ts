@@ -55,3 +55,18 @@ test("ok with maxBytes: an answer whose result would take more is refused in wor
   assert.equal(past.isError, true);
   assert.match(past.content[0]?.text ?? "", /more than 67\.11 MB/);
 });
+
+test("ok with maxBytes refuses a text past the limit wherever the count of it stopped", () => {
+  // the count of a text stops after the chunk that passes the limit; taking its two quotes off a count that stopped
+  // one or two bytes past the limit let a text of 200,039 bytes through a limit of 65,575
+  const frame = Buffer.byteLength(JSON.stringify(ok("")));
+  const text = "a".repeat(200_000);
+  for (const maxBytes of [65_574, 65_575, 65_576, 65_577, 131_111, 131_112, 131_113]) {
+    const result = ok(text, { maxBytes });
+    assert.equal(result.isError, true, `maxBytes ${maxBytes}`);
+    assert.ok(Buffer.byteLength(JSON.stringify(result)) < 1_000, `maxBytes ${maxBytes}: in words`);
+  }
+  // within the limit, to the byte
+  assert.deepEqual(ok(text, { maxBytes: frame + text.length }), ok(text));
+  assert.equal(ok(text, { maxBytes: frame + text.length - 1 }).isError, true);
+});
