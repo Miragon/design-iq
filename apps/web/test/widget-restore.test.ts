@@ -740,7 +740,7 @@ test("a late result whose state call fails or runs out of time rereads a lone in
   }
 });
 
-test("a late result rereads a lone input whose folder is gone exactly, and nothing when Claude passed its own root or the lone read landed from the folder the result names", async () => {
+test("a late result rereads a lone input whose folder is gone exactly, and nothing when the lone read landed from the folder the result names", async () => {
   /** the result, then time for the restore's late step (its state call answers at once here) */
   const late = async (w: ReturnType<typeof modeler>, text: string): Promise<void> => {
     w.result({ content: [{ type: "text", text }] });
@@ -768,17 +768,55 @@ test("a late result rereads a lone input whose folder is gone exactly, and nothi
     assert.match(String(w.failures[1]), /holds no designiq\.yml any more/);
     assert.deepEqual(w.moves(), []);
   }
-  // Claude's own root: the read named the folder Claude chose, which the result's does not overrule
-  {
+  // Claude's own root, whose folder lost its designiq.yml before the lone read: that read climbed to the parent
+  // folder's model of the same path. The result names the folder Claude's root resolved to when it opened, so the
+  // input is read again from it exactly, as the open path reads it: its card, never the parent's model, which
+  // autosave would write over
+  for (const meta of [false, true]) {
+    const name = `Claude's own root, climbed, ${meta ? "with" : "without"} _meta`;
     const s = server();
-    const w = await aloneAndFailed(s, {}, { path: A, root: "/work/moved" });
-    await late(w, withoutId(openText(ID)));
+    folderGone(s, true);
+    const w = modeler(s);
+    w.gate.input({ path: A, root: ROOT });
+    w.timers.advance(RESULT_GRACE_MS);
+    await until(() => shows(w, A), `${name}: the lone read landed`);
+    assert.equal(w.lc.document()?.repo, PARENT_REPO, `${name}: fixture: the parent folder's model`);
+    w.result({
+      content: [{ type: "text", text: withoutId(openText(ID)) }],
+      ...(meta ? { _meta: { "designiq/repo": REPO } } : {}),
+    });
+    await until(() => w.failures.length === 1, `${name}: the card`);
+    await w.memory.settled();
     assert.deepEqual(
       reads(w),
-      [{ path: A, root: "/work/moved", notation: "wardley" }],
-      "Claude's root: no second read",
+      [
+        { path: A, root: ROOT, notation: "wardley" },
+        { path: A, exactRoot: ROOT, notation: "wardley" },
+      ],
+      `${name}: read again from the folder the result names, exactly`,
     );
-    assert.equal(w.failures.length, 1, "Claude's root: the card stays");
+    assert.match(String(w.failures[0]), /holds no designiq\.yml any more/, `${name}: the card says the folder is gone`);
+    assert.equal(w.lc.document(), undefined, `${name}: nothing of the parent folder`);
+    assert.deepEqual(w.binds, [], `${name}: no root id bound`);
+    assert.ok(!w.names().some((n) => n.startsWith("save_model_content")), `${name}: nothing saved`);
+  }
+  // Claude's own root that resolved to the folder the result names: the canvas reads from it, nothing is read again
+  for (const meta of [false, true]) {
+    const name = `Claude's own root, landed there, ${meta ? "with" : "without"} _meta`;
+    const s = server();
+    const w = modeler(s);
+    w.gate.input({ path: A, root: ROOT });
+    w.timers.advance(RESULT_GRACE_MS);
+    await until(() => shows(w, A), `${name}: the lone read landed`);
+    w.result({
+      content: [{ type: "text", text: withoutId(openText(ID)) }],
+      ...(meta ? { _meta: { "designiq/repo": REPO } } : {}),
+    });
+    await tick(30);
+    await w.memory.settled();
+    assert.deepEqual(reads(w), [{ path: A, root: ROOT, notation: "wardley" }], `${name}: no second read`);
+    assert.deepEqual(w.lc.document(), { repo: REPO, path: A }, `${name}: the model shown stays`);
+    assert.deepEqual(w.failures, [], name);
   }
   // the lone read landed from the folder the result names (the view's process detects that one): its root id is the
   // result's, so the model shown stays

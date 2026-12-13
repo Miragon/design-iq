@@ -42,29 +42,32 @@
  *
  * createRestore runs it on the lifecycle for the open gate
  * (core/open-gate.ts): the state call raced against STATE_TIMEOUT_MS, the
- * load, the restore toast and the fallback when the record's model cannot
- * be read, the input that joins an open that loaded nothing (planned with
- * the open's result and answer), and the result that comes after an input
- * opened alone: it waits until no load runs (the user's Try again or own
- * switch, lifecycle.settled), then restores only a clean canvas (no draft
- * beside it either) the user has not moved in this mount, and otherwise
- * only adopts the id, when the canvas reads from the record's folder, and
- * writes the model it shows, after the models the user left in this mount,
- * which go ahead of the record's (core/modeler-memory.ts). Such a result that no record decides reads the
- * lone input again from the folder it names, with the plan planOpen makes
- * without a record, when that input loaded nothing (its read failed:
- * several recent folders, say) or landed from another folder (the view's
- * process detected one of its own; the `_meta` root id tells, and without
- * one the view's process names the root id of the result's folder,
- * RestoreDeps.folderId, so a canvas already read from that folder is not
- * read again): only over a clean canvas the user has not moved, and for an
- * input without Claude's root. A load the user started (Try
- * again on the card) is waited for first, and decides by its outcome
- * (lifecycle.settled). A result that names no folder binds its `_meta` root
- * id instead, as planOpen does; one that names a folder binds none. Once the
- * user moved in this mount, or with a draft beside the model shown, it binds
- * nothing either, as a result with a record: the bind would read that model
- * again by a root id the view's process may never have used.
+ * load, the restore toast and the fallback when the record's model cannot be
+ * read, the input that joins an open that loaded nothing (planned with the
+ * open's result and answer), and the result that comes after an input opened
+ * alone: it waits until no load runs (the user's Try again or own switch,
+ * lifecycle.settled), then restores only a clean canvas (no draft beside it
+ * either) the user has not moved in this mount, and otherwise only adopts
+ * the id, when the canvas reads from the record's folder, and writes the
+ * model it shows, after the models the user left in this mount, which go
+ * ahead of the record's (core/modeler-memory.ts). Such a result that no
+ * record decides reads the lone input again from the folder it names, with
+ * the plan planOpen makes without a record, when that input loaded nothing
+ * (its read failed: several recent folders, say) or landed from another
+ * folder (the view's process detected one of its own; the `_meta` root id
+ * tells, and without one the view's process names the root id of the
+ * result's folder, RestoreDeps.folderId, so a canvas already read from that
+ * folder is not read again): only over a clean canvas the user has not
+ * moved. Claude's own root too, as at the open: the folder the result names
+ * is the one the open call resolved that root to, and a lone read by it
+ * climbs to a parent folder's designiq.yml once that folder lost its own. A
+ * load the user started (Try again on the card) is waited for first, and
+ * decides by its outcome (lifecycle.settled). A result that names no folder
+ * binds its `_meta` root id instead, as planOpen does; one that names a
+ * folder binds none. Once the user moved in this mount, or with a draft
+ * beside the model shown, it binds nothing either, as a result with a
+ * record: the bind would read that model again by a root id the view's
+ * process may never have used.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
@@ -269,14 +272,16 @@ export function createRestore(deps: RestoreDeps): Restore {
    * process that answered it found none of its own) or landed from another folder than the one the result names
    * (the view's process detected one of its own): the input from that folder, as a plan without a record reads it.
    * The `_meta` root id names the result's folder; without one the view's process names it (folderId), and a folder
-   * it refuses or no answer counts as another. Only over a canvas that holds no work, that the user has not moved,
-   * and for an input that names no root of Claude's; undefined otherwise. The caller waited for a load in flight
-   * (lifecycle.settled), so the canvas is that load's outcome. A load that started while the check took its round
-   * trip (a Reload, the change probe's, a Try again) is waited for too, and the check holds for what it landed on,
-   * the same model or nothing; a move, an edit or another model meanwhile keeps the canvas.
+   * it refuses or no answer counts as another. Claude's own root is no exception: the folder the result names is
+   * the one the open resolved that root to (planOpen reads it in that root's place too), and a lone read by it may
+   * have climbed to a parent folder's model. Only over a canvas that holds no work and that the user has not moved;
+   * undefined otherwise. The caller waited for a load in flight (lifecycle.settled), so the canvas is that load's
+   * outcome. A load that started while the check took its round trip (a Reload, the change probe's, a Try again) is
+   * waited for too, and the check holds for what it landed on, the same model or nothing; a move, an edit or another
+   * model meanwhile keeps the canvas.
    */
   async function reread(r: OpenResult): Promise<OpenPlan | undefined> {
-    if (!input || input.root !== undefined || r.folder === undefined) return undefined;
+    if (!input || r.folder === undefined) return undefined;
     const free = (): boolean => !memory.hasNavigated() && clean(lifecycle.state(), deps.draft?.());
     if (!free()) return undefined;
     const doc = lifecycle.document();

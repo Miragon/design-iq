@@ -1855,7 +1855,10 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
    autosave would write over (2026-12-12). Open… asks by it too until a read named the root id. A
    tool input that opened alone before its result came (item 10, 5 s) names no folder unless the
    model passed `root`; when that read failed or landed from another folder, the result that comes
-   later reads the input again from its folder. Since 2026-12-13 a result that names a folder binds
+   later reads the input again from its folder, since 2026-12-13 with the model's `root` too: the
+   folder the result names is the one the open resolved that root to, and a lone read by it climbs
+   to a parent folder's `designiq.yml` once that folder lost its own, where the parent's model of
+   the same path would stay and autosave there. Since 2026-12-13 a result that names a folder binds
    no `_meta` root id beside it: the exact read's landing adopts the root id its own process names
    that folder by. The bound id named a folder the view's process had never used, so after a read
    refused as `folder/gone` Try again asked by it and got `folder/unknown-repo` ("is not one this
@@ -2114,10 +2117,11 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
       starts while that check runs, a Reload say, is waited for, and the check holds for the
       same model or none it landed on) again from the
       folder it names, exactly, as the open plans it without a record (2026-12-12; until
-      2026-12-13 it bound the root id after it). Only over a canvas that holds no work, that the
-      user has not moved, and for an input without Claude's `root`; otherwise it binds the root
-      id of a result that names no folder alone, and never into the input of a Try again still
-      reading. A result that names a folder binds none (2026-12-13, item 2). Once the user moved in this mount, or
+      2026-12-13 it bound the root id after it). Only over a canvas that holds no work and that
+      the user has not moved; until 2026-12-13 also only for an input without Claude's `root`,
+      which kept a lone read that climbed to a parent folder's model (item 2). Otherwise it binds
+      the root id of a result that names no folder alone, and never into the input of a Try again
+      still reading. A result that names a folder binds none (2026-12-13, item 2). Once the user moved in this mount, or
       with a draft beside the model shown, it binds nothing either, as a late result with a
       record: the bind would read the model shown again by a root id the view's process may never
       have used, which puts a card in place of the user's choice, and its load would drop the
