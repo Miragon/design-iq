@@ -495,6 +495,28 @@ export default {
       to: { path: "(^|/)node_modules/mermaid/", dependencyTypesNot: ["type-only"] },
     },
     {
+      name: "local-widget-carries-no-todos",
+      severity: "error",
+      comment:
+        "designIQ local has no tracker: its one widget (local-main.ts on local-kit.ts and the specs) mounts no " +
+        "Todos card. The specs (mcp-app/specs/) take the card as an option that only the Live Host's entries " +
+        "hand in (main.ts, miragon-main.ts), so todos.ts, which also asks Claude by ui/message to implement a " +
+        "todo, and the todo canvases stay out of the local bundle. Any other widget module importing them " +
+        "would put them into it with a green build, dead code that sends a message. Dynamic imports count; " +
+        "an `import type` is erased and free. A direct rule, not a reachability one: reachability follows " +
+        "the erased type-only imports too (bpmn-sticky's toolbar action names the SPA registry's types).",
+      from: { path: "^apps/web/src/mcp-app/", pathNot: "^apps/web/src/mcp-app/(main|miragon-main|todos)\\.ts$" },
+      to: {
+        dependencyTypesNot: ["type-only"],
+        path: [
+          "^apps/web/src/mcp-app/todos\\.ts$",
+          "^apps/web/src/lib/todo-(surface-)?canvas\\.ts$",
+          // the SPA's "@/" alias does not resolve in this cruise: match the import as written
+          "^@/lib/todo-(surface-)?canvas(\\.ts)?$",
+        ],
+      },
+    },
+    {
       name: "widgets-draw-no-mermaid",
       severity: "error",
       comment:

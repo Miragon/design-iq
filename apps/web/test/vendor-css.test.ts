@@ -300,7 +300,7 @@ const onTwoColumnPalette = (selector: string): boolean =>
 const isWidth = (node: postcss.ChildNode): boolean =>
   node.type === "decl" && /^(min-|max-)?(width|inline-size)$/.test(node.prop);
 
-const widgetSheet = fileURLToPath(new URL("../src/mcp-app/miragon-styles.css", import.meta.url));
+const widgetSheet = fileURLToPath(new URL("../src/mcp-app/miragon-kind.css", import.meta.url));
 
 test("the widget only places a renderer's palette: its size, its one row and its scrolling stay the renderer's (guide §5.15)", () => {
   const placed = new Set<string>();

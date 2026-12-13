@@ -69,10 +69,37 @@ export interface ExtrasContext<E extends WidgetEngine> {
   withTodos: boolean;
 }
 
+/**
+ * The Live Host's Todos card with its canvas badges (todos.ts on
+ * lib/todo-canvas.ts or lib/todo-surface-canvas.ts), mounted on `engine` by
+ * the entry that hands it to its spec (main.ts, miragon-main.ts). A spec
+ * never imports them, so a bundle without a tracker (designIQ local's)
+ * carries none of them.
+ */
+export type TodosMount<E extends WidgetEngine> = (
+  app: App,
+  engine: E,
+  opts: {
+    readonly: boolean;
+    chrome: WidgetChrome;
+    /** how the model is called in the card ("process", "Wardley Map", …) */
+    noun: string;
+  },
+) => {
+  /** WidgetExtras.onRead: list the document's todos, in parallel with the import */
+  load(doc: DocRef): void;
+  /** WidgetExtras.onDocument: the canvas landed, the toggle may appear */
+  landed(doc: DocRef): void;
+  destroy(): void;
+};
+
 export interface WidgetSpec<E extends WidgetEngine = WidgetEngine> {
   /** registry notation id — rides in get_model_content so an `id` resolves
    *  to THIS notation's file on a stem shared with a .bpmn */
   notation: string;
+  /** the page's title while this engine shows: "designIQ modeler", "designIQ
+   *  decision modeler", "designIQ <label> modeler" */
+  title: string;
   /** chrome copy ("Loading model…", the Open button title); bpmn passes
    *  "model" to keep today's strings, the others the descriptor's noun */
   noun: string;
