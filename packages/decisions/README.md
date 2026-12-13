@@ -58,6 +58,11 @@ after 40 characters (a string closed again, `"aaa..."`), and how many more (`"va
 "value 5" and 7,994 more`): the whole list in each message made 2,000 rules against 8,000
 values an analysis of 254 MB of JSON, and 64,000 rules (7.76 MB) ran the process out of heap.
 
+A number written with an exponent (`1e5`) is an ERROR, `feel-exponent`: FEEL has no such
+notation, and the engine reads `1e5` as 1. Its message says what the engine reads, asked of
+the engine once per distinct literal in an analysis: asked again for each cell, a table of
+15,000 rules whose 180,000 cells write `1e5` took 3.9 seconds, 1.7 of them in the engine.
+
 Findings are conservative by design. Rule shadowing, for instance, is only reported when
 one entry literally subsumes another (`-`, or an identical test) — never for ranges that
 would need interval arithmetic, because a false "unreachable" is worse than a missed one.

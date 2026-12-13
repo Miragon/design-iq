@@ -216,8 +216,19 @@ function exponentIn(parse: FeelParse, text: string): string | undefined {
   return found;
 }
 
+/**
+ * What exponentMessage said of each literal in the analysis running now: a file holds few distinct literals, and
+ * asking the engine again for each cell took 1.7 of the 3.9 seconds of a table of 15,000 rules whose 180,000 cells
+ * write `1e5`. analyzeDecision empties it as it starts and ends, so it holds one file's literals at most, for one
+ * analysis. A literal longer than 16,383 code units is not kept: V8 hashes a longer string by its length alone, so a
+ * map of many as long compares each one it looks up with all of them (MAX_STRING_UNITS).
+ */
+const exponentMessages = new Map<string, string>();
+
 /** what an exponent finding says: what the engine reads, and the number to write instead */
 function exponentMessage(literal: string): string {
+  const known = exponentMessages.get(literal);
+  if (known !== undefined) return known;
   let read: unknown = null;
   try {
     read = evaluate(literal, {}).value;
@@ -226,7 +237,9 @@ function exponentMessage(literal: string): string {
   }
   const number = Number(literal);
   const written = Number.isFinite(number) && !String(number).includes("e") ? `, write ${String(number)}` : "";
-  return `'${literal}' writes a number with an exponent, which FEEL does not have: the engine reads it as ${JSON.stringify(read)}${written}`;
+  const message = `'${literal}' writes a number with an exponent, which FEEL does not have: the engine reads it as ${JSON.stringify(read)}${written}`;
+  if (literal.length <= MAX_STRING_UNITS) exponentMessages.set(literal, message);
+  return message;
 }
 
 /** every number a unary test compares against — `>= 500` → 500, `[1..5]` → 1,5 */
@@ -1243,6 +1256,8 @@ function profileVariables(view: DerivedDecision, variables: readonly DecisionVar
 /** Static analysis of a whole DMN file. `ok` is false iff an ERROR was found. */
 export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   const findings: DecisionFinding[] = [];
+  // the words of each exponent literal, for this analysis alone (exponentMessage)
+  exponentMessages.clear();
   if (view.decisions.length === 0) {
     findings.push({ severity: "ERROR", code: "no-decisions", message: "the file declares no decision" });
   }
@@ -1287,6 +1302,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
     }
   }
   analyzeWiring(view, variables, findings);
+  exponentMessages.clear();
 
   return {
     findings,
