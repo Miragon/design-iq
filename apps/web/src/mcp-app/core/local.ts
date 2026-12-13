@@ -1,11 +1,12 @@
 /**
  * designIQ local's rules for the widgets (ADR 0010, docs/local-designiq-design.md
- * "Widget changes"): the same seven widgets, served by a stdio server on the
- * folder the user has open instead of the Live Host. The boot payload says
- * which (WidgetBootWire.local); everything the flag changes is decided here or
- * in the modules it names, so the Live Host's path stays as it was, but for
- * the one rule of a quoted path (quotablePath), which every text both servers'
- * widgets hand to the model follows.
+ * "Widget changes"): the widget core of the Live Host's seven widgets, in one
+ * widget of every notation a modeler opens (mcp-app-local.html, local-main.ts),
+ * served by a stdio server on the folder the user has open instead of the Live
+ * Host. The boot payload says which (WidgetBootWire.local); everything the
+ * flag changes is decided here or in the modules it names, so the Live Host's
+ * path stays as it was, but for the one rule of a quoted path (quotablePath),
+ * which every text both servers' widgets hand to the model follows.
  *
  *  - widgetPlan: no live upgrade and no Todos card (the local server has no
  *    mint_ws_ticket and no tracker), the change probe instead

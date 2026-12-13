@@ -337,9 +337,11 @@ export class LoadError extends Error {
   }
 }
 
-/** notation-only chrome mounted ONCE with the engine and BEFORE the first
- *  read lands (bpmn: todos + the t.BPM switch — the todo canvas re-renders its
- *  badges on every import.done, the live re-imports included) */
+/** notation-only chrome mounted with the engine and BEFORE its first read
+ *  lands (bpmn: todos + the t.BPM switch; the todo canvas re-renders its
+ *  badges on every import.done, the live re-imports included): once per page
+ *  in a Live Host widget, again with every engine designIQ local's one widget
+ *  swaps in, and destroyed before the engine it was mounted with goes */
 export interface WidgetExtras {
   /** the document is known (path resolved) — fires right after the bridge
    *  read, in parallel with the import, or at load START when the tool input

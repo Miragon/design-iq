@@ -17,8 +17,8 @@
  * `isMissingTool` separates "capability absent" (hide the UI) from a real
  * tracker error (show it; those messages are actionable).
  *
- * designIQ local (ADR 0010) serves the same widgets from a stdio server on a
- * folder. Its boot payload sets `local` and a `widgetKey`, which every
+ * designIQ local (ADR 0010) serves one widget of every notation from a stdio
+ * server on a folder. Its boot payload sets `local` and a `widgetKey`, which every
  * app-only call (APP_ONLY_TOOLS) carries; it registers no todo tools and no
  * mint_ws_ticket, and the widget never calls them there (core/local.ts
  * widgetPlan). The model hears of a save in one bounded line (savedReport).
