@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@codemirror/view": "6.44.2",
     "@designiq/api-client": "workspace:*",
     "@designiq/contracts": "workspace:*",
     "@designiq/decisions": "workspace:*",
