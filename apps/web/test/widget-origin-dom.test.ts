@@ -56,7 +56,10 @@ async function chromeOf(kind: keyof typeof ENTRIES, o: { local?: boolean } = {})
 function modelerOn(chrome: WidgetChrome, opened: string, shown: string, o: { version?: string | null } = {}) {
   const calls: string[] = [];
   const toasts: ToastSpec[] = [];
-  const memory = modelerMemory({ notation: "wardley", moved: async (a) => ({ modeler: a.modeler, known: false }) });
+  const memory = modelerMemory({
+    notationOf: () => "wardley",
+    moved: async (a) => ({ modeler: a.modeler, known: false }),
+  });
   memory.openedWith(opened);
   let doc: DocRef = { repo: REPO, path: shown };
   memory.landed(doc);
@@ -154,7 +157,10 @@ test("the file Claude opened is gone: a toast says so and the line stays hidden 
 test("a switch the canvas holds back: the line stays and a toast says why", async () => {
   const w = await chromeOf("miragon");
   const toasts: ToastSpec[] = [];
-  const memory = modelerMemory({ notation: "wardley", moved: async (a) => ({ modeler: a.modeler, known: false }) });
+  const memory = modelerMemory({
+    notationOf: () => "wardley",
+    moved: async (a) => ({ modeler: a.modeler, known: false }),
+  });
   memory.openedWith("models/tea.owm");
   const doc: DocRef = { repo: REPO, path: "models/coffee.owm" };
   memory.landed(doc);

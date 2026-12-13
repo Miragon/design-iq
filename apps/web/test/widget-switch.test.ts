@@ -68,7 +68,7 @@ function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
     baseVersion: "b1",
   }));
   f.reply("save_model_content", o.save ?? ((args) => ({ ok: true, path: args.path, baseVersion: "b2", warnings: [] })));
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: () => "wardley" });
   const deps: LifecycleDeps<FakeEngine> = {
     readonly: false,
     noun: "Wardley Map",
@@ -476,7 +476,7 @@ function composed(
 ) {
   return modelsActions({
     app: f.app,
-    notation: "wardley",
+    notation: () => "wardley",
     host: lc,
     linkTarget: () => (o.lastInput ? undefined : lc.linkTarget()),
     lastInput: o.lastInput ?? (() => lc.lastInput()),

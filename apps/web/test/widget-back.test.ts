@@ -25,6 +25,7 @@ import {
   ID,
   modeler,
   openText,
+  P,
   REPO,
   ROOT,
   type Server,
@@ -387,3 +388,59 @@ test("a late result adopted after the user moved keeps the models this mount sho
   assert.deepEqual(s2.records.get(ID)?.back, [A, B], "Back from C goes to A, which this mount showed, then B");
   assert.deepEqual(w2.memory.back(), [A, B]);
 });
+
+test("the one widget: Back to a model of another notation swaps the engine; each read and move names its path's notation", async () => {
+  const s = server();
+  s.roots[ROOT]!.files.add(P);
+  const w = await walked(s, [P], { kit: true });
+  assert.deepEqual(w.mounted, ["wardley", "bpmn"], "the open swapped the Wardley engine for bpmn-js");
+  assert.deepEqual(
+    w.moves().map((m) => [m.path, m.notation, m.via]),
+    [
+      [A, "wardley", "shown"],
+      [P, "bpmn", "open"],
+    ],
+  );
+  assert.equal(reads(w).at(-1)?.notation, "bpmn", "the .bpmn was read as one");
+  const from = w.f.calls.length;
+  await w.actions.back();
+  await until(() => shows(w, A) && w.moves().length === 3, "back on A");
+  await w.memory.settled();
+  assert.deepEqual(w.mounted, ["wardley", "bpmn", "wardley"], "Back swapped back");
+  assert.deepEqual(w.names().slice(from), [
+    `model_version ${A}`,
+    `get_model_content ${A}`,
+    `widget_modeler_moved ${A}`,
+  ]);
+  assert.equal(reads(w).at(-1)?.notation, "wardley");
+  assert.deepEqual(w.moves().at(-1), { modeler: ID, notation: "wardley", repo: REPO, path: A, via: "back" });
+  assert.deepEqual(s.records.get(ID)?.back, []);
+});
+
+test("the one widget: a late record replays this mount's models of other notations, each move naming its own", async () => {
+  const s = server();
+  s.roots[ROOT]!.files.add(P);
+  s.mint(ID);
+  const w = modeler(s, { kit: true });
+  w.gate.input({ path: A, root: ROOT });
+  w.timers.advance(5000);
+  await until(() => shows(w, A), "the input alone after the grace");
+  for (const path of [P, B]) assert.equal((await switchModel(w.host, { repo: REPO, path })).ok, true, path);
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w.memory.id() === ID, "the adopted id");
+  await w.memory.settled();
+  assert.deepEqual(
+    w.moves().map((m) => [m.path, m.notation]),
+    [
+      [P, "bpmn"],
+      [B, "wardley"],
+    ],
+    "the replayed .bpmn as a BPMN model, the move to B as a Wardley Map",
+  );
+  assert.deepEqual(s.records.get(ID)?.back, [P, A]);
+});
+
+/** the reads the modeler sent, as their arguments */
+function reads(w: { f: { calls: Array<{ name: string; args: Record<string, unknown> }> } }) {
+  return w.f.calls.filter((c) => c.name === "get_model_content").map((c) => c.args);
+}

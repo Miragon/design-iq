@@ -162,6 +162,8 @@ async function panelOf(
     create?: (path: string) => Promise<string | undefined>;
     /** the models folder's Recent, as designIQ local answers it from the modelers' records */
     recent?: readonly Model[];
+    /** the notation and the model on screen (designIQ local's one widget swaps them); default a Wardley Map */
+    shown?: { notation: string; path: string };
   } = {},
 ) {
   const calls: string[] = [];
@@ -181,9 +183,9 @@ async function panelOf(
   const { mountModelsPanel } = await import("../src/mcp-app/models-panel.ts");
   const panel = mountModelsPanel({
     chrome: w.chrome,
-    notation: "wardley",
-    noun: "Wardley Map",
-    current: () => "maps/one.owm",
+    notation: () => o.shown?.notation ?? "wardley",
+    noun: () => (o.shown?.notation === "bpmn" ? "process" : "Wardley Map"),
+    current: () => o.shown?.path ?? "maps/one.owm",
     folder: async (path) => {
       const call = path === undefined ? "folder" : `folder ${path}`;
       calls.push(call);
@@ -1071,6 +1073,25 @@ test("New <noun>… makes a model of any notation a modeler opens: the choice, t
   assert.equal(select.value, "wardley");
   assert.equal(p.$("#models-h")!.textContent, "New Wardley Map");
   assert.equal(p.$(".models-where")!.textContent, "Creates maps/….owm");
+  p.close();
+});
+
+test("New <noun>… on designIQ local's one widget defaults to the notation on screen, after a switch too", async () => {
+  const shown = { notation: "wardley", path: "maps/one.owm" };
+  const p = await panelOf({ shown });
+  p.panel.showNew();
+  await tick();
+  const select = p.$<HTMLSelectElement>("#models-notation")!;
+  assert.equal(select.value, "wardley");
+  assert.equal(p.$("#models-h")!.textContent, "New Wardley Map");
+  p.panel.close();
+  // Open… a .bpmn: the one widget shows bpmn-js now
+  Object.assign(shown, { notation: "bpmn", path: "processes/order.bpmn" });
+  p.panel.showNew();
+  await tick();
+  assert.equal(select.value, "bpmn", "the notation on screen");
+  assert.equal(p.$("#models-h")!.textContent, "New process");
+  assert.equal(p.$(".models-where")!.textContent, "Creates processes/….bpmn");
   p.close();
 });
 

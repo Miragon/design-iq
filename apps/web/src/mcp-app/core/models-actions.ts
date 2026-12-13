@@ -106,8 +106,8 @@ export const backHeld = (path: string, reason: string): ToastSpec => ({
 
 export interface ModelsActionsDeps {
   app: App;
-  /** the widget's registry notation: the one it opens in place */
-  notation: string;
+  /** the registry notation on screen: the one it opens in place */
+  notation: () => string;
   /** the lifecycle as a switch drives it (the composition's load also closes the panel) */
   host: SwitchHost;
   /** the document the widget shows or loads (lifecycle.linkTarget) */
@@ -202,11 +202,11 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
       const v = await handOff(d.host, () => send(path, false), discard());
       return v.ok ? undefined : v.reason;
     },
-    create: async (path, notation = d.notation) => {
+    create: async (path, notation = d.notation()) => {
       const { repo } = where();
       if (repo === undefined) return "This modeler has not opened a model yet.";
       const write = () => widgetCreateModel(d.app, { repo, path, notation });
-      if (notation !== d.notation) {
+      if (notation !== d.notation()) {
         // a model Claude could not be asked to open is not created
         if (handOffText(path) === undefined) return NEW_UNSENDABLE;
         const v = await createThenHandOff(d.host, write, (made) => send(made, true), discard());

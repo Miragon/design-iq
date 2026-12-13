@@ -8,8 +8,9 @@
  *  - the Live Host: the read names the repo, the input's `id` and the
  *    widget's notation; a save report names repo and path; the live upgrade
  *    mints a ticket (mint_ws_ticket + tryLive).
- *  - designIQ local (ADR 0010): the read names the path and the widget's
- *    notation plus the root id once a read resolved it (the lifecycle adopts it
+ *  - designIQ local (ADR 0010): the read names the path and its notation
+ *    (the widget's, or the path's own on the one widget, PortOptions.notation)
+ *    plus the root id once a read resolved it (the lifecycle adopts it
  *    into the input), else the record's folder or the one the open result
  *    names (`exactRoot`) or the open call's `root`; the report is bridge.ts
  *    savedReport's one bounded line; no live upgrade; model_version answers
@@ -43,8 +44,10 @@ export interface WidgetPorts {
 }
 
 export interface PortOptions {
-  /** the widget's registry notation: a Live Host `id` resolves within it */
-  notation: string;
+  /** the registry notation a read of `path` names: the widget's own on the
+   *  Live Host (an `id` resolves within it), the model's own on designIQ
+   *  local's one widget (the server refuses a path of another notation) */
+  notation: (path: string | undefined) => string;
   /** what a read waits for besides the server (the inlined fonts the canvas
    *  measures its labels with) */
   ready?: Promise<unknown>;
@@ -82,7 +85,7 @@ export function widgetPorts(app: App, boot: BootConfig, o: PortOptions): WidgetP
     // they are long registered: the read is a host round-trip)
     load: async (input) => {
       const [content] = await Promise.all([
-        getModelContent(app, local ? localRef(input, o.notation) : hostRef(input, o.notation)),
+        getModelContent(app, local ? localRef(input, o.notation(input.path)) : hostRef(input, o.notation(input.path))),
         ready,
       ]);
       return content;
@@ -93,7 +96,7 @@ export function widgetPorts(app: App, boot: BootConfig, o: PortOptions): WidgetP
       if (result.currentContent !== undefined) return { ...result, currentContent: result.currentContent };
       // designIQ local leaves the text out of a conflict near the size cap: their version, read in parts, with
       // the version of what was read
-      const theirs = await getModelContent(app, { repo: doc.repo, path: doc.path, notation: o.notation });
+      const theirs = await getModelContent(app, { repo: doc.repo, path: doc.path, notation: o.notation(doc.path) });
       return { ...result, currentContent: theirs.content, baseVersion: theirs.baseVersion };
     },
     saved: (doc) => reportSaved(app, doc, local),

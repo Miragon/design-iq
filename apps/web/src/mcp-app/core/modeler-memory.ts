@@ -60,8 +60,10 @@ export const DROPS_THE_ID: readonly string[] = [
 ];
 
 export interface ModelerMemoryDeps {
-  /** the widget's registry notation */
-  notation: string;
+  /** the registry notation of a model path a move names: the widget's own,
+   *  or on designIQ local's one widget the path's own (a late record replays
+   *  paths of other notations) */
+  notationOf: (path: string) => string;
   /** widget_modeler_moved (bridge.ts widgetModelerMoved) */
   moved(args: Omit<WidgetModelerMovedArgs, "widgetKey">): Promise<WidgetModelerStateWire>;
   /** when a move happened (the mirror's visits) */
@@ -162,7 +164,7 @@ export function modelerMemory(deps: ModelerMemoryDeps): ModelerMemory {
   /** one move of the mirror, written to the record while there is one */
   function step(repo: string, path: string, via: ModelerVia, at: string): void {
     mirror = mirror ? nextHistory(mirror, { via, path, at }) : { shows: path, back: [], visits: [{ path, at }] };
-    if (id !== undefined) write({ modeler: id, notation: deps.notation, repo, path, via });
+    if (id !== undefined) write({ modeler: id, notation: deps.notationOf(path), repo, path, via });
   }
 
   function moveTo(doc: DocRef, via: ModelerVia): void {

@@ -141,7 +141,7 @@ function setup(o: { emptyCard?: boolean; empty?: () => boolean; readonly?: boole
   const chrome = fakeChrome();
   f.reply("get_model_content", (args) => ({ repo: "r", path: args.path, content: "text", baseVersion: "b1" }));
   f.reply("save_model_content", (args) => ({ ok: true, path: args.path, baseVersion: "b2", warnings: [] }));
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: () => "wardley" });
   const deps: LifecycleDeps<FakeEngine> = {
     readonly: o.readonly ?? false,
     noun: "Wardley Map",

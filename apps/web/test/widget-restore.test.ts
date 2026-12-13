@@ -29,6 +29,7 @@ import {
   ID,
   modeler,
   openText,
+  P,
   REPO,
   ROOT,
   type Server,
@@ -1197,4 +1198,74 @@ test("a move the server refuses for an unknown modeler or another folder drops t
   await w.memory.settled();
   assert.equal(w.moves().length, 3, "nothing more written");
   assert.deepEqual(w.memory.back(), [C, B], "the mirror moves on");
+});
+
+// ── designIQ local's one widget: a record across notations ─────────────────
+
+test("the one widget: a record that shows a .bpmn while Claude opened a .owm restores the .bpmn in bpmn-js; the state call names no notation", async () => {
+  const s = server();
+  s.roots[ROOT]!.files.add(P);
+  s.mint(ID, A);
+  Object.assign(s.records.get(ID)!, { shows: P, back: [A] });
+  const w = modeler(s, { kit: true });
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, P), "the restored .bpmn");
+  await w.memory.settled();
+  assert.deepEqual(w.mounted, ["bpmn"], "the .owm was never mounted on the way");
+  assert.deepEqual(reads(w), [{ path: P, exactRoot: ROOT, notation: "bpmn" }]);
+  const state = w.f.calls.find((c) => c.name === "widget_modeler_state");
+  assert.deepEqual(state?.args, { modeler: ID }, "the record keeps every notation: the call names none");
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "bpmn", repo: REPO, path: P, via: "shown" }]);
+  assert.equal(w.shown.at(-1)?.file, "tea.owm", "the origin line names what Claude opened");
+});
+
+test("the one widget: the origin line takes a modeler that shows a .bpmn back to the .owm Claude opened, a Wardley Map", async () => {
+  const s = server();
+  s.roots[ROOT]!.files.add(P);
+  s.mint(ID, A);
+  Object.assign(s.records.get(ID)!, { shows: P, back: [A] });
+  const w = modeler(s, { kit: true });
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, P) && w.moves().length === 1, "the restored .bpmn");
+  await w.memory.settled();
+  const from = w.f.calls.length;
+  assert.equal(w.shown.at(-1)?.file, "tea.owm");
+  w.shown.at(-1)!.onOpen();
+  await until(() => shows(w, A) && w.moves().length === 2, "back on the .owm");
+  await w.memory.settled();
+  assert.deepEqual(
+    w.f.calls
+      .slice(from)
+      .filter((c) => c.name === "get_model_content")
+      .map((c) => c.args.notation),
+    ["wardley"],
+    "the read names the .owm's own notation",
+  );
+  assert.deepEqual(w.mounted, ["bpmn", "wardley"], "the engine swaps for the Wardley Map");
+  assert.deepEqual(w.moves().at(-1), { modeler: ID, notation: "wardley", repo: REPO, path: A, via: "open" });
+  assert.deepEqual(w.f.contexts, [`The user opened \`${A}\` in the designIQ modeler.`], "one opened line");
+  assert.equal(w.shown.at(-1), undefined, "the canvas shows what Claude opened: no line");
+  assert.deepEqual(w.f.messages, []);
+  assert.deepEqual(w.failures, []);
+});
+
+test("the one widget: the restored .bpmn's read fails: the fallback reads the .owm Claude opened as a Wardley Map", async () => {
+  const s = server();
+  s.mint(ID, A);
+  Object.assign(s.records.get(ID)!, { shows: P, back: [A] });
+  const w = modeler(s, { kit: true });
+  w.gate.input({ path: A });
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => shows(w, A), "the fallback to A");
+  await w.memory.settled();
+  assert.equal(w.chrome.toasts[0]?.title, "Could not reopen order.bpmn");
+  assert.deepEqual(reads(w), [
+    { path: P, exactRoot: ROOT, notation: "bpmn" },
+    { path: A, exactRoot: ROOT, notation: "wardley" },
+  ]);
+  assert.deepEqual(w.mounted, ["wardley"], "the failed read mounted nothing");
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);
+  assert.deepEqual(w.failures, []);
 });

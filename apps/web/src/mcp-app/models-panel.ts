@@ -89,10 +89,11 @@ import { icon, notationIcon } from "./icons.ts";
 
 export interface ModelsPanelDeps {
   chrome: WidgetChrome;
-  /** the widget's registry notation */
-  notation: string;
-  /** "Wardley Map" */
-  noun: string;
+  /** the registry notation on screen, read at every use (designIQ local's
+   *  one widget swaps it): the tree's own, New…'s default */
+  notation(): string;
+  /** its noun, "Wardley Map" */
+  noun(): string;
   /** the path of the model the canvas shows */
   current(): string | undefined;
   /** widget_list_folder: `path`, a folder an answer named, or the models folder without one */
@@ -157,7 +158,7 @@ const HINTS: Readonly<Partial<Record<ModelAction, string>>> = {
 const hintId = (action: string): string => `models-hint-${action}`;
 
 export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
-  const { chrome, notation, noun } = deps;
+  const { chrome } = deps;
   let mode: Mode = "open";
   /** the models folder's answer; undefined while it loads or when it failed */
   let root: WidgetFolderWire | undefined;
@@ -293,7 +294,10 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   };
 
   // ── the tree ──
-  const here = (): { notation: string; current: string | undefined } => ({ notation, current: deps.current() });
+  const here = (): { notation: string; current: string | undefined } => ({
+    notation: deps.notation(),
+    current: deps.current(),
+  });
   /** the filter's query; "" when the tree shows the folders */
   const query = (): string => asQuery(filter.value);
   /** the newest filter answer, when it answers the field's text */
@@ -687,9 +691,9 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   });
 
   // ── the name form ──
-  /** the notation the form creates: the widget's own until the user chooses another */
-  let chosen = notation;
-  const nounOf = (id: string): string => (id === notation ? noun : (byId(id)?.noun.singular ?? id));
+  /** the notation the form creates: the one on screen until the user chooses another */
+  let chosen = deps.notation();
+  const nounOf = (id: string): string => (id === deps.notation() ? deps.noun() : (byId(id)?.noun.singular ?? id));
   function renderWhere(): void {
     const at = newModelPath(place, name.value, chosen);
     where.textContent = `Creates ${"path" in at ? at.path : `${place.folder}…${place.extension}`}`;
@@ -748,7 +752,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     if (typing !== undefined) clearTimeout(typing);
     typing = undefined;
     say(undefined);
-    title.textContent = next === "open" ? "Open a model" : `New ${noun}`;
+    title.textContent = next === "open" ? "Open a model" : `New ${deps.noun()}`;
     heading.replaceChild(icon(next === "open" ? "folder-open" : "file-plus"), heading.firstChild!);
     pick.hidden = next !== "open";
     form.hidden = next !== "new";
@@ -756,7 +760,7 @@ export function mountModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       filter.value = "";
       searching = false;
       void load(at);
-    } else pickNotation(notation);
+    } else pickNotation(deps.notation());
   }
 
   const field = (): HTMLElement => (mode === "open" ? filter : name);

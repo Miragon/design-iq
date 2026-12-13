@@ -183,8 +183,8 @@ beforeAll(() => {
   chrome.setSync({ kind: "saved", mode: "autosave-local" });
   const deps: ModelsPanelDeps = {
     chrome,
-    notation: "wardley",
-    noun: "Wardley Map",
+    notation: () => "wardley",
+    noun: () => "Wardley Map",
     current: () => now.current,
     folder: (path) => {
       now.calls.push(path === undefined ? "folder" : `folder ${path}`);
@@ -568,7 +568,7 @@ function fakeHost(o: { refuse?: boolean } = {}) {
   };
   const actions = modelsActions({
     app: app as never,
-    notation: "wardley",
+    notation: () => "wardley",
     host,
     linkTarget: () => ({ repo: REPO, path: CURRENT }),
     lastInput: () => undefined,

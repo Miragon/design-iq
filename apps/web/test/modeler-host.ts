@@ -5,14 +5,17 @@
  * the real lifecycle over the local ports, the modeler memory, the restore,
  * the open gate, the origin line and the menu's actions
  * (core/models-actions.ts), on a recording App whose replies read and write
- * one shared server: the folders on disk and the modelers' records.
+ * one shared server: the folders on disk and the modelers' records. With
+ * `kit` the modeler is designIQ local's one widget: an engine per notation,
+ * each read and move naming the notation of its own path.
  */
 import assert from "node:assert/strict";
 
 import type { WidgetModelerStateWire } from "@designiq/contracts/live-host";
 import { nextHistory } from "@designiq/contracts/modeler";
+import { modelerNotationOf } from "@designiq/mcp-kit/widgets";
 
-import { modelVersion, widgetModelerMoved, widgetModelerState } from "../src/mcp-app/bridge.ts";
+import { modelVersion, reportSwitch, widgetModelerMoved, widgetModelerState } from "../src/mcp-app/bridge.ts";
 import { createWidgetLifecycle, type LifecycleDeps, type WidgetLifecycle } from "../src/mcp-app/core/lifecycle.ts";
 import { type ModelerMemory, modelerMemory } from "../src/mcp-app/core/modeler-memory.ts";
 import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
@@ -43,6 +46,8 @@ export const ELSEWHERE_REPO = "elsewhere@5e6f7a8b";
 export const A = "maps/tea.owm";
 export const B = "maps/coffee.owm";
 export const C = "maps/water.owm";
+/** a model of another notation in the same folder (the one widget opens it in place) */
+export const P = "processes/order.bpmn";
 
 /** the open result's text as designIQ local writes it (open-tools.ts): the id on its last line */
 export const openText = (id: string, path = A): string =>
@@ -208,6 +213,8 @@ export function modeler(
     state?: (args: Record<string, unknown>) => unknown;
     save?: (args: Record<string, unknown>) => unknown;
     draft?: () => string | undefined;
+    /** designIQ local's one widget: the engine follows the model's notation */
+    kit?: boolean;
   } = {},
 ) {
   const f = fakeApp();
@@ -217,16 +224,29 @@ export function modeler(
   const engine: FakeEngine = fakeEngine();
   const chrome = fakeChrome();
   const timers = manualTimers();
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  /** the notation a read and a move name for a path: a Wardley modeler's own, the one widget's of the path */
+  const notationAt = (path: string | undefined): string => (o.kit ? (modelerNotationOf(path) ?? "wardley") : "wardley");
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: notationAt });
   const memory: ModelerMemory = modelerMemory({
-    notation: "wardley",
+    notationOf: notationAt,
     moved: (args) => widgetModelerMoved(f.app, args),
   });
+  /** the one widget's mounts, by notation (" viewer" for the superseded freeze) */
+  const mounted: string[] = [];
+  const kitDeps: Partial<LifecycleDeps<FakeEngine>> = {
+    notationOf: (input) => modelerNotationOf(input.path),
+    prepare: async () => {},
+    mountEngine: (readonly, notation) => {
+      mounted.push(`${notation}${readonly ? " viewer" : ""}`);
+      return mounted.length === 1 ? engine : fakeEngine({ editable: !readonly });
+    },
+  };
   const deps: LifecycleDeps<FakeEngine> = {
     readonly: false,
     noun: "Wardley Map",
     local: true,
     mountEngine: fakeMounts(engine).mount,
+    ...(o.kit ? kitDeps : {}),
     bridge: ports.bridge,
     claim: fakeClaim().claim,
     chrome: chrome.port,
@@ -275,12 +295,13 @@ export function modeler(
     discard: () => false,
     toast: chrome.port.toast,
     loadFailed: (err) => void failures.push(err),
+    switched: (doc) => reportSwitch(f.app, "opened", { path: doc.path }),
     show: (view) => void shown.push(view),
   });
   /** the menu's Open…, New <noun>… and Back, on the same switch host */
   const actions = modelsActions({
     app: f.app,
-    notation: "wardley",
+    notation: () => (o.kit ? (modelerNotationOf(lc.document()?.path) ?? "wardley") : "wardley"),
     host,
     linkTarget: () => lc.linkTarget(),
     lastInput: () => lc.lastInput(),
@@ -299,6 +320,7 @@ export function modeler(
     used,
     lc,
     engine,
+    mounted,
     chrome,
     memory,
     gate,

@@ -259,7 +259,7 @@ test("ports, local: the read names the root first and the root id once known, an
   bindWidgetKey(f.app, widgetKey);
   f.reply("get_model_content", (args) => ({ repo: ROOT, path: args.path, content: "text", baseVersion: "v1" }));
   f.reply("model_version", (args) => ({ repo: args.repo, path: args.path, baseVersion: "v2" }));
-  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: () => "wardley" });
   assert.equal(ports.live, undefined, "no live upgrade in local mode");
   const read = await ports.bridge.load({ path: PATH, root: "/work/models", scenario: 1 });
   assert.equal(read.repo, ROOT);
@@ -315,7 +315,7 @@ test("ports, local: a model near the cap comes in parts: the later parts name th
       () => "v1",
     ),
   );
-  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: () => "wardley" });
   const read = await ports.bridge.load({ path: PATH, root: "/work/models" });
   assert.ok(read.content === text, "the whole text");
   assert.equal(read.repo, ROOT);
@@ -355,7 +355,7 @@ test("ports, local: a file that changes between two parts is read again from its
       },
     ),
   );
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: () => "wardley" });
   const read = await ports.bridge.load({ path: PATH });
   assert.equal(read.content, "ABCDEFGHIJKL");
   assert.equal(read.baseVersion, "v2");
@@ -383,7 +383,7 @@ test("ports, local: a conflict without the file's text (near the cap): their ver
       () => "b4",
     ),
   );
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: () => "wardley" });
   const result = await ports.bridge.save({ repo: ROOT, path: PATH }, "mine", "b1");
   assert.equal(result.ok, false);
   assert.ok(!result.ok && result.currentContent === theirs, "their version, whole");
@@ -398,6 +398,30 @@ test("ports, local: a conflict without the file's text (near the cap): their ver
     ],
   );
   assert.equal(f.calls[1]?.args.notation, "wardley", "the read names the widget's notation");
+});
+
+test("ports, designIQ local's one widget: each read names the notation of its own path, a conflict's re-read the document's", async () => {
+  const f = fakeApp();
+  f.reply("get_model_content", (args) => ({ repo: ROOT, path: args.path, content: "x", baseVersion: "b2" }));
+  f.reply("save_model_content", () => ({
+    ok: false,
+    conflict: true,
+    path: "decisions/credit.dmn",
+    message: "changed",
+  }));
+  const notationOf = (path: string | undefined): string => (path?.endsWith(".dmn") ? "dmn" : "wardley");
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: notationOf });
+  await ports.bridge.load({ repo: ROOT, path: "maps/tea.owm" });
+  await ports.bridge.load({ repo: ROOT, path: "decisions/credit.dmn" });
+  await ports.bridge.save({ repo: ROOT, path: "decisions/credit.dmn" }, "mine", "b1");
+  assert.deepEqual(
+    f.calls.filter((c) => c.name === "get_model_content").map((c) => [c.args.path, c.args.notation]),
+    [
+      ["maps/tea.owm", "wardley"],
+      ["decisions/credit.dmn", "dmn"],
+      ["decisions/credit.dmn", "dmn"],
+    ],
+  );
 });
 
 test("ports: a conflict that carries the file's text is passed on as it came, without a read", async () => {
@@ -415,7 +439,7 @@ test("ports: a conflict that carries the file's text is passed on as it came, wi
       message: "changed",
     };
     f.reply("save_model_content", () => conflict);
-    const ports = widgetPorts(f.app, boot, { notation: "wardley" });
+    const ports = widgetPorts(f.app, boot, { notation: () => "wardley" });
     assert.deepEqual(await ports.bridge.save({ repo: ROOT, path: PATH }, "mine", "b1"), conflict);
     assert.deepEqual(
       f.calls.map((c) => c.name),
@@ -432,7 +456,11 @@ test("ports, Live Host: the read as before, the report with the path in backtick
     content: "x",
     baseVersion: "b1",
   }));
-  const ports = widgetPorts(f.app, { readonly: false, publicUrl: "https://designiq.example" }, { notation: "bpmn" });
+  const ports = widgetPorts(
+    f.app,
+    { readonly: false, publicUrl: "https://designiq.example" },
+    { notation: () => "bpmn" },
+  );
   assert.equal(typeof ports.live, "function");
   assert.equal(ports.version, undefined);
   await ports.bridge.load({ repo: "acme/models", id: "a", scenario: 1 });
@@ -459,7 +487,7 @@ function localSetup(o: { engine?: FakeEngine; local?: boolean } = {}) {
   // the Live Host's ticket tool refuses here: tryLive stays on autosave, but the attempt shows
   f.reply("mint_ws_ticket", () => new Error("no tickets in this test"));
   const boot = local ? { readonly: false, local: true } : { readonly: false, publicUrl: "https://designiq.example" };
-  const ports = widgetPorts(f.app, boot, { notation: "wardley" });
+  const ports = widgetPorts(f.app, boot, { notation: () => "wardley" });
   const docs: string[] = [];
   const deps: LifecycleDeps<FakeEngine> = {
     readonly: false,

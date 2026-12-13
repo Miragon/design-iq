@@ -393,7 +393,8 @@ export interface LifecycleDeps<E extends WidgetEngine> {
   live?: LiveUpgrade;
   claim: ClaimDocument;
   chrome: ChromePort;
-  extras?: (engine: E) => WidgetExtras;
+  /** the notation's extras of each mounted editor; undefined: none for this engine (designIQ local's one widget) */
+  extras?: (engine: E) => WidgetExtras | undefined;
   /** after every mount — the first one and the superseded freeze (`frozen`);
    *  the chrome re-binds engine.view (zoom, Tools) here */
   onMount?: (engine: E, frozen: boolean) => void;
