@@ -1036,25 +1036,123 @@ function analyzeWiring(
     }
   }
 
-  // a cycle never evaluates — the engine would silently skip the decisions
-  const state = new Map<string, "open" | "done">();
-  const walk = (id: string, trail: string[]): void => {
-    if (state.get(id) === "done") return;
-    if (state.get(id) === "open") {
-      findings.push({
-        severity: "ERROR",
-        code: "requirement-cycle",
-        message: `decisions form a cycle: ${[...trail.slice(trail.indexOf(id)), id].map(shortId).join(" → ")} — none of them can evaluate`,
-        ...field("decision", id),
-        ...(placeOf.has(id) ? { decisionAt: placeOf.get(id) } : {}),
-      });
-      return;
-    }
-    state.set(id, "open");
-    for (const next of byId.get(id)?.requires.decisions ?? []) walk(next, [...trail, id]);
-    state.set(id, "done");
+  // a cycle never evaluates: the engine would silently skip the decisions. One finding per set of decisions that
+  // require each other, naming one loop through its first: a finding per requirement back into a loop, each naming
+  // the path to it, wrote the ids of a loop of 4,000 decisions 1,000 times (172 MB of JSON from a file of 2.4 MB)
+  for (const { first, cycle, size } of requirementLoops(view, byId)) {
+    const shown = cycle.length - 1;
+    const named =
+      shown <= CYCLE_SHOWN
+        ? cycle.map(shortId).join(" → ")
+        : `${cycle
+            .slice(0, CYCLE_SHOWN - 1)
+            .map(shortId)
+            .join(" → ")} → (${shown - (CYCLE_SHOWN - 1)} more) → ${shortId(first)}`;
+    const all = size > shown ? ` (${size} decisions require each other in all)` : "";
+    findings.push({
+      severity: "ERROR",
+      code: "requirement-cycle",
+      message: `decisions form a cycle: ${named}${all} — none of them can evaluate`,
+      ...field("decision", first),
+      ...(placeOf.has(first) ? { decisionAt: placeOf.get(first) } : {}),
+    });
+  }
+}
+
+/** the decisions a requirement cycle's message names at most: the first ones of the loop, then how many more */
+const CYCLE_SHOWN = 10;
+
+/**
+ * The sets of decisions that require each other (the strongly connected
+ * components of the requirements, Tarjan's), in the order a walk of the file's
+ * decisions meets their first: each with the shortest loop from its first
+ * decision back to it (`cycle`, the first one at both ends) and its size. A set
+ * of one decision is a loop only where it requires itself. Walked on a stack of
+ * its own, once per decision and requirement: the walk recursed once per
+ * required decision and copied its path at each step, and a chain of 5,000
+ * decisions overflowed the stack (issue #576, 2).
+ */
+function requirementLoops(
+  view: DerivedDecision,
+  byId: ReadonlyMap<string, DecisionView>,
+): { first: string; cycle: string[]; size: number }[] {
+  const requires = (id: string): readonly string[] => byId.get(id)?.requires.decisions ?? [];
+  // each decision's place in the walk, and the earliest one it reaches back to on the open stack (Tarjan's low link)
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const open: string[] = [];
+  const isOpen = new Set<string>();
+  const loops: { first: string; members: ReadonlySet<string> }[] = [];
+  const frames: { id: string; next: number }[] = [];
+  const enter = (id: string): void => {
+    index.set(id, index.size);
+    low.set(id, index.get(id)!);
+    open.push(id);
+    isOpen.add(id);
+    frames.push({ id, next: 0 });
   };
-  for (const decision of view.decisions) walk(decision.id, []);
+  for (const start of view.decisions) {
+    if (index.has(start.id)) continue;
+    enter(start.id);
+    while (frames.length > 0) {
+      const frame = frames[frames.length - 1]!;
+      const edges = requires(frame.id);
+      if (frame.next < edges.length) {
+        const to = edges[frame.next++]!;
+        if (!byId.has(to)) continue;
+        if (!index.has(to)) enter(to);
+        else if (isOpen.has(to)) low.set(frame.id, Math.min(low.get(frame.id)!, index.get(to)!));
+        continue;
+      }
+      frames.pop();
+      const parent = frames[frames.length - 1];
+      if (parent) low.set(parent.id, Math.min(low.get(parent.id)!, low.get(frame.id)!));
+      if (low.get(frame.id) !== index.get(frame.id)) continue;
+      // the first decision of its set: the set is what the open stack holds from it on
+      const members = new Set<string>();
+      let member: string;
+      do {
+        member = open.pop()!;
+        isOpen.delete(member);
+        members.add(member);
+      } while (member !== frame.id);
+      if (members.size > 1 || edges.includes(frame.id)) loops.push({ first: frame.id, members });
+    }
+  }
+  loops.sort((a, b) => index.get(a.first)! - index.get(b.first)!);
+  return loops.map(({ first, members }) => ({
+    first,
+    cycle: shortestLoop(first, members, requires),
+    size: members.size,
+  }));
+}
+
+/** the shortest loop from `first` back to it through `members` (a breadth-first search), `first` at both ends */
+function shortestLoop(
+  first: string,
+  members: ReadonlySet<string>,
+  requires: (id: string) => readonly string[],
+): string[] {
+  const before = new Map<string, string>();
+  const queue = [first];
+  for (let q = 0; q < queue.length; q++) {
+    const id = queue[q]!;
+    for (const to of requires(id)) {
+      if (to === first) {
+        const loop: string[] = [];
+        for (let at: string | undefined = id; at !== undefined; at = at === first ? undefined : before.get(at)) {
+          loop.push(at);
+        }
+        return [...loop.reverse(), first];
+      }
+      if (members.has(to) && !before.has(to)) {
+        before.set(to, id);
+        queue.push(to);
+      }
+    }
+  }
+  // a set of decisions that require each other always holds a loop through each of them
+  return [first, first];
 }
 
 /** the value candidates a test case can draw from, per variable */

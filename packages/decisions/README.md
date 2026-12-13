@@ -95,11 +95,20 @@ So what the analysis writes out stays linear in the file, whatever its ids: the 
 that shadowed 300 later ones, 1,000,000 letters long, was written once for each of them, and
 the analysis of that file of 1 MB took 301 MB of JSON (at 600 rules more than a string holds,
 and designIQ local's server process died answering it); a rule's own id, a decision's and an
-output's name, quoted by every finding about them, did the same. Two ids are written whole whatever their length: the element a
-requirement names (`requirement-dangling`, `requirement-unused`), which the file writes in
-that requirement too, and the ids and names of an overlap's finding in its `example`, within
-that check's bound of 500,000 bytes below. A cell's own text is written in the findings about
-that cell only.
+output's name, quoted by every finding about them, did the same. Two ids are written whole
+whatever their length: the element a requirement names (`requirement-dangling`,
+`requirement-unused`), which the file writes in that requirement too, and the ids and names of
+an overlap's finding in its `example`, within that check's bound of 500,000 bytes below. A
+cell's own text is written in the findings about that cell only.
+
+A cycle of requirements is one `requirement-cycle` per set of decisions that require each
+other, on its first decision (`decisionAt`): it names the shortest loop from that decision
+back to it, ten decisions at most and then how many more (`d0 → d1 → ... → d8 → (3991 more) →
+d0`), and how many require each other in all where that is more than the loop. It was one
+finding per requirement back into a loop, each naming the path to it: a loop of 4,000
+decisions that 1,000 requirements close wrote 172 MB of JSON from a file of 2.4 MB, and 13,000
+of them ran the process out of memory. The decisions are walked on a stack of the analysis's
+own, so a chain of thousands of decisions no longer overflows the call stack.
 
 ### Rules that match together
 

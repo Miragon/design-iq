@@ -507,7 +507,8 @@ behaving like a rule that did not match.
 engine treats a broken expression as "did not match": a typo in a rule is otherwise
 indistinguishable from a rule that legitimately did not apply. It reports FEEL that does not
 parse, rules that can never fire (or that guarantee a UNIQUE violation), requirements whose
-result variable nothing reads, and cycles. The search for such rules takes at most 4,000,000
+result variable nothing reads, and cycles (one finding per set of decisions that require each
+other, naming the shortest loop through its first, at most ten decisions). The search for such rules takes at most 4,000,000
 steps for all decision tables of the file together and says, as an INFO
 (`rules-shadow-unchecked`), where it stopped, once for the file, counting the later tables it
 leaves; past it only a rule identical to an earlier one is named. It also returns, per

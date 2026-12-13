@@ -400,3 +400,130 @@ test("earlierRuleOf names no earlier rule for a finding of another code, or a pl
   assert.equal(earlierRuleOf(finding({ earlierAt: 0, decisionAt: 1 }), file), undefined);
   assert.equal(earlierRuleOf(finding({ code: "output-empty", earlierAt: 0 }), file), undefined);
 });
+
+// ── requirement cycles ───────────────────────────────────────────────────────
+
+/** a chain of `n` decisions, each requiring the next and reading it; the last one requires `back` (each once) */
+function chain(n: number, back: (i: number) => string[], idOf = (i: number) => `c${String(i).padStart(39, "0")}`) {
+  return dmn(
+    range(n).map((i) => {
+      const next = i + 1 < n ? [idOf(i + 1)] : [];
+      const requires = [...next, ...back(i).map((b) => idOf(Number(b)))];
+      return {
+        id: idOf(i),
+        variable: idOf(i),
+        inputs: requires.map((r) => ({ expression: r, typeRef: "string" })),
+        rules: [{ id: `Rule_${i}`, when: requires.map(() => "-"), then: ["1"] }],
+        requires: { decisions: requires },
+      };
+    }),
+  );
+}
+
+test("a requirement cycle is one finding per set of decisions that require each other, however many requirements lead back into it", () => {
+  const n = 300;
+  const cut = (i: number): string => `c${String(i).padStart(39, "0")}`;
+  for (const [what, xml, words] of [
+    // one finding per requirement back into the loop, each naming the whole loop: B x D ids
+    [
+      "the last of a chain requires the first 300 times",
+      chain(n, (i) => (i === n - 1 ? range(n).map(() => "0") : [])),
+      `${range(9).map(cut).join(" → ")} → (291 more) → ${cut(0)}`,
+    ],
+    // each decision also requires the first: a finding per decision, each naming the chain up to it (D^2 / 2 ids)
+    [
+      "each decision of a chain also requires the first",
+      chain(n, (i) => (i > 0 ? ["0"] : [])),
+      `${cut(0)} → ${cut(1)} → ${cut(0)} (300 decisions require each other in all)`,
+    ],
+  ] as const) {
+    const analysis = analyzeDecision(view(xml));
+    const cycles = analysis.findings.filter((f) => f.code === "requirement-cycle");
+    assert.equal(cycles.length, 1, `${what}: ${cycles.length} findings`);
+    const [cycle] = cycles;
+    assert.equal(cycle!.decisionAt, 0, what);
+    assert.equal(cycle!.message, `decisions form a cycle: ${words} \u2014 none of them can evaluate`, what);
+    const written = Buffer.byteLength(JSON.stringify(cycles));
+    assert.ok(written <= FINDING_MAX, `${what}: ${written} bytes`);
+    // the file once more at most
+    const all = Buffer.byteLength(JSON.stringify(analysis));
+    assert.ok(all <= 2 * xml.length, `${what}: ${all} bytes written for a file of ${xml.length}`);
+  }
+});
+
+test("a requirement cycle names the decisions of one loop through its first, as before for a short one", () => {
+  const idOf = (i: number) => `d${i}`;
+  const cases: Array<[string, string, string[]]> = [
+    ["a cycle of three", chain(3, (i) => (i === 2 ? ["0"] : []), idOf), ["d0 → d1 → d2 → d0"]],
+    ["a decision that requires itself", chain(1, () => ["0"], idOf), ["d0 → d0"]],
+    // two ways back to the first: the shorter one, and how many require each other in all
+    [
+      "two loops through one decision",
+      chain(3, (i) => (i === 1 || i === 2 ? ["0"] : []), idOf),
+      ["d0 → d1 → d0 (3 decisions require each other in all)"],
+    ],
+  ];
+  for (const [what, xml, expected] of cases) {
+    const cycles = analyzeDecision(view(xml)).findings.filter((f) => f.code === "requirement-cycle");
+    assert.deepEqual(
+      cycles.map((f) => f.message),
+      expected.map((e) => `decisions form a cycle: ${e} \u2014 none of them can evaluate`),
+      what,
+    );
+  }
+  // two cycles apart: one finding each, in the order of their first decisions
+  const two = dmn([
+    {
+      id: "a",
+      requires: { decisions: ["b"] },
+      inputs: [{ expression: "b" }],
+      rules: [{ id: "ra", when: ["-"], then: ["1"] }],
+    },
+    {
+      id: "b",
+      variable: "b",
+      requires: { decisions: ["a"] },
+      inputs: [{ expression: "d0" }],
+      rules: [{ id: "rb", when: ["-"], then: ["1"] }],
+    },
+    {
+      id: "c",
+      variable: "c",
+      requires: { decisions: ["c"] },
+      inputs: [{ expression: "c" }],
+      rules: [{ id: "rc", when: ["-"], then: ["1"] }],
+    },
+  ]);
+  assert.deepEqual(
+    analyzeDecision(view(two))
+      .findings.filter((f) => f.code === "requirement-cycle")
+      .map((f) => [f.decision, f.decisionAt, f.message.split(" \u2014 ")[0]]),
+    [
+      ["a", 0, "decisions form a cycle: a → b → a"],
+      ["c", 2, "decisions form a cycle: c → c"],
+    ],
+  );
+});
+
+test("a chain of 8,000 decisions is walked on a stack of its own: no stack overflow, with or without a cycle", () => {
+  // the walk recursed once per required decision and copied its path at each step: 5,000 decisions overflowed the
+  // stack on a main thread (issue #576, 2)
+  const n = 8_000;
+  const idOf = (i: number) => `d${i}`;
+  for (const [what, back, cycles] of [
+    ["a chain", () => [], 0],
+    ["a cycle", (i: number) => (i === n - 1 ? ["0"] : []), 1],
+  ] as const) {
+    const xml = dmn(
+      range(n).map((i) => ({
+        id: idOf(i),
+        variable: idOf(i),
+        inputs: [{ expression: i + 1 < n ? idOf(i + 1) : "x", typeRef: "string" }],
+        rules: [{ id: `r${i}`, when: ["-"], then: ["1"] }],
+        requires: { decisions: [...(i + 1 < n ? [idOf(i + 1)] : []), ...back(i).map((b) => idOf(Number(b)))] },
+      })),
+    );
+    const findings = analyzeDecision(view(xml)).findings.filter((f) => f.code === "requirement-cycle");
+    assert.equal(findings.length, cycles, what);
+  }
+});
