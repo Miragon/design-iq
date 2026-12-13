@@ -9,7 +9,10 @@
  *
  * The engine is @emaarco/dmn-js-simulation (feelin under the hood) — the same
  * one the dmn-js widget runs in the browser, so a scenario simulated by an
- * agent and one clicked by a human cannot drift apart.
+ * agent and one clicked by a human cannot drift apart. The loop over the DRD
+ * is engine.ts's own, which hands each decision only the names its FEEL could
+ * read; the widget's DRD panel runs the engine's loop, and
+ * test/engine-drd.test.ts holds the two to the same results.
  */
 import type { DerivedDecision } from "@designiq/notations/derive";
 

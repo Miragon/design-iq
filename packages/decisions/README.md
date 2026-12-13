@@ -23,7 +23,26 @@ Nothing it exports touches a Node builtin.
 | `apps/web` — MCP-App widget (browser)  | maps the dmn-js simulator's columns onto scenario variables      |
 
 So a scenario a human clicks, one an agent simulates through MCP and one CI runs are the
-**same computation**, not three implementations that agree until they don't. No module of
+**same computation**, not three implementations that agree until they don't.
+
+The walk over a DRD is the one step that is designIQ's own (`evaluateDrd` in `engine.ts`).
+It follows the engine's `evaluate` step for step (its order, its skips, its evaluation of each
+decision) and differs in what it hands a decision: the names of the context its FEEL could
+read (`context-names.ts`), not every InputData and every result so far. feelin copies and
+indexes the whole context on every evaluate, so the engine's walk costs the square of the
+decisions: 10,000 literal decisions took 142 seconds per scenario, and take about one. A name
+is kept for a decision when each of its pieces (split at white space and at `. / - ' + * ^`)
+occurs in the decision's input expressions or its literal expression and that text is at least
+as long as the pieces together (feelin reads a name from one token of the text for each piece),
+and `?` and a name that starts with `date and time` are kept wherever they could change how
+feelin reads a text. The order and the names each decision could read are worked out once for
+a model (`drdEvaluator`), and a name no text of the model is long enough to spell is never
+indexed: an InputData of 1,000,000 characters that nothing reads cost each case 2 seconds and
+370 MB, and costs nothing now. An InputData or a decision named `__proto__` sets the context's
+prototype as an assignment does in the engine, and each decision's context keeps it.
+`test/engine-drd.test.ts` holds the walk to the engine's own on the repository's models, on
+targeted names and on random DRDs (`DESIGNIQ_DRD_FUZZ=<count>` runs more of them). The
+dmn-js widget's DRD panel runs the engine's walk, with the same results. No module of
 the package reads a file: the validator reads them for the gate, and a host hands the test
 file's I/O to `./sidecar` ([below](#reading-and-saving-the-test-file)). `pnpm arch` fails the
 build if one ever imports `node:fs` & co. or `node:crypto` (rule
