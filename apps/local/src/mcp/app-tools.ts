@@ -8,7 +8,8 @@
  * Arguments: LocalAppCallArgs {widgetKey, repo?, root?, exactRoot?, path, notation?} beside
  * each tool's own fields. `repo` is the root id of the widget's first read (ContentWire.repo),
  * which maps back only to a folder this process used, so an open modeler saves where it
- * loaded; a save needs it. Before it, `exactRoot` names the folder the open result named,
+ * loaded; a save needs it, and one whose folder is gone since is refused as gone, never
+ * searched upward. Before it, `exactRoot` names the folder the open result named,
  * read from only while it holds a designiq.yml itself, never searched upward as `root` is.
  * A widget's read names its notation, and a path of another one is refused. Wire shapes:
  * the Live Host's (apps/live-host/src/http/mcp.ts), so the widgets read both servers alike:

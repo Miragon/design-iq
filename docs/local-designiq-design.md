@@ -1731,7 +1731,8 @@ move after each landing on another model.
      never given a new one. A record that cannot be read just now is `modeler/not-kept` (below)
      instead, so the widget keeps the id;
   7. the root id the widget loaded from, as for every write (`folder/repo-required`,
-     `folder/unknown-repo`);
+     `folder/unknown-repo`; since 2026-12-13 `folder/gone` for a folder the id names that is gone
+     since, `folder/unreadable` for one that could not be checked just now, item 2);
   8. that folder is the record's, compared without case on macOS and Windows: "widget_modeler_moved:
      this modeler shows models of another folder." (`modeler/other-folder`); a modeler never
      changes folder;
@@ -1863,7 +1864,13 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
    privacy setting say) says designIQ "is not allowed to read" the folder and names where the user
    allows it on a Mac, an error that passes (`EIO`, `EMFILE`, `ENFILE`, `EBUSY`, `EAGAIN`) asks for
    a retry as above, and any other (`ELOOP`, `ENAMETOOLONG`, `ESTALE`) asks to check that folder
-   first (`unreadableWords`).
+   first (`unreadableWords`). Every later call names the root id, which maps back only to the
+   folder this process read from, never searched upward, so no save, test suite, new model or
+   move lands in a parent repository. Since 2026-12-13 one whose folder is gone since is refused
+   in the words above (`folder/gone`, with the folder's path); before, it said "The modeler's
+   folder `<id>` is not one this designIQ server has open now" (`folder/unknown-repo`), and an
+   autosave retried that on its backoff without saying the folder was gone. An id of a root the
+   process never used keeps that refusal.
    A folder renamed, moved, unmounted or without its `designiq.yml` since the open so opens a card,
    never a parent folder's model of the same name or one of the view process's own folder, which
    autosave would write over (2026-12-12). Open… asks by it too until a read named the root id. A

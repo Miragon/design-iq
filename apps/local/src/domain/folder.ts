@@ -256,6 +256,20 @@ export function contentStateOf(probe: FolderProbe, dir: string): ContentState {
   return probe.configFileAt(dir) !== undefined ? "present" : "absent";
 }
 
+/** why a folder a modeler was opened in is no content repository now (goneFolder) */
+const NO_FOLDER = "does not exist any more (renamed, moved or unmounted)";
+const NO_CONTRACT = "holds no designiq.yml any more";
+
+/** the refusal of a folder a modeler was opened in (an open result's exactRoot, the root of a widget's root id) that
+ *  is no content repository now: never searched upward from there */
+function goneFolder(folder: string, why: string): Extract<FolderAnswer, { ok: false }> {
+  return {
+    ok: false,
+    code: "folder/gone",
+    message: `The folder ${folder} this model was opened in ${why}; open the model again.`,
+  };
+}
+
 /** the refusal of a folder whose contract file could not be checked just now: neither gone nor unknown */
 function unreadableFolder(folder: string, code: string): Extract<FolderAnswer, { ok: false }> {
   return {
@@ -438,9 +452,10 @@ export type FolderRefusalCode =
   | "folder/root-required"
   /** the chosen repository lies outside every root the client offered: a write there needs `root` */
   | "folder/outside-roots"
-  /** a widget's root id that names no root this process used, or one without a designiq.yml now */
+  /** a widget's root id that names no root this process used */
   | "folder/unknown-repo"
-  /** a widget's exactRoot that is no content root now: renamed, moved, unmounted or without its designiq.yml */
+  /** a widget's exactRoot, or the root its root id names, that is no content root now: renamed, moved, unmounted or
+   *  without its designiq.yml */
   | "folder/gone"
   /** a widget's exactRoot or root id whose designiq.yml could not be checked just now (ContentState unreadable) */
   | "folder/unreadable";
@@ -733,7 +748,9 @@ export class FolderState {
    * The folder an app-only call acts on. A widget names the root it loaded from by
    * its root id (`repo`), which maps back only to a root this process has used
    * that still holds a designiq.yml, so a roots change or another conversation's
-   * use_folder cannot redirect an open modeler. Its first read has no id: then the
+   * use_folder cannot redirect an open modeler; one whose folder is gone since is
+   * refused in #exactly's words, an id of no root this process used as unknown,
+   * and neither is ever searched upward. Its first read has no id: then the
    * folder the open result named (`exactRoot`, that folder only), the open call's
    * `root`, or the folder in use now.
    */
@@ -741,16 +758,18 @@ export class FolderState {
     const id = usable(req.repo);
     if (id !== undefined) {
       const found = this.#byId(id);
-      // a stat that failed just now: neither gone nor unknown, so Try again may find it
-      if (found !== undefined && typeof found.state === "object") {
-        return unreadableFolder(found.root, found.state.unreadable);
-      }
-      if (found?.state !== "present") {
+      if (found === undefined) {
         return {
           ok: false,
           code: "folder/unknown-repo",
           message: `The modeler's folder ${id} is not one this designIQ server has open now; open the model again.`,
         };
+      }
+      // a stat that failed just now: neither gone nor unknown, so Try again may find it
+      if (typeof found.state === "object") return unreadableFolder(found.root, found.state.unreadable);
+      // the folder this modeler read from is gone: said so, as for exactRoot, and never redirected
+      if (found.state === "absent") {
+        return goneFolder(found.root, this.#probe.isDirectory(found.root) ? NO_CONTRACT : NO_FOLDER);
       }
       return this.#answer(found.root, "widget");
     }
@@ -767,20 +786,16 @@ export class FolderState {
    * be checked just now (ContentState unreadable) is refused as that, never as gone.
    */
   #exactly(raw: string): FolderAnswer {
-    const refuse = (why: string): FolderAnswer => ({
-      ok: false,
-      code: "folder/gone",
-      message: `The folder ${raw} this model was opened in ${why}; open the model again.`,
-    });
+    const refuse = (why: string): FolderAnswer => goneFolder(raw, why);
     if (raw.includes("\0") || !isAbsolute(raw)) return refuse("is no absolute path");
     const abs = resolve(raw);
     const state = contentStateOf(this.#probe, abs);
     if (typeof state === "object") return unreadableFolder(raw, state.unreadable);
-    if (!this.#probe.isDirectory(abs)) return refuse("does not exist any more (renamed, moved or unmounted)");
+    if (!this.#probe.isDirectory(abs)) return refuse(NO_FOLDER);
     const root = this.#probe.canonical(abs);
     const refused = refusedRoot(root, this.#probe.canonical(resolve(this.#env.home)));
     if (refused !== undefined) return refuse(`${refused}, which is never a designIQ content repository`);
-    if (state === "absent") return refuse("holds no designiq.yml any more");
+    if (state === "absent") return refuse(NO_CONTRACT);
     return this.#answer(root, "widget");
   }
 

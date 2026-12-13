@@ -5,7 +5,7 @@
  * needs `root` once one process serves more than one folder.
  */
 import assert from "node:assert/strict";
-import fs, { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -526,9 +526,25 @@ test("the root id round trip: <basename>@<8 hex>, only for roots this process us
   assert.ok(widget.ok && widget.root === root && widget.via === "widget");
   const stranger = await folders.resolveForWidget({ repo: rootIdOf(other) });
   assert.ok(!stranger.ok && stranger.code === "folder/unknown-repo");
-  // a root that lost its designiq.yml maps back no more
+  // a root that lost its designiq.yml maps back no more, and a widget's call by its id says the folder is gone
   rmSync(join(root, "designiq.yml"));
   assert.equal(folders.rootForId(answer.id), undefined);
+  assert.deepEqual(await folders.resolveForWidget({ repo: answer.id }), {
+    ok: false,
+    code: "folder/gone",
+    message: `The folder ${root} this model was opened in holds no designiq.yml any more; open the model again.`,
+  });
+  // renamed: gone too, in the words of a folder that does not exist
+  writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+  renameSync(root, `${root}-2024`);
+  assert.deepEqual(await folders.resolveForWidget({ repo: answer.id }), {
+    ok: false,
+    code: "folder/gone",
+    message: `The folder ${root} this model was opened in does not exist any more (renamed, moved or unmounted); open the model again.`,
+  });
+  // a root id of a folder this process never used stays unknown
+  const never = await folders.resolveForWidget({ repo: rootIdOf(other) });
+  assert.ok(!never.ok && never.code === "folder/unknown-repo");
 });
 
 test("an open modeler stays with its folder: another conversation's use_folder does not redirect it", async () => {
