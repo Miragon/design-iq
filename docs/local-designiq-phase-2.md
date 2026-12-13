@@ -1727,6 +1727,17 @@ of its own and never joined with others: 0.13 s. Problems of the same words (the
 id, so rule ids that share their first 150 letters give the same words) are told apart by a
 lookup, not by comparing each with the others: 27,000 of them take 0.9 s, as on origin/main.
 
+designIQ local's DMN outline (`apps/local/src/domain/outline/dmn.ts`) looked through every
+decision for the ones that require each decision it lists, through every requirement for each
+element's links and through every row for each decision's rows; view around walked every
+requirement for each element it reached and every element for each line it wrote. The views now
+make these lookups once per model (the decisions that require each element, the requirements of
+each kind by both ends, the drawn ones, the first element of each id) and group the rows by
+decision once per list: the overview of 20,000 decisions one decision requires took 35.6 s, now
+2.5 s; of 20,000 tables in a chain 21.8 s, now 4.1 s; view around at depth 3 in the first 7.0 s,
+now 2.2 s (CPU time of the whole outline, most of it now the read of the file). The text is the
+same: the old and the new views gave the same result in 249,297 comparisons.
+
 ### PR 12: phase 2 closes
 
 **Changes:** the kit over every fixture with the K13 bound; `docs/local-designiq-design.md`

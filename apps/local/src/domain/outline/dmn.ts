@@ -88,6 +88,104 @@ interface Row {
   readonly rule: DecisionView["rules"][number];
 }
 
+/**
+ * What the views look up again and again, made once per model: the decisions
+ * that require each element, the requirements of each kind by each of their
+ * ends, the ends of the requirements into each element the diagram does not
+ * draw, the drawn requirements, and the first element of each id. A lookup
+ * costs time in what it finds, never in the file: each decision's head walked
+ * every decision and every requirement (the overview of 20,000 decisions one
+ * decision requires took 35.6 s), and view around every requirement for each
+ * element it reached (7.0 s).
+ */
+interface Lookup {
+  readonly requiredBy: ReadonlyMap<string, readonly string[]>;
+  /** per kind, the ends required by each element, in the file's order */
+  readonly into: Readonly<Record<RequirementKind, ReadonlyMap<string, readonly string[]>>>;
+  /** per kind, the ends that require each element, in the file's order */
+  readonly outOf: Readonly<Record<RequirementKind, ReadonlyMap<string, readonly string[]>>>;
+  /** the ends of the requirements into each element the diagram draws no edge for (none without a diagram) */
+  readonly undrawnInto: ReadonlyMap<string, readonly string[]>;
+  /** per kind, the elements each element is required by through a drawn requirement */
+  readonly drawn: Readonly<Record<RequirementKind, ReadonlyMap<string, ReadonlySet<string>>>>;
+  readonly decisions: ReadonlyMap<string, DecisionView>;
+  readonly inputData: ReadonlyMap<string, DerivedDecision["inputData"][number]>;
+  /** the knowledge sources, then the business knowledge models */
+  readonly others: ReadonlyMap<string, Other>;
+}
+
+/** `value` at the end of `key`'s list */
+function listed<V>(map: Map<string, V[]>, key: string, value: V): void {
+  let list = map.get(key);
+  if (list === undefined) map.set(key, (list = []));
+  list.push(value);
+}
+
+/** `value` under `key`, unless an earlier one holds the key: the first of an id, as a find returns it */
+function first<V>(map: Map<string, V>, key: string, value: V): void {
+  if (!map.has(key)) map.set(key, value);
+}
+
+const LOOKUPS = new WeakMap<DmnModel, Lookup>();
+
+function lookupOf(model: DmnModel): Lookup {
+  const known = LOOKUPS.get(model);
+  if (known !== undefined) return known;
+  const requiredBy = new Map<string, string[]>();
+  for (const decision of model.decisions) {
+    // a decision once per element it requires, however often it names it
+    for (const id of new Set([...decision.requires.decisions, ...decision.requires.inputData])) {
+      listed(requiredBy, id, decision.id);
+    }
+  }
+  const byKind = <V>(): Record<RequirementKind, Map<string, V>> => ({
+    information: new Map(),
+    knowledge: new Map(),
+    authority: new Map(),
+  });
+  const into = byKind<string[]>();
+  const outOf = byKind<string[]>();
+  const drawn = byKind<Set<string>>();
+  const undrawnInto = new Map<string, string[]>();
+  for (const r of model.requirements) {
+    listed(into[r.kind], r.to, r.from);
+    listed(outOf[r.kind], r.from, r.to);
+    if (model.diagram && !r.drawn) listed(undrawnInto, r.to, r.from);
+    if (r.drawn) {
+      let to = drawn[r.kind].get(r.from);
+      if (to === undefined) drawn[r.kind].set(r.from, (to = new Set()));
+      to.add(r.to);
+    }
+  }
+  const decisions = new Map<string, DecisionView>();
+  for (const decision of model.decisions) first(decisions, decision.id, decision);
+  const inputData = new Map<string, DerivedDecision["inputData"][number]>();
+  for (const input of model.inputData) first(inputData, input.id, input);
+  const others = new Map<string, Other>();
+  for (const other of othersOf(model)) first(others, other.id, other);
+  const lookup: Lookup = { requiredBy, into, outOf, undrawnInto, drawn, decisions, inputData, others };
+  LOOKUPS.set(model, lookup);
+  return lookup;
+}
+
+/** a list's rows by decision, grouped once per list */
+const GROUPS = new WeakMap<readonly Row[], Map<DecisionView, Row[]>>();
+
+/** the rows of `rows` that are `decision`'s, in their order */
+function ownRows(rows: readonly Row[], decision: DecisionView): readonly Row[] {
+  let groups = GROUPS.get(rows);
+  if (groups === undefined) {
+    groups = new Map();
+    for (const row of rows) {
+      let own = groups.get(row.decision);
+      if (own === undefined) groups.set(row.decision, (own = []));
+      own.push(row);
+    }
+    GROUPS.set(rows, groups);
+  }
+  return groups.get(decision) ?? [];
+}
+
 const cell = (feel: string, cap = ITEM_TEXT_CAP): string => (feel.trim() === "" ? "-" : cut(feel, cap));
 const quoted = (name: string | null): string => (name ? ` "${cut(name)}"` : "");
 const values = (list: readonly string[]): string => (list.length > 0 ? ` · values ${cut(list.join(", "))}` : "");
@@ -97,17 +195,15 @@ const indent = (lines: readonly string[]): string[] => lines.map((line) => `  ${
 const undrawnMark = (model: DmnModel, id: string): string => (model.undrawn.has(id) ? " · not drawn" : "");
 
 /** the ends of the requirements into `id` the diagram draws no edge for (none without a diagram) */
-function undrawnInto(model: DmnModel, id: string): string[] {
-  if (!model.diagram) return [];
-  return model.requirements.filter((r) => r.to === id && !r.drawn).map((r) => r.from);
-}
+const undrawnInto = (model: DmnModel, id: string): readonly string[] => lookupOf(model).undrawnInto.get(id) ?? [];
 
 /** the knowledge and authority requirements at `id`, as "invokes …", "invoked by …", "authority …", "authority for …" */
 function otherLinks(model: DmnModel, id: string, kinds: readonly RequirementKind[]): string[] {
   const parts: string[] = [];
+  const lookup = lookupOf(model);
   for (const kind of kinds) {
-    const into = model.requirements.filter((r) => r.kind === kind && r.to === id).map((r) => r.from);
-    const out = model.requirements.filter((r) => r.kind === kind && r.from === id).map((r) => r.to);
+    const into = lookup.into[kind].get(id) ?? [];
+    const out = lookup.outOf[kind].get(id) ?? [];
     if (into.length > 0) parts.push(`${WORDS[kind].in} ${idList(into)}`);
     if (out.length > 0) parts.push(`${WORDS[kind].out} ${idList(out)}`);
   }
@@ -148,11 +244,8 @@ function gridHeader(decision: DecisionView): string {
   return `# id | ${inputs.join(" | ")} => ${outputs.join(" | ")} · annotation`;
 }
 
-function requiredBy(model: DerivedDecision, id: string): string[] {
-  return model.decisions
-    .filter((d) => d.requires.decisions.includes(id) || d.requires.inputData.includes(id))
-    .map((d) => d.id);
-}
+/** the decisions that require `id`, in the file's order */
+const requiredBy = (model: DmnModel, id: string): readonly string[] => lookupOf(model).requiredBy.get(id) ?? [];
 
 function decisionLine(decision: DecisionView): string {
   return `decision ${cut(decision.id, ITEM_TEXT_CAP)}${quoted(decision.name)} -> ${cut(decision.variable, 60)}: ${cut(decision.typeRef, 40)}`;
@@ -177,7 +270,7 @@ function decisionHead(model: DmnModel, decision: DecisionView, rows: readonly Ro
   } else if (decision.kind === "none") {
     lines.push("  no decision logic");
   } else {
-    const own = rows.filter((row) => row.decision === decision);
+    const own = ownRows(rows, decision);
     const range = own.length > 0 ? `rules ${own[0]!.n}-${own[own.length - 1]!.n}` : "no rules";
     const policy = `${decision.hitPolicy ?? "UNIQUE"}${decision.aggregation ? ` ${decision.aggregation}` : ""}`;
     lines.push(
@@ -272,7 +365,7 @@ function elementView(model: DmnModel, rows: readonly Row[], wanted: string, ctx:
   const found = resolved.found;
   switch (found.kind) {
     case "decision": {
-      const own = rows.filter((row) => row.decision === found.decision);
+      const own = ownRows(rows, found.decision);
       const hint =
         own.length > 0
           ? [
@@ -325,7 +418,7 @@ function rulesView(
   const shown = rows.slice(from - 1, to);
   const blocks: Block[] = [{ head: [`rules ${from}-${to} of ${rows.length}`], body: [] }];
   for (const decision of model.decisions) {
-    const own = shown.filter((row) => row.decision === decision);
+    const own = ownRows(shown, decision);
     if (own.length === 0) continue;
     blocks.push(rulesBlock(decision, own, [`${decisionLine(decision)} · ${decision.hitPolicy ?? "UNIQUE"}`]));
   }
@@ -360,13 +453,7 @@ function overview(model: DmnModel, rows: readonly Row[], ctx: ViewContext): Outl
     });
   }
   for (const decision of model.decisions) {
-    blocks.push(
-      rulesBlock(
-        decision,
-        rows.filter((row) => row.decision === decision),
-        decisionHead(model, decision, rows),
-      ),
-    );
+    blocks.push(rulesBlock(decision, ownRows(rows, decision), decisionHead(model, decision, rows)));
   }
   return done(ctx, blocks);
 }
@@ -386,7 +473,7 @@ function scope(model: DmnModel, rows: readonly Row[], wanted: string, ctx: ViewC
             : rowLine(found.row);
     return done(ctx, [{ head: [what, "holds nothing; view scope lists a decision's table"], body: [] }]);
   }
-  const own = rows.filter((row) => row.decision === found.decision);
+  const own = ownRows(rows, found.decision);
   return done(ctx, [rulesBlock(found.decision, own, decisionHead(model, found.decision, rows))]);
 }
 
@@ -419,18 +506,24 @@ function around(
     ),
     ...model.requirements.filter((r) => r.kind !== "information"),
   ];
+  const lookup = lookupOf(model);
   const drawn = (edge: { from: string; to: string; kind: RequirementKind }): boolean =>
-    !model.diagram ||
-    model.requirements.some((r) => r.kind === edge.kind && r.from === edge.from && r.to === edge.to && r.drawn);
+    !model.diagram || lookup.drawn[edge.kind].get(edge.from)?.has(edge.to) === true;
+  // each element's edges, in the order of `edges`: a hop walks the edges of the elements it starts from, not all
+  const adjacent = new Map<string, Array<(typeof edges)[number]>>();
+  for (const edge of edges) {
+    listed(adjacent, edge.from, edge);
+    if (edge.to !== edge.from) listed(adjacent, edge.to, edge);
+  }
   const depth = clampDepth(depthAsked);
   const hop = new Map<string, number>([[center, 0]]);
   let frontier = [center];
   for (let d = 1; d <= depth && frontier.length > 0; d++) {
     const next: string[] = [];
     for (const id of frontier) {
-      for (const edge of edges) {
-        const other = edge.from === id ? edge.to : edge.to === id ? edge.from : undefined;
-        if (other === undefined || hop.has(other)) continue;
+      for (const edge of adjacent.get(id) ?? []) {
+        const other = edge.from === id ? edge.to : edge.from;
+        if (hop.has(other)) continue;
         hop.set(other, d);
         next.push(other);
       }
@@ -438,11 +531,11 @@ function around(
     frontier = next;
   }
   const lineOf = (id: string): string => {
-    const decision = model.decisions.find((d) => d.id === id);
+    const decision = lookup.decisions.get(id);
     if (decision) return decisionEntry(model, decision);
-    const input = model.inputData.find((i) => i.id === id);
+    const input = lookup.inputData.get(id);
     if (input) return inputDataLine(model, input);
-    const other = othersOf(model).find((o) => o.id === id);
+    const other = lookup.others.get(id);
     return other ? otherLine(model, other) : `${cut(id, ITEM_TEXT_CAP)} (not in this file)`;
   };
   const shownEdges = edges.filter((e) => hop.has(e.from) && hop.has(e.to));
