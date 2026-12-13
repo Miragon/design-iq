@@ -1839,7 +1839,8 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
    found its `designiq.yml`, and a folder that lost it in between (a checkout, say) is refused
    rather than searched upward to a parent folder's model of the same path, for the record's
    model and for the fallback to the tool input alike. Without a record the order is the one
-   above: the load, then the root id of the result's `_meta`. Since 2026-12-12 that load names
+   above: the load, then the root id of the result's `_meta`, since 2026-12-13 only for a result
+   that names no folder (below). Since 2026-12-12 that load names
    the folder the open result names: `structuredContent.root`, else the root of the text's last
    `Folder:` line (`folderOf`, `@designiq/contracts/modeler`), which a replay of the text alone
    keeps. Before, it named none, and the view's process, which had never used a folder the model's
@@ -1854,7 +1855,14 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
    autosave would write over (2026-12-12). Open… asks by it too until a read named the root id. A
    tool input that opened alone before its result came (item 10, 5 s) names no folder unless the
    model passed `root`; when that read failed or landed from another folder, the result that comes
-   later reads the input again from its folder.
+   later reads the input again from its folder. Since 2026-12-13 a result that names a folder binds
+   no `_meta` root id beside it: the exact read's landing adopts the root id its own process names
+   that folder by. The bound id named a folder the view's process had never used, so after a read
+   refused as `folder/gone` Try again asked by it and got `folder/unknown-repo` ("is not one this
+   designIQ server has open now"), a card of another kind, and kept getting it once the folder was
+   back. Try again now reads the folder exactly again: the same card while the folder is gone, the
+   model once it is back. A result whose `Folder:` line a host cut keeps the bind, its only word on
+   the folder.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy
@@ -2065,7 +2073,8 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
       whose folder holds no `designiq.yml` any more (renamed, moved, unmounted) is unknown
       (2026-12-12). An unknown id, ids that disagree, a state call refused, failed or out of
       time, or no id: the tool input, read from the folder the open result names, exactly, in
-      place of Claude's `root` (`exactRoot`, item 2, 2026-12-12), then the `_meta` root id. That
+      place of Claude's `root` (`exactRoot`, item 2, 2026-12-12), and the `_meta` root id only for
+      a result that names no folder (2026-12-13; before, after the load in any case). That
       folder is never searched upward: one renamed or without its `designiq.yml` is refused, and
       the card says the folder is gone, at the open, for an input that joins it and on a late
       result, whatever the state call answered. No read opens, and autosaves over, a parent
@@ -2095,10 +2104,11 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
       reads a lone input that loaded nothing (its read failed: several recent folders in the
       view's process, say) or landed from another folder (the view's process detected one of its
       own: a root id other than the result's `_meta` one, or a result without one) again from the
-      folder it names, exactly, then binds the root id, as the open plans it without a record
-      (2026-12-12). Only over a canvas that holds no work, that the user has not moved, and for
-      an input without Claude's `root`; otherwise it binds the root id alone, as before, and
-      never into the input of a Try again still reading. Once the user moved in this mount, or
+      folder it names, exactly, as the open plans it without a record (2026-12-12; until
+      2026-12-13 it bound the root id after it). Only over a canvas that holds no work, that the
+      user has not moved, and for an input without Claude's `root`; otherwise it binds the root
+      id of a result that names no folder alone, and never into the input of a Try again still
+      reading. A result that names a folder binds none (2026-12-13, item 2). Once the user moved in this mount, or
       with a draft beside the model shown, it binds nothing either, as a late result with a
       record: the bind would read the model shown again by a root id the view's process may never
       have used, which puts a card in place of the user's choice, and its load would drop the

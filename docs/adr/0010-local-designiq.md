@@ -204,7 +204,8 @@ asks for its record and opens the model it showed last from the record's folder,
 model it lands on, and says in a line under its menu button which model Claude opened, with a
 button back to it. Without a record it opens what Claude opened,
 from the folder the open result names, exactly (2026-12-12): never searched upward, so a folder
-renamed or without its `designiq.yml` shows a card, not a parent folder's model of the same name; a
+renamed or without its `designiq.yml` shows a card, not a parent folder's model of the same name,
+and no root id is bound beside that folder, so Try again reads it exactly again (2026-12-13); a
 result that comes after the tool input opened alone, and loaded nothing or landed from another
 folder, reads that input again from its folder, once the user's own load settled (2026-12-12).
 The eleventh (2026-12-11): the menu's Back, after Open… and New…, returns to the model the
