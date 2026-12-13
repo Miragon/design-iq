@@ -541,7 +541,7 @@ test("a duplicate's and a shadowed rule's finding holds the earlier rule's id on
   }
 });
 
-test("earlierRuleOf reads the earlier rule a rule finding names, whatever its ids quote of the message around them", () => {
+test("earlierRuleOf reads the earlier rule a rule finding names by its place, whatever its ids quote of the message around them", () => {
   const ids = [
     "A'B",
     "x' tests exactly the same inputs as 'y",
@@ -575,20 +575,24 @@ test("earlierRuleOf reads the earlier rule a rule finding names, whatever its id
           ],
           requires: { inputData: [], decisions: [] },
         };
-        const [found] = analyzeDecision(fileOf(decision)).findings.filter((f) => f.code === code);
+        const file = fileOf(decision);
+        const [found] = analyzeDecision(file).findings.filter((f) => f.code === code);
         const what = `${hitPolicy} ${JSON.stringify([before, later])}`;
         assert.ok(found, what);
         // a finding names no rule without an id (`at`), its message still does
         assert.equal(found.rule, later === "" ? undefined : later, what);
-        assert.equal(earlierRuleOf(found), before, what);
+        assert.equal(earlierRuleOf(found, file), before, what);
       }
     }
   }
   assert.equal(
-    earlierRuleOf({ severity: "WARN", code: "rule-shadowed", message: "an earlier rule", rule: "r" }),
+    earlierRuleOf({ severity: "WARN", code: "rule-shadowed", message: "an earlier rule", rule: "r" }, fileOf()),
     undefined,
   );
-  assert.equal(earlierRuleOf({ severity: "INFO", code: "variables", message: "rule 'r'", rule: "r" }), undefined);
+  assert.equal(
+    earlierRuleOf({ severity: "INFO", code: "variables", message: "rule 'r'", rule: "r" }, fileOf()),
+    undefined,
+  );
 });
 
 test("an INFO of a check its bound stopped names the decision and the rule by their ids cut at 40 characters in its message: a long id is in no field", () => {

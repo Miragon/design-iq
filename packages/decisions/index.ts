@@ -30,6 +30,7 @@ export {
   type DecisionAnalysis,
   type DecisionFinding,
   type Severity,
+  shortId,
   type VariableProfile,
 } from "./analyze.ts";
 export { type EngineMessage, messageText } from "./engine.ts";

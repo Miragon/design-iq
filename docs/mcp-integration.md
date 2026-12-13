@@ -510,7 +510,13 @@ cases.
 Under UNIQUE, and under ANY where two results certainly differ, it names two rules that one
 input matches together (`rules-overlap`, a WARN), with that input in the message and as the
 finding's `example`, keyed by variable: pass it to `simulate_decision` as `given` to see the
-violation. The finding's `rule` is the later rule and `earlier` the earlier one. It names a
+violation. The finding's `rule` is the later rule and `earlier` the earlier one, `ruleAt` and
+`earlierAt` their places in the table. A finding writes an id or a name whole only where it is
+at most 40 characters: a longer one its message cuts and its fields (`decision`, `rule`,
+`earlier`, `column`) leave out, and its places (`decisionAt`, `ruleAt`, `earlierAt`, `inputAt`,
+`outputAt`) name it in the answer's `rules` (`rules[decisionAt].ruleIds[ruleAt]`), so the answer
+stays linear in the file whatever its ids (packages/decisions/README.md). A message that names
+two rules gives a cut one its number too (`the earlier 'Rxxx...' (rule 1)`). It names a
 pair only when that is certain from the model: ranges, comparisons and literal lists are
 compared, a cell of any other shape (a function, a reference, a date) makes no claim, and the
 engine's own unary tests accept the input in every cell of both rules. The check takes at most

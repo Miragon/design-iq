@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import type { CaseOutcome, SuiteOutcome } from "@designiq/decisions/tests";
 
-import { findingsTally } from "../src/lib/decision-view.ts";
+import { findingsTally, findingWhere } from "../src/lib/decision-view.ts";
 import {
   annotateRuleIds,
   canUpdateToToday,
@@ -130,6 +130,74 @@ test("finding rows: errors first, anchored by decision · rule number · column"
       ["INFO", "info", ""],
     ],
   );
+});
+
+test("finding rows and the SPA's line name a rule by its place where the analysis leaves its id out: an id longer than 40 characters", () => {
+  // the analysis cuts such an id in its message and leaves it out of its fields (issue #576, 6): its place names it
+  const placed = {
+    severity: "WARN" as const,
+    code: "rule-shadowed",
+    message: "rule 'Rxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...' is unreachable",
+    decisionAt: 0,
+    ruleAt: 3,
+    column: "Order value",
+  };
+  const rows = findingRows({ findings: [placed], rules: [{ decision: "credit", ruleIds: RULES }] });
+  assert.deepEqual(
+    rows.map((r) => r.where),
+    ["credit · rule 4 · Order value"],
+  );
+  assert.equal(findingWhere(placed), "rule 4 · Order value", "without the analysis's rules, no decision");
+  assert.equal(findingWhere(placed, [{ decision: "credit" }]), "credit · rule 4 · Order value");
+  // an id the finding holds is shown as the SPA always showed it
+  assert.equal(
+    findingWhere({ ...placed, decision: "credit", rule: "Rule_small", column: undefined }),
+    "credit · Rule_small",
+  );
+  // a finding of the whole file: nowhere
+  assert.equal(findingWhere({}), "");
+});
+
+test("finding rows and the SPA's line keep a long decision id (cut) and name a long column by its place", () => {
+  // ids and labels of 41 or more characters are no rarity: the analysis leaves them out of its fields, and the rows
+  // dropped the decision and the column. The decision reads from the analysis's rules, cut as the message cuts it;
+  // the column by its place, as the validator's line names it
+  const regular = "Decision_credit_limit_for_regular_customers_v2";
+  const keyAccount = "Decision_credit_limit_for_key_account_customers_v2";
+  const rules = [
+    { decision: regular, ruleIds: ["A", "B", "C"] },
+    { decision: keyAccount, ruleIds: ["A", "B", "C"] },
+  ];
+  const cut = (id: string): string => `${id.slice(0, 40)}...`;
+  const findings = [
+    { severity: "ERROR" as const, code: "feel-syntax", message: "m", decisionAt: 0, rule: "C", ruleAt: 2, inputAt: 0 },
+    { severity: "ERROR" as const, code: "feel-syntax", message: "m", decisionAt: 1, rule: "C", ruleAt: 2, inputAt: 1 },
+    { severity: "WARN" as const, code: "output-empty", message: "m", decisionAt: 1, rule: "B", ruleAt: 1, outputAt: 1 },
+    { severity: "WARN" as const, code: "rule-shadowed", message: "m", decisionAt: 0, rule: "B", ruleAt: 1 },
+    { severity: "WARN" as const, code: "no-rules", message: "m", decision: "short", decisionAt: 1 },
+  ];
+  assert.deepEqual(
+    findingRows({ findings, rules }).map((r) => r.where),
+    [
+      `${cut(regular)} · rule 3 · input 1`,
+      `${cut(keyAccount)} · rule 3 · input 2`,
+      `${cut(keyAccount)} · rule 2 · output 2`,
+      `${cut(regular)} · rule 2`,
+      "short",
+    ],
+  );
+  assert.deepEqual(
+    findings.map((f) => findingWhere(f, rules)),
+    [
+      `${cut(regular)} · C · input 1`,
+      `${cut(keyAccount)} · C · input 2`,
+      `${cut(keyAccount)} · B · output 2`,
+      `${cut(regular)} · B`,
+      "short",
+    ],
+  );
+  // a label the finding holds is shown as before
+  assert.equal(findingWhere({ ...findings[0]!, column: "Amount" }, rules), `${cut(regular)} · C · Amount`);
 });
 
 test("the scenario outcome: rule number and value, a miss, several outputs, an aggregation", () => {
