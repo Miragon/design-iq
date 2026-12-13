@@ -2095,8 +2095,12 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
       mount's steps ahead of its own and Back walks them as it would without a record
       (2026-12-11). A load still in
       flight then (the user's own switch) decides once it lands, so the user's move reaches the
-      record (2026-12-11). Such a late result binds no `_meta` root id, unlike one without a
-      record, which binds it as before: the record names the folder, and a bind would read the
+      record (2026-12-11). Since 2026-12-13 a late result with a record waits until no load runs
+      (the lifecycle's `settled`), as one without a record does, before it decides: before, it read
+      the record's model over a Try again still reading, whose outcome was dropped without a word.
+      A Try again that failed gets the restore; one that landed on the record's model from its
+      folder is written as `shown` and not read again. Such a late result binds no `_meta` root id,
+      as one without a record that names a folder binds none: the record names the folder, and a bind would read the
       user's model again from a root id the view's process may never have used (item 2), while
       a canvas that holds work stays as it is (decided 2026-12-11). A late result without a
       record (no id, ids that disagree, a state call refused, failed or out of time, unknown)

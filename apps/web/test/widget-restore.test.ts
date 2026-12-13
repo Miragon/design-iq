@@ -880,6 +880,66 @@ test("a late result over a load the user started (Try again on the card) waits f
   }
 });
 
+test("a late result with a known record over a load the user started (Try again on the card) waits for it: once it failed, the record's model is read from its folder; once it landed on that model from that folder, nothing more is read", async () => {
+  // Try again fails: the record shows B, read once the user's load settled
+  {
+    const s = server();
+    await firstModeler(s);
+    const w = await aloneAndFailed(s);
+    const release = s.hold(A);
+    const retry = w.lc.load(w.lc.lastInput()!).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    await until(() => reads(w).length === 2, "fails: Try again's read");
+    w.result({ content: [{ type: "text", text: openText(ID) }] });
+    await until(() => w.names().includes("widget_modeler_state"), "fails: the state call");
+    await tick(30);
+    assert.equal(reads(w).length, 2, "fails: nothing read over the user's own load");
+    release();
+    assert.match(String(await retry), /Several designIQ content repositories found/, "fails: as the read did");
+    await until(() => shows(w, B), "fails: the record's model");
+    await w.memory.settled();
+    assert.deepEqual(
+      reads(w),
+      [
+        { path: A, notation: "wardley" },
+        { path: A, notation: "wardley" },
+        { path: B, exactRoot: ROOT, notation: "wardley" },
+      ],
+      "fails: then the record's model, from its folder exactly",
+    );
+    assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: B, via: "shown" }]);
+    assert.deepEqual(s.records.get(ID)?.back, [A]);
+  }
+  // Try again lands on the model the record shows, from the record's folder: written as shown, never read again
+  {
+    const s = server();
+    s.mint(ID);
+    const w = await aloneAndFailed(s);
+    const release = s.hold(A);
+    const retry = w.lc.load(w.lc.lastInput()!).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    await until(() => reads(w).length === 2, "lands: Try again's read");
+    w.result({ content: [{ type: "text", text: openText(ID) }] });
+    await until(() => w.names().includes("widget_modeler_state"), "lands: the state call");
+    await tick(30);
+    assert.equal(reads(w).length, 2, "lands: nothing read over the user's own load");
+    // the view's process finds the record's folder by itself now
+    s.detects.root = ROOT;
+    release();
+    assert.equal(await retry, undefined, "lands: landed");
+    await until(() => w.moves().length === 1, "lands: the record learns the model shown");
+    await w.memory.settled();
+    assert.equal(reads(w).length, 2, "lands: no third read");
+    assert.deepEqual(w.lc.document(), { repo: REPO, path: A });
+    assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);
+    assert.equal(w.memory.id(), ID);
+  }
+});
+
 test("a late result rereads nothing over a lone input whose canvas the user moved from (Open…) or that holds a draft beside it", async () => {
   // the user opened B with Open… after the lone read failed, and B failed too: the user's choice stays
   {

@@ -45,12 +45,12 @@
  * load, the restore toast and the fallback when the record's model cannot
  * be read, the input that joins an open that loaded nothing (planned with
  * the open's result and answer), and the result that comes after an input
- * opened alone: it restores only a clean canvas (no draft beside it either)
- * the user has not moved in this mount, and otherwise only adopts the id,
- * when the canvas reads from the record's folder (a load in flight decides
- * once it lands), and writes the model it shows, after the models the user
- * left in this mount, which go ahead of the record's
- * (core/modeler-memory.ts). Such a result that no record decides reads the
+ * opened alone: it waits until no load runs (the user's Try again or own
+ * switch, lifecycle.settled), then restores only a clean canvas (no draft
+ * beside it either) the user has not moved in this mount, and otherwise
+ * only adopts the id, when the canvas reads from the record's folder, and
+ * writes the model it shows, after the models the user left in this mount,
+ * which go ahead of the record's (core/modeler-memory.ts). Such a result that no record decides reads the
  * lone input again from the folder it names, with the plan planOpen makes
  * without a record, when that input loaded nothing (its read failed:
  * several recent folders, say) or landed from another folder (the view's
@@ -338,6 +338,9 @@ export function createRestore(deps: RestoreDeps): Restore {
       const state = await stateOf(modeler);
       const record = recordFor({ modeler }, state);
       if (!record) return unrecorded(state);
+      // a load the user started (Try again, a switch) first: the restore decides on what it landed, never reads
+      // over it, and a Try again that landed on the record's model from its folder is written, not read again
+      await lifecycle.settled();
       const doc = lifecycle.document();
       if (clean(lifecycle.state(), deps.draft?.()) && !memory.hasNavigated()) {
         memory.adopt(modeler, record);
@@ -349,9 +352,10 @@ export function createRestore(deps: RestoreDeps): Restore {
         return;
       }
       // the user moved, or the canvas holds work: the record follows the canvas, from the record's folder only;
-      // a load still in flight (the user's own switch) decides once it lands. No root id is bound, unlike a
-      // result without a record: the record names the folder, a bind would read the user's model again from a
-      // root id this process may never have used (item 2), and a canvas that holds work is never read over
+      // the user's own switch landed (settled above), and one that failed leaves no document: the id is adopted at
+      // the next landing from the record's folder. No root id is bound, as for a result without a record that names
+      // a folder: the record names the folder, a bind would read the user's model again from a root id this process
+      // may never have used (item 2), and a canvas that holds work is never read over
       if (!doc) return memory.adoptOnLanding(modeler, record);
       if (doc.repo !== record.repo) return;
       memory.adopt(modeler, record);
