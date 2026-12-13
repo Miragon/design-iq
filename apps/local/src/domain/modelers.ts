@@ -308,6 +308,12 @@ export interface ModelerStateRow {
   readonly openedLabel?: string;
   /** the folder's absolute path */
   readonly root: string;
+  /**
+   * the folder now, when it is no content repository to read from: `gone` when it or its designiq.yml is missing
+   * (renamed, moved, its designiq.yml removed), `unreadable` when a stat of it failed otherwise; absent while it holds
+   * its designiq.yml
+   */
+  readonly folder?: "gone" | "unreadable";
   /** the model the open call named */
   readonly opened: string;
   /** the model the modeler showed last */
@@ -355,10 +361,15 @@ export function newerOf(
 const labelOf = (notation: string): string => byId(notation)?.label ?? notation;
 
 /**
- * modeler_state's row of `record`; `newer` the newer modeler newerOf found. Its notation is the one of the model the
- * modeler shows, and the one it was opened with stands beside it when that is another
+ * modeler_state's row of `record`; `newer` the newer modeler newerOf found, `folder` its folder's state when it is no
+ * content repository now (ModelerStateRow.folder). Its notation is the one of the model the modeler shows, and the one
+ * it was opened with stands beside it when that is another
  */
-export function stateRow(record: ModelerRecord, newer?: ModelerRecord): ModelerStateRow {
+export function stateRow(
+  record: ModelerRecord,
+  newer?: ModelerRecord,
+  folder?: ModelerStateRow["folder"],
+): ModelerStateRow {
   const notation = modelerNotationOf(record.shows) ?? record.notation;
   return {
     id: record.modeler,
@@ -367,6 +378,7 @@ export function stateRow(record: ModelerRecord, newer?: ModelerRecord): ModelerS
     label: labelOf(notation),
     ...(notation !== record.notation ? { openedNotation: record.notation, openedLabel: labelOf(record.notation) } : {}),
     root: record.root,
+    ...(folder !== undefined ? { folder } : {}),
     opened: record.opened,
     shows: record.shows,
     reported: record.reportedAt !== null,
@@ -401,7 +413,8 @@ export function ageWords(ms: number): string {
  * that model's notation when it is another), since when it shows it, a newer modeler of the same model that shows
  * another one (newerOf) and its folder. One that has said nothing since its open shows what it was opened with, if
  * anything: below LOADING_MS after the open it may still be loading it, from then on it may not show in that client at
- * all.
+ * all. A folder that is gone (ModelerStateRow.folder) is named as one that holds no content repository any more, never
+ * as a folder to pass as root: get_outline would search upward from it to a parent folder's designiq.yml.
  */
 export function stateLine(row: ModelerStateRow, now: Date): string {
   const at = now.getTime();
@@ -414,7 +427,14 @@ export function stateLine(row: ModelerStateRow, now: Date): string {
         `(${ageWords(at - Date.parse(row.newer.openedAt))}) and shows ${row.newer.shows}: if a chat reload opened ` +
         "it in this one's place, the user sees that, so ask the user which model they see."
       : "";
-  const folder = `${newer} Folder: ${row.root}`;
+  const where =
+    row.folder === "gone"
+      ? ` Its folder ${row.root} no longer holds a designIQ content repository (renamed, moved or its designiq.yml ` +
+        "removed), so do not pass it as root; ask the user where the model is now."
+      : row.folder === "unreadable"
+        ? ` designIQ could not check its folder ${row.root} just now.`
+        : ` Folder: ${row.root}`;
+  const folder = `${newer}${where}`;
   if (!row.reported && row.shows === row.opened) {
     // unreported, shownSince is the open; a time ahead of the clock counts as just opened
     if (!(ms >= LOADING_MS)) {

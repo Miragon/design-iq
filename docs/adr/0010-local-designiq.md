@@ -176,7 +176,9 @@ modeler widget since 2026-12-13 ([tools][d-tools], [per notation][d-notation]).
   on the model the user has open, and the `plugin` kind's instructions stay as they were: that
   kind shows no modeler, and a twin there would read Claude Desktop's records as its own. Since a
   modeler opens every notation (2026-12-13), its line names the notation of the model it shows and,
-  when the user opened a model of another notation, the one it was opened with.
+  when the user opened a model of another notation, the one it was opened with. A modeler whose
+  folder holds no content repository any more is named as such, never as a folder to pass as
+  `root`, from which `get_outline` would search upward to a parent folder's model (2026-12-13).
 
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 

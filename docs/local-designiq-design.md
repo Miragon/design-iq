@@ -967,7 +967,7 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 | `simulate_decision`, `analyze_decision`, `run_decision_tests`                                                                                                                        | DMN, read and try a decision (`edit_model` changes it from phase 2); [DMN in phase 1](#dmn-in-phase-1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `use_folder(path)`, `whereami()`, `init_content_repo(…)`                                                                                                                             | the folder ([Content contract](#content-contract), [Folder detection](#folder-detection))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `open_modeler`, `open_decision_modeler`, `open_wardley_modeler`, `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`, `open_value_chain_modeler` | one per notation a modeler opens, named by `mcpAppToolName`; all seven name the one modeler widget, which opens the model in its notation's engine (2026-12-13, [Widget changes](#widget-changes) 12); the result is one header line and a hint, never the text ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `modeler_state(ids?)`                                                                                                                                                                | the `mcpb` kind's only (2026-12-11): which model each modeler shows now, by the modeler ids the open results name, or without ids the five whose model changed most recently on this computer; paths, ids, times and folders only ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `modeler_state(ids?)`                                                                                                                                                                | the `mcpb` kind's only (2026-12-11): which model each modeler shows now, by the modeler ids the open results name, or without ids the five whose model changed most recently on this computer; paths, ids, times and folders only ([Open hint](#open-hint)); a folder that is gone is named as gone (2026-12-13)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 There is no `view: "source"` on any tool.
 
@@ -1487,6 +1487,18 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   `get_outline` finds by itself (an open with `root`, another conversation's modeler), and a path
   alone would read the model of that name there.
 
+- A modeler whose folder holds no content repository any more (2026-12-13): its line names the
+  folder in place of its "Folder:" part as "Its folder /Users/ana/designIQ/models no longer holds
+  a designIQ content repository (renamed, moved or its designiq.yml removed), so do not pass it as
+  root; ask the user where the model is now.", and the closing note becomes "Read a model with
+  get_outline, passing its path and, as root, the folder its line names, unless the line says
+  that folder is gone; never read or print a model file yourself." A stat of the record's folder
+  decides, as for `widget_modeler_state`: one that failed otherwise than with `ENOENT` or
+  `ENOTDIR` says "designIQ could not check its folder `<folder>` just now." instead. Until then
+  the line named such a folder as any other and the note said to pass it as root; `get_outline`
+  with it searched upward and, for a content repository nested in another, read the parent's
+  model of the same path. The record is kept as it is.
+
 - An id's line names a newer modeler of the same model (2026-12-11): the newest one opened with
   the same model of the same folder after this one last moved, when it shows another model
   (`newerOf`, among the 50 records changed most recently). A host that calls the open again on a
@@ -1500,16 +1512,18 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   each modeler on its own line.
 - `structuredContent` repeats the text and each row:
   `{text, listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
-  `{id, known: true, notation, label, openedNotation?, openedLabel?, root, opened, shows, reported, shownSince, newer?}`,
+  `{id, known: true, notation, label, openedNotation?, openedLabel?, root, folder?, opened, shows, reported, shownSince, newer?}`,
   with `notation` and `label` those of the model it shows, `openedNotation` and `openedLabel`
-  those of the model it was opened with when they differ (2026-12-13),
+  those of the model it was opened with when they differ (2026-12-13), `folder` `"gone"` or
+  `"unreadable"` when the line says so (2026-12-13),
   `shownSince` an ISO time, `reported` whether the modeler has said what it shows since the open and
   `newer` the newer modeler the line names, `{id, shows, openedAt}`. `text` (2026-12-11) is the
   answer's text whole, as `get_outline`'s: a client that hands the model `structuredContent`
   instead of the text ([Structured content](#structured-content)) keeps the header, each line's
   caveat and advice and the closing note.
-- It reads the records and nothing else (`ports/modelers.ts`): no folder is resolved, no model
-  file read and no `FolderState` changed. Annotations of a read.
+- It reads the records (`ports/modelers.ts`) and stats each listed record's folder for its
+  `designiq.yml` (2026-12-13; before, nothing else): no folder is resolved, no model file read and
+  no `FolderState` changed. Annotations of a read.
 - It is registered only in the `mcpb` kind with its records and a widget file found
   (`ServerDeps.modelers`; that kind always has its records and its widget, but with no widget
   file found every open says no modeler can show and names no id, 2026-12-12), after the

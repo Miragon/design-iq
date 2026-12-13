@@ -450,7 +450,9 @@ online is downloaded when designIQ reads it.
   modeler ids, notations, models' paths, folders and since when they show them, never a model's
   content. Without an id it answers up to five modelers whose model changed most recently on this
   computer, from any of your chats; with an id it may also name a newer modeler of the same
-  model, which can be one of another chat.
+  model, which can be one of another chat. When a modeler's folder was renamed or moved, or no
+  longer holds its `designiq.yml`, the answer says so (since 2026-12-13), and Claude asks you
+  where the model is now instead of reading a model of the same name in a folder above it.
 - Open…'s Recent (since 2026-12-11) lists the models of that folder that the modelers of any of
   your chats on this computer showed, paths and names only. It goes to the modeler, as the rest of
   Open…'s tree does, never into a message to Claude.

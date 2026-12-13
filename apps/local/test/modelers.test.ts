@@ -41,6 +41,8 @@ import {
   recentPaths,
   RECORD_MAX_BYTES,
   recordText,
+  stateLine,
+  stateRow,
   TEMP_MAX_AGE_MS,
 } from "../src/domain/modelers.ts";
 import { startContenders } from "./contenders.ts";
@@ -495,6 +497,30 @@ test("oneLine keeps a plain name and shows one with a line break, a separator, D
     assert.equal(JSON.parse(oneLine(name)), name, `${JSON.stringify(name)}: the JSON string reads back`);
     assert.doesNotMatch(oneLine(name), /[\p{Cc}\u2028\u2029]/u, `${JSON.stringify(name)}: one line`);
   }
+});
+
+test("stateLine: a folder that is gone says so in place of the Folder line and tells Claude not to pass it as root; one that could not be checked says that; a live folder keeps its Folder line", () => {
+  const record = {
+    ...newRecord({ id: "mdl-7KQ2ZX4WPA", root: ROOT, notation: "bpmn", path: A, at: NOW.toISOString() }),
+  };
+  const head = `mdl-7KQ2ZX4WPA (BPMN 2.0) shows ${A}, the model it was opened with just now; it may still be loading it.`;
+  assert.equal(stateLine(stateRow(record), NOW), `${head} Folder: ${ROOT}`, "a live folder");
+  const gone = stateRow(record, undefined, "gone");
+  assert.equal(gone.folder, "gone", "the row says so");
+  assert.equal(
+    stateLine(gone, NOW),
+    `${head} Its folder ${ROOT} no longer holds a designIQ content repository (renamed, moved or its designiq.yml ` +
+      "removed), so do not pass it as root; ask the user where the model is now.",
+    "gone",
+  );
+  const unreadable = stateRow(record, undefined, "unreadable");
+  assert.equal(unreadable.folder, "unreadable");
+  assert.equal(
+    stateLine(unreadable, NOW),
+    `${head} designIQ could not check its folder ${ROOT} just now.`,
+    "unreadable",
+  );
+  assert.equal(stateRow(record).folder, undefined, "a live folder's row names no state");
 });
 
 test("applyMove moves the history by nextHistory and says when", () => {
