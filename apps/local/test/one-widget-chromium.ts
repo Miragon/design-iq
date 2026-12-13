@@ -14,7 +14,8 @@
  * walks the modeler: open_modeler on a BPMN model, Open… a Wardley Map (Enter),
  * a decision (its table, the Checks toggle), New… Value Chain, Back twice,
  * Recent, a folder of the menu's path, the team topology, the event storming
- * board and the context map, a reload (a new iframe with the same tool input
+ * board and the context map, a switch to the context map that does not parse
+ * (its card's Open another model, Escape, the context map again), a reload (a new iframe with the same tool input
  * and result comes back on the model it showed last), modeler_state, the
  * measured rounds (on that modeler mounted once more, after the pages that
  * compare styles: with --same-origin their claims reach it), and "Ask the
@@ -767,6 +768,99 @@ try {
   await chromeFollows(opened, "team-topology", "a folder of the menu's path, then a click");
   await flowSwitch(model("event-storming").path, "Open… the event storming board");
   await flowSwitch(model("context-map").path, "Open… the context map");
+
+  // a switch that fails over the landed context map: the context map that does not parse. Its card hides the menu
+  // (Open… and Back with it) and offers Open another model: the tree in the card's place over the inert canvas, the
+  // card back on Escape, and the model chosen there lands (the context map again, which the reload below expects)
+  since = calls.length;
+  await openPanel(opened, BROKEN);
+  await opened.frame.press(FILTER, "Enter");
+  const failedCard = (): Promise<void> =>
+    waited(
+      opened.frame.waitForFunction(() => document.getElementById("app")?.dataset.state === "import-failed", undefined, {
+        timeout: 15_000,
+      }),
+    );
+  await failedCard();
+  const cardActions = await opened.frame.evaluate(
+    () => [...document.querySelectorAll("#state button")].map((b) => b.textContent?.trim() ?? ""),
+    undefined,
+  );
+  check(
+    cardActions.join() === "Ask the assistant to fix it,Open another model",
+    `a failed switch's card: ${cardActions.join(", ")}`,
+  );
+  const openAnother = async (): Promise<void> => {
+    await opened.frame.click('#state button:has-text("Open another model")');
+    await waited(opened.frame.waitForSelector(FILTER, { state: "visible" }));
+  };
+  await openAnother();
+  const over = await opened.frame.evaluate(
+    () => ({
+      state: document.getElementById("app")?.dataset.state ?? "",
+      gone: document.getElementById("app")?.dataset.gone !== undefined,
+      inert: document.getElementById("canvas")?.inert === true,
+      menu: document.getElementById("menu-trigger")?.getClientRects().length ?? -1,
+    }),
+    undefined,
+  );
+  check(
+    over.state === "" && over.gone && over.inert && over.menu === 0,
+    `Open another model: the tree alone over the inert canvas (${JSON.stringify(over)})`,
+  );
+  await opened.frame.press(FILTER, "Escape");
+  await failedCard();
+  check(
+    (await opened.frame.evaluate(() => document.getElementById("models")?.hidden, undefined)) === true,
+    "Escape: the tree goes and the card is back",
+  );
+  await openAnother();
+  await opened.frame.fill(FILTER, model("context-map").path.split("/").at(-1)!);
+  await waited(
+    opened.frame.waitForFunction(
+      (want: string) => {
+        const id = document.querySelector('#models input[role="combobox"]')?.getAttribute("aria-activedescendant");
+        return (id ? document.getElementById(id)?.title : undefined) === want;
+      },
+      model("context-map").path,
+      { timeout: 15_000 },
+    ),
+  );
+  const reread = calls.length;
+  await opened.frame.press(FILTER, "Enter");
+  // the model under the card, read again: the record names it already, so this landing writes no move
+  for (const deadline = Date.now() + 15_000; ; await opened.page.waitForTimeout(25)) {
+    const read = calls
+      .slice(reread)
+      .some(
+        (c) => c.page === opened.label && c.name === "get_model_content" && c.args.path === model("context-map").path,
+      );
+    if (read) break;
+    if (Date.now() > deadline) throw new Error("flow: no read of the context map after the failed switch");
+  }
+  await waited(
+    opened.frame.waitForFunction(
+      (ready: string) =>
+        document.getElementById("app")?.dataset.state === undefined &&
+        document.querySelector(`#canvas > .engine-host ${ready}`) !== null,
+      readyOf("context-map"),
+      { timeout: 15_000 },
+    ),
+  );
+  await chromeFollows(opened, "context-map", "a failed switch, then Open another model");
+  const after = await opened.frame.evaluate(
+    () => ({
+      state: document.getElementById("app")?.dataset.state ?? "",
+      gone: document.getElementById("app")?.dataset.gone !== undefined,
+      inert: document.getElementById("canvas")?.inert === true,
+      menu: document.getElementById("menu-trigger")?.hidden === false,
+    }),
+    undefined,
+  );
+  check(
+    after.state === "" && !after.gone && !after.inert && after.menu,
+    `landed: no card, the canvas live, the menu back (${JSON.stringify(after)})`,
+  );
 
   // a reload: a new iframe with the same input and result shows the context map
   await opened.page.close();

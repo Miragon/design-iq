@@ -395,12 +395,12 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       retry: () => actions.retry(),
       open: () => actions.openInDesignIQ(),
       ask: () => actions.askAssistant(card.error ?? ""),
-      // designIQ local: a gone file's ways on (the tree, the name form)
-      "open-model": () => actions.models?.open(),
+      // designIQ local: a gone file's ways on (the tree, the name form), and a failed switch's (the tree)
+      "open-model": () => actions.models?.open(card.kind === "loading" ? undefined : { ...card, kind: card.kind }),
       "new-model": () => actions.models?.create(),
     };
     const models = actions.models
-      ? { noun: modelNoun(), create: !opts.readonly && actions.state().editable }
+      ? { noun: modelNoun(), create: !opts.readonly && actions.state().editable, landed }
       : undefined;
     const can = { deepLink: actions.deepLink(), message: host.state().message, ...(models ? { models } : {}) };
     return stateActionPlan(card.kind, can).map((a) => ({

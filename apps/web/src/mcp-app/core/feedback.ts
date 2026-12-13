@@ -419,30 +419,35 @@ export interface StateActionPlan {
 const RETRY = { id: "retry", label: "Try again", icon: "rotate-ccw" } as const;
 const OPEN = { id: "open", label: "Open in designIQ", icon: "external-link" } as const;
 const ASK = { id: "ask", label: "Ask the assistant to fix it", icon: "send" } as const;
+const OPEN_MODEL = { id: "open-model", label: "Open another model", icon: "folder-open" } as const;
 
 /**
  * The actions a state card offers — at most two, exactly one primary when
  * there are any. `deepLink`: a link can be built (path known → the file
  * route, else the repo route); `message`: the host takes ui/message (Ask the
  * assistant); `models`: designIQ local's Open… and New <noun>… (a gone file's
- * ways on; `create` false in a viewer).
+ * ways on; `create` false in a viewer). `models.landed`: a model landed
+ * before, so a failed load is a switch that did not happen, and its card
+ * hides the menu with Open… and Back: Open another model comes second on it,
+ * the way to any other model (the one under the card too).
  */
 export function stateActionPlan(
   kind: StateCardKind,
-  can: { deepLink: boolean; message: boolean; models?: { noun: string; create: boolean } },
+  can: { deepLink: boolean; message: boolean; models?: { noun: string; create: boolean; landed?: boolean } },
 ): StateActionPlan[] {
   const open = can.deepLink ? [OPEN] : [];
+  const away = can.models?.landed ? [OPEN_MODEL] : [];
   let plan: Array<Omit<StateActionPlan, "primary">>;
   switch (kind) {
     case "read-failed":
-      plan = [RETRY, ...open];
+      plan = [RETRY, ...away, ...open];
       break;
     case "import-failed":
       // the parser error is the user's to fix — the assistant can, when the host lets it
-      plan = can.message ? [ASK, ...open] : [...open, RETRY];
+      plan = can.message ? [ASK, ...away, ...open] : away.length > 0 ? [RETRY, ...away] : [...open, RETRY];
       break;
     case "renderer-failed":
-      plan = [RETRY];
+      plan = [RETRY, ...away];
       break;
     case "frozen-failed":
       plan = open;
@@ -450,7 +455,7 @@ export function stateActionPlan(
     case "file-gone":
       plan = can.models
         ? [
-            { id: "open-model", label: "Open another model", icon: "folder-open" },
+            OPEN_MODEL,
             ...(can.models.create
               ? [{ id: "new-model" as const, label: `New ${can.models.noun}…`, icon: "file-plus" as const }]
               : []),

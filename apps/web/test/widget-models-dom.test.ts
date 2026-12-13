@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import type { ChromeActions, WidgetChrome } from "../src/mcp-app/chrome/contracts.ts";
+import type { StateCard } from "../src/mcp-app/core/lifecycle.ts";
 import type { ModelsPanel } from "../src/mcp-app/models-panel.ts";
 // the "@/" alias the chrome's modules import through
 import { closeDom } from "./renderer-dom.ts";
@@ -17,7 +18,11 @@ after(closeDom);
 
 const NOTATION = { miragon: "wardley", bpmn: "bpmn", dmn: "dmn" } as const;
 
-async function chromeOf(kind: keyof typeof ENTRIES, actions: Partial<ChromeActions>, o: { local?: boolean } = {}) {
+async function chromeOf(
+  kind: keyof typeof ENTRIES,
+  actions: Partial<ChromeActions>,
+  o: { local?: boolean; landed?: boolean } = {},
+) {
   const p = page(kind);
   const { mountChrome } = await import("../src/mcp-app/shell.ts");
   const chrome: WidgetChrome = mountChrome({
@@ -29,7 +34,8 @@ async function chromeOf(kind: keyof typeof ENTRIES, actions: Partial<ChromeActio
     actions: idleActions(actions),
   });
   chrome.setDocument({ repo: "models@1a2b3c4d", path: "processes/one.owm" });
-  chrome.setSync({ kind: "saved", mode: "autosave-local" });
+  // a model landed (the default): later cards float over its canvas
+  if (o.landed !== false) chrome.setSync({ kind: "saved", mode: "autosave-local" });
   const trigger = p.document.getElementById("menu-trigger")!;
   const labels = (): string[] =>
     [...p.document.querySelectorAll<HTMLElement>("#menu .mi")].map((b) => b.textContent ?? "");
@@ -1094,6 +1100,45 @@ test("New <noun>… on designIQ local's one widget defaults to the notation on s
 });
 
 // ── a file that is gone ─────────────────────────────────────────────────────
+
+test("a failed load over a landed canvas: its card offers Open another model, which opens the tree with the card", async () => {
+  const opened: Array<StateCard | "menu"> = [];
+  const retried: string[] = [];
+  const models = {
+    open: (from?: StateCard) => void opened.push(from ?? "menu"),
+    openAt: () => undefined,
+    create: () => undefined,
+    back: () => undefined,
+    previous: () => undefined,
+  };
+  const w = await chromeOf("miragon", { models, retry: () => void retried.push("retry") });
+  const state = w.document.getElementById("state")!;
+  const buttons = () => [...state.querySelectorAll("button")];
+  for (const kind of ["read-failed", "import-failed", "renderer-failed"] as const) {
+    opened.length = 0;
+    w.chrome.showState({ kind, error: "boom" });
+    assert.equal(w.document.getElementById("app")!.dataset.state, kind);
+    assert.equal(w.trigger.hidden, true, `${kind}: the menu button waits for a load`);
+    const labels = buttons().map((b) => [b.textContent, b.classList.contains("primary")]);
+    assert.deepEqual(labels.at(-1), ["Open another model", false], `${kind}: the second action`);
+    assert.equal(labels.length, 2, kind);
+    buttons().at(-1)!.click();
+    assert.equal(opened.length, 1, kind);
+    const from = opened[0] as StateCard;
+    assert.equal(from.kind, kind, `${kind}: the card it was opened from, for the composition to bring back`);
+    assert.equal(from.error, "boom");
+  }
+  w.close();
+
+  // before anything landed the card is the widget's first answer: no tree to go to from it
+  const first = await chromeOf("miragon", { models }, { landed: false });
+  first.chrome.showState({ kind: "read-failed", error: "boom" });
+  assert.deepEqual(
+    [...first.document.getElementById("state")!.querySelectorAll("button")].map((b) => b.textContent),
+    ["Try again"],
+  );
+  first.close();
+});
 
 test("a gone file's card: what happened, Open another model and New <noun>…; back, the menu button is there", async () => {
   const chosen: string[] = [];

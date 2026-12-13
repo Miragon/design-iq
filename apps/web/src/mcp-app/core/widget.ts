@@ -56,7 +56,13 @@ import { mountModelsPanel } from "../models-panel.ts";
 import { downloadExport, mountChrome, openExternal, showLoadFailure, wireApp } from "../shell.ts";
 import { startChangeProbe } from "./change-probe.ts";
 import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
-import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
+import {
+  createWidgetLifecycle,
+  type DocRef,
+  type StateCard,
+  type WidgetExtras,
+  type WidgetLifecycle,
+} from "./lifecycle.ts";
 import { liveHostAskText, localAskText, sendAsk, widgetPlan } from "./local.ts";
 import { type ModelerMemory, modelerMemory } from "./modeler-memory.ts";
 import { modelsActions } from "./models-actions.ts";
@@ -197,7 +203,7 @@ function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | un
    *  the table are gone by then: the composition puts the user's view back */
   let lastView: string | undefined;
   /** designIQ local: Open…, Open… at a folder of the menu's path, New <noun>… and Back (plan.models) */
-  let models: { open(): void; openAt(folder: string): void; create(): void; back(): void } | undefined;
+  let models: { open(from?: StateCard): void; openAt(folder: string): void; create(): void; back(): void } | undefined;
   /** designIQ local: the file the change probe found gone; its card shows,
    *  or the tree over the inert canvas */
   let gone: DocRef | undefined;
@@ -280,7 +286,7 @@ function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | un
       ...(plan.models
         ? {
             models: {
-              open: () => models?.open(),
+              open: (from) => models?.open(from),
               openAt: (folder) => models?.openAt(folder),
               create: () => models?.create(),
               back: () => models?.back(),
@@ -387,15 +393,19 @@ function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | un
    * A gone file's card leads here too: its tree or name form shows over
    * the inert canvas without the rest of the chrome (#app[data-gone]), a
    * switch discards the canvas as the card said, and a close without one
-   * brings the card back.
+   * brings the card back. So does the card of a load that failed over a
+   * landed canvas (its Open another model): the card hid the menu, Open…
+   * and Back with it, and comes back as it was on a close without a choice.
    */
   function mountModels(life: WidgetLifecycle<E>): {
-    open(): void;
+    open(from?: StateCard): void;
     openAt(folder: string): void;
     create(): void;
     back(): void;
     host: SwitchHost;
   } {
+    /** a failed load's card the tree was opened from (its Open another model): back on a close without a choice */
+    let left: StateCard | undefined;
     /** the noun of the notation on screen: New <noun>…, the name form's heading */
     const noun = (): string => byId(shownNotation())?.noun.singular ?? shown?.noun ?? "model";
     const host: SwitchHost = {
@@ -406,6 +416,7 @@ function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | un
       load: (input, o) => {
         // the canvas is saved (or gone) and the load owns the widget from here
         gone = undefined;
+        left = undefined;
         leaveGone();
         panel.close();
         // the user's own move: its landing is written as an open (Back's as a back), and a late open result
@@ -414,7 +425,7 @@ function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | un
         return life.load(input);
       },
     };
-    /** the tree or the name form over a gone file's canvas */
+    /** the tree or the name form over a gone file's canvas, or over the canvas a failed load's card stood on */
     const enterGone = (): void => {
       chrome.showState(undefined);
       chrome.els.app.dataset.gone = "";
@@ -442,20 +453,31 @@ function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | un
       noun,
       current: () => life.linkTarget()?.path,
       ...actions,
-      // over a gone file's canvas the card takes the focus back
-      returnFocus: () => (gone ? null : chrome.els.trigger),
+      // over a gone file's canvas, or a failed load's, the card takes the focus back
+      returnFocus: () => (gone || left ? null : chrome.els.trigger),
       onClose: () => {
+        if (left) {
+          const card = left;
+          left = undefined;
+          leaveGone();
+          chrome.showState(card);
+          return;
+        }
         if (!gone) return;
         leaveGone();
         life.fileGone(true);
       },
     });
-    const show = (run: () => void): void => {
+    const show = (run: () => void, from?: StateCard): void => {
       if (gone) enterGone();
+      else if (from) {
+        left = from;
+        enterGone();
+      }
       run();
     };
     return {
-      open: () => show(() => panel.showOpen()),
+      open: (from) => show(() => panel.showOpen(), from),
       openAt: (folder) => show(() => panel.showOpen(folder)),
       create: () => show(() => panel.showNew()),
       back: () => void actions.back(),

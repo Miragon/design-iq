@@ -477,7 +477,9 @@ export interface ChromeActions {
    *  `back`), undefined while there is none; absent on the Live Host, whose
    *  menu has none of them */
   models?: {
-    open(): void;
+    /** Open…; `from`: the card it was chosen on (a gone file's, a failed load's), for the tree to show
+     *  over the inert canvas in its place and give it back on a close without a choice */
+    open(from?: StateCard): void;
     openAt(folder: string): void;
     create(): void;
     back(): void;

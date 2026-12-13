@@ -333,6 +333,43 @@ test("state card actions: at most two, exactly one primary, Open only with a lin
   }
 });
 
+test("designIQ local: a failed load over a landed canvas offers Open another model, the way to any other model", () => {
+  const plan = (kind: StateCardKind, message: boolean, landed: boolean): string[] =>
+    stateActionPlan(kind, { deepLink: false, message, models: { noun: "Wardley Map", create: true, landed } }).map(
+      (a) => `${a.primary ? "*" : ""}${a.label} (${a.icon})`,
+    );
+  assert.deepEqual(plan("read-failed", true, true), ["*Try again (rotate-ccw)", "Open another model (folder-open)"]);
+  assert.deepEqual(plan("import-failed", true, true), [
+    "*Ask the assistant to fix it (send)",
+    "Open another model (folder-open)",
+  ]);
+  assert.deepEqual(plan("import-failed", false, true), ["*Try again (rotate-ccw)", "Open another model (folder-open)"]);
+  assert.deepEqual(plan("renderer-failed", true, true), [
+    "*Try again (rotate-ccw)",
+    "Open another model (folder-open)",
+  ]);
+  // nothing landed yet: the card is the widget's first answer, as before
+  assert.deepEqual(plan("read-failed", true, false), ["*Try again (rotate-ccw)"]);
+  assert.deepEqual(plan("import-failed", true, false), ["*Ask the assistant to fix it (send)"]);
+  assert.deepEqual(plan("renderer-failed", true, false), ["*Try again (rotate-ccw)"]);
+  // the other cards keep their actions
+  assert.deepEqual(plan("frozen-failed", true, true), []);
+  assert.deepEqual(plan("open-refused", true, true), []);
+  assert.deepEqual(plan("file-gone", true, true), [
+    "*Open another model (folder-open)",
+    "New Wardley Map… (file-plus)",
+  ]);
+  // with a link too, at most two: the card's own first, Open another model second
+  assert.deepEqual(
+    stateActionPlan("read-failed", {
+      deepLink: true,
+      message: true,
+      models: { noun: "process", create: true, landed: true },
+    }).map((a) => a.label),
+    ["Try again", "Open another model"],
+  );
+});
+
 test("designIQ local's gone file: its card says what happened and what happens to an unsaved change", () => {
   const clean = stateCopy({ kind: "file-gone", name: "tea-shop" }, "Wardley Map", true);
   assert.deepEqual(clean, {

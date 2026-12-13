@@ -2266,7 +2266,10 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
       Once the read landed, the old engine goes and the new one mounts and imports. A read that
       fails, a refused path, a gone folder or an engine that cannot start ("The <label> modeler
       could not start", `LoadError` stage `engine`) keeps the old model on screen under its card,
-      from which Try again, Back and Open… work, and nothing saves from the old canvas meanwhile. A
+      and nothing saves from the old canvas meanwhile. The card hides the menu with Open… and Back,
+      so it offers Try again (or Ask the assistant to fix it) and "Open another model": the tree
+      over the inert canvas in the card's place, as a gone file's card leads to, the model under
+      the card in it too; a close without a choice brings the card back. A
       model of the notation on screen keeps its engine, as before. In headless Chromium a switch
       to another notation's small model took about 40 ms (median, 2026-12-13).
     - **The chrome follows the engine** (`WidgetChrome.setNotation`, [chrome](mcp-app-widget-chrome.md)
