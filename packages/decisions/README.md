@@ -368,7 +368,15 @@ designiq-validate --root <checkout> --decisions   # the bin of @miragon/design-i
 into findings in the validator's shape; the published validator runs it for every decision
 with `--decisions`, after its own checks (XML, DMNDI coverage, requirement integrity). Exit
 code 1 on an error or a failing case. `pnpm validate` in this repository runs exactly that
-(`node packages/validator/src/cli.ts --root . --decisions`). The validator's bundle carries
+(`node packages/validator/src/cli.ts --root . --decisions`).
+What the gate writes stays in proportion to the files it reads: a failing case names six of
+its failure lines at most, each cut after 300 characters, then how many more, and of those six
+the lines about its expectations keep at least three where it has as many (the lines about
+unknown inputs come first and take the rest); a pending case its value cut after 200 characters; an uncovered rule
+its decision's id and its own, one longer than 40 characters cut (`shortId`) and named by its
+place (`decision 2`, `rule 3`). Written whole, a
+decision id of 16,380 characters over 2,000 rules made a message of 32.8 million characters,
+and a literal of 1,000,000 letters a report of 100 MB for 100 pending cases. The validator's bundle carries
 this package and its engine, the version this workspace runs.
 
 ## Free variables

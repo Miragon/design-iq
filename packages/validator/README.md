@@ -228,6 +228,11 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
   (`decision/test-failed`) that names the case and both values, a case without an expectation
   a WARN with the value it gives today (`decision/test-pending`), and so are a rule no case
   decides (`decision/uncovered-rule`) and a decision without a test file (`decision/no-tests`).
+  What they write stays in proportion to the files: a failing case names six of its failure
+  lines at most, each cut after 300 characters, and how many more, at least three of them about
+  its expectations where it has as many; a pending case its value cut after 200 characters; an
+  uncovered rule its decision and its id, one longer than 40 characters cut and named by its
+  place (`decision 2`, `rule 3`).
   A test file that is no suite is an ERROR (`decision/tests-invalid`), and so is one that is a
   link: no link leads out of a content repository, so the gate reads no file through one.
 
