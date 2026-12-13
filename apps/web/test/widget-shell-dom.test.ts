@@ -370,3 +370,22 @@ test("a Live Host widget keeps the kind of its page: the bpmn widget leaves its 
   assert.equal(click.defaultPrevented, false);
   w.close();
 });
+
+test("an engine that would not start: its card names the notation of the incoming model, not the one on screen", async () => {
+  const w = await kitChromeOf();
+  const { showLoadFailure } = await import("../src/mcp-app/shell.ts");
+  const { LoadError } = await import("../src/mcp-app/core/lifecycle.ts");
+  w.chrome.setNotation("dmn");
+  showLoadFailure(
+    w.chrome,
+    new LoadError("engine", new Error("Failed to fetch dynamically imported module"), "wardley"),
+  );
+  assert.equal(w.app.dataset.state, "renderer-failed");
+  assert.equal(w.cardTitle(), "The Wardley Map modeler could not start");
+  assert.match(w.document.querySelector(".state-card .err")?.textContent ?? "", /Failed to fetch/);
+  assert.deepEqual(
+    [...w.document.querySelectorAll(".state-card .actions button")].map((b) => b.textContent),
+    ["Try again"],
+  );
+  w.close();
+});

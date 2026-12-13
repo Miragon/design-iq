@@ -693,10 +693,19 @@ async function base64Of(blob: Blob): Promise<string> {
 }
 
 /** a load that did not land → its state card (the stage picks it); the
- *  status copy stays the popover's activity line */
+ *  status copy stays the popover's activity line. An engine that would not
+ *  start (designIQ local's one widget) names its own notation */
 export function showLoadFailure(chrome: WidgetChrome, err: unknown): void {
   const message = err instanceof Error ? err.message : String(err);
   chrome.setStatus(`Load failed: ${message}`);
+  if (err instanceof LoadError && err.stage === "engine") {
+    chrome.showState({
+      kind: "renderer-failed",
+      ...(err.notation !== undefined ? { notation: err.notation } : {}),
+      error: message,
+    });
+    return;
+  }
   chrome.showState({
     kind: err instanceof LoadError && err.stage === "import" ? "import-failed" : "read-failed",
     error: message,
