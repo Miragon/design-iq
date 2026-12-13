@@ -19,7 +19,7 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -29,6 +29,7 @@ import { type LiveSession, openLiveSession, STORE_WINDOW_MS } from "@designiq/li
 import { updateText } from "@designiq/live-client/text";
 import WebSocket from "ws";
 
+import { exitOf, type Teardown, teardown } from "./teardown.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
@@ -50,59 +51,39 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** a test's model folder and data directory, and the hosts and sessions it opens on them */
+/** a test's model folder and data directory, and its teardown (test/teardown.ts) */
 interface Fixture {
   content: string;
   data: string;
-  hosts: ChildProcess[];
-  sessions: LiveSession[];
+  close: Teardown;
 }
 
 /**
  * A model folder and a data directory, and the one after hook that closes what the test
- * opens on them: the sessions first (one left open reconnects on a timer and holds the
- * process), then every host, killed and its exit awaited, the directories last. A host told
- * to stop goes on after its sockets ended: live.db and the instance lock close last, and
- * instance.json is written into the data directory. node:test runs a test's after hooks in
- * the order they were added and skips the rest once one throws, so a removal in a hook of
- * its own, added first, could meet such a host (ENOTEMPTY) and skip the kills and the
- * session's destroy: the session went on reconnecting until the exit guard ended the run.
+ * opens on them (test/teardown.ts): the sessions first (one left open reconnects on a timer
+ * and holds the process), then every host, killed and its exit awaited, the directories last.
+ * A host told to stop goes on after its sockets ended: live.db and the instance lock close
+ * last, and instance.json is written into the data directory.
  */
 function fixture(t: TestContext): Fixture {
-  const open: Fixture = {
-    content: tempDir("designiq-restart-content-"),
-    data: tempDir("designiq-restart-data-"),
-    hosts: [],
-    sessions: [],
-  };
-  t.after(async () => {
-    for (const session of open.sessions) session.destroy();
-    for (const child of open.hosts) child.kill("SIGKILL");
-    await Promise.all(open.hosts.map(exitOf));
-    rmSync(open.content, { recursive: true, force: true });
-    rmSync(open.data, { recursive: true, force: true });
-  });
-  mkdirSync(join(open.content, "processes"));
-  writeFileSync(join(open.content, "designiq.yml"), "models: processes\n");
-  return open;
-}
-
-/** the child's exit code once it has exited (null: a signal ended it), also when it already has */
-function exitOf(child: ChildProcess): Promise<number | null> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.exitCode);
-  return new Promise((resolve) => child.once("exit", resolve));
+  const close = teardown(t);
+  const content = close.dir(tempDir("designiq-restart-content-"));
+  const data = close.dir(tempDir("designiq-restart-data-"));
+  mkdirSync(join(content, "processes"));
+  writeFileSync(join(content, "designiq.yml"), "models: processes\n");
+  return { content, data, close };
 }
 
 /** a session on `room` of the host on `port`, destroyed by the fixture's after hook */
 function openRoom(open: Fixture, port: number, room: string): LiveSession {
-  const session = openLiveSession({
-    url: `ws://127.0.0.1:${port}`,
-    room,
-    token: "local",
-    WebSocketPolyfill: WebSocket,
-  });
-  open.sessions.push(session);
-  return session;
+  return open.close.session(
+    openLiveSession({
+      url: `ws://127.0.0.1:${port}`,
+      room,
+      token: "local",
+      WebSocketPolyfill: WebSocket,
+    }),
+  );
 }
 
 /** the real Live Host, LIVE_AUTH=none, serving the fixture's models in place; resolves once
@@ -131,7 +112,7 @@ function liveHost(open: Fixture, port: number): Promise<{ child: ChildProcess; l
       LIVE_OIDC_CLIENT_ID: "",
     },
   });
-  open.hosts.push(child);
+  open.close.child(child);
   return new Promise((resolve, reject) => {
     const take = (chunk: Buffer): void => {
       for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
