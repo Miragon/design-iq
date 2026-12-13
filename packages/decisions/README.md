@@ -348,10 +348,42 @@ this package and its engine, the version this workspace runs.
 ## Free variables
 
 Most real decision tables are written without modelled `InputData`: a column simply reads
-`kundentyp` and nothing declares it. Those free variables are discovered through the FEEL
-engine itself (evaluating against an empty context reports every unresolved name) and fed
+`kundentyp` and nothing declares it. Those free variables are read from the FEEL engine's
+own parse of each input expression and literal expression (`free-variables.ts`) and fed
 in as synthetic inputs, so such a table simulates exactly like a fully modelled DRD — and
 `decisionVariables()` doubles as the list a test case has to fill in.
+
+A free variable is a name the text reads that nothing in it binds (a `for`, `some` or
+`every` variable, `partial`, a function's parameter, a context's key, a filter's `item` in a
+test, which an `if` of tests and arithmetic of tests are too) and that is none of the engine's
+built-in functions, written as the engine writes it (its words joined by one space), each once
+in the order the text reads them. Nothing binds `__proto__`, as the engine sets no key of that
+name. A function a context's entry holds (its value, an element of a list or a branch of an
+`if` there) reads the context as it is when it is called: a key written after the function
+and before its first call is no variable (`{netto: function(b) b / (1 + satz), satz: 0.19,
+r: netto(Betrag)}.r` reads `Betrag` alone), one written after its first call is. The analysis
+never evaluates the text to find them. It evaluated it against an empty context before and
+read the names the engine reported unresolved, and a loop or a recursion in a literal
+expression ran there without bound: `count(for a in 1..8000, b in 1..8000 return 0)` ran 64
+million iterations and the validator's decision gate out of memory after a minute, and a
+recursion of 22 levels that doubles its calls took 8 seconds; each now takes a parse of a few
+milliseconds. Each call reads its function's parameters once, and each name the function's
+body reads of them counts once: a function of 1,000 parameters called 5,000 times took the
+evaluation 1.4 seconds, 1.3 of them its parse, and takes the walk about the parse.
+Where that evaluation read a part of the text only, the parse names more: the branch an `if`
+does not take, the body of a loop over a list that is null (`for x in Positionen return
+x.Preis * Menge` reads `Menge` too), the value `between` compares with a bound that is null,
+the arguments of a call of a name that is no function, a function's body, a name in a
+filter's test that may be a key of the elements it tests (`[{a: 1}][a > 0]` reads `a`), a
+type `instance of` names after its first name, a key written after a function that reads it
+where the function's key is read before that (`{f: function() g, h: f, g: 1, r: h()}.r` reads
+`g`), and every name of a text the engine failed on while it ran. Each such name is an input
+of the decision now, which a scenario can give and a test case can fill in. Such a name comes
+where the parse meets it first, and a function's body is read where it is written, not where
+it is called, so either may come earlier in the list than it did. A parameter a call leaves
+out is named as the engine named it, where the function is written in the call or held by a
+context's entry and called by its key; called through another name, a path or a list, it is
+not.
 
 A free variable, and an `InputData` of type `Any` (dmn-js's default) or of none, takes the
 type of a typed column that reads it directly. One read only in an expression

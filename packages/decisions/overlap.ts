@@ -924,10 +924,10 @@ function readName(expression: string, stated: ReadonlyMap<string, DecisionVariab
 }
 
 /**
- * Whether the engine reads a stated variable's name as that one name, asked of
- * it once per analysis: the engine evaluates it, which no step counts, and
- * each column that reads it evaluated it again (12 tables of 5,000 columns that
- * read `größe` took 6.3 seconds, 4.1 on main).
+ * Whether the engine reads a stated variable's name as that one name, asked
+ * once per analysis (freeVariablesOf, which parses it): no step counts that,
+ * and each column that reads it asked again (12 tables of 5,000 columns that
+ * read `größe` took 6.3 seconds, 4.1 on main, when the engine evaluated it).
  */
 const readAsOne = new WeakMap<DecisionVariable, boolean>();
 
