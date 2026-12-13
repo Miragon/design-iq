@@ -1479,6 +1479,13 @@ export class DmnBatch {
     for (const el of elements) if (el?.id) this.taken.delete(el.id);
   }
 
+  /** a rule's id and its cells': a loop, not a spread, as a rule may hold more cells than a call takes arguments */
+  private releaseRule(rule: DecisionRule): void {
+    this.release(rule);
+    for (const cell of rule.inputEntry ?? []) this.release(cell);
+    for (const cell of rule.outputEntry ?? []) this.release(cell);
+  }
+
   private removeRule(op: ParsedOp, entry: Entry): void {
     const decision = entry.decision!;
     const table = this.tableOf(decision, op);
@@ -1488,7 +1495,7 @@ export class DmnBatch {
     if (gone === undefined) this.goneRules.set(table, (gone = new Set()));
     gone.add(rule);
     this.index.delete(entry.id);
-    this.release(rule, ...(rule.inputEntry ?? []), ...(rule.outputEntry ?? []));
+    this.releaseRule(rule);
     this.out.removed.push(`rule ${cut(entry.id)} of decision ${cut(decision.id ?? "")}`);
     this.out.ids.removed.push(entry.id);
   }
@@ -1814,7 +1821,7 @@ export class DmnBatch {
       this.release(logic);
       for (const c of logic.input ?? []) this.release(c, c.inputExpression, c.inputValues);
       for (const c of logic.output ?? []) this.release(c, c.outputValues);
-      for (const rule of logic.rule ?? []) this.release(rule, ...(rule.inputEntry ?? []), ...(rule.outputEntry ?? []));
+      for (const rule of logic.rule ?? []) this.releaseRule(rule);
     } else if (logic !== undefined) {
       this.release(logic);
     }
@@ -1963,7 +1970,9 @@ export class DmnBatch {
     this.out.removed.push(
       `${KIND_WORDS[entry.kind]} ${cut(entry.id)}${parts.length > 0 ? `, with ${parts.join(" and ")}` : ""}`,
     );
-    this.out.ids.removed.push(entry.id, ...all.flatMap((r) => (r.el.id ? [r.el.id] : [])));
+    // one push each: an element may be required more times than a call takes arguments
+    this.out.ids.removed.push(entry.id);
+    for (const r of all) if (r.el.id) this.out.ids.removed.push(r.el.id);
   }
 
   /** takes a removed DRG element out of the index, with the columns and rules of its table */

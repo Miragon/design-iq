@@ -7,6 +7,8 @@
  * - `redraw` hands no call as many arguments as the diagram has shapes (a spread
  *   of 150,000 input data overflowed the stack), and breaks each requirement
  *   cycle without sorting every element left again.
+ * - a remove hands no call an argument per cell of a rule or per requirement it
+ *   removes (a rule of 200,000 cells overflowed the stack).
  * - an add finds a free variable for its new element without a scan of the
  *   file per name it tries (an add to a file of 20,000 taken names took 16 s).
  * - a rename, connect, disconnect or remove finds the requirements and names it
@@ -730,4 +732,55 @@ test("the cell checks tell problems of the same words apart by their ids without
   const work = arrayWork(() => batch.checkCells());
   // the code before compared each problem's ids with those of every problem of its words: 4,000,000 comparisons
   assert.ok(work <= 16 * n, `the cell checks did ${work} array steps`);
+});
+
+/** `work` with the most arguments one call of each method `methods` names got: [holder, name] pairs */
+function widestArguments(methods: readonly [object, string][], work: () => void): number {
+  type Method = (this: unknown, ...args: unknown[]) => unknown;
+  const saved = methods.map(([holder, name]) => (holder as Record<string, Method>)[name]!);
+  let widest = 0;
+  methods.forEach(([holder, name], n) => {
+    const method = saved[n]!;
+    (holder as Record<string, Method>)[name] = function (this: unknown, ...args: unknown[]): unknown {
+      if (args.length > widest) widest = args.length;
+      return method.apply(this, args);
+    };
+  });
+  try {
+    work();
+  } finally {
+    methods.forEach(([holder, name], n) => {
+      (holder as Record<string, Method>)[name] = saved[n]!;
+    });
+  }
+  return widest;
+}
+
+test("removing a rule, its decision or an element of many requirements hands no call an argument per cell or requirement", async () => {
+  const n = 2_000;
+  // a rule of 2,000 input cells in each of two tables (its table has one input column: the file's arity problem)
+  const wide = (d: string): string =>
+    `<decision id="${d}" name="${d}"><decisionTable id="dt_${d}"><input id="in_${d}"><inputExpression typeRef="number"><text>1</text></inputExpression></input>` +
+    `<output id="out_${d}" name="${d}" typeRef="number"/><rule id="wide_${d}">${"<inputEntry><text>-</text></inputEntry>".repeat(n)}` +
+    `<outputEntry><text>1</text></outputEntry></rule></decisionTable></decision>\n`;
+  const text = twins(n).replace("</definitions>", `${wide("w1")}${wide("w2")}</definitions>`);
+  const methods: [object, string][] = [
+    [DmnBatch.prototype, "release"],
+    [Array.prototype, "push"],
+  ];
+  const { batch, refusal, work } = await applied(
+    text,
+    [
+      { op: "remove", ids: ["wide_w1"] },
+      { op: "remove", ids: ["w2"] },
+      { op: "remove", ids: ["a"] },
+    ],
+    () => [],
+    (run) => widestArguments(methods, run),
+  );
+  assert.equal(refusal, undefined);
+  assert.equal(batch.out.ids.removed.length, 3 + n);
+  // the code before spread a rule's cells into one call and a remove's requirements into one push: 2,002 and 2,001
+  // arguments, and a rule of about 125,000 cells or a remove of as many requirements overflowed the stack
+  assert.ok(work <= 8, `the widest call of release or push got ${work} arguments`);
 });

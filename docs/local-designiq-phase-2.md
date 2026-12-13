@@ -1714,6 +1714,11 @@ removes of one rule each 15.4 s, now 7.4 s; one remove of an input data one deci
 100,000 times 79.0 s, now 5.8 s; 4,000 connects into one decision 8.9 s, now 5.9 s (CPU time of
 the whole batch, most of it now the read, the write and the analysis of a file of up to 7.5 MB).
 
+A remove handed a call one argument per cell of a rule it removed (releasing their ids) and per
+requirement of an element it removed (declaring their ids), and Node takes about 125,000: a rule
+of 200,000 cells, removed by itself or with its decision, failed with a stack overflow, which
+`edit_model` reports as an internal error. Both are loops now.
+
 The cell checks and the words of the analysis's findings cut a long id again for every rule, cell
 and finding that names it, and each cut folded and split the whole text: a cell set in a table of
 4,000 rules without ids, in a decision whose id has 100,000 letters, took 5.5 s to check. A cut now
