@@ -28,6 +28,7 @@ import {
   type FeelTree,
   hasShortSpaceRuns,
   hidingColumnsOf,
+  MAX_STRING_UNITS,
   NULL_RESULT,
   numberDigits,
   numberText,
@@ -215,8 +216,19 @@ function exponentIn(parse: FeelParse, text: string): string | undefined {
   return found;
 }
 
+/**
+ * What exponentMessage said of each literal in the analysis running now: a file holds few distinct literals, and
+ * asking the engine again for each cell took 1.7 of the 3.9 seconds of a table of 15,000 rules whose 180,000 cells
+ * write `1e5`. analyzeDecision empties it as it starts and ends, so it holds one file's literals at most, for one
+ * analysis. A literal longer than 16,383 code units is not kept: V8 hashes a longer string by its length alone, so a
+ * map of many as long compares each one it looks up with all of them (MAX_STRING_UNITS).
+ */
+const exponentMessages = new Map<string, string>();
+
 /** what an exponent finding says: what the engine reads, and the number to write instead */
 function exponentMessage(literal: string): string {
+  const known = exponentMessages.get(literal);
+  if (known !== undefined) return known;
   let read: unknown = null;
   try {
     read = evaluate(literal, {}).value;
@@ -225,7 +237,9 @@ function exponentMessage(literal: string): string {
   }
   const number = Number(literal);
   const written = Number.isFinite(number) && !String(number).includes("e") ? `, write ${String(number)}` : "";
-  return `'${literal}' writes a number with an exponent, which FEEL does not have: the engine reads it as ${JSON.stringify(read)}${written}`;
+  const message = `'${literal}' writes a number with an exponent, which FEEL does not have: the engine reads it as ${JSON.stringify(read)}${written}`;
+  if (literal.length <= MAX_STRING_UNITS) exponentMessages.set(literal, message);
+  return message;
 }
 
 /** every number a unary test compares against — `>= 500` → 500, `[1..5]` → 1,5 */
@@ -475,6 +489,48 @@ function exampleWords(example: ReadonlyArray<readonly [string, ExampleValue]>): 
     : shown.join(", ");
 }
 
+/**
+ * An output column's allowed values as the output-value-not-allowed check reads them, once per column: each trimmed,
+ * in a set a rule's trimmed entry is looked up in, and the few its message names. Trimmed and compared again for
+ * each rule, 4,000 rules against 20,000 allowed values took 5 seconds. A value longer than 16,383 code units stays
+ * out of the set and is compared as before, as V8 hashes a longer string by its length alone, so a set of many as
+ * long compares each one it takes with all of them (MAX_STRING_UNITS). The editing engine tells a finding's column
+ * by it too.
+ */
+export class AllowedOutputValues {
+  readonly #trimmed = new Set<string>();
+  readonly #long: string[] = [];
+  /**
+   * the values a message names: at most six, each cut after 40 characters as an id is (shortId) and a cut string
+   * closed again as an example's value is (exampleValue), then how many more, as an example's words do
+   * (exampleWords). The whole list in each message made 2,000 rules against 8,000 allowed values an analysis of
+   * 254 MB of JSON, and 64,000 rules ran the process out of heap
+   */
+  readonly words: string;
+
+  constructor(allowed: readonly string[]) {
+    for (const value of allowed) {
+      const trimmed = value.trim();
+      if (trimmed.length > MAX_STRING_UNITS) this.#long.push(trimmed);
+      else this.#trimmed.add(trimmed);
+    }
+    const shown = allowed.slice(0, 6).map((value) => {
+      const word = shortId(value);
+      return word !== value && value.trimStart().startsWith('"') ? `${word}"` : word;
+    });
+    this.words =
+      allowed.length > shown.length
+        ? `${shown.join(", ")} and ${counted(allowed.length - shown.length)} more`
+        : shown.join(", ");
+  }
+
+  /** whether `entry` is one of the values, both trimmed */
+  has(entry: string): boolean {
+    const trimmed = entry.trim();
+    return trimmed.length > MAX_STRING_UNITS ? this.#long.includes(trimmed) : this.#trimmed.has(trimmed);
+  }
+}
+
 /** the names a caller states, and the names the decisions of the file bind */
 interface Inputs {
   readonly variables: readonly DecisionVariable[];
@@ -650,6 +706,14 @@ function analyzeTable(
     }
   });
 
+  // each output column's allowed values, read once for every rule of the table (AllowedOutputValues)
+  const allowedValues: (AllowedOutputValues | undefined)[] = [];
+  const allowedOf = (n: number): AllowedOutputValues | undefined => {
+    const allowed = view.outputs[n]?.outputValues ?? [];
+    if (allowed.length === 0) return undefined;
+    return (allowedValues[n] ??= new AllowedOutputValues(allowed));
+  };
+
   // the literals an input column's label or expression can stand for in an output entry: the engine evaluates one in
   // a context that binds each input's expression and label to its value, and feelin reads true, false and null from
   // a context that holds them (an input labelled false makes the result `false` that input's value), so such a
@@ -749,12 +813,12 @@ function analyzeTable(
       const result = policy === "ANY" && !literal ? resultOf(parse(), entry) : undefined;
       const word = result === null ? "null" : result?.kind === "boolean" ? String(result.value) : undefined;
       then.push(result === undefined || (word !== undefined && bound.has(word)) ? undefined : numbers.literal(result));
-      const allowed = view.outputs[n]?.outputValues ?? [];
-      if (allowed.length > 0 && !allowed.some((v) => v.trim() === entry.trim())) {
+      const allowed = allowedOf(n);
+      if (allowed !== undefined && !allowed.has(entry)) {
         findings.push({
           severity: "WARN",
           code: "output-value-not-allowed",
-          message: `rule '${ruleId}' returns ${entry} for '${shortId(output)}', which is not among its allowed values (${allowed.join(", ")})`,
+          message: `rule '${ruleId}' returns ${entry} for '${shortId(output)}', which is not among its allowed values (${allowed.words})`,
           ...at({ rule: r, output: n, column: output }),
         });
       }
@@ -1192,6 +1256,8 @@ function profileVariables(view: DerivedDecision, variables: readonly DecisionVar
 /** Static analysis of a whole DMN file. `ok` is false iff an ERROR was found. */
 export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   const findings: DecisionFinding[] = [];
+  // the words of each exponent literal, for this analysis alone (exponentMessage)
+  exponentMessages.clear();
   if (view.decisions.length === 0) {
     findings.push({ severity: "ERROR", code: "no-decisions", message: "the file declares no decision" });
   }
@@ -1236,6 +1302,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
     }
   }
   analyzeWiring(view, variables, findings);
+  exponentMessages.clear();
 
   return {
     findings,

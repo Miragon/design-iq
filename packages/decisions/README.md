@@ -50,6 +50,19 @@ fine and quietly decides nothing. `analyzeDecision` is the only place that tells
 apart. It also reports what the engine cannot: rules that can never be reported under the
 hit policy, requirements whose result variable nothing reads, cycles.
 
+A rule whose output is not among its column's allowed values is a WARN,
+`output-value-not-allowed`. The check trims each allowed value once per column and looks a
+rule's trimmed output up among them (trimmed and compared again for each rule, 4,000 rules
+against 20,000 values took 5 seconds), and its message names six of the values, each cut
+after 40 characters (a string closed again, `"aaa..."`), and how many more (`"value 0", …,
+"value 5" and 7,994 more`): the whole list in each message made 2,000 rules against 8,000
+values an analysis of 254 MB of JSON, and 64,000 rules (7.76 MB) ran the process out of heap.
+
+A number written with an exponent (`1e5`) is an ERROR, `feel-exponent`: FEEL has no such
+notation, and the engine reads `1e5` as 1. Its message says what the engine reads, asked of
+the engine once per distinct literal in an analysis: asked again for each cell, a table of
+15,000 rules whose 180,000 cells write `1e5` took 3.9 seconds, 1.7 of them in the engine.
+
 Findings are conservative by design. Rule shadowing, for instance, is only reported when
 one entry literally subsumes another (`-`, or an identical test) — never for ranges that
 would need interval arithmetic, because a false "unreachable" is worse than a missed one.
@@ -325,3 +338,10 @@ A form field holds text alone, so the SPA's Checks panel and the MCP-App widget 
 for a variable of no type with `valueOfText`: a number as JSON writes it (`100`, `-4.5`) is
 that number, `true` and `false` are booleans, a text in double quotes is the string in them
 (`"80331"`), and any other text is the string as typed (`01067`).
+
+`decisionVariables()` reads the decisions once: each variable's `usedBy` names the decisions
+that read it once each, in the order they read it, collected in a set and listed at the end
+(a search of the list for each decision cost the square of their number: 60,000 decisions
+that read one variable took 4 seconds). `toDrdModel()` and `simulateDecision()` look an
+`InputData` and a decision up by its id, the first of an id where two share one, as a search
+of the list did.

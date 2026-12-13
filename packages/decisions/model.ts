@@ -163,6 +163,15 @@ export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
 
   const out = [...bound.values()];
   const free = new Map<string, DecisionVariable>();
+  // the decisions that read each variable, in the order they read it: a set while they are collected, `usedBy` at
+  // the end (an includes per decision cost the square of their number: 60,000 decisions that read one variable took
+  // 4 seconds)
+  const readers = new Map<DecisionVariable, Set<string>>();
+  const readBy = (variable: DecisionVariable, decision: string): void => {
+    const ids = readers.get(variable);
+    if (ids) ids.add(decision);
+    else readers.set(variable, new Set([decision]));
+  };
   for (const decision of view.decisions) {
     const reads = new Set<string>();
     for (const input of decision.inputs) for (const name of freeVariablesOf(input.expression)) reads.add(name);
@@ -172,28 +181,31 @@ export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
     for (const name of reads) {
       const known = bound.get(name);
       if (known) {
-        if (!known.usedBy.includes(decision.id)) known.usedBy.push(decision.id);
+        readBy(known, decision.id);
         continue;
       }
       if (produced.has(name)) continue; // fed by an upstream decision
       const existing = free.get(name);
       if (existing) {
-        if (!existing.usedBy.includes(decision.id)) existing.usedBy.push(decision.id);
+        readBy(existing, decision.id);
         continue;
       }
       // the type of a column that reads it directly; a variable read only in
       // an expression (`amount * quantity`, a literal expression) has none the
       // model states: the decision's own typeRef is that of its RESULT
       // (`if kundentyp = "stamm" then 10 else 0` reads a string, yields a number)
-      free.set(name, {
+      const variable: DecisionVariable = {
         name,
         id: `${FREE_INPUT_PREFIX}${name}`,
         typeRef: typed.get(name) ?? ANY_TYPE,
         source: "free",
-        usedBy: [decision.id],
-      });
+        usedBy: [],
+      };
+      free.set(name, variable);
+      readBy(variable, decision.id);
     }
   }
+  for (const [variable, ids] of readers) variable.usedBy = [...ids];
   // an InputData the model does not type (dmn-js gives every new one "Any")
   // is read as a column that reads it directly declares, as a free variable
   // is: in a string column, "01067" a form holds is a postal code, not 1067
@@ -294,9 +306,15 @@ export function toDrdModel(view: DerivedDecision, values: Record<string, RawValu
   for (const variable of variables) {
     if (variable.source !== "free") continue;
     for (const decisionId of variable.usedBy) {
-      freeByDecision.set(decisionId, [...(freeByDecision.get(decisionId) ?? []), variable.id]);
+      const ids = freeByDecision.get(decisionId);
+      if (ids) ids.push(variable.id);
+      else freeByDecision.set(decisionId, [variable.id]);
     }
   }
+  // each InputData's name by its id, the first of an id where two share it, as a search of the list finds it: a
+  // search for each variable cost the number of InputData times the variables (20,000 InputData took 1.9 seconds)
+  const inputNames = new Map<string, string | null>();
+  for (const input of view.inputData) if (!inputNames.has(input.id)) inputNames.set(input.id, input.name);
   const decisions: EngineDrdDecision[] = view.decisions.map((decision) => ({
     id: decision.id,
     name: decision.name ?? decision.id,
@@ -314,7 +332,7 @@ export function toDrdModel(view: DerivedDecision, values: Record<string, RawValu
     inputData: variables.map((v) => ({
       id: v.id,
       name: v.name,
-      label: view.inputData.find((i) => i.id === v.id)?.name ?? v.name,
+      label: inputNames.get(v.id) ?? v.name,
       typeRef: isUntyped(v.typeRef) ? typeRefOfValue(values[v.id]) : v.typeRef,
     })),
     decisions,
