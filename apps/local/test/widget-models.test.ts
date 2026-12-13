@@ -174,6 +174,12 @@ test("tools/list: a modeler's state and its move are app-only, bound to the firs
     idempotentHint: true,
     openWorldHint: false,
   });
+  // the state call names no notation (a modeler asks before it knows the one it shows); a move names the notation of
+  // the engine that shows its path
+  const args = (name: string): string[] =>
+    Object.keys(tools.find((t) => t.name === name)?.inputSchema.properties ?? {}).sort();
+  assert.deepEqual(args("widget_modeler_state"), ["modeler", "widgetKey"]);
+  assert.deepEqual(args("widget_modeler_moved"), ["modeler", "notation", "path", "repo", "via", "widgetKey"]);
   const plugin =
     sessions.find((s) => s.label === "plugin") ??
     (await open("plugin", { kind: "plugin", ui: true, env: { DESIGNIQ_ROOT: repo } }));

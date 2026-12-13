@@ -42,14 +42,16 @@
  * WidgetCreateModelWire.
  *
  * A modeler's own record (ports/modelers.ts), when the server keeps them: the open
- * result names the modeler id, `widget_modeler_state {modeler, notation}` answers what
- * the record says it shows (WidgetModelerStateWire, `known: false` for an id this
- * computer does not know, a record of another notation or one whose folder holds no
- * designiq.yml any more; a stat, no folder is resolved), and
- * `widget_modeler_moved {modeler, notation, repo, path, via}` moves it after the checks
- * of a write: the modeler's folder (its root id) must be the record's and the model a
- * file in it. Neither creates a record for an id this computer did not mint. No Live
- * Host twin: the Live Host keeps no modeler's state.
+ * result names the modeler id, `widget_modeler_state {modeler}` answers what the
+ * record says it shows (WidgetModelerStateWire, `known: false` for an id this
+ * computer does not know or one whose folder holds no designiq.yml any more; a stat,
+ * no folder is resolved), and `widget_modeler_moved {modeler, notation, repo, path,
+ * via}` moves it after the checks of a write: `path` of the notation the call names
+ * (the engine's that shows it), the modeler's folder (its root id) the record's and
+ * the model a file in it. A modeler opens a model of every notation a modeler opens,
+ * so neither call asks the record's notation. Neither creates a record for an id
+ * this computer did not mint. No Live Host twin: the Live Host keeps no modeler's
+ * state.
  *
  * No model-visible tool has these names, and no description points the model to
  * them. A call without the right key is refused with a text that sends the model
@@ -656,10 +658,11 @@ export function registerAppOnlyTools(
   // what a modeler's record changes: designIQ's own state, no file of the user's; the same move again leaves what it
   // shows and its Back as they are (only its times move)
   const STATE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+  // no notation: a modeler asks before it knows the notation of what it shows (the answer's paths tell it), and an
+  // argument the schema does not name is stripped, never refused
   const modelerArgs = {
     widgetKey: appArgs.widgetKey,
     modeler: z.string().describe("internal to the designIQ modeler widget: its modeler id"),
-    notation: widgetArgs.notation,
   };
 
   registerAppTool(
@@ -677,7 +680,6 @@ export function registerAppOnlyTools(
     keyed(
       "widget_modeler_state",
       (a: StateArgs) => {
-        checkModeler(a.notation);
         checkModelerId(a.modeler);
       },
       async (a: StateArgs): Promise<WidgetModelerStateWire> => {
@@ -693,9 +695,7 @@ export function registerAppOnlyTools(
         // a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown too: the
         // modeler then reads the folder the open result names exactly (`exactRoot`), which refuses that folder, and
         // no read climbs to a parent folder's designiq.yml
-        return record !== undefined &&
-          record.notation === a.notation &&
-          deps.probe.configFileAt(record.root) !== undefined
+        return record !== undefined && deps.probe.configFileAt(record.root) !== undefined
           ? stateWire(record)
           : { modeler: a.modeler, known: false };
       },
@@ -712,6 +712,9 @@ export function registerAppOnlyTools(
         "computer.",
       inputSchema: z.object({
         ...modelerArgs,
+        notation: z
+          .string()
+          .describe("internal to the designIQ modeler widget: the notation of the model it shows now"),
         repo: appArgs.repo,
         path: z.string().describe("internal to the designIQ modeler widget: the model it shows now"),
         via: z
@@ -743,9 +746,6 @@ export function registerAppOnlyTools(
         // never a record for an id this computer did not mint
         if (record === undefined) {
           throw new Refusal("modeler/unknown", `${tool}: this computer knows no modeler with that id.`);
-        }
-        if (record.notation !== a.notation) {
-          throw new Refusal("modeler/other-notation", `${tool}: that modeler opens another notation.`);
         }
         const ctx = await tc.widgetRepo(tool, { repo: a.repo, write: true });
         // a modeler never changes folder

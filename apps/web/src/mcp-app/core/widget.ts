@@ -419,7 +419,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         state: () => life.state(),
         settled: () => life.settled(),
       },
-      state: (modeler) => widgetModelerState(app, { modeler, notation: spec.notation }, { timeout: STATE_TIMEOUT_MS }),
+      state: (modeler) => widgetModelerState(app, { modeler }, { timeout: STATE_TIMEOUT_MS }),
       memory: mem,
       toast: (t) => chrome.toast(t),
       loadFailed: (err) => showLoadFailure(chrome, err),

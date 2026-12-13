@@ -119,7 +119,7 @@ test("a bound key rides on every app-only call, and on no other tool", async () 
   await widgetListModels(f.app, { repo: ROOT, notation: "bpmn" });
   await widgetCreateModel(f.app, { repo: ROOT, notation: "bpmn", path: "processes/new.bpmn" });
   await widgetListFolder(f.app, { repo: ROOT, folder: "processes/sales" });
-  await widgetModelerState(f.app, { modeler: MODELER, notation: "bpmn" }, { timeout: 5000 });
+  await widgetModelerState(f.app, { modeler: MODELER }, { timeout: 5000 });
   await widgetModelerMoved(f.app, { modeler: MODELER, notation: "bpmn", repo: ROOT, path: DOC.path, via: "open" });
   assert.equal(f.calls.length, 18);
   for (const { name, args } of f.calls) {
@@ -148,12 +148,12 @@ test("a modeler's record: the state call waits as long as it is told, a move sen
   };
   f.reply("widget_modeler_state", () => known);
   f.reply("widget_modeler_moved", () => known);
-  assert.deepEqual(await widgetModelerState(f.app, { modeler: MODELER, notation: "bpmn" }, { timeout: 5000 }), known);
+  assert.deepEqual(await widgetModelerState(f.app, { modeler: MODELER }, { timeout: 5000 }), known);
   const move = { modeler: MODELER, notation: "bpmn", repo: ROOT, path: "processes/billing.bpmn", via: "open" } as const;
   assert.deepEqual(await widgetModelerMoved(f.app, move), known);
   const [state, moved] = f.calls;
   assert.deepEqual(state?.options, { timeout: 5000 }, "the SDK ends the request when the widget stops waiting");
-  assert.deepEqual(Object.keys(state!.args).sort(), ["modeler", "notation", "widgetKey"]);
+  assert.deepEqual(Object.keys(state!.args).sort(), ["modeler", "widgetKey"], "the state call names no notation");
   assert.equal(moved?.options, undefined, "a move keeps the SDK's own timeout");
   assert.deepEqual(Object.keys(moved!.args).sort(), ["modeler", "notation", "path", "repo", "via", "widgetKey"]);
 });

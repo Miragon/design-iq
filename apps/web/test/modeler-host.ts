@@ -164,7 +164,7 @@ export function server() {
       f.reply("widget_modeler_state", (args) => {
         const r = records.get(args.modeler as string);
         // a record whose folder is no content repository any more is unknown too
-        if (!r || r.notation !== args.notation || !roots[r.root]) return { modeler: args.modeler, known: false };
+        if (!r || !roots[r.root]) return { modeler: args.modeler, known: false };
         return wire(args.modeler as string, r);
       });
       f.reply("widget_modeler_moved", (args) => {
@@ -172,7 +172,6 @@ export function server() {
         const id = args.modeler as string;
         const r = records.get(id);
         if (!r) return new Error(`${tool}: this computer knows no modeler with that id.`);
-        if (r.notation !== args.notation) return new Error(`${tool}: that modeler opens another notation.`);
         const root = byId(args.repo);
         if (root instanceof Error) return root;
         if (root !== r.root) return new Error(`${tool}: this modeler shows models of another folder.`);
@@ -259,7 +258,7 @@ export function modeler(
       state: () => lc.state(),
       settled: () => lc.settled(),
     },
-    state: (id) => widgetModelerState(f.app, { modeler: id, notation: "wardley" }, { timeout: STATE_TIMEOUT_MS }),
+    state: (id) => widgetModelerState(f.app, { modeler: id }, { timeout: STATE_TIMEOUT_MS }),
     memory,
     toast: chrome.port.toast,
     loadFailed: (err) => void failures.push(err),

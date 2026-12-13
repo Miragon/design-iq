@@ -399,16 +399,21 @@ test("nextHistory: open pushes the model left and never the one shown now (at mo
   }
 });
 
-test("the modeler wires: the state call names the modeler and its notation, a move the folder, the path and how", () => {
-  const state = { widgetKey: "k", modeler: ID, notation: "bpmn" } satisfies WidgetModelerStateArgs;
+test("the modeler wires: the state call names the modeler and no notation, a move its path's notation, the folder, the path and how", () => {
+  const state = { widgetKey: "k", modeler: ID } satisfies WidgetModelerStateArgs;
   // @ts-expect-error the key is required, as on every app-only call
-  const noKey: WidgetModelerStateArgs = { modeler: ID, notation: "bpmn" };
+  const noKey: WidgetModelerStateArgs = { modeler: ID };
+  // @ts-expect-error the state call names no notation: a modeler asks before it knows the one it shows
+  const withNotation: WidgetModelerStateArgs = { widgetKey: "k", modeler: ID, notation: "bpmn" };
   const moved = {
     ...state,
+    notation: "dmn",
     repo: "content@1a2b3c4d",
-    path: "processes/billing.bpmn",
+    path: "processes/credit.dmn",
     via: "open",
   } satisfies WidgetModelerMovedArgs;
+  // @ts-expect-error a move names the notation of the engine that shows its path
+  const noNotation: WidgetModelerMovedArgs = { widgetKey: "k", modeler: ID, repo: "r", path: "a.bpmn", via: "open" };
   // @ts-expect-error a move says how the modeler got there: shown, open or back
   const badVia: WidgetModelerMovedArgs = { ...moved, via: "create" };
   // @ts-expect-error a move names the folder the modeler loaded from
@@ -429,5 +434,5 @@ test("the modeler wires: the state call names the modeler and its notation, a mo
   const narrowed = (w: WidgetModelerStateWire): string | undefined => (w.known ? w.shows : undefined);
   assert.equal(narrowed(known), "processes/billing.bpmn");
   assert.equal(narrowed(unknown), undefined);
-  void [noKey, badVia, noRepo, unknownWithShows];
+  void [noKey, withNotation, noNotation, badVia, noRepo, unknownWithShows];
 });

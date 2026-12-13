@@ -58,6 +58,7 @@ const MOVED = "widget_modeler_moved";
 const X = "processes/order.bpmn";
 const Y = "processes/billing.bpmn";
 const DMN = "processes/credit.dmn";
+const OWM = "processes/tea.owm";
 const NOTE =
   "The user can open other models in this modeler, so before you work on the model they have open, call " +
   "modeler_state with this id.";
@@ -86,7 +87,12 @@ const POSIX_ONLY = process.platform === "win32" ? "Windows keeps no line break i
 
 before(() => {
   repo = realpathSync.native(
-    makeRepo({ [X]: bpmnProcess("order", "Order"), [Y]: bpmnProcess("billing", "Billing"), [DMN]: DMN_TEXT }),
+    makeRepo({
+      [X]: bpmnProcess("order", "Order"),
+      [Y]: bpmnProcess("billing", "Billing"),
+      [DMN]: DMN_TEXT,
+      [OWM]: "title Tea shop\n",
+    }),
   );
   repoId = rootIdOf(repo);
 });
@@ -310,7 +316,7 @@ test("two processes: a modeler's state and moves reach the other process through
   const opened = await a.call("open_modeler", { path: X });
   const id = String(opened.structured?.modelerId);
   assert.ok(isModelerId(id), "A names a modeler");
-  const known = await b.app(STATE, { modeler: id, notation: "bpmn" });
+  const known = await b.app(STATE, { modeler: id });
   assert.deepEqual(
     known,
     { modeler: id, known: true, root: repo, repo: repoId, notation: "bpmn", opened: X, shows: X, back: [] },
@@ -329,7 +335,7 @@ test("two processes: a modeler's state and moves reach the other process through
     { modeler: id, known: true, root: repo, repo: repoId, notation: "bpmn", opened: X, shows: Y, back: [X] },
     "the move answers the record it wrote",
   );
-  const seen = await a.app(STATE, { modeler: id, notation: "bpmn" });
+  const seen = await a.app(STATE, { modeler: id });
   assert.deepEqual(
     { shows: seen.shows, back: seen.back, opened: seen.opened },
     { shows: Y, back: [X], opened: X },
@@ -343,29 +349,62 @@ test("two processes: a modeler's state and moves reach the other process through
   assert.deepEqual({ shows: back.shows, back: back.back }, { shows: X, back: [] }, "Back pops");
 });
 
-test("widget_modeler_state answers known false for an unknown id and for a record of another notation", async () => {
+test("widget_modeler_state names no notation: known false for an unknown id, known for a modeler of any notation; a stray notation is ignored", async () => {
   const { a, b } = await twoProcesses("unknown");
-  assert.deepEqual(await b.app(STATE, { modeler: "mdl-ZZZZZZZZZZ", notation: "bpmn" }), {
+  assert.deepEqual(await b.app(STATE, { modeler: "mdl-ZZZZZZZZZZ" }), {
     modeler: "mdl-ZZZZZZZZZZ",
     known: false,
   });
   const opened = await a.call("open_decision_modeler", { path: DMN });
   const id = String(opened.structured?.modelerId);
   assert.ok(isModelerId(id), "a decision modeler's id");
-  assert.equal((await b.app(STATE, { modeler: id, notation: "dmn" })).known, true, "its own notation: known");
-  assert.deepEqual(await b.app(STATE, { modeler: id, notation: "bpmn" }), { modeler: id, known: false });
-  // what is no modeler id, or a notation no modeler opens, is refused
-  const bad = await b.call(STATE, { modeler: "../state", notation: "bpmn" });
+  const known = {
+    modeler: id,
+    known: true,
+    root: repo,
+    repo: repoId,
+    notation: "dmn",
+    opened: DMN,
+    shows: DMN,
+    back: [],
+  };
+  assert.deepEqual(await b.app(STATE, { modeler: id }), known, "known: its notation is the opened model's");
+  // a modeler that opens a model of any notation asks before it knows one: a notation it names changes nothing
+  assert.deepEqual(await b.app(STATE, { modeler: id, notation: "bpmn" }), known, "a stray notation: ignored");
+  assert.deepEqual(await b.app(STATE, { modeler: id, notation: "markdown" }), known, "even one no modeler opens");
+  // what is no modeler id is refused
+  const bad = await b.call(STATE, { modeler: "../state" });
   assert.ok(bad.isError, "no modeler id: refused");
   assert.equal(bad.text, "Refused: that is not a modeler id (mdl- and ten characters A to Z or 2 to 7).");
-  const markdown = await b.call(STATE, { modeler: id, notation: "markdown" });
-  assert.ok(markdown.isError && /no designIQ modeler opens that notation/.test(markdown.text), "markdown: refused");
-  const keyless = await b.call(STATE, { modeler: id, notation: "dmn" }, { key: false });
+  const keyless = await b.call(STATE, { modeler: id }, { key: false });
   assert.ok(keyless.isError && /needs its key/.test(keyless.text), "no key: refused first");
   assert.ok(!keyless.raw.includes(DMN), "a refused call names no path");
 });
 
-test("widget_modeler_moved refuses: no key (widget/key-required first), another id shape, a path of another notation, a control-character path, no repo (folder/repo-required), an unknown id, another folder, a file that does not exist; nothing written", async () => {
+test("widget_modeler_moved follows a modeler across notations: a .bpmn modeler moved to a .dmn and a .owm keeps them, Back returns across them, and the other process reads them back", async () => {
+  const { a, b } = await twoProcesses("across");
+  const id = String((await a.call("open_modeler", { path: X })).structured?.modelerId);
+  const first = await b.app<{ repo: string }>("get_model_content", { path: X, root: repo, notation: "bpmn" });
+  const toDmn = await b.app(MOVED, { modeler: id, notation: "dmn", repo: first.repo, path: DMN, via: "open" });
+  assert.deepEqual(
+    toDmn,
+    { modeler: id, known: true, root: repo, repo: repoId, notation: "bpmn", opened: X, shows: DMN, back: [X] },
+    "moved to the decision; the notation stays the opened model's",
+  );
+  const toMap = await b.app(MOVED, { modeler: id, notation: "wardley", repo: first.repo, path: OWM, via: "open" });
+  assert.deepEqual({ shows: toMap.shows, back: toMap.back }, { shows: OWM, back: [DMN, X] }, "then to the map");
+  const seen = await a.app(STATE, { modeler: id });
+  assert.deepEqual({ shows: seen.shows, back: seen.back }, { shows: OWM, back: [DMN, X] }, "A reads it back");
+  const back = await b.app(MOVED, { modeler: id, notation: "dmn", repo: first.repo, path: DMN, via: "back" });
+  assert.deepEqual({ shows: back.shows, back: back.back }, { shows: DMN, back: [X] }, "Back to the decision");
+  // the path's notation must be the one the call names: an engine never reports another notation's model
+  const crossed = await b.call(MOVED, { modeler: id, notation: "bpmn", repo: first.repo, path: OWM, via: "open" });
+  assert.ok(crossed.isError, "a path of another notation than the call names: refused");
+  assert.match(crossed.text, /is not a process file; this modeler opens bpmn models only/);
+  assert.equal((await a.app(STATE, { modeler: id })).shows, DMN, "nothing moved");
+});
+
+test("widget_modeler_moved refuses: no key (widget/key-required first), another id shape, a path of another notation than the call names, a control-character path, no repo (folder/repo-required), an unknown id, another folder, a file that does not exist; nothing written", async () => {
   const { a, b, state } = await twoProcesses("refusals");
   const id = String((await a.call("open_modeler", { path: X })).structured?.modelerId);
   const file = join(state, "modelers", `${id}.json`);
@@ -391,11 +430,6 @@ test("widget_modeler_moved refuses: no key (widget/key-required first), another 
     ["a backslash", { ...ok, path: "processes\\billing.bpmn" }, /keeps no path with .* a backslash/],
     ["a path past 1,000 characters", { ...ok, path: `processes/${"a".repeat(1000)}.bpmn` }, /keeps no path/],
     ["an unknown id", { ...ok, modeler: "mdl-ZZZZZZZZZZ" }, `${MOVED}: this computer knows no modeler with that id.`],
-    [
-      "a record of another notation",
-      { ...ok, notation: "dmn", path: DMN },
-      `${MOVED}: that modeler opens another notation.`,
-    ],
     ["no repo", { modeler: id, notation: "bpmn", path: Y, via: "open" }, /needs the modeler's folder/],
     [
       "a root id this process never used",
@@ -503,7 +537,7 @@ test("a record that cannot be read just now is no unknown modeler: its state and
   // too many files open in the process that serves the modeler's calls: a moment, not a modeler this computer lost
   const busy = fault(fs, "readFileSync", (_, args) => (args[0] === join(dir, `${id}.json`) ? "EMFILE" : undefined));
   t.after(() => busy.restore());
-  const state = await call(STATE, { modeler: id, notation: "bpmn" });
+  const state = await call(STATE, { modeler: id });
   const move = await call(MOVED, { modeler: id, notation: "bpmn", repo: rootIdOf(repo), path: Y, via: "open" });
   busy.restore();
   assert.ok(busy.calls() > 0, "fixture: the record's read failed");
@@ -517,22 +551,21 @@ test("a record that cannot be read just now is no unknown modeler: its state and
     text: `${MOVED}: designIQ could not keep what this modeler shows on this computer.`,
   });
   assert.equal(modelers.get(id)?.shows, X, "nothing moved");
-  const after = JSON.parse((await call(STATE, { modeler: id, notation: "bpmn" })).text) as Record<string, unknown>;
+  const after = JSON.parse((await call(STATE, { modeler: id })).text) as Record<string, unknown>;
   assert.equal(after.known, true, "the next call reads it");
 });
 
-test("widget_modeler_state: a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown, as an unknown id and another notation are: the modeler reads the open result's folder exactly, which refuses it", async (t) => {
+test("widget_modeler_state: a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown, as an unknown id is: the modeler reads the open result's folder exactly, which refuses it", async (t) => {
   const { modelers, call } = await inProcess(t);
   const root = realpathSync.native(makeRepo({ [X]: bpmnProcess("order", "Order") }));
   const id = modelers.mint({ root, notation: "bpmn", path: X })!;
-  const state = async (modeler = id, notation = "bpmn"): Promise<Record<string, unknown>> =>
-    JSON.parse((await call(STATE, { modeler, notation })).text) as Record<string, unknown>;
+  const state = async (modeler = id): Promise<Record<string, unknown>> =>
+    JSON.parse((await call(STATE, { modeler })).text) as Record<string, unknown>;
   const unknown = { modeler: id, known: false };
   assert.equal((await state()).known, true, "fixture: its folder is there");
   // renamed: the record's folder is gone
   renameSync(root, `${root}-2024`);
   assert.deepEqual(await state(), unknown, "a renamed folder");
-  assert.deepEqual(await state(id, "dmn"), unknown, "a renamed folder, another notation");
   renameSync(`${root}-2024`, root);
   assert.equal((await state()).known, true, "back in its place");
   // its designiq.yml removed

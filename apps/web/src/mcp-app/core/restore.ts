@@ -155,7 +155,7 @@ export interface RestoreLifecycle {
 
 export interface RestoreDeps {
   lifecycle: RestoreLifecycle;
-  /** widget_modeler_state of the widget's notation (bridge.ts widgetModelerState) */
+  /** widget_modeler_state (bridge.ts widgetModelerState), which names no notation */
   state(modeler: string): Promise<WidgetModelerStateWire>;
   memory: ModelerMemory;
   toast(t: ToastSpec): void;

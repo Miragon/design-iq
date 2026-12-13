@@ -447,8 +447,7 @@ test("app-only calls without the widget key or with another are refused and poin
   // a modeler of this session, so a refused move has a record it could have changed
   const opened = String((await s.call("open_modeler", { path: BPMN })).structured?.modelerId);
   assert.match(opened, /^mdl-[A-Z2-7]{10}$/, "fixture: the open names its modeler");
-  const shows = (await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened, notation: "bpmn" }))
-    .shows;
+  const shows = (await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened })).shows;
   const calls: Array<[string, Record<string, unknown>]> = [
     ["get_model_content", { path: BPMN }],
     ["model_version", { path: BPMN }],
@@ -457,7 +456,7 @@ test("app-only calls without the widget key or with another are refused and poin
     ["save_decision_tests", { repo: contentId, path: DMN, cases: [] }],
     ["widget_list_models", { repo: contentId, notation: "bpmn" }],
     ["widget_create_model", { repo: contentId, notation: "bpmn", path: "processes/keyless.bpmn" }],
-    ["widget_modeler_state", { modeler: opened, notation: "bpmn" }],
+    ["widget_modeler_state", { modeler: opened }],
     // to another model than the record shows, so a move that went through would change shows and back
     ["widget_modeler_moved", { modeler: opened, notation: "bpmn", repo: contentId, path: SUB, via: "open" }],
   ];
@@ -475,7 +474,7 @@ test("app-only calls without the widget key or with another are refused and poin
   }
   assert.equal(disk(content, BPMN), before, "no refused save touched the file");
   assert.ok(!existsSync(join(content, "processes/keyless.bpmn")), "no refused create wrote a file");
-  const after = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened, notation: "bpmn" });
+  const after = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened });
   assert.deepEqual([after.shows, after.back], [shows, []], "no refused move changed the modeler's record");
 });
 
@@ -485,7 +484,7 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   const fresh = await s.call("model_version", { path: BPMN });
   assert.ok(!fresh.isError, "the served key works");
   const modeler = String((await s.call("open_modeler", { path: BPMN })).structured?.modelerId);
-  const state = await s.call("widget_modeler_state", { modeler, notation: "bpmn" });
+  const state = await s.call("widget_modeler_state", { modeler });
   assert.ok(!state.isError, "the served key reads a modeler's state");
   const cli = spawnSync(process.execPath, [SERVER, "rotate-key", "--key-dir", keyDir], { encoding: "utf8" });
   assert.equal(cli.status, 0);
@@ -502,7 +501,7 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   assert.match(refused.text, /never read or print a model file yourself/);
   // a modeler's state and its moves too: the record stays as it was
   for (const [tool, args] of [
-    ["widget_modeler_state", { modeler: modeler, notation: "bpmn" }],
+    ["widget_modeler_state", { modeler }],
     ["widget_modeler_moved", { modeler: modeler, notation: "bpmn", repo: contentId, path: BPMN, via: "shown" }],
   ] as const) {
     const old = await s.call(tool, args);
@@ -2191,7 +2190,7 @@ test("a modeler's state and its move answer paths and ids only, never a file's t
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const opened = await s.call("open_event_storming_modeler", { path: STORM });
   const modeler = String(opened.structured?.modelerId);
-  const state = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler, notation: "event-storming" });
+  const state = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler });
   assert.deepEqual(
     Object.keys(state).sort(),
     ["back", "known", "modeler", "notation", "opened", "repo", "root", "shows"],

@@ -242,9 +242,10 @@ test("widget 2, with input A and a text-only result (no structuredContent, no _m
     [{ path: B, exactRoot: ROOT, notation: "wardley" }],
     "one read of B from the record's folder, none of A",
   );
+  // the state call names no notation: the record's paths tell the modeler what it shows
   assert.deepEqual(w.f.calls[0], {
     name: "widget_modeler_state",
-    args: { modeler: ID, notation: "wardley" },
+    args: { modeler: ID },
     options: { timeout: STATE_TIMEOUT_MS },
   });
   assert.deepEqual(w.binds, []);
