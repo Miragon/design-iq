@@ -643,3 +643,21 @@ test("runModelerItem runs the entry behind an item, and nothing else", () => {
   assert.equal(runModelerItem(menu, "modeler:gone"), false);
   assert.equal(runModelerItem(menu, "fit"), false, "designIQ's own items are the shell's");
 });
+
+test("menuHeader names the notation of the model on screen, and designIQ before any engine showed one", () => {
+  // designIQ local's one widget: a .bpmn opened in a modeler that showed a map names BPMN 2.0
+  assert.equal(menuHeader({ repo: "r", path: "processes/order.bpmn" }, "bpmn").sub, "BPMN 2.0");
+  assert.equal(menuHeader({ repo: "r", path: "maps/tea.owm" }, "wardley", "Tea Shop").sub, "Tea Shop · Wardley Map");
+  assert.equal(menuHeader({ repo: "r", path: "processes/order.bpmn" }, undefined).sub, "designIQ");
+});
+
+test("Workshop is bpmn's, Checks and the views dmn's: a context of another kind never shows them", () => {
+  const views = { items: [{ id: "drd", name: "Credit", type: "drd" as const }], active: "drd" };
+  const all: MenuContext = { ...base, checks: { open: false }, views };
+  assert.deepEqual(
+    (["bpmn", "dmn", "miragon"] as const).map((kind) =>
+      ["workshop", "checks", "view:drd"].filter((id) => item({ ...all, kind }, id) !== undefined),
+    ),
+    [["workshop"], ["checks", "view:drd"], []],
+  );
+});

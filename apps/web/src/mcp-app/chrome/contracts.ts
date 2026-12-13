@@ -173,7 +173,9 @@ export interface LayoutChrome {
 
 export type MountLayout = (deps: {
   els: ChromeElements;
-  kind: WidgetKind;
+  /** read at every measure: designIQ local's one widget changes it per
+   *  engine (WidgetChrome.setNotation), then calls update() */
+  kind(): WidgetKind;
   host: HostChrome;
   /** the engine's view (palette size, hasViewport) — re-read after the superseded remount */
   view(): ViewControls | undefined;
@@ -204,8 +206,9 @@ export interface MenuChrome {
 
 export type MountMenu = (deps: {
   els: Pick<ChromeElements, "trigger" | "docName" | "menu">;
-  /** registry id — the header's notation label (menu-model menuHeader) */
-  notation: string;
+  /** registry id of the model on screen, read at every render: the header's
+   *  notation label (menu-model menuHeader); undefined before an engine named one */
+  notation(): string | undefined;
   /** read at every open / refresh */
   context(): MenuContext;
   /** engine.displayName() — the header's "Order to Cash · BPMN 2.0" */
@@ -308,8 +311,10 @@ export interface StateChrome {
 
 export type MountStateCards = (deps: {
   els: Pick<ChromeElements, "app" | "canvas" | "state">;
-  /** "Event Storming" — "The Event Storming modeler could not start" */
-  notationLabel: string;
+  /** the label in "The Event Storming modeler could not start": of
+   *  `notation` (a renderer-failed card's own), else of the notation on
+   *  screen, read at every show */
+  notationLabel(notation?: string): string;
   /** designIQ local: no designIQ app to send the user to (core/feedback.ts stateCopy) */
   local: boolean;
   /** a previous import landed: the card floats over the inert canvas instead
@@ -482,8 +487,10 @@ export interface ChromeActions {
 
 export interface ChromeOptions {
   app: App;
-  /** registry notation id */
-  notation: string;
+  /** registry notation id; absent on designIQ local's one widget, whose
+   *  engines name theirs as they mount (WidgetChrome.setNotation): until then
+   *  the copy says `noun` and the notation label "designIQ" */
+  notation?: string;
   /** "model" / "decision" / "event storming board" */
   noun: string;
   /** the boot flag (LIVE_MCP_READONLY) */
@@ -501,7 +508,13 @@ export interface ChromeOptions {
  */
 export interface WidgetChrome extends ChromePort {
   readonly els: ChromeElements;
+  /** the layout kind on screen: #app[data-kind] of the page, or of the last setNotation */
   readonly kind: WidgetKind;
+  /** designIQ local's one widget, before each engine mounts: #app[data-kind],
+   *  the layout, the menu's header and gating, New <noun>…, the empty and
+   *  the state cards follow this notation. The Live Host never calls it: its
+   *  chrome keeps the boot values */
+  setNotation(notation: string): void;
   /** EngineOptions.chromeKeys: the zoom keys and ⇧1 on a bpmn-js, DMN DRD or
    *  Miragon canvas, the deps the document's keys run too (KeyDeps.chromeKeys) */
   readonly canvasKeys: ChromeKeyDeps;

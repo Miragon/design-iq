@@ -100,7 +100,8 @@ export const mountLayout: MountLayout = (deps) => {
     const readonly = deps.readonly();
     const W = els.app.clientWidth;
     const H = els.app.clientHeight;
-    const table = deps.kind === "dmn" && view !== undefined && !view.hasViewport();
+    const kind = deps.kind();
+    const table = kind === "dmn" && view !== undefined && !view.hasViewport();
     const present = view?.palette !== undefined && !readonly && !table;
     const measured = present ? view.palette!.size() : { w: 0, h: 0 };
     if (measured.w > 0) lastPalette = measured;
@@ -132,7 +133,7 @@ export const mountLayout: MountLayout = (deps) => {
       H,
       displayMode: host.displayMode,
       safeArea: host.safeArea,
-      kind: deps.kind,
+      kind,
       view: table ? "table" : "diagram",
       readonly,
       steps,

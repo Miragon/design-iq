@@ -82,7 +82,7 @@ for (const W of WIDTHS) {
           docName: app.querySelector<HTMLElement>("#doc-name")!,
           menu,
         },
-        notation: "wardley",
+        notation: () => "wardley",
         context: () => context,
         displayName: () => "Tea shop value chain for the new store",
         onSelect() {},

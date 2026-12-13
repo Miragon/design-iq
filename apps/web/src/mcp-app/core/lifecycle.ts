@@ -283,6 +283,9 @@ export interface StateCard {
   error?: string;
   /** file-gone: the canvas holds a change that was not saved */
   unsaved?: boolean;
+  /** renderer-failed: the notation whose engine did not start, named ahead
+   *  of the one on screen (designIQ local's one widget) */
+  notation?: string;
 }
 
 /** the chrome as the lifecycle sees it — the DOM adapter is shell.ts */

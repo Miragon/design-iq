@@ -89,7 +89,7 @@ test("a renderer's entries in the open menu: headings, groups, checks, icons and
   const selected: MenuItemId[] = [];
   const chrome = mountMenu({
     els: { trigger, docName: name, menu },
-    notation: "event-storming",
+    notation: () => "event-storming",
     context: () => context,
     displayName: () => "Checkout",
     onSelect: (id) => {

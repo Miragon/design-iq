@@ -215,7 +215,7 @@ export const mountMenu: MountMenu = (deps) => {
     entries = [];
     const ctx = deps.context();
     if (doc) {
-      const head = menuHeader(doc, deps.notation, deps.displayName());
+      const head = menuHeader(doc, deps.notation(), deps.displayName());
       menu.append(
         h(
           "div",
