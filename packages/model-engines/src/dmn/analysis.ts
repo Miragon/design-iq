@@ -10,7 +10,12 @@
  * each finding again from its code, its decision, rule and column, the cell cut
  * at 120 characters (the outline's slot) and, where the finding names a second
  * element, an id of the file the outline shows, checked against the decision
- * view, never taken from the message unchecked. An overlap's example input
+ * view, never taken from the message unchecked. It finds the decision, the
+ * rule, the column and the earlier rule a finding is about by the finding's
+ * places in the view (`decisionAt`, `ruleAt`, `inputAt`, `outputAt`,
+ * earlierRuleOf): the analysis leaves an id longer than 40 characters out of
+ * its fields, and two rules may share an id. A finding without places (one
+ * the analysis did not write) it finds by its ids. An overlap's example input
  * (`rules-overlap`) it shows by the ids of the columns that read each of its
  * variables, each value cut at 40 characters. Pure.
  */
@@ -157,15 +162,18 @@ function candidates(f: DecisionFinding, decision: DecisionView, rule: RuleView |
 }
 
 /**
- * Each finding's column, as the analysis means it: the findings of one rule
- * (or of the column expressions) that share a code and a column name take the
- * matching columns in the order the analysis checked them.
+ * Each finding's column, as the analysis means it: the one its place names
+ * (`inputAt`, `outputAt`); for a finding without places, the findings of one
+ * rule (or of the column expressions) that share a code and a column name take
+ * the matching columns in the order the analysis checked them.
  */
 function columnsOf(analysis: Analysis): (ColumnAt | undefined)[] {
   const index = indexOf(analysis.view);
   const groups = new Map<string, { readonly columns: ColumnAt[]; next: number }>();
   return analysis.findings.map((f) => {
-    if (!COLUMN_CODES.has(f.code) || f.decision === undefined) return undefined;
+    if (!COLUMN_CODES.has(f.code)) return undefined;
+    if (f.decisionAt !== undefined) return placedColumn(f, analysis.view.decisions[f.decisionAt]);
+    if (f.decision === undefined) return undefined;
     const decision = index.decisions.get(f.decision);
     if (decision === undefined) return undefined;
     const rule = f.rule !== undefined ? index.rules.get(f.decision)?.get(f.rule) : undefined;
@@ -176,16 +184,69 @@ function columnsOf(analysis: Analysis): (ColumnAt | undefined)[] {
   });
 }
 
+/** the column a finding's place names in `decision` (`inputAt`, `outputAt`) */
+function placedColumn(f: DecisionFinding, decision: DecisionView | undefined): ColumnAt | undefined {
+  if (decision === undefined) return undefined;
+  if (f.inputAt !== undefined) {
+    const input = decision.inputs[f.inputAt];
+    return input ? { kind: "input", n: f.inputAt, id: input.id } : undefined;
+  }
+  if (f.outputAt !== undefined) {
+    const output = decision.outputs[f.outputAt];
+    return output ? { kind: "output", n: f.outputAt, id: output.id } : undefined;
+  }
+  return undefined;
+}
+
 /**
- * The earlier rule a rule finding names: as the analysis reads it
- * (earlierRuleOf; a message's quotes cannot tell an id that holds a quote
- * apart), else, for a message the analysis did not write so, the first rule id
- * it quotes other than the finding's own.
+ * The decision and the rule a finding is about: by its places in `view`
+ * (`decisionAt`, `ruleAt`), which every finding of the analysis has; else, for
+ * a finding the analysis did not write so, by its ids.
  */
-function earlierOf(f: DecisionFinding, isRule: (id: string) => boolean): string | undefined {
-  const earlier = earlierRuleOf(f);
-  if (earlier !== undefined && isRule(earlier)) return earlier;
-  return quotedIds(f.message, isRule, f.rule)[0];
+function placeOf(f: DecisionFinding, view: DerivedDecision): { decision?: DecisionView; rule?: RuleView } {
+  if (f.decisionAt !== undefined) {
+    const decision = view.decisions[f.decisionAt];
+    const rule = f.ruleAt !== undefined ? decision?.rules[f.ruleAt] : undefined;
+    return { ...(decision ? { decision } : {}), ...(rule ? { rule } : {}) };
+  }
+  const index = indexOf(view);
+  const decision = f.decision !== undefined ? index.decisions.get(f.decision) : undefined;
+  const rule = f.decision !== undefined && f.rule !== undefined ? index.rules.get(f.decision)?.get(f.rule) : undefined;
+  return { ...(decision ? { decision } : {}), ...(rule ? { rule } : {}) };
+}
+
+/**
+ * The earlier rule a rule finding names: by its place (earlierRuleOf; a
+ * message's quotes cannot tell an id that holds a quote apart, and the analysis
+ * cuts a long one), else, for a finding the analysis did not write so, an
+ * overlap's `earlier` or the first rule id its message quotes other than the
+ * finding's own.
+ */
+function earlierOf(
+  f: DecisionFinding,
+  view: DerivedDecision,
+  decision: DecisionView | undefined,
+  isRule: (id: string) => boolean,
+): { readonly id: string } | undefined {
+  if (f.earlierAt !== undefined) {
+    // the view's own rule, whose words cutId keeps; one without an id reads as "an earlier rule"
+    return earlierRuleOf(f, view) ? decision?.rules[f.earlierAt] : undefined;
+  }
+  const id = f.earlier !== undefined && isRule(f.earlier) ? f.earlier : quotedIds(f.message, isRule, f.rule)[0];
+  return id ? { id } : undefined;
+}
+
+/**
+ * An id of the view as a line shows it (cut), worked out once per decision or
+ * rule: the analysis names a long id by its place, and cut reads the whole of
+ * it, for each finding that names it again (300 findings of a rule id of
+ * 1,000,000 letters).
+ */
+const cutIds = new WeakMap<object, string>();
+function cutId(element: { readonly id: string }): string {
+  let shown = cutIds.get(element);
+  if (shown === undefined) cutIds.set(element, (shown = cut(element.id)));
+  return shown;
 }
 
 /** the ids a message quotes that `known` holds, in their order: an id the outline shows, never other text */
@@ -344,11 +405,10 @@ export function findingWords(
   column?: ColumnAt,
 ): { line: string; place: FindingPlace; same: string } {
   const index = indexOf(view);
-  const decision = f.decision !== undefined ? index.decisions.get(f.decision) : undefined;
-  const rules = f.decision !== undefined ? index.rules.get(f.decision) : undefined;
-  const d = cut(f.decision ?? "");
-  const rule = f.rule !== undefined ? rules?.get(f.rule) : undefined;
-  const r = cut(f.rule ?? "");
+  const { decision, rule } = placeOf(f, view);
+  const rules = decision !== undefined ? index.rules.get(decision.id) : undefined;
+  const d = decision !== undefined ? cutId(decision) : cut(f.decision ?? "");
+  const r = rule !== undefined ? cutId(rule) : cut(f.rule ?? "");
   const c = column ? cut(column.id) : "a column";
   const cell = rule && column ? ((column.kind === "input" ? rule.when : rule.then)[column.n] ?? "") : "";
   const where =
@@ -404,13 +464,13 @@ export function findingWords(
       line = `${where} returns ${cut(cell)}, which is not one of the column's allowed values`;
       break;
     case "duplicate-rule": {
-      const other = earlierOf(f, isRule);
-      line = `rule ${r} of decision ${d} tests exactly the same inputs as ${other ? `the earlier ${cut(other)}` : "an earlier rule"}`;
+      const other = earlierOf(f, view, decision, isRule);
+      line = `rule ${r} of decision ${d} tests exactly the same inputs as ${other ? `the earlier ${cutId(other)}` : "an earlier rule"}`;
       break;
     }
     case "rule-shadowed": {
-      const other = earlierOf(f, isRule);
-      const earlier = other ? `the earlier ${cut(other)}` : "an earlier rule";
+      const other = earlierOf(f, view, decision, isRule);
+      const earlier = other ? `the earlier ${cutId(other)}` : "an earlier rule";
       const policy = decision?.hitPolicy ?? "UNIQUE";
       line =
         policy === "UNIQUE" || policy === "ANY"
@@ -419,8 +479,8 @@ export function findingWords(
       break;
     }
     case "rules-overlap": {
-      const other = earlierOf(f, isRule);
-      const earlier = other ? `the earlier ${cut(other)}` : "an earlier rule";
+      const other = earlierOf(f, view, decision, isRule);
+      const earlier = other ? `the earlier ${cutId(other)}` : "an earlier rule";
       const policy = decision?.hitPolicy ?? "UNIQUE";
       const why = policy === "ANY" ? "and give different results, so they break ANY" : `so it breaks ${policy}`;
       const both = (input: string): string =>
@@ -433,7 +493,7 @@ export function findingWords(
       line = `decision ${d} requires an element this file does not have`;
       break;
     case "requirement-unused": {
-      const [other] = quotedIds(f.message, isDrg, f.decision);
+      const [other] = quotedIds(f.message, isDrg, decision?.id ?? f.decision);
       if (other === undefined) line = `decision ${d} requires an element whose value it never reads`;
       else if (index.inputData.has(other)) {
         line = `decision ${d} requires ${cut(other)}, whose variable no column reads`;
@@ -453,8 +513,13 @@ export function findingWords(
     line: `${line} (${cut(f.code, 40)})`,
     same: `${same ?? line} (${cut(f.code, 40)})`,
     place: {
-      ...(f.decision !== undefined ? { decision: f.decision } : {}),
-      ...(f.rule !== undefined ? { rule: f.rule } : {}),
+      ...(decision !== undefined
+        ? { decision: decision.id }
+        : f.decision !== undefined
+          ? { decision: f.decision }
+          : {}),
+      // a rule without an id is no place of the outline
+      ...(rule !== undefined && rule.id !== "" ? { rule: rule.id } : f.rule !== undefined ? { rule: f.rule } : {}),
       ...(column ? { column: column.id } : {}),
     },
   };

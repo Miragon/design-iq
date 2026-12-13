@@ -43,7 +43,7 @@ import { addedFindings, analysisOf, findingWords } from "../src/dmn/analysis.ts"
 import { dmnEngine, runBatch } from "../src/dmn/engine.ts";
 import { readBack, readDmn, writeDmn } from "../src/dmn/read.ts";
 import { type Applied, type BehaviourDiff, editModel, EngineRefusal, type GateTask } from "../src/index.ts";
-import { cut } from "../src/kit/report.ts";
+import { cut, NAME_CAP } from "../src/kit/report.ts";
 import {
   type Box,
   gate,
@@ -968,6 +968,90 @@ test("an overlap, a shadowed rule and a duplicate name the earlier rule the anal
     assert.equal(findings.length, 1, `${what}: ${JSON.stringify(findings)}`);
     const { line } = findingWords(findings[0]!, view);
     assert.ok(line.includes(`the earlier ${earlier} `), `${what}: ${line}`);
+  }
+});
+
+test("a finding's words name its decision, rule, column and earlier rule by the finding's places: a long id whole in the place, cut in the line, and rules of one id each in its own cell", () => {
+  // the analysis names an id longer than 40 characters by its place alone (issue #576, 6): written whole into each
+  // finding, a rule id of 1,000,000 letters shadowing 300 rules made its JSON 301 MB
+  const longRule = `R${"x".repeat(5_000)}`;
+  const longDecision = `D${"y".repeat(5_000)}`;
+  const longLabel = `L${"z".repeat(5_000)}`;
+  const base = tableView(
+    "FIRST",
+    [{ expression: "x", typeRef: "number" }],
+    [
+      { when: ["-"], then: [""] },
+      { when: ["<= (("], then: ['"a"'] },
+      { when: ["1"], then: ['"b"'] },
+    ],
+  );
+  const decision = base.decisions[0]!;
+  const view: DerivedDecision = {
+    ...base,
+    decisions: [
+      {
+        ...decision,
+        id: longDecision,
+        inputs: [{ ...decision.inputs[0]!, label: longLabel }],
+        // two rules share an id: each finding is about its own rule's cell
+        rules: decision.rules.map((r, n) => ({ ...r, id: n === 0 ? longRule : "Rule_twin" })),
+      },
+    ],
+  };
+  const after = { view, findings: analyzeDecision(view).findings };
+  const lines = addedFindings({ view, findings: [] }, after).map(({ line, place }) => ({ line, place }));
+  const shown = (id: string): string => `${id.slice(0, NAME_CAP - 1)}…`;
+  assert.deepEqual(lines, [
+    {
+      line: `the cell of ${shown(longRule)} in Output_x is empty, so the rule yields null there when it fires (output-empty)`,
+      place: { decision: longDecision, rule: longRule, column: "Output_x" },
+    },
+    {
+      line: "the cell of Rule_twin in Input_0 is no FEEL unary test: <= (( (feel-syntax)",
+      place: { decision: longDecision, rule: "Rule_twin", column: "Input_0" },
+    },
+    // both later rules: one id, two rules
+    ...[0, 1].map(() => ({
+      line: `rule Rule_twin of decision ${shown(longDecision)} can never fire: the earlier ${shown(longRule)} matches whenever it does (rule-shadowed)`,
+      place: { decision: longDecision, rule: "Rule_twin" },
+    })),
+  ]);
+});
+
+test("an earlier rule without an id reads as an earlier rule, as before its place named it", () => {
+  // earlierOf returned the view's rule `{ id: "" }` (an object, so taken as found), and the line read "the earlier  "
+  for (const [policy, code, words] of [
+    [
+      "FIRST",
+      "rule-shadowed",
+      "rule Rule_1 of decision Decision_d can never fire: an earlier rule matches whenever it does",
+    ],
+    ["FIRST", "duplicate-rule", "rule Rule_1 of decision Decision_d tests exactly the same inputs as an earlier rule"],
+    [
+      "UNIQUE",
+      "rules-overlap",
+      "rule Rule_1 of decision Decision_d and an earlier rule both match one input (Input_0 1), so it breaks UNIQUE",
+    ],
+  ] as const) {
+    const when = code === "duplicate-rule" ? ["1", "1"] : code === "rule-shadowed" ? ["-", "1"] : ["<= 5", ">= 1"];
+    const base = tableView(
+      policy,
+      [{ expression: "x", typeRef: "number" }],
+      when.map((w, n) => ({ when: [w], then: [String(n)] })),
+    );
+    const decision = base.decisions[0]!;
+    const view: DerivedDecision = {
+      ...base,
+      decisions: [
+        { ...decision, id: "Decision_d", rules: decision.rules.map((r, n) => ({ ...r, id: n === 0 ? "" : "Rule_1" })) },
+      ],
+    };
+    const finding = analyzeDecision(view).findings.find((f) => f.code === code);
+    assert.ok(finding, `${code}: ${JSON.stringify(analyzeDecision(view).findings)}`);
+    const line = findingWords(finding, view).line;
+    assert.ok(line.startsWith(words), `${code}: ${line}`);
+    assert.doesNotMatch(line, /the earlier {2}/, code);
   }
 });
 

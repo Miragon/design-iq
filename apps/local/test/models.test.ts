@@ -397,3 +397,26 @@ test("decision tests: get, save (created, then with the token), run, conflict an
     (e) => e instanceof Refusal && e.code === "decision/not-dmn",
   );
 });
+
+test("validate of a decision with 280,000 findings answers with its counts: no stack overflow on the way", async () => {
+  // 70,000 rules without an entry: the model checks and the decision gate find an input and an output entry missing
+  // in each. The gate's findings, pushed as the arguments of one call, overflowed the stack: "validate failed
+  // (internal error)"
+  const rules = Array.from({ length: 70_000 }, (_, i) => `<rule id="r${i}"/>`).join("\n");
+  const dmn = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Defs" name="M" namespace="http://designiq.dev/dmn/m">
+  <decision id="many" name="Many">
+    <decisionTable id="DT" hitPolicy="FIRST">
+      <input id="Input_1" label="x"><inputExpression id="IE_1" typeRef="number"><text>x</text></inputExpression></input>
+      <output id="Output_1" name="r" typeRef="number" />
+${rules}
+    </decisionTable>
+  </decision>
+</definitions>
+`;
+  const ctx = contextFor(makeRepo({ "processes/many.dmn": dmn }));
+  const validated = await validateModels(ctx, { path: "processes/many.dmn" });
+  assert.ok(validated.errors >= 280_000, `${validated.errors} errors`);
+  assert.ok(validated.diagnostics.length > 0);
+  assert.equal(validated.more, validated.errors + validated.warnings - validated.diagnostics.length);
+});

@@ -1878,7 +1878,7 @@ test("random tables: every example matches both rules, and the earlier rule name
   assert.ok(named > 200, `${named} overlaps named`);
 });
 
-test("the INFO of a stopped check names its decision and rule in fields only where its message names them whole: a long id is not written once more", () => {
+test("the INFO of a stopped check names its decision and rule in fields only where its message names them whole, and by their places: a long id is not written once more", () => {
   // the INFO kept both ids whole in its fields, which no step counts: a decision id of 400,000 control characters,
   // whose overlap findings the bound refuses, wrote 2.4 MB more than main's analysis, past what designIQ local answers,
   // and one of 2,000,000 characters made JSON.stringify of an analysis throw that main's writes
@@ -1889,10 +1889,18 @@ test("the INFO of a stopped check names its decision and rule in fields only whe
     return { ...derived, decisions: [{ ...decision, id: decisionId, rules }] };
   };
   for (const [what, derived, fields] of [
-    ["a decision id of 400,000 control characters", twoRules("\u0001".repeat(400_000), "Rule_1"), { rule: "Rule_1" }],
-    ["a rule id of 300,000 letters", twoRules("d", "x".repeat(300_000)), { decision: "d" }],
+    [
+      "a decision id of 400,000 control characters",
+      twoRules("\u0001".repeat(400_000), "Rule_1"),
+      { decisionAt: 0, rule: "Rule_1", ruleAt: 1 },
+    ],
+    ["a rule id of 300,000 letters", twoRules("d", "x".repeat(300_000)), { decision: "d", decisionAt: 0, ruleAt: 1 }],
     ["two ids of 41 letters", twoRules("d".repeat(41), "x".repeat(41)), {}],
-    ["two ids of 40 letters", twoRules("d".repeat(40), "y".repeat(500_000)), { decision: "d".repeat(40) }],
+    [
+      "two ids of 40 letters",
+      twoRules("d".repeat(40), "y".repeat(500_000)),
+      { decision: "d".repeat(40), decisionAt: 0, ruleAt: 1 },
+    ],
   ] as const) {
     const infos = analyzeDecision(derived).findings.filter((f) => f.code === "rules-overlap-unchecked");
     if (what === "two ids of 41 letters") {

@@ -47,7 +47,8 @@ const MESSAGE_MAX = 500;
 /** the PR's Validation section stops adding files past this many characters (GitHub caps a body at 65,536) */
 const SECTION_MAX = 20_000;
 
-const clip = (message: string): string =>
+/** a finding's message as it travels (MESSAGE_MAX): here, in the release dialog, and in the PR's decision section */
+export const clip = (message: string): string =>
   message.length > MESSAGE_MAX ? `${message.slice(0, MESSAGE_MAX)}…` : message;
 
 /** `findings` as the wire carries them: counted, ERRORs first, the first MODEL_PROBLEMS_SHOWN */

@@ -1367,8 +1367,11 @@ function writtenBytes(text: string): number {
   return n;
 }
 
-/** what a finding on an overlap writes besides its ids, names and values: its keys, its code and its message's words */
-export const FINDING_CHARS = 200;
+/**
+ * what a finding on an overlap writes besides its ids, names and values: its keys, its code, its message's words and
+ * its places (the decision's, the rule's and the earlier rule's, 37 characters and their digits)
+ */
+export const FINDING_CHARS = 260;
 
 /**
  * what each variable of a finding's example writes besides its name and

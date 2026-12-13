@@ -184,3 +184,24 @@ test("an answer a person wrote (an output entry's string) is a code span of its 
   assert.doesNotMatch(outsideCode(body), /@max|#12/, "no mention, no reference outside a code span");
   assert.doesNotMatch(body, /fixes #\d/i, "no closing keyword GitLab reads, in code or not");
 });
+
+test("a finding that quotes a long cell is cut in the PR's text: GitHub takes a body of 65,536 characters", async () => {
+  // a finding quotes a cell whole: five cells of 100,000 characters wrote 500 KB into the section, and GitHub
+  // refuses a PR body past 65,536 characters (issue #576, 6)
+  // an unterminated string: no valid FEEL unary test, a feel-syntax ERROR that quotes it whole
+  const long = (i: number): string => `"${i}${"x".repeat(100_000)}`;
+  const rules = Array.from(
+    { length: 6 },
+    (_, i) =>
+      `<rule id="Rule_${i}"><inputEntry id="in${i}"><text>${long(i)}</text></inputEntry>` +
+      `<outputEntry id="out${i}"><text>${i}</text></outputEntry></rule>`,
+  ).join("\n");
+  const xml = dmn("100").replace(/<rule id="Rule_gross">[\s\S]*<\/rule>/, rules);
+  const { ws, deps } = setup(xml, undefined, null);
+  const body = await decisionImpact(deps, REPO, ws, [DMN_PATH]);
+  const lines = body.split("\n").filter((l) => l.startsWith("- ❌") || l.startsWith("- ⚠️"));
+  assert.equal(lines.length, 5, body.slice(0, 2_000));
+  for (const line of lines) assert.ok(line.length <= 600, `a finding's line of ${line.length} characters`);
+  assert.match(lines[0]!, /^- ❌ `rule 'Rule_0', column 'Bestellwert': '"0xxx/, "the line says what it is");
+  assert.ok(body.length < 10_000, `the section takes ${body.length} characters`);
+});

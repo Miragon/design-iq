@@ -19,6 +19,7 @@
  */
 import {
   analyzeDecision,
+  type DecisionAnalysis,
   type DecisionFinding,
   isUntyped,
   type Scenario,
@@ -47,6 +48,7 @@ import {
   CASE_STATUS_LABEL,
   type FindingsLevel,
   findingsTally,
+  findingWhere,
   pendingActualLine,
   scenarioValue,
   uncoveredRulesLine,
@@ -87,8 +89,8 @@ const ICON = {
   INFO: <Info className="text-muted-foreground size-3.5 shrink-0" />,
 };
 
-function Finding({ finding }: { finding: DecisionFinding }) {
-  const where = [finding.decision, finding.rule, finding.column].filter(Boolean).join(" · ");
+function Finding({ finding, rules }: { finding: DecisionFinding; rules: DecisionAnalysis["rules"] }) {
+  const where = findingWhere(finding, rules);
   return (
     <li className="flex gap-2 border-b px-3 py-2 text-xs last:border-b-0">
       {ICON[finding.severity]}
@@ -273,7 +275,7 @@ export function DecisionChecksPanel({
             {analysis && analysis.findings.length > 0 ? (
               <ul>
                 {analysis.findings.map((f, i) => (
-                  <Finding key={i} finding={f} />
+                  <Finding key={i} finding={f} rules={analysis.rules} />
                 ))}
               </ul>
             ) : (

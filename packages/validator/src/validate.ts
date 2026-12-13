@@ -258,6 +258,26 @@ function xmlFacts(qualified: Record<string, unknown>): XmlFacts {
 /** an exception's message, for a finding */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** an id several findings name is written whole up to this many characters (code points), as the decision analysis does */
+const SHOWN_CHARACTERS = 40;
+
+/**
+ * `id` as a message that names it next to others writes it: whole up to
+ * SHOWN_CHARACTERS, else its first ones and "...". A decision's id of 1,000,000
+ * characters, named in each of its 600 rules' findings, made 600 MB of messages
+ * from a file of 1.1 MB (issue #576).
+ */
+function shown(id: string): string {
+  const points = Array.from(id.slice(0, 2 * SHOWN_CHARACTERS + 1));
+  return points.length <= SHOWN_CHARACTERS ? id : `${points.slice(0, SHOWN_CHARACTERS).join("")}...`;
+}
+
+/** a container's label ("process <id>", "subProcess <id>") with its id shown */
+function shownLabel(label: string): string {
+  const space = label.indexOf(" ");
+  return space === -1 ? shown(label) : `${label.slice(0, space + 1)}${shown(label.slice(space + 1))}`;
+}
+
 /**
  * The two parses every check of a BPMN or DMN file reads (the names as
  * written for xmlFacts, the namespace-free tree for the rest), or undefined
@@ -563,9 +583,10 @@ export function checkBpmnXml(
     const flowMap = new Map(c.flows.map((f) => [f.id, [f.from, f.to] as [string, string]]));
     const inc = new Map<string, number>();
     const out = new Map<string, number>();
+    const where = shownLabel(c.label);
     for (const [fid, [s, t]] of flowMap) {
       for (const ref of [s, t]) {
-        if (!c.nodes.has(ref)) err("bpmn/flow", `sequenceFlow ${fid} references missing node '${ref}' (${c.label})`);
+        if (!c.nodes.has(ref)) err("bpmn/flow", `sequenceFlow ${fid} references missing node '${ref}' (${where})`);
       }
       out.set(s, (out.get(s) ?? 0) + 1);
       inc.set(t, (inc.get(t) ?? 0) + 1);
@@ -573,8 +594,8 @@ export function checkBpmnXml(
     if (c.nodes.size === 0) continue; // empty pool / collapsed reference — nothing to check
     const starts = [...c.nodes.values()].filter((n) => n.tag === "startEvent").length;
     if (!c.isSubProcess && starts !== 1)
-      err("bpmn/flow", `expected exactly one start event in ${c.label}, found ${starts}`);
-    if (c.isSubProcess && !c.triggeredByEvent && starts > 1) err("bpmn/flow", `${c.label} has ${starts} start events`);
+      err("bpmn/flow", `expected exactly one start event in ${where}, found ${starts}`);
+    if (c.isSubProcess && !c.triggeredByEvent && starts > 1) err("bpmn/flow", `${where} has ${starts} start events`);
     for (const [id, { tag }] of c.nodes) {
       // an event sub-process attaches to its own trigger, not the parent flow —
       // it is legitimately unconnected to the parent's sequence flow
@@ -582,9 +603,9 @@ export function checkBpmnXml(
       if (tag === "startEvent" && (inc.get(id) ?? 0) > 0) err("bpmn/flow", `start event ${id} has incoming flows`);
       if (tag === "endEvent" && (out.get(id) ?? 0) > 0) err("bpmn/flow", `end event ${id} has outgoing flows`);
       if (tag !== "startEvent" && tag !== "boundaryEvent" && (inc.get(id) ?? 0) === 0)
-        err("bpmn/flow", `${id} is unreachable (no incoming flow, ${c.label})`);
+        err("bpmn/flow", `${id} is unreachable (no incoming flow, ${where})`);
       if (tag !== "endEvent" && id !== freshDraftStart && (out.get(id) ?? 0) === 0)
-        err("bpmn/flow", `${id} is a dead end (no outgoing flow, ${c.label})`);
+        err("bpmn/flow", `${id} is a dead end (no outgoing flow, ${where})`);
     }
   }
   for (const [b, attached] of boundaries) {
@@ -718,6 +739,8 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
   const diRequired = new Set<string>();
   for (const decision of decisions) {
     const id = decision["@_id"] ? String(decision["@_id"]) : "(anonymous)";
+    // named in each of its rules' and requirements' findings
+    const decisionId = shown(id);
     if (!decision["@_id"]) err("dmn/structure", "a <decision> has no id");
     else diRequired.add(id);
 
@@ -737,9 +760,12 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
         const given = asArray(rule.inputEntry as unknown[]).length;
         const produced = asArray(rule.outputEntry as unknown[]).length;
         if (given !== inputs)
-          err("dmn/rules", `rule ${ruleId} of decision ${id} has ${given} input entries, expected ${inputs}`);
+          err("dmn/rules", `rule ${ruleId} of decision ${decisionId} has ${given} input entries, expected ${inputs}`);
         if (produced !== outputs) {
-          err("dmn/rules", `rule ${ruleId} of decision ${id} has ${produced} output entries, expected ${outputs}`);
+          err(
+            "dmn/rules",
+            `rule ${ruleId} of decision ${decisionId} has ${produced} output entries, expected ${outputs}`,
+          );
         }
       }
     }
@@ -750,7 +776,7 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
       const target = r.href.replace(/^#/, "");
       // an href into another file (namespace-qualified) is out of scope here
       if (r.local && !known.has(target)) {
-        err("dmn/requirements", `decision ${id} requires '${target}', which does not exist in this file`);
+        err("dmn/requirements", `decision ${decisionId} requires '${target}', which does not exist in this file`);
       }
     }
   }
@@ -978,7 +1004,7 @@ export function checkModelBaseline(raw: string, opts: { file?: string; notation:
         err(`not parseable: ${(e as Error).message}`);
         break;
       }
-      findings.push(...dslFindings(raw, opts.notation, file));
+      for (const f of dslFindings(raw, opts.notation, file)) findings.push(f);
       break;
     case "markdown":
       // every text parses; a document's diagrams are its ```mermaid fences,
@@ -1402,6 +1428,66 @@ export function sanitizedLine(f: Finding): string {
   return `[${s.severity}] ${s.file}${s.line !== undefined ? ` line ${s.line}` : ""}: ${s.ruleId}`;
 }
 
+/** what ends a run of the CLI (exitWith): its exit code is set, and runCli returns */
+class CliExit extends Error {
+  readonly code: number;
+  constructor(code: number) {
+    super(`designiq-validate ends with exit code ${code}`);
+    this.code = code;
+  }
+}
+
+/**
+ * Ends a run of the CLI with `code`: the process ends once stdout and stderr have
+ * taken what the run wrote. On a pipe they write asynchronously, and a
+ * process.exit right after the report dropped what still waited: `| wc -c`
+ * counted 65,627 bytes of a report of 600 MB, without its summary line (issue #576).
+ */
+function exitWith(code: number): never {
+  process.exitCode = code;
+  throw new CliExit(code);
+}
+
+/** whether stdout's reader is gone (a write failed): the report writes no more */
+let stdoutGone = false;
+
+/**
+ * Takes the write errors of stdout for the run. A reader that closes the pipe
+ * before the report ends (`| head -1`, `| grep -q`) fails the next write with
+ * EPIPE, emitted a tick later: unheard, it ended the process with a stack trace
+ * and exit 1, also for a repository without errors. Such an error ends the
+ * report, and the exit code stays the report's own; another one is said on
+ * stderr.
+ */
+function stdoutFailed(e: NodeJS.ErrnoException): void {
+  stdoutGone = true;
+  if (e.code !== "EPIPE") console.error(`designiq-validate: the report could not be written: ${e.message}`);
+}
+
+/**
+ * One line of the text report on stdout. While a pipe has not taken what came
+ * before (stdout's buffer is full), the next line waits, so a report of several
+ * hundred megabytes is not held whole in memory; a reader that closes the pipe
+ * ends the wait and the report (stdoutFailed).
+ */
+async function reportLine(line: string): Promise<void> {
+  if (stdoutGone) return;
+  console.log(line);
+  const out = process.stdout;
+  if (!out.writableNeedDrain || out.destroyed) return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      out.off("drain", done);
+      out.off("close", done);
+      out.off("error", done);
+      resolve();
+    };
+    out.on("drain", done);
+    out.on("close", done);
+    out.on("error", done);
+  });
+}
+
 /** the CLI's options, out of argv (which keeps the rest: the model id) */
 function cliOptions(argv: string[]): {
   format: "text" | "json";
@@ -1421,14 +1507,14 @@ function cliOptions(argv: string[]): {
       const value = arg === "--format" ? argv[i + 1] : arg.slice("--format=".length);
       if (value !== "text" && value !== "json") {
         console.error(`--format takes text or json, got ${value === undefined ? "nothing" : `'${value}'`}`);
-        process.exit(2);
+        exitWith(2);
       }
       opts.format = value;
       argv.splice(i, arg === "--format" ? 2 : 1);
       continue;
     } else if (arg.startsWith("-") && arg !== "--root") {
       console.error(`unknown option '${arg}'\n\n${CLI_USAGE}`);
-      process.exit(2);
+      exitWith(2);
     } else {
       i += arg === "--root" ? 2 : 1;
       continue;
@@ -1517,16 +1603,30 @@ async function decisionGateOf(
   }
 }
 
+/**
+ * The CLI: validates the checkout and writes the report, then returns with
+ * process.exitCode set (0 without errors, 1 with errors, 2 for wrong usage);
+ * the process ends once stdout has taken the report.
+ */
 export async function runCli(meta: { version?: string } = {}): Promise<void> {
+  if (!process.stdout.listeners("error").includes(stdoutFailed)) process.stdout.on("error", stdoutFailed);
+  try {
+    await cliRun(meta);
+  } catch (e) {
+    if (!(e instanceof CliExit)) throw e;
+  }
+}
+
+async function cliRun(meta: { version?: string }): Promise<void> {
   const argv = process.argv.slice(2);
   const { format, help, version, decisions: withDecisions, sanitize } = cliOptions(argv);
   if (help) {
     console.log(CLI_USAGE);
-    process.exit(0);
+    exitWith(0);
   }
   if (version) {
     console.log(meta.version ?? "unknown");
-    process.exit(0);
+    exitWith(0);
   }
   /** content root: the checkout being validated (defaults to the cwd) */
   const ROOT = cliRoot(argv);
@@ -1547,7 +1647,7 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
     } else {
       for (const line of text) console.error(line);
     }
-    process.exit(1);
+    exitWith(1);
   };
 
   const {
@@ -1650,12 +1750,13 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
       continue;
     }
     const found = checkModel(raw, { path: model.path, modelIds, models, modelsFolder: cfg.models }) ?? [];
-    findings.push(...found);
+    // one at a time: a file's findings as the arguments of one push overflowed the stack past about 125,000
+    for (const f of found) findings.push(f);
     // the decision gate reads a DMN the model checks could read: an ERROR
     // dmn/xml (the file is no XML a reader takes) says all there is to say
     if (withDecisions && model.notation === "dmn" && !found.some((f) => f.ruleId === "dmn/xml")) {
       const gate = await decisionGateOf(ROOT, model.path, raw);
-      findings.push(...gate.findings);
+      for (const f of gate.findings) findings.push(f);
       decisionCases.run += gate.cases;
       decisionCases.failed += gate.failedCases;
     }
@@ -1676,11 +1777,33 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
         sanitize ? sanitizedFinding(f) : { severity: f.severity, ruleId: f.ruleId, file: f.file, message: f.message },
       ),
     };
-    console.log(JSON.stringify(report, null, 2));
-    process.exit(errorCount === 0 ? 0 : 1);
+    let json: string;
+    try {
+      json = JSON.stringify(report, null, 2);
+    } catch (e) {
+      // past the 512 MiB a string holds: one object that says so, its counts and what was checked
+      if (!(e instanceof RangeError)) throw e;
+      // one model at a time helps only where the run checked more than one
+      const models = processes.length + decisions.length + others.length;
+      const message =
+        `the report is too large for one JSON string (${errorCount} error(s), ${warnCount} warning(s)); ` +
+        `run with --format text, which writes it line by line${models > 1 ? ", or validate one model at a time" : ""}`;
+      console.error(`designiq-validate: ${message}`);
+      const refusal = { severity: "ERROR" as const, ruleId: "report/too-large", file: "." };
+      const tooLarge: CliReport = {
+        ...report,
+        ok: false,
+        errors: errorCount + 1,
+        findings: [sanitize ? refusal : { ...refusal, message }],
+      };
+      console.log(JSON.stringify(tooLarge, null, 2));
+      exitWith(1);
+    }
+    console.log(json);
+    exitWith(errorCount === 0 ? 0 : 1);
   }
   for (const f of findings) {
-    console.log(sanitize ? sanitizedLine(f) : `[${f.severity}] ${f.file}: ${f.message}`);
+    await reportLine(sanitize ? sanitizedLine(f) : `[${f.severity}] ${f.file}: ${f.message}`);
   }
   const verdict = errorCount === 0 ? "OK" : "FAIL";
   const checked = [
@@ -1691,6 +1814,6 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
   const cases = withDecisions
     ? `, ${decisionCases.run} decision test case(s) run${decisionCases.failed > 0 ? `, ${decisionCases.failed} failed` : ""}`
     : "";
-  console.log(`\n${errorCount} error(s), ${warnCount} warning(s) — ${verdict} (${checked} checked${cases})`);
-  process.exit(errorCount === 0 ? 0 : 1);
+  await reportLine(`\n${errorCount} error(s), ${warnCount} warning(s) — ${verdict} (${checked} checked${cases})`);
+  exitWith(errorCount === 0 ? 0 : 1);
 }

@@ -13,7 +13,7 @@
 import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
-import { analyzeDecision } from "./analyze.ts";
+import { analyzeDecision, type DecisionFinding } from "./analyze.ts";
 import { parseTestSuite, runDecisionTests, testsPathFor } from "./tests.ts";
 
 /** one finding of the gate, in the validator's shape */
@@ -34,6 +34,18 @@ export interface DecisionGateResult {
   cases: number;
   /** of them, the ones that failed (each an ERROR) */
   failedCases: number;
+}
+
+/**
+ * Where a finding sits, for the front of its line: a decision, a rule and a
+ * column by their ids where the finding writes them (at most 40 characters), a
+ * longer one by its place (`rule 3`, `input 2`), which the finding always
+ * carries: its message writes a long id once, cut.
+ */
+function whereOf(f: DecisionFinding): string {
+  const at = (what: string, place: number | undefined) => (place === undefined ? undefined : `${what} ${place + 1}`);
+  const column = f.column ?? at("input", f.inputAt) ?? at("output", f.outputAt);
+  return [f.decision ?? at("decision", f.decisionAt), f.rule ?? at("rule", f.ruleAt), column].filter(Boolean).join("/");
 }
 
 /**
@@ -63,7 +75,7 @@ export function checkDecision(dmnPath: string, dmn: string, tests: string | unde
 
   for (const finding of analyzeDecision(view).findings) {
     if (finding.severity === "INFO") continue;
-    const where = [finding.decision, finding.rule, finding.column].filter(Boolean).join("/");
+    const where = whereOf(finding);
     findings.push({
       severity: finding.severity,
       ruleId: `decision/${finding.code}`,

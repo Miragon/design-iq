@@ -21,6 +21,7 @@
  * - the server's own reader takes a request of `requestMaxBytes(cap)`: the save of
  *   any text within the cap, however its characters escape.
  */
+import { jsonBytes } from "@designiq/mcp-kit/json-bytes";
 
 /** the most one part of get_model_content takes on the wire, in bytes: well inside the 10 MiB of a stdio reader */
 export const CONTENT_PART_MAX_BYTES = 4 * 1024 * 1024;
@@ -99,14 +100,13 @@ export function partEnd(text: string, from: number, maxBytes: number): number {
   return i;
 }
 
-const encoder = new TextEncoder();
-
 /**
  * The bytes `value` takes as one entry of a list in an app-only answer: its JSON
- * escaped once more, as the answer's text block carries it, and the comma after it.
+ * escaped once more, as the answer's text block carries it, and the comma after it;
+ * counted, not built (jsonBytes), and no further than past `limit`.
  */
-export function entryBytes(value: unknown): number {
-  return encoder.encode(JSON.stringify(JSON.stringify(value))).length - 1;
+export function entryBytes(value: unknown, limit?: number): number {
+  return jsonBytes(value, { escaped: true, ...(limit !== undefined ? { limit } : {}) }) + 1;
 }
 
 /**
@@ -125,7 +125,7 @@ export function keepWithin<L extends Readonly<Record<string, readonly unknown[]>
     const list = lists[key]!;
     let n = 0;
     for (; n < list.length; n++) {
-      const bytes = entryBytes(list[n]);
+      const bytes = entryBytes(list[n], left);
       if (bytes > left) break;
       left -= bytes;
     }

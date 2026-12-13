@@ -22,7 +22,13 @@ import {
 } from "@designiq/decisions";
 import type { CaseOutcome, SuiteOutcome, TestCase } from "@designiq/decisions/tests";
 
-import { type CaseStatus, findingsTally, pendingActualLine } from "../../lib/decision-view.ts";
+import {
+  type CaseStatus,
+  findingColumn,
+  findingDecision,
+  findingsTally,
+  pendingActualLine,
+} from "../../lib/decision-view.ts";
 import type { IconName } from "../icons.ts";
 import type { ScenarioInput, ScenarioOutcome, ScenarioValue } from "./engine.ts";
 import type { PanelBadge } from "./feedback.ts";
@@ -168,13 +174,14 @@ export function findingRows(analysis: Pick<DecisionAnalysis, "findings" | "rules
     .map((f, i) => ({ f, i }))
     .sort((a, b) => SEVERITY_ORDER[a.f.severity] - SEVERITY_ORDER[b.f.severity] || a.i - b.i)
     .map(({ f }) => {
-      const n = f.decision && f.rule ? numbers(f.decision, f.rule) : undefined;
-      const rule = f.rule ? (n === undefined ? f.rule : `rule ${n}`) : undefined;
+      // by its place, which every finding of the analysis has: it leaves an id longer than 40 characters out
+      const n = f.ruleAt !== undefined ? f.ruleAt + 1 : f.decision && f.rule ? numbers(f.decision, f.rule) : undefined;
+      const rule = n !== undefined ? `rule ${n}` : f.rule;
       return {
         severity: f.severity,
         icon: SEVERITY_ICON[f.severity],
         message: f.message,
-        where: [f.decision, rule, f.column].filter(Boolean).join(" · "),
+        where: [findingDecision(f, analysis.rules), rule, findingColumn(f)].filter(Boolean).join(" · "),
       };
     });
 }

@@ -71,7 +71,7 @@ import {
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext, WidgetDeps } from "./context.ts";
 import { guarded } from "./errors.ts";
-import { answerBytes, appResult, tooLarge, type ToolResult } from "./results.ts";
+import { appResult, payloadAnswerBytes, tooLarge, type ToolResult } from "./results.ts";
 import type { ServedWidget } from "./widgets.ts";
 
 const OPEN_TOOLS = MCP_APP_WIDGETS.map((w) => w.tool).join(", ");
@@ -205,8 +205,8 @@ function inFormWords(e: unknown, path: string): unknown {
 const fitsOnePart = (text: string, copies = 1): boolean =>
   copies * twiceEscapedBytes(text) + PART_FRAME_BYTES <= CONTENT_PART_MAX_BYTES;
 
-/** an answer fits one message of the connection */
-const fitsOneMessage = (answer: unknown): boolean => answerBytes(appResult(answer)) <= APP_ANSWER_MAX_BYTES;
+/** an answer fits one message of the connection: counted, not built */
+const fitsOneMessage = (answer: unknown): boolean => payloadAnswerBytes(answer) <= APP_ANSWER_MAX_BYTES;
 
 /**
  * A save's answer once its text is written: the store's, or, when its findings
@@ -217,7 +217,7 @@ function savedAnswer(out: { ok: true } & PutContentResultWire): LocalSaveResultW
   if (fitsOneMessage(out)) return out;
   const { errors = [], warnings } = out;
   const omitted = { errors: errors.length, warnings: warnings.length };
-  const frame = answerBytes(appResult({ ...out, errors: [], warnings: [], omitted }));
+  const frame = payloadAnswerBytes({ ...out, errors: [], warnings: [], omitted });
   const fitted = keepWithin({ errors, warnings }, APP_ANSWER_MAX_BYTES - frame);
   return {
     ...out,
@@ -243,9 +243,11 @@ function testsSavedAnswer(out: SaveTestsResult): TestsSavedAnswer {
   if (fitsOneMessage(answer)) return answer;
   const { uncoveredRules, cases, coverage } = out.outcome;
   const omitted = { uncoveredRules: uncoveredRules.length, cases: cases.length, coverage: coverage.length };
-  const frame = answerBytes(
-    appResult({ ...answer, outcome: { ...out.outcome, uncoveredRules: [], cases: [], coverage: [] }, omitted }),
-  );
+  const frame = payloadAnswerBytes({
+    ...answer,
+    outcome: { ...out.outcome, uncoveredRules: [], cases: [], coverage: [] },
+    omitted,
+  });
   const fitted = keepWithin({ uncoveredRules, cases, coverage }, APP_ANSWER_MAX_BYTES - frame);
   return { ...answer, outcome: { ...out.outcome, ...fitted.kept }, omitted: fitted.omitted };
 }
@@ -283,15 +285,14 @@ export function registerAppOnlyTools(
       async (args): Promise<ToolResult> => {
         checkKey(widgets, tool, args.widgetKey);
         check(args);
-        const result = appResult(await fn(args));
-        if (write) return result;
-        // past an MCP client's stdio reader the whole connection would close: refused in words instead
-        const bytes = answerBytes(result);
-        if (bytes > APP_ANSWER_MAX_BYTES) {
-          deps.log(`${tool}: an answer of ${bytes} bytes refused, the most is ${APP_ANSWER_MAX_BYTES}`);
-          throw tooLarge(tool, bytes);
+        const payload = await fn(args);
+        // past an MCP client's stdio reader the whole connection would close: refused in words instead, measured
+        // before the answer is built
+        if (!write && payloadAnswerBytes(payload) > APP_ANSWER_MAX_BYTES) {
+          deps.log(`${tool}: an answer of more than ${APP_ANSWER_MAX_BYTES} bytes refused`);
+          throw tooLarge(tool);
         }
-        return result;
+        return appResult(payload);
       },
       { app: true, debug: deps.debug },
     );

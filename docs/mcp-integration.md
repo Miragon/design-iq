@@ -354,6 +354,13 @@ where the tool is notation-specific (`get_bpmn_xml` "Get BPMN XML", `open_decisi
 modeler", `release_process` "Release changes as pull request"). Clients show it to people instead of
 the tool name. `test/mcp.test.ts` pins that every registered tool has one and no two share it.
 
+An answer takes at most twice the document cap, each byte escaped as long as JSON escapes one
+twice (7 bytes), and a MiB more: 113.05 MB with `LIVE_MAX_DOC_BYTES` at 8 MB. A larger one is
+answered "The answer is too large to send in one message", counted before it is built
+(`answerMaxBytes`, `ok` of `@designiq/mcp-kit` with `maxBytes`); whatever the call changed stays
+changed. A dry-run `analyze_decision` of a 455 KB decision whose findings each listed an output's
+8,000 allowed values took 381 MB of JSON and ended the host's process before.
+
 ### Any notation: the generic model tools
 
 `get_model_content`, `save_model_content`, `create_model` and `validate_model` are ONE tool
@@ -500,7 +507,8 @@ behaving like a rule that did not match.
 engine treats a broken expression as "did not match": a typo in a rule is otherwise
 indistinguishable from a rule that legitimately did not apply. It reports FEEL that does not
 parse, rules that can never fire (or that guarantee a UNIQUE violation), requirements whose
-result variable nothing reads, and cycles. The search for such rules takes at most 4,000,000
+result variable nothing reads, and cycles (one finding per set of decisions that require each
+other, naming the shortest loop through its first, at most ten decisions). The search for such rules takes at most 4,000,000
 steps for all decision tables of the file together and says, as an INFO
 (`rules-shadow-unchecked`), where it stopped, once for the file, counting the later tables it
 leaves; past it only a rule identical to an earlier one is named. It also returns, per
@@ -510,7 +518,13 @@ cases.
 Under UNIQUE, and under ANY where two results certainly differ, it names two rules that one
 input matches together (`rules-overlap`, a WARN), with that input in the message and as the
 finding's `example`, keyed by variable: pass it to `simulate_decision` as `given` to see the
-violation. The finding's `rule` is the later rule and `earlier` the earlier one. It names a
+violation. The finding's `rule` is the later rule and `earlier` the earlier one, `ruleAt` and
+`earlierAt` their places in the table. A finding writes an id or a name whole only where it is
+at most 40 characters: a longer one its message cuts and its fields (`decision`, `rule`,
+`earlier`, `column`) leave out, and its places (`decisionAt`, `ruleAt`, `earlierAt`, `inputAt`,
+`outputAt`) name it in the answer's `rules` (`rules[decisionAt].ruleIds[ruleAt]`), so the answer
+stays linear in the file whatever its ids (packages/decisions/README.md). A message that names
+two rules gives a cut one its number too (`the earlier 'Rxxx...' (rule 1)`). It names a
 pair only when that is certain from the model: ranges, comparisons and literal lists are
 compared, a cell of any other shape (a function, a reference, a date) makes no claim, and the
 engine's own unary tests accept the input in every cell of both rules. The check takes at most
@@ -617,7 +631,10 @@ model, read from `GET /api/repos/:owner/:repo/problems?path=<model path>` (the f
 of the live document). A shipped decision's test cases (`<stem>.tests.yaml`) run too, as
 `pnpm validate --decisions` runs them: the dialog counts the failing ones per changed
 decision (`decisionTests` on the same rows), and the Validation section names them, so it
-never reads "no problems" above a Decision impact that says FAILING. A row an open release
+never reads "no problems" above a Decision impact that says FAILING. The Decision impact
+lists a shipped decision's first five findings, each message cut after 500 characters as
+the Validation section cuts one: a finding quotes a cell whole, and GitHub takes a PR body
+of at most 65,536 characters. A row an open release
 of this host ships already carries `inReview` (the request's address and number): the
 dialog and the editor say "in review" instead of offering the same change for a second
 request. On a GitLab's repository both speak of merge requests (`!12`).

@@ -17,6 +17,9 @@
  * A test case's name, a path and the analysis' findings (which quote a model's
  * labels and expressions) are a person's text: each is a code span, which
  * mentions no one, references nothing and closes no issue (domain/inert-markdown.ts).
+ * A finding quotes a cell whole, so its message is cut as the Validation
+ * section cuts one (model-problems.ts `clip`): GitHub takes a PR body of at
+ * most 65,536 characters.
  */
 import { lstatSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -29,6 +32,7 @@ import { extractModelGraph } from "@designiq/notations/extract";
 
 import { codeSpan } from "../domain/inert-markdown.ts";
 import type { ConnectedRepo } from "../repos/registry.ts";
+import { clip } from "./model-problems.ts";
 
 export interface DecisionImpactDeps {
   workspaces: {
@@ -101,7 +105,7 @@ async function one(
   // FEEL is worth a line in the PR, not a surprise in production
   const findings = analyzeDecision(next).findings.filter((f) => f.severity !== "INFO");
   for (const finding of findings.slice(0, 5)) {
-    lines.push(`- ${finding.severity === "ERROR" ? "❌" : "⚠️"} ${codeSpan(finding.message)}`);
+    lines.push(`- ${finding.severity === "ERROR" ? "❌" : "⚠️"} ${codeSpan(clip(finding.message))}`);
   }
   if (findings.length > 5) lines.push(`- …and ${findings.length - 5} more finding(s)`);
 

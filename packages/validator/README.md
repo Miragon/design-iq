@@ -14,6 +14,11 @@ carries a stable `ruleId` (e.g. `bpmn/flow`, `dmn/di`, `refs/dangling`). It trea
 repo as pure data — it never executes content-repo code. Exit code 0 = no errors (warnings
 allowed), 1 = errors.
 
+An id that several findings name (a process's id in each of its nodes' `bpmn/flow` findings, a
+decision's in each of its rules' `dmn/rules` and requirements' `dmn/requirements`) is written
+whole up to 40 characters, a longer one cut after 40 with "...": a decision's id of 1,000,000
+characters named in each of 600 rules' findings made 600 MB of messages from a file of 1.1 MB.
+
 A models folder that is a link out of the checkout, or into its `.git` folder, is an ERROR
 (`content/models-folder-link`) and no file in it is read: a link to another folder of the same
 checkout is a models folder like any other.
@@ -183,6 +188,17 @@ npx @miragon/design-iq-validator@5 --root . --sanitize
 `message`. The exit code is the same in both formats: 0 without errors, 1 with errors, 2 for
 wrong usage. `--help` prints the usage, `--version` the version.
 
+A report reaches a pipe whole (`designiq-validate ... | wc -c`): the CLI ends once stdout has
+taken it, and in text it writes the next line only while the pipe keeps up. It used to end
+right after the last line, and a pipe lost what still waited: 65,627 bytes of a report of
+600 MB arrived, without the summary line. A reader that stops early and closes the pipe
+(`| head -1`, `| grep -q`) ends the report quietly, and the exit code stays the report's own.
+A JSON report too large for one string (512 MiB, a decision of 1 MB whose 8,000 findings each
+list an output's 8,000 allowed values) is one object that says so instead: `ok` false, the
+counts and what was `checked`, and one finding `report/too-large` (its message on stderr too),
+with exit code 1. Run such a repository with `--format text`, which writes the report line by
+line, or, where it holds several models, validate one model at a time.
+
 `--sanitize` leaves every finding's message out, since a parser's message can quote the model's
 source (`Unexpected token 'D', ..."contexts": [Draft`): a finding is printed as its severity,
 file, the line its message names and its rule id (`[WARN] processes/map.owm line 2:
@@ -204,7 +220,10 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
   of an ANY table, with results that differ) that one input matches together, a WARN that
   names that input (`decision/rules-overlap`: no save is refused for it), a requirement whose
   result nothing reads, a cycle. Where the overlap check stops at its bound, `analyze_decision`
-  says so; the gate leaves that note out;
+  says so; the gate leaves that note out. A finding's line starts with where it sits,
+  `(credit-limit-check/Rule_small_order/Order value)`: the decision, the rule and the column
+  by their ids, one longer than 40 characters by its place (`rule 3`, `input 2`), since its
+  message writes it once, cut after 40 characters;
 - its test cases, `<decision>.tests.yaml` next to it: a failing case is an ERROR
   (`decision/test-failed`) that names the case and both values, a case without an expectation
   a WARN with the value it gives today (`decision/test-pending`), and so are a rule no case

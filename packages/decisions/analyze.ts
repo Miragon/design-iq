@@ -44,23 +44,45 @@ export { numberDigits, numberText };
 
 export type Severity = "ERROR" | "WARN" | "INFO";
 
+/**
+ * One finding. Its message and its fields write an id or a name of the file
+ * whole only where it is at most SHOWN_CHARACTERS (40) characters: a longer one
+ * the message cuts after 40 characters and the fields leave out, and the
+ * finding's places (`decisionAt`, `ruleAt`, `earlierAt`, `inputAt`,
+ * `outputAt`) name it whatever its length, read against the file the analysis
+ * read (or the analysis's `rules`, in the same order). An id or a name many
+ * findings quote (a decision's, a rule's, a column's, the earlier rule of
+ * every rule a long first rule shadows) was written once per finding: a rule
+ * id of 1,000,000 letters shadowing 300 rules made the analysis's JSON 301 MB
+ * for a file of 1 MB, and designIQ local's server process died answering it.
+ */
 export interface DecisionFinding {
   severity: Severity;
   /** stable check id, e.g. "feel-syntax" — safe to key on */
   code: string;
   message: string;
-  /** the decision this is about */
+  /** the decision this is about: its id, where it is at most 40 characters */
   decision?: string;
-  /** the rule id, when the finding is about one row */
+  /** the place of the decision this is about among the file's decisions (DerivedDecision.decisions, the analysis's `rules`) */
+  decisionAt?: number;
+  /** the rule id, when the finding is about one row: where it is at most 40 characters, and not empty */
   rule?: string;
+  /** the place of that rule among its decision table's rules */
+  ruleAt?: number;
   /**
-   * rules-overlap: the id of the earlier rule the finding names beside `rule`
-   * (its message quotes it, but an id may hold a quote); earlierRuleOf reads
-   * it for every rule finding
+   * duplicate-rule, rule-shadowed, rules-overlap: the id of the earlier rule
+   * the finding names beside `rule`, where it is at most 40 characters and not
+   * empty; earlierRuleOf reads it whole from `earlierAt` for every rule finding
    */
   earlier?: string;
-  /** the column label, when the finding is about one cell */
+  /** the place of that earlier rule among the same table's rules */
+  earlierAt?: number;
+  /** the column label, when the finding is about one cell: where it is at most 40 characters */
   column?: string;
+  /** the place of the input column the finding is about (its expression or a cell of it) among the table's inputs */
+  inputAt?: number;
+  /** the place of the output column the finding is about (a cell of it) among the table's outputs */
+  outputAt?: number;
   /**
    * rules-overlap: one input both rules match, by variable name as a scenario
    * states it (simulate_decision's `given`); a variable both rules leave open
@@ -87,6 +109,37 @@ export interface DecisionAnalysis {
   /** per decision: the rule ids, so a caller can diff coverage against them */
   rules: Array<{ decision: string; ruleIds: string[] }>;
   ok: boolean;
+}
+
+/** the characters of an id or a name a finding writes whole; a longer one it cuts (shortId) and its fields leave out */
+const SHOWN_CHARACTERS = 40;
+
+/**
+ * An id or a name as a finding's message writes it: whole up to SHOWN_CHARACTERS (40) characters, else its first 40
+ * and "...", of which no more than its first 81 code units are read (40 characters are at most 80 of them). A
+ * consumer that names an element a finding's fields leave out (by its place) cuts it so too.
+ */
+export function shortId(id: string): string {
+  const points = Array.from(id.slice(0, 2 * SHOWN_CHARACTERS + 1));
+  return points.length <= SHOWN_CHARACTERS ? id : `${points.slice(0, SHOWN_CHARACTERS).join("")}...`;
+}
+
+/**
+ * a rule a message names beside another one (a duplicate, a shadowed rule, an overlap), its id quoted as shortId
+ * writes it; a cut one also by its number in the table (`at`), as two ids that share their first 40 characters read
+ * the same cut
+ */
+function ruleNamed(id: string, at: number): string {
+  const shown = shortId(id);
+  return shown === id ? `'${id}'` : `'${shown}' (rule ${at + 1})`;
+}
+
+/** a finding's field `key` holding an id or a name: only where a message writes it whole (shortId) and it is not empty */
+function field<K extends "decision" | "rule" | "earlier" | "column">(
+  key: K,
+  id: string | undefined,
+): Partial<Record<K, string>> {
+  return id !== undefined && id !== "" && shortId(id) === id ? ({ [key]: id } as Record<K, string>) : {};
 }
 
 /** "-" and "" both mean "any" in a decision table — never FEEL to parse */
@@ -439,12 +492,6 @@ interface Bounds {
   >;
 }
 
-/** an id of another table in a message, cut after 40 characters, of which no more than its first 81 code units are read */
-function shortId(id: string): string {
-  const points = Array.from(id.slice(0, 81));
-  return points.length <= 40 ? id : `${points.slice(0, 40).join("")}...`;
-}
-
 /**
  * The INFO of a check whose bound stopped it at the rule at `index` of a table: where it stopped, and what that
  * leaves of the check (`left`, what holds for the rules it did not check). The steps are the file's (Steps), so the
@@ -456,6 +503,7 @@ function shortId(id: string): string {
  */
 function stopped(
   view: DecisionView,
+  decisionAt: number,
   steps: Steps,
   bounds: Bounds,
   index: number,
@@ -485,31 +533,50 @@ function stopped(
     severity: "INFO",
     code,
     message: words(0),
-    ...(shortId(view.id) === view.id ? { decision: view.id } : {}),
-    ...(shortId(rule.id) === rule.id ? { rule: rule.id } : {}),
+    ...field("decision", view.id),
+    decisionAt,
+    ...field("rule", rule.id),
+    ruleAt: index,
   };
   bounds.stops.set(steps, { info, words, later: 0 });
   findings.push(info);
 }
 
-function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findings: DecisionFinding[]): void {
+function analyzeTable(
+  view: DecisionView,
+  decisionAt: number,
+  inputs: Inputs,
+  bounds: Bounds,
+  findings: DecisionFinding[],
+): void {
   const policy = view.hitPolicy ?? "UNIQUE";
   // UNIQUE and ANY forbid rules that match together (ANY where their results differ): the overlap check reads the cells
   const overlapChecked = policy === "UNIQUE" || policy === "ANY";
   const cells: RuleCells[] = [];
   // under ANY, the output columns where a value an entry computes can hide a rule's other results
   const hiding = policy === "ANY" ? hidingColumnsOf(view) : [];
-  const at = (rule?: string, column?: string): Pick<DecisionFinding, "decision" | "rule" | "column"> => ({
-    decision: view.id,
-    ...(rule ? { rule } : {}),
-    ...(column ? { column } : {}),
+  /**
+   * where a finding sits: the decision, and the rule, the input or the output column it is about, by its place;
+   * `column` is the label a cell's finding names its column by
+   */
+  const at = (
+    where: { rule?: number; input?: number; output?: number; column?: string } = {},
+  ): Pick<DecisionFinding, "decision" | "decisionAt" | "rule" | "ruleAt" | "column" | "inputAt" | "outputAt"> => ({
+    ...field("decision", view.id),
+    decisionAt,
+    ...(where.rule !== undefined ? { ...field("rule", view.rules[where.rule]?.id), ruleAt: where.rule } : {}),
+    ...field("column", where.column),
+    ...(where.input !== undefined ? { inputAt: where.input } : {}),
+    ...(where.output !== undefined ? { outputAt: where.output } : {}),
   });
+  // the decision's id as its messages write it
+  const decisionId = shortId(view.id);
 
   if (!view.hitPolicy) {
     findings.push({
       severity: "WARN",
       code: "hit-policy-unknown",
-      message: `decision '${view.id}' has no recognizable hit policy — evaluation falls back to UNIQUE`,
+      message: `decision '${decisionId}' has no recognizable hit policy — evaluation falls back to UNIQUE`,
       ...at(),
     });
   }
@@ -525,7 +592,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     findings.push({
       severity: "WARN",
       code: "no-rules",
-      message: `decision '${view.id}' has no rules — it can never produce a result`,
+      message: `decision '${decisionId}' has no rules — it can never produce a result`,
       ...at(),
     });
   }
@@ -533,7 +600,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     findings.push({
       severity: "ERROR",
       code: "no-outputs",
-      message: `decision '${view.id}' has no output column`,
+      message: `decision '${decisionId}' has no output column`,
       ...at(),
     });
   }
@@ -541,7 +608,7 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
     findings.push({
       severity: "ERROR",
       code: "output-unnamed",
-      message: `decision '${view.id}' has several outputs but not all are named — results are not addressable`,
+      message: `decision '${decisionId}' has several outputs but not all are named — results are not addressable`,
       ...at(),
     });
   }
@@ -556,8 +623,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
       findings.push({
         severity: "WARN",
         code: "input-expression-missing",
-        message: `input column '${column}' has no expression — it reads nothing, so no rule can match on it`,
-        ...at(undefined, column),
+        message: `input column '${shortId(column)}' has no expression — it reads nothing, so no rule can match on it`,
+        ...at({ input: n, column }),
       });
       return;
     }
@@ -567,8 +634,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
       findings.push({
         severity: "ERROR",
         code: "feel-syntax",
-        message: `input column '${column}': '${input.expression}' is not valid FEEL`,
-        ...at(undefined, column),
+        message: `input column '${shortId(column)}': '${input.expression}' is not valid FEEL`,
+        ...at({ input: n, column }),
       });
     } else {
       const literal = exponentIn(parse, input.expression);
@@ -576,8 +643,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         findings.push({
           severity: "ERROR",
           code: "feel-exponent",
-          message: `input column '${column}': ${exponentMessage(literal)}`,
-          ...at(undefined, column),
+          message: `input column '${shortId(column)}': ${exponentMessage(literal)}`,
+          ...at({ input: n, column }),
         });
       }
     }
@@ -589,21 +656,23 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
   // literal is read as computed. Any label or expression that holds the word counts, whatever space is around it.
   const bound = policy === "ANY" ? boundLiterals(view) : new Set<string>();
   const numbers = new ResultNumbers();
-  for (const rule of view.rules) {
+  for (const [r, rule] of view.rules.entries()) {
+    // the rule's id as its messages write it
+    const ruleId = shortId(rule.id);
     if (rule.when.length !== view.inputs.length) {
       findings.push({
         severity: "ERROR",
         code: "entry-arity",
-        message: `rule '${rule.id}' has ${rule.when.length} input entries but the table has ${view.inputs.length} columns`,
-        ...at(rule.id),
+        message: `rule '${ruleId}' has ${rule.when.length} input entries but the table has ${view.inputs.length} columns`,
+        ...at({ rule: r }),
       });
     }
     if (rule.then.length !== view.outputs.length) {
       findings.push({
         severity: "ERROR",
         code: "entry-arity",
-        message: `rule '${rule.id}' has ${rule.then.length} output entries but the table has ${view.outputs.length} outputs`,
-        ...at(rule.id),
+        message: `rule '${ruleId}' has ${rule.then.length} output entries but the table has ${view.outputs.length} outputs`,
+        ...at({ rule: r }),
       });
     }
     const when: RuleCells["when"][number][] = [];
@@ -622,8 +691,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
-          message: `rule '${rule.id}', column '${column}': '${entry}' is not a valid FEEL unary test — it silently matches nothing`,
-          ...at(rule.id, view.inputs[n]?.label),
+          message: `rule '${ruleId}', column '${shortId(column)}': '${entry}' is not a valid FEEL unary test — it silently matches nothing`,
+          ...at({ rule: r, input: n, column: view.inputs[n]?.label }),
         });
         return;
       }
@@ -632,8 +701,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         findings.push({
           severity: "ERROR",
           code: "feel-exponent",
-          message: `rule '${rule.id}', column '${column}': ${exponentMessage(literal)}`,
-          ...at(rule.id, view.inputs[n]?.label),
+          message: `rule '${ruleId}', column '${shortId(column)}': ${exponentMessage(literal)}`,
+          ...at({ rule: r, input: n, column: view.inputs[n]?.label }),
         });
       }
       // a cell with a long run of space is not read: the overlap check would ask the engine about it once per value
@@ -650,8 +719,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         findings.push({
           severity: "WARN",
           code: "output-empty",
-          message: `rule '${rule.id}' leaves output '${output}' empty — it yields null when this rule fires`,
-          ...at(rule.id, output),
+          message: `rule '${ruleId}' leaves output '${shortId(output)}' empty — it yields null when this rule fires`,
+          ...at({ rule: r, output: n, column: output }),
         });
         then.push(NULL_RESULT);
         return;
@@ -662,8 +731,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
-          message: `rule '${rule.id}', output '${output}': '${entry}' is not a valid FEEL expression`,
-          ...at(rule.id, output),
+          message: `rule '${ruleId}', output '${shortId(output)}': '${entry}' is not a valid FEEL expression`,
+          ...at({ rule: r, output: n, column: output }),
         });
         return;
       }
@@ -672,8 +741,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         findings.push({
           severity: "ERROR",
           code: "feel-exponent",
-          message: `rule '${rule.id}', output '${output}': ${exponentMessage(literal)}`,
-          ...at(rule.id, output),
+          message: `rule '${ruleId}', output '${shortId(output)}': ${exponentMessage(literal)}`,
+          ...at({ rule: r, output: n, column: output }),
         });
       }
       // only ANY compares results: a table of another policy reads none
@@ -685,8 +754,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
         findings.push({
           severity: "WARN",
           code: "output-value-not-allowed",
-          message: `rule '${rule.id}' returns ${entry} for '${output}', which is not among its allowed values (${allowed.join(", ")})`,
-          ...at(rule.id, output),
+          message: `rule '${ruleId}' returns ${entry} for '${shortId(output)}', which is not among its allowed values (${allowed.join(", ")})`,
+          ...at({ rule: r, output: n, column: output }),
         });
       }
     });
@@ -776,19 +845,25 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
       const duplicate = earlier === identical;
       const shadowed = !duplicate && FIRST_WINS.has(policy) && (policy !== "ANY" || certainlyDiffer(earlier, later));
       if (duplicate || shadowed) named.add(later);
+      // the earlier rule's id cut in the message and named by its place: written whole for each rule it shadows, a
+      // rule id of 1,000,000 letters made the analysis of 300 rules after it 301 MB of JSON
       if (duplicate) {
         findings.push({
           severity: "WARN",
           code: "duplicate-rule",
-          message: duplicateMessage(rule.id, before.id),
-          ...at(rule.id),
+          message: duplicateMessage(ruleNamed(rule.id, later), ruleNamed(before.id, earlier)),
+          ...at({ rule: later }),
+          ...field("earlier", before.id),
+          earlierAt: earlier,
         });
       } else if (shadowed) {
         findings.push({
           severity: "WARN",
           code: "rule-shadowed",
-          message: shadowedMessage(rule.id, before.id, policy),
-          ...at(rule.id),
+          message: shadowedMessage(ruleNamed(rule.id, later), ruleNamed(before.id, earlier), policy),
+          ...at({ rule: later }),
+          ...field("earlier", before.id),
+          earlierAt: earlier,
         });
       }
     }
@@ -796,7 +871,8 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
   }
   if (earlierRules.stoppedAt !== undefined) {
     const left = "are named only as a duplicate of an earlier rule";
-    stopped(view, bounds.shadow, bounds, earlierRules.stoppedAt, "rules-shadow-unchecked", "shadow", left, findings);
+    const at = earlierRules.stoppedAt;
+    stopped(view, decisionAt, bounds.shadow, bounds, at, "rules-shadow-unchecked", "shadow", left, findings);
   }
 
   if (!overlapChecked) return;
@@ -816,61 +892,48 @@ function analyzeTable(view: DecisionView, inputs: Inputs, bounds: Bounds, findin
       severity: "WARN",
       code: "rules-overlap",
       message:
-        `rules '${a}' and '${b}' both match one input (${exampleWords(example)})` +
+        `rules ${ruleNamed(a, earlier)} and ${ruleNamed(b, later)} both match one input (${exampleWords(example)})` +
         `${policy === "ANY" ? " with different results" : ""}: it violates ${policy}`,
-      ...at(b),
-      earlier: a,
+      ...at({ rule: later }),
+      ...field("earlier", a),
+      earlierAt: earlier,
       example: Object.fromEntries(example),
     });
   }
   if (stoppedAt !== undefined) {
     const left = "are not checked for one";
-    stopped(view, bounds.overlap, bounds, stoppedAt, "rules-overlap-unchecked", "overlap", left, findings);
+    stopped(view, decisionAt, bounds.overlap, bounds, stoppedAt, "rules-overlap-unchecked", "overlap", left, findings);
   }
 }
 
-/** a duplicate's message: it quotes the earlier rule's id, last */
+/** a duplicate's message, of the rules as ruleNamed names them: it names the earlier rule last */
 const duplicateMessage = (rule: string, earlier: string): string =>
-  `rule '${rule}' tests exactly the same inputs as '${earlier}'`;
+  `rule ${rule} tests exactly the same inputs as ${earlier}`;
 
-/** a shadowed rule's message: it quotes the earlier rule's id, last */
+/** a shadowed rule's message, of the rules as ruleNamed names them: it names the earlier rule last */
 const shadowedMessage = (rule: string, earlier: string, policy: HitPolicy): string =>
   policy === "UNIQUE" || policy === "ANY"
-    ? `rule '${rule}' can only fire together with the more general '${earlier}' — every match violates ${policy}`
-    : `rule '${rule}' is unreachable: the earlier '${earlier}' matches whenever it does`;
+    ? `rule ${rule} can only fire together with the more general ${earlier} — every match violates ${policy}`
+    : `rule ${rule} is unreachable: the earlier ${earlier} matches whenever it does`;
 
-/** what the message of a duplicate or a shadowed rule writes before and after the earlier rule's id */
-const SLOT = "\u0000";
-function framesOf(rule: string): Array<readonly [string, string]> {
-  return [
-    duplicateMessage(rule, SLOT),
-    shadowedMessage(rule, SLOT, "UNIQUE"),
-    shadowedMessage(rule, SLOT, "ANY"),
-    shadowedMessage(rule, SLOT, "FIRST"),
-  ].map((message) => {
-    const at = message.lastIndexOf(SLOT);
-    return [message.slice(0, at), message.slice(at + SLOT.length)] as const;
-  });
-}
+/** the codes whose finding names an earlier rule beside its own (`earlierAt`) */
+const EARLIER_CODES: ReadonlySet<string> = new Set(["duplicate-rule", "rule-shadowed", "rules-overlap"]);
 
 /**
- * The earlier rule a rule finding names beside its `rule`: an overlap's
- * `earlier`, or, for a duplicate or a shadowed rule, the id its message
- * quotes after the finding's own (no field holds it again: where an id is long
- * that doubled what the analysis writes out, past what a string holds);
- * undefined for any other finding.
+ * The earlier rule a rule finding names beside its own (duplicate-rule,
+ * rule-shadowed, rules-overlap): its id whole, read from `file`, the file the
+ * analysis read, at the finding's places. Its message cuts a long id (and
+ * gives that rule's number), and no field holds one: written whole for each
+ * later rule, the earlier rule's id made the analysis's JSON outgrow what a
+ * string holds. Undefined for any other finding, and for places `file` does
+ * not have.
  */
-export function earlierRuleOf(f: DecisionFinding): string | undefined {
-  if (f.code === "rules-overlap") return f.earlier;
-  if (f.code !== "duplicate-rule" && f.code !== "rule-shadowed") return undefined;
-  // a rule with an empty id is named by its message alone (`at` leaves `rule` out)
-  for (const [head, tail] of framesOf(f.rule ?? "")) {
-    const { message } = f;
-    if (message.length >= head.length + tail.length && message.startsWith(head) && message.endsWith(tail)) {
-      return message.slice(head.length, message.length - tail.length);
-    }
-  }
-  return undefined;
+export function earlierRuleOf(
+  f: DecisionFinding,
+  file: { readonly decisions: readonly { readonly rules: readonly { readonly id: string }[] }[] },
+): string | undefined {
+  if (!EARLIER_CODES.has(f.code) || f.decisionAt === undefined || f.earlierAt === undefined) return undefined;
+  return file.decisions[f.decisionAt]?.rules[f.earlierAt]?.id;
 }
 
 /** a letter, a digit or `_` of any script: a character a FEEL name runs on with */
@@ -899,13 +962,19 @@ function mentions(text: string, name: string): boolean {
   return false;
 }
 
-/** wiring: an information requirement whose value nothing reads does nothing */
+/**
+ * wiring: an information requirement whose value nothing reads does nothing. A finding names the element a
+ * requirement names by its id whole, as the requirement in the file does (its href), and every other id and name
+ * cut (shortId)
+ */
 function analyzeWiring(
   view: DerivedDecision,
   variables: readonly DecisionVariable[],
   findings: DecisionFinding[],
 ): void {
   const byId = new Map(view.decisions.map((d) => [d.id, d]));
+  // each decision's place, by its id: the one byId holds (the last of an id)
+  const placeOf = new Map(view.decisions.map((d, n) => [d.id, n]));
   const inputById = new Map(view.inputData.map((i) => [i.id, i]));
   // the variables each decision reads, from `usedBy` in one pass, not one pass per decision
   const readsOf = new Map<string, Set<string>>();
@@ -917,8 +986,10 @@ function analyzeWiring(
     }
   }
 
-  for (const decision of view.decisions) {
+  for (const [decisionAt, decision] of view.decisions.entries()) {
     const reads = readsOf.get(decision.id) ?? new Set<string>();
+    const at = { ...field("decision", decision.id), decisionAt };
+    const id = shortId(decision.id);
     // a decision's expressions also read upstream decision variables
     const expressions = [...decision.inputs.map((i) => i.expression), decision.expression ?? ""].join(" ");
     for (const required of decision.requires.decisions) {
@@ -927,8 +998,8 @@ function analyzeWiring(
         findings.push({
           severity: "ERROR",
           code: "requirement-dangling",
-          message: `decision '${decision.id}' requires '${required}', which does not exist in this file`,
-          decision: decision.id,
+          message: `decision '${id}' requires '${required}', which does not exist in this file`,
+          ...at,
         });
         continue;
       }
@@ -938,8 +1009,8 @@ function analyzeWiring(
         findings.push({
           severity: "WARN",
           code: "requirement-unused",
-          message: `decision '${decision.id}' requires '${upstream.id}' but never reads its result variable '${upstream.variable}' — the chain has no effect (case-sensitive)`,
-          decision: decision.id,
+          message: `decision '${id}' requires '${upstream.id}' but never reads its result variable '${shortId(upstream.variable)}' — the chain has no effect (case-sensitive)`,
+          ...at,
         });
       }
     }
@@ -949,8 +1020,8 @@ function analyzeWiring(
         findings.push({
           severity: "ERROR",
           code: "requirement-dangling",
-          message: `decision '${decision.id}' requires input data '${required}', which does not exist in this file`,
-          decision: decision.id,
+          message: `decision '${id}' requires input data '${required}', which does not exist in this file`,
+          ...at,
         });
         continue;
       }
@@ -958,31 +1029,130 @@ function analyzeWiring(
         findings.push({
           severity: "WARN",
           code: "requirement-unused",
-          message: `decision '${decision.id}' requires input data '${input.id}' but no column reads its variable '${input.variable}'`,
-          decision: decision.id,
+          message: `decision '${id}' requires input data '${input.id}' but no column reads its variable '${shortId(input.variable)}'`,
+          ...at,
         });
       }
     }
   }
 
-  // a cycle never evaluates — the engine would silently skip the decisions
-  const state = new Map<string, "open" | "done">();
-  const walk = (id: string, trail: string[]): void => {
-    if (state.get(id) === "done") return;
-    if (state.get(id) === "open") {
-      findings.push({
-        severity: "ERROR",
-        code: "requirement-cycle",
-        message: `decisions form a cycle: ${[...trail.slice(trail.indexOf(id)), id].join(" → ")} — none of them can evaluate`,
-        decision: id,
-      });
-      return;
-    }
-    state.set(id, "open");
-    for (const next of byId.get(id)?.requires.decisions ?? []) walk(next, [...trail, id]);
-    state.set(id, "done");
+  // a cycle never evaluates: the engine would silently skip the decisions. One finding per set of decisions that
+  // require each other, naming one loop through its first: a finding per requirement back into a loop, each naming
+  // the path to it, wrote the ids of a loop of 4,000 decisions 1,000 times (172 MB of JSON from a file of 2.4 MB)
+  for (const { first, cycle, size } of requirementLoops(view, byId)) {
+    const shown = cycle.length - 1;
+    const named =
+      shown <= CYCLE_SHOWN
+        ? cycle.map(shortId).join(" → ")
+        : `${cycle
+            .slice(0, CYCLE_SHOWN - 1)
+            .map(shortId)
+            .join(" → ")} → (${shown - (CYCLE_SHOWN - 1)} more) → ${shortId(first)}`;
+    const all = size > shown ? ` (${size} decisions require each other in all)` : "";
+    findings.push({
+      severity: "ERROR",
+      code: "requirement-cycle",
+      message: `decisions form a cycle: ${named}${all} — none of them can evaluate`,
+      ...field("decision", first),
+      ...(placeOf.has(first) ? { decisionAt: placeOf.get(first) } : {}),
+    });
+  }
+}
+
+/** the decisions a requirement cycle's message names at most: the first ones of the loop, then how many more */
+const CYCLE_SHOWN = 10;
+
+/**
+ * The sets of decisions that require each other (the strongly connected
+ * components of the requirements, Tarjan's), in the order a walk of the file's
+ * decisions meets their first: each with the shortest loop from its first
+ * decision back to it (`cycle`, the first one at both ends) and its size. A set
+ * of one decision is a loop only where it requires itself. Walked on a stack of
+ * its own, once per decision and requirement: the walk recursed once per
+ * required decision and copied its path at each step, and a chain of 5,000
+ * decisions overflowed the stack (issue #576, 2).
+ */
+function requirementLoops(
+  view: DerivedDecision,
+  byId: ReadonlyMap<string, DecisionView>,
+): { first: string; cycle: string[]; size: number }[] {
+  const requires = (id: string): readonly string[] => byId.get(id)?.requires.decisions ?? [];
+  // each decision's place in the walk, and the earliest one it reaches back to on the open stack (Tarjan's low link)
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const open: string[] = [];
+  const isOpen = new Set<string>();
+  const loops: { first: string; members: ReadonlySet<string> }[] = [];
+  const frames: { id: string; next: number }[] = [];
+  const enter = (id: string): void => {
+    index.set(id, index.size);
+    low.set(id, index.get(id)!);
+    open.push(id);
+    isOpen.add(id);
+    frames.push({ id, next: 0 });
   };
-  for (const decision of view.decisions) walk(decision.id, []);
+  for (const start of view.decisions) {
+    if (index.has(start.id)) continue;
+    enter(start.id);
+    while (frames.length > 0) {
+      const frame = frames[frames.length - 1]!;
+      const edges = requires(frame.id);
+      if (frame.next < edges.length) {
+        const to = edges[frame.next++]!;
+        if (!byId.has(to)) continue;
+        if (!index.has(to)) enter(to);
+        else if (isOpen.has(to)) low.set(frame.id, Math.min(low.get(frame.id)!, index.get(to)!));
+        continue;
+      }
+      frames.pop();
+      const parent = frames[frames.length - 1];
+      if (parent) low.set(parent.id, Math.min(low.get(parent.id)!, low.get(frame.id)!));
+      if (low.get(frame.id) !== index.get(frame.id)) continue;
+      // the first decision of its set: the set is what the open stack holds from it on
+      const members = new Set<string>();
+      let member: string;
+      do {
+        member = open.pop()!;
+        isOpen.delete(member);
+        members.add(member);
+      } while (member !== frame.id);
+      if (members.size > 1 || edges.includes(frame.id)) loops.push({ first: frame.id, members });
+    }
+  }
+  loops.sort((a, b) => index.get(a.first)! - index.get(b.first)!);
+  return loops.map(({ first, members }) => ({
+    first,
+    cycle: shortestLoop(first, members, requires),
+    size: members.size,
+  }));
+}
+
+/** the shortest loop from `first` back to it through `members` (a breadth-first search), `first` at both ends */
+function shortestLoop(
+  first: string,
+  members: ReadonlySet<string>,
+  requires: (id: string) => readonly string[],
+): string[] {
+  const before = new Map<string, string>();
+  const queue = [first];
+  for (let q = 0; q < queue.length; q++) {
+    const id = queue[q]!;
+    for (const to of requires(id)) {
+      if (to === first) {
+        const loop: string[] = [];
+        for (let at: string | undefined = id; at !== undefined; at = at === first ? undefined : before.get(at)) {
+          loop.push(at);
+        }
+        return [...loop.reverse(), first];
+      }
+      if (members.has(to) && !before.has(to)) {
+        before.set(to, id);
+        queue.push(to);
+      }
+    }
+  }
+  // a set of decisions that require each other always holds a loop through each of them
+  return [first, first];
 }
 
 /** the value candidates a test case can draw from, per variable */
@@ -1032,8 +1202,9 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   // the checks' bounds hold for the file, not for each table: the analysis checks every table of it, and a bound per
   // table let a file of 60 small tables that each reached the overlap check's bound take 12 seconds
   const bounds: Bounds = { shadow: new Steps(SHADOW_BUDGET), overlap: new Steps(OVERLAP_BUDGET), stops: new Map() };
-  for (const decision of view.decisions) {
-    if (decision.kind === "decisionTable") analyzeTable(decision, inputs, bounds, findings);
+  for (const [decisionAt, decision] of view.decisions.entries()) {
+    const at = { ...field("decision", decision.id), decisionAt };
+    if (decision.kind === "decisionTable") analyzeTable(decision, decisionAt, inputs, bounds, findings);
     else if (decision.kind === "literalExpression") {
       const expression = decision.expression ?? "";
       const parse = expressionOf(expression);
@@ -1041,8 +1212,8 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
-          message: `decision '${decision.id}': '${expression}' is not a valid FEEL expression`,
-          decision: decision.id,
+          message: `decision '${shortId(decision.id)}': '${expression}' is not a valid FEEL expression`,
+          ...at,
         });
       } else {
         const literal = exponentIn(parse, expression);
@@ -1050,8 +1221,8 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
           findings.push({
             severity: "ERROR",
             code: "feel-exponent",
-            message: `decision '${decision.id}': ${exponentMessage(literal)}`,
-            decision: decision.id,
+            message: `decision '${shortId(decision.id)}': ${exponentMessage(literal)}`,
+            ...at,
           });
         }
       }
@@ -1059,8 +1230,8 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
       findings.push({
         severity: "WARN",
         code: "decision-without-logic",
-        message: `decision '${decision.id}' has neither a decision table nor a literal expression`,
-        decision: decision.id,
+        message: `decision '${shortId(decision.id)}' has neither a decision table nor a literal expression`,
+        ...at,
       });
     }
   }
