@@ -215,7 +215,10 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
   of an ANY table, with results that differ) that one input matches together, a WARN that
   names that input (`decision/rules-overlap`: no save is refused for it), a requirement whose
   result nothing reads, a cycle. Where the overlap check stops at its bound, `analyze_decision`
-  says so; the gate leaves that note out;
+  says so; the gate leaves that note out. A finding's line starts with where it sits,
+  `(credit-limit-check/Rule_small_order/Order value)`: the decision, the rule and the column
+  by their ids, one longer than 40 characters by its place (`rule 3`, `input 2`), since its
+  message writes it once, cut after 40 characters;
 - its test cases, `<decision>.tests.yaml` next to it: a failing case is an ERROR
   (`decision/test-failed`) that names the case and both values, a case without an expectation
   a WARN with the value it gives today (`decision/test-pending`), and so are a rule no case

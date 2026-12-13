@@ -64,6 +64,20 @@ test("invalid FEEL is an ERROR on the model, named by decision, rule and column"
   assert.match(first?.message ?? "", /^\(rabatt\/Rule_stamm_gross\/Bestellwert\) rule 'Rule_stamm_gross'/);
 });
 
+test("a rule or a column whose id or label is long is named by its place: the finding writes it once, cut", () => {
+  // the analysis leaves an id of more than 40 characters out of a finding's fields (issue #576, 6); the line named
+  // the decision and the column without the rule, which it had written whole before
+  const rule = "R".repeat(5_000);
+  const label = "B".repeat(5_000);
+  const broken = RABATT.replace("<text>&gt;= 500</text>", "<text>&gt;= </text>")
+    .replace('id="Rule_stamm_gross"', `id="${rule}"`)
+    .replace('label="Bestellwert"', `label="${label}"`);
+  const [first] = checkDecision("processes/rabatt.dmn", broken, undefined).findings;
+  assert.equal(first?.ruleId, "decision/feel-syntax");
+  assert.match(first?.message ?? "", /^\(rabatt\/rule 1\/input 2\) rule 'R{40}\.\.\.', column 'B{40}\.\.\.': /);
+  assert.ok((first?.message.length ?? 0) < 300, `a message of ${first?.message.length} characters`);
+});
+
 test("no tests, unreadable tests and an unreadable model are each said once", () => {
   assert.deepEqual(rows(checkDecision("processes/rabatt.dmn", RABATT, undefined)), [
     ["WARN", "decision/no-tests", "processes/rabatt.dmn", "no test cases (processes/rabatt.tests.yaml does not exist)"],
