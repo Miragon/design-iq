@@ -2258,3 +2258,49 @@ test("todo types over REST: the same types, the same typed 400, the same filed t
   assert.equal(issues.created.length, 2);
   assert.deepEqual(issues.created[0], issues.created[1], "the web dialog and the agent file the same todo");
 });
+
+test("an answer too large for the process is refused in words, counted before it is built (issue #576, 6)", async () => {
+  // a dry run any signed-in user can send: an output column of 1,000 allowed values and 300 rules that each answer
+  // another value, so each finding lists the allowed values; the analysis's JSON takes 3.6 MB of a 56 KB file. Its
+  // answer was built whole, pretty-printed, and escaped once more by the transport: at 3,000 rules and 8,000 values
+  // (455 KB) the Live Host's process died (FATAL ERROR: Zone Allocation failed)
+  const allowed = Array.from({ length: 1_000 }, (_, i) => `"value ${i}"`).join(",");
+  const rules = Array.from(
+    { length: 300 },
+    (_, i) =>
+      `<rule id="Rule_${i}"><inputEntry id="in${i}"><text>${i}</text></inputEntry>` +
+      `<outputEntry id="out${i}"><text>"other"</text></outputEntry></rule>`,
+  ).join("\n");
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Defs" name="D" namespace="http://designiq.dev/dmn/d">
+  <decision id="d" name="D">
+    <decisionTable id="DT_d" hitPolicy="FIRST">
+      <input id="Input_1" label="x"><inputExpression id="IE_1" typeRef="number"><text>x</text></inputExpression></input>
+      <output id="Output_1" name="r" typeRef="string"><outputValues id="OV_1"><text>${allowed}</text></outputValues></output>
+${rules}
+    </decisionTable>
+  </decision>
+</definitions>`;
+  // a document cap of 100,000 bytes: an answer takes at most 2 * 7 * 100,000 bytes and a MiB, 2.45 MB
+  const { call } = await connect(deps({ maxDocBytes: 100_000 }));
+  const stringify = JSON.stringify;
+  let longest = 0;
+  JSON.stringify = function (this: unknown, ...args: Parameters<typeof stringify>): string {
+    const out = stringify.apply(this, args);
+    if (typeof out === "string") longest = Math.max(longest, out.length);
+    return out;
+  } as typeof JSON.stringify;
+  let answer: { isError: boolean; text: string };
+  try {
+    answer = await call("analyze_decision", { xml });
+  } finally {
+    JSON.stringify = stringify;
+  }
+  assert.equal(answer.isError, true, answer.text.slice(0, 200));
+  assert.match(answer.text, /too large to send in one message \(more than 2\.45 MB\)/);
+  assert.ok(longest <= 2_448_576, `a string of ${longest} characters was built`);
+  // a smaller table's analysis is answered as before
+  const small = await call("analyze_decision", { xml: xml.replace(/,"value [1-9]\d*"/g, "") });
+  assert.equal(small.isError, false, small.text.slice(0, 200));
+  assert.equal(JSON.parse(small.text).findings.length, 300);
+});

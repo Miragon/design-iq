@@ -8,9 +8,9 @@ import { test } from "node:test";
 
 import { jsonBytes } from "../json-bytes.ts";
 
-const once = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? "");
-const twice = (value: unknown): number => {
-  const json = JSON.stringify(value);
+const once = (value: unknown, indent?: number): number => Buffer.byteLength(JSON.stringify(value, null, indent) ?? "");
+const twice = (value: unknown, indent?: number): number => {
+  const json = JSON.stringify(value, null, indent);
   return json === undefined ? 0 : Buffer.byteLength(JSON.stringify(json)) - 2;
 };
 
@@ -64,6 +64,15 @@ test("jsonBytes counts what JSON.stringify writes, once and escaped once more, f
     const what = JSON.stringify(value)?.slice(0, 80) ?? String(value);
     assert.equal(jsonBytes(value), once(value), `once: ${what}`);
     assert.equal(jsonBytes(value, { escaped: true }), twice(value), `escaped: ${what}`);
+    // pretty-printed, as the Live Host's answers are (ok of @designiq/mcp-kit)
+    for (const indent of [2, 4]) {
+      assert.equal(jsonBytes(value, { indent }), once(value, indent), `indent ${indent}: ${what}`);
+      assert.equal(
+        jsonBytes(value, { indent, escaped: true }),
+        twice(value, indent),
+        `indent ${indent}, escaped: ${what}`,
+      );
+    }
   }
   // undefined, a function and a symbol alone: JSON.stringify writes nothing
   assert.equal(jsonBytes(undefined), 0);
@@ -91,6 +100,8 @@ test("jsonBytes agrees with JSON.stringify on random values of random strings", 
     const v = value(0);
     assert.equal(jsonBytes(v), once(v), JSON.stringify(v));
     assert.equal(jsonBytes(v, { escaped: true }), twice(v), JSON.stringify(v));
+    assert.equal(jsonBytes(v, { indent: 2 }), once(v, 2), JSON.stringify(v));
+    assert.equal(jsonBytes(v, { indent: 2, escaped: true }), twice(v, 2), JSON.stringify(v));
   }
 });
 

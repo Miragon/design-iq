@@ -4,18 +4,44 @@
  * copies before ("packages/mcp/tools.ts house style" said one of them out
  * loud): packages/mcp, the Live Host's /mcp, and the widget bridge's decoder.
  *
- * Browser-safe on purpose (zero imports): the widget bundles value-import this
- * entry. The node-only transport mount lives behind ./mount. The instruction
- * text both servers send lives here too (DIAGRAMS_IN_DOCUMENTS, below).
+ * Browser-safe on purpose (it imports only ./json-bytes.ts, which imports
+ * nothing): the widget bundles value-import this entry. The node-only transport
+ * mount lives behind ./mount. The instruction text both servers send lives here
+ * too (DIAGRAMS_IN_DOCUMENTS, below).
  */
+import { jsonBytes } from "./json-bytes.ts";
 
 export type ToolResult = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
 
-/** a successful tool result: strings pass through, everything else is
- *  pretty-printed JSON in the first text block */
-export const ok = (value: unknown): ToolResult => ({
-  content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
-});
+/** what a result takes in its message besides its text: `{"content":[{"type":"text","text":""}]}` */
+const RESULT_FRAME_BYTES = jsonBytes({ content: [{ type: "text", text: "" }] });
+
+/**
+ * A successful tool result: strings pass through, everything else is
+ * pretty-printed JSON in the first text block. With `maxBytes`, a result that
+ * would take more in its JSON-RPC message (its text escaped once more, the
+ * envelope aside) is refused in words instead, counted before the text is
+ * built (jsonBytes), and no further than past the limit: building an answer
+ * of several hundred megabytes killed the Live Host's process (issue #576, 6).
+ */
+export const ok = (value: unknown, { maxBytes }: { maxBytes?: number } = {}): ToolResult => {
+  if (maxBytes !== undefined) {
+    const limit = maxBytes - RESULT_FRAME_BYTES;
+    const bytes =
+      typeof value === "string"
+        ? jsonBytes(value, { limit }) - 2
+        : jsonBytes(value, { indent: 2, escaped: true, limit });
+    if (bytes > limit) {
+      return fail(
+        `The answer is too large to send in one message (more than ${(maxBytes / 1_000_000).toFixed(2)} MB), so ` +
+          "it is left out. Whatever the call changed stays changed.",
+      );
+    }
+  }
+  return {
+    content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
+  };
+};
 
 /** an errored tool result — `message` must be agent-actionable text */
 export const fail = (message: string): ToolResult => ({

@@ -12,13 +12,15 @@
  * Browser-safe and dependency-free (a subpath of @designiq/mcp-kit of its own).
  */
 
-/** how JSON.stringify writes one value: as JSON (`once`), and that JSON again as a JSON string's content (`escaped`) */
+/** how JSON.stringify writes one value: as JSON, pretty-printed or not, and that JSON again as a JSON string's content */
 export interface JsonBytesOptions {
   /**
    * count the JSON as a JSON string's content (without its quotes) holds it:
    * an MCP answer whose text block is a payload's JSON writes it so
    */
   readonly escaped?: boolean;
+  /** pretty-printed, as JSON.stringify(value, null, indent) writes it (the Live Host's answers: 2) */
+  readonly indent?: number;
   /** stop once the count passes this many bytes: the result is then more than `limit`, not the whole count */
   readonly limit?: number;
 }
@@ -30,8 +32,8 @@ const isLow = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
 const CHUNK = 65_536;
 
 /**
- * The UTF-8 bytes of JSON.stringify(value), or with `escaped` of
- * JSON.stringify(JSON.stringify(value)) without its outer quotes; counted, never
+ * The UTF-8 bytes of JSON.stringify(value, null, indent), or with `escaped` of
+ * that JSON stringified once more, without its outer quotes; counted, never
  * built. Follows JSON.stringify: a toJSON method is called with its key, a boxed
  * number, string or boolean reads as its value, an object's own enumerable string
  * keys in their order, a property whose value is undefined, a function or a
@@ -46,6 +48,10 @@ export function jsonBytes(value: unknown, options: JsonBytesOptions = {}): numbe
   const limit = options.limit ?? Number.POSITIVE_INFINITY;
   // a quote or a backslash of the JSON, written once more as a string's content, is escaped
   const quote = escaped ? 2 : 1;
+  // pretty-printed: a newline (\n once more) and `gap` spaces per level before each entry and each closing bracket
+  const gap = Math.min(10, Math.max(0, Math.floor(options.indent ?? 0)));
+  const newline = escaped ? 2 : 1;
+  const line = (depth: number): number => (gap > 0 ? newline + gap * depth : 0);
   let bytes = 0;
   const open = new Set<object>();
 
@@ -78,7 +84,7 @@ export function jsonBytes(value: unknown, options: JsonBytesOptions = {}): numbe
   };
 
   /** whether `v` is written (false: left out, as undefined, a function and a symbol are) */
-  const write = (key: string, v: unknown): boolean => {
+  const write = (key: string, v: unknown, depth: number): boolean => {
     if (bytes > limit) return true;
     if (v !== null && (typeof v === "object" || typeof v === "bigint")) {
       const toJSON = (v as { toJSON?: unknown }).toJSON;
@@ -115,27 +121,29 @@ export function jsonBytes(value: unknown, options: JsonBytesOptions = {}): numbe
     if (Array.isArray(object)) {
       bytes += 2;
       for (let n = 0; n < object.length && bytes <= limit; n++) {
-        if (n > 0) bytes += 1;
-        if (!write(String(n), object[n])) bytes += 4;
+        bytes += (n > 0 ? 1 : 0) + line(depth + 1);
+        if (!write(String(n), object[n], depth + 1)) bytes += 4;
       }
+      if (object.length > 0) bytes += line(depth);
     } else {
       bytes += 2;
       let first = true;
       for (const name of Object.keys(object)) {
         if (bytes > limit) break;
         const before = bytes;
-        // the comma, the key and the colon, taken back when the value is left out
-        bytes += first ? 0 : 1;
+        // the comma, the line, the key and the colon, taken back when the value is left out
+        bytes += (first ? 0 : 1) + line(depth + 1);
         text(name);
-        bytes += 1;
-        if (write(name, (object as Record<string, unknown>)[name])) first = false;
+        bytes += gap > 0 ? 2 : 1;
+        if (write(name, (object as Record<string, unknown>)[name], depth + 1)) first = false;
         else bytes = before;
       }
+      if (!first) bytes += line(depth);
     }
     open.delete(object);
     return true;
   };
 
-  write("", value);
+  write("", value, 0);
   return bytes;
 }

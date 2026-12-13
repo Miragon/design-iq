@@ -35,3 +35,23 @@ test("toolText: raw first-block extraction for tests (prose stays prose)", () =>
   assert.deepEqual(toolText(ok("no results.")), { isError: false, text: "no results." });
   assert.deepEqual(toolText({}), { isError: false, text: "" });
 });
+
+test("ok with maxBytes: an answer whose result would take more is refused in words, counted before it is built", () => {
+  const value = { text: 'quote " and\nnewline', list: [1, 2, { deep: "ä" }] };
+  const built = ok(value);
+  // what maxBytes bounds: the result as its JSON-RPC message holds it
+  const bytes = Buffer.byteLength(JSON.stringify(built));
+  assert.deepEqual(ok(value, { maxBytes: bytes }), built, "at the limit: answered as before");
+  const refused = ok(value, { maxBytes: bytes - 1 });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0]?.text ?? "", /too large to send in one message \(more than 0\.00 MB\)/);
+  // a text passes through within the limit and is refused past it
+  assert.deepEqual(ok("plain", { maxBytes: 1_000 }), ok("plain"));
+  assert.equal(ok("x".repeat(2_000), { maxBytes: 1_000 }).isError, true);
+  // issue #576, 6: 600 findings that each quote one id of 1,000,000 letters, 600 MB of JSON, past what a string holds
+  const id = "x".repeat(1_000_000);
+  const findings = Array.from({ length: 600 }, () => ({ message: `the earlier '${id}' matches whenever it does` }));
+  const past = ok({ findings }, { maxBytes: 64 * 1024 * 1024 });
+  assert.equal(past.isError, true);
+  assert.match(past.content[0]?.text ?? "", /more than 67\.11 MB/);
+});

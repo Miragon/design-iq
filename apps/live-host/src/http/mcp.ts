@@ -41,7 +41,7 @@ import type { TodoModelRef } from "@designiq/contracts/todo-anchor";
 import { analyzeDecision, simulateDecision } from "@designiq/decisions";
 import { storedTestsResult } from "@designiq/decisions/sidecar";
 import type { TestCase } from "@designiq/decisions/tests";
-import { DIAGRAMS_IN_DOCUMENTS, fail, ok, READ, safe, WRITE } from "@designiq/mcp-kit";
+import { DIAGRAMS_IN_DOCUMENTS, fail, ok as kitOk, READ, safe, WRITE } from "@designiq/mcp-kit";
 import { mountStatelessMcp } from "@designiq/mcp-kit/mount";
 import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
 import {
@@ -141,6 +141,18 @@ export type McpDeps = OverviewDeps &
 // tool result codec: @designiq/mcp-kit — safe() runs WITHOUT a prefix here, the
 // AppErrors from the use-cases carry actionable, agent-readable messages
 // (validation findings, conflict guidance, authz denials)
+
+/**
+ * The most bytes one answer of /mcp takes in its JSON-RPC message: a model's
+ * text twice (a legacy alias beside `content`), each byte escaped as long as JSON
+ * escapes one twice (7 bytes, \\u0001), and a MiB for the rest. A larger answer is
+ * refused in words, counted before it is built (`ok` of @designiq/mcp-kit with
+ * `maxBytes`): a dry-run analysis of a 455 KB decision whose findings list an
+ * output's 8,000 allowed values took 381 MB of JSON, built pretty-printed and
+ * escaped once more, and killed the process (FATAL ERROR: Zone Allocation
+ * failed, issue #576).
+ */
+export const answerMaxBytes = (maxDocBytes: number): number => 2 * 7 * maxDocBytes + 1024 * 1024;
 
 // ── MCP-App widgets (the embedded modelers) ──────────────────────────────────
 // The single-file HTML files built by apps/web (vite.mcp-app*.config.ts), one
@@ -471,6 +483,8 @@ export function createLiveMcpServer(
   session: Session,
   contributions: readonly LiveToolContribution[] = [],
 ): McpServer {
+  /** every answer of this server: pretty-printed JSON, refused in words past answerMaxBytes */
+  const ok = (value: unknown) => kitOk(value, { maxBytes: answerMaxBytes(opts.maxDocBytes) });
   // the boot marker sits inside a quoted JS string in the HTML head; a double
   // stringify yields the correctly escaped string literal. `<` is escaped on
   // top: JSON never does, and a "</script>" inside a value (publicUrl is

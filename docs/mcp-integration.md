@@ -354,6 +354,13 @@ where the tool is notation-specific (`get_bpmn_xml` "Get BPMN XML", `open_decisi
 modeler", `release_process` "Release changes as pull request"). Clients show it to people instead of
 the tool name. `test/mcp.test.ts` pins that every registered tool has one and no two share it.
 
+An answer takes at most twice the document cap, each byte escaped as long as JSON escapes one
+twice (7 bytes), and a MiB more: 113.05 MB with `LIVE_MAX_DOC_BYTES` at 8 MB. A larger one is
+answered "The answer is too large to send in one message", counted before it is built
+(`answerMaxBytes`, `ok` of `@designiq/mcp-kit` with `maxBytes`); whatever the call changed stays
+changed. A dry-run `analyze_decision` of a 455 KB decision whose findings each listed an output's
+8,000 allowed values took 381 MB of JSON and ended the host's process before.
+
 ### Any notation: the generic model tools
 
 `get_model_content`, `save_model_content`, `create_model` and `validate_model` are ONE tool
