@@ -15,9 +15,9 @@
  * here (its dmn-js/inferno integration is never touched at runtime).
  */
 import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
-import { evaluate } from "feelin";
 
 import type { EngineDecisionModel, EngineDrdDecision, EngineDrdModel, RawValue } from "./engine.ts";
+import { freeVariablesOf } from "./free-variables.ts";
 
 export type { RawValue };
 
@@ -112,34 +112,19 @@ export function variableOf(expression: string): string | undefined {
 }
 
 /**
- * The variables a FEEL expression reads, via the engine itself: evaluating
- * against an EMPTY context makes feelin report every unresolved name as a
- * NO_VARIABLE_FOUND warning. More faithful than a regex — it knows literals,
- * built-ins and keywords.
+ * The variables a FEEL expression reads, from feelin's parse tree
+ * (free-variables.ts): every name nothing in the text binds and no built-in
+ * function of the engine takes, in the order the text reads them. The text is
+ * parsed, never evaluated: the engine's evaluation against an empty context,
+ * which named them before, ran a loop or a recursion of a literal expression
+ * without bound. A plain name is itself; a text with a syntax error reads
+ * nothing (analyze.ts reports the syntax itself).
  *
- * Caveat: feelin evaluates lazily, so a branch that is never taken
- * (`if a then b else c` with `a` unset) hides its names. Simple column
- * expressions — the overwhelming majority — are exact.
+ * Where the evaluation read a part of the text only (`if a then b else c`
+ * with `a` unset read `a` and `c`), the walk names every name the text reads
+ * (`a`, `b` and `c`): a variable such a branch reads is an input too.
  */
-export function freeVariablesOf(expression: string): string[] {
-  const text = expression.trim();
-  if (text === "") return [];
-  if (SIMPLE_NAME.test(text)) return [text];
-  let warnings: Array<{ type?: string; message?: string }>;
-  try {
-    warnings = (evaluate(text, {}) as { warnings?: Array<{ type?: string; message?: string }> }).warnings ?? [];
-  } catch {
-    // a syntax error yields no variables — analyze.ts reports the syntax itself
-    return [];
-  }
-  const names = new Set<string>();
-  for (const w of warnings) {
-    if (w.type !== "NO_VARIABLE_FOUND") continue;
-    const name = /Variable '([^']+)' not found/.exec(w.message ?? "")?.[1];
-    if (name) names.add(name);
-  }
-  return [...names];
-}
+export { freeVariablesOf };
 
 /**
  * Every value a caller must supply to evaluate this DMN: the modelled

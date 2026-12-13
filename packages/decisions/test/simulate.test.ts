@@ -37,7 +37,7 @@ test("free variables: modelled InputData wins, a decision's own result is never 
   );
 });
 
-test("freeVariablesOf reads compound expressions through the FEEL engine", () => {
+test("freeVariablesOf reads compound expressions from the FEEL engine's parse", () => {
   assert.deepEqual(freeVariablesOf("kundentyp"), ["kundentyp"]);
   assert.deepEqual(freeVariablesOf("bestellwert > 500"), ["bestellwert"]);
   assert.deepEqual(freeVariablesOf('"literal"'), []);

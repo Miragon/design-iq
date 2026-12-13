@@ -90,6 +90,18 @@ small tables after one that spent the bound twelve times main's analysis. The IN
 cuts every id at 40 characters; its `decision` and `rule` hold an id only where the message
 names it whole.
 
+The analysis keys no map or set by a text of the file longer than 16,383 code units. A cell's
+entry, a rule's identity (its entries), a literal of a variable's profile, an allowed output
+value and a run of name characters the mention search reads in a decision's text (below) are
+each numbered by their text (`text-numbers.ts`), a longer text by the numbers of its pieces of
+16,383 units. V8 hashes a longer string by its length alone, and the first
+lookup of a string in a map, a set or an object finds it among the strings of its hash in V8's
+one table of strings for the process, so each such text was compared with every one as long:
+a FIRST table of 960 rules whose cells are distinct string literals of 16,408 units took 2.7
+seconds of CPU time, now 0.37, and one of 480 rules 0.54, now 0.21, as fast as cells of 16,006
+units. Maps keyed by an id or a variable's name stay as they are: the reader and the engine key
+the same strings before the analysis does.
+
 ### What a finding writes
 
 A finding writes an id or a name of the file (a decision's id, a rule's, a column's label or
@@ -122,6 +134,24 @@ finding per requirement back into a loop, each naming the path to it: a loop of 
 decisions that 1,000 requirements close wrote 172 MB of JSON from a file of 2.4 MB, and 13,000
 of them ran the process out of memory. The decisions are walked on a stack of the analysis's
 own, so a chain of thousands of decisions no longer overflows the call stack.
+
+A required decision is `requirement-unused` (a WARN) when the decision's text, its input
+expressions and its literal expression read as they are, names its variable nowhere on its
+own: where the characters on both sides of the name are no name characters (a letter, a
+digit or `_` of any script) or the text's edge. The analysis reads each decision's text once
+into its runs of name characters (`mentions.ts`), so a variable of one word is a lookup, and
+a variable of several words is looked for only where its first word can start a run. It
+searched the text again for each requirement, through every occurrence of the name inside a
+longer name too: 500 names `x`, `xx`, ... against a string literal of 200,000 x's took 29
+seconds of CPU time for the analysis, and 2,000 requirements of a text of 1 MB that names
+none of them 6.6; now 0.3 and 0.6. A name that starts or ends with a character no name has
+(a variable called `.x`) is still looked for at each place its words take in the text, so
+such names cost their number times those places: 500 of them against a text of 50,000 `.x`
+took 15 seconds and take 0.6. From such a place the text is searched for the name, and each
+search ends at an occurrence of it, as each step of the old search did, so it never reads more
+of the text than that did. A comparison with the text at each place would read a name of 1,003
+units up to its end at each of 20,000 places of a run of a's one space apart: a file of 2.7 MB
+took 67 seconds that way in the validator's decision gate, 0.6 now and 0.4 before.
 
 ### Rules that match together
 
@@ -173,9 +203,8 @@ string in a time its length bounds, and a cell with a comment is not read, as a 
 comment starts no string): the engine parses a cell again for each value it is asked about
 (`not`, 10,000 U+2028 and `(0)`, overlapped by 30 later rules, took 8.8 seconds). A string
 longer than 16,383 code units as written is not read either (`MAX_STRING_UNITS`): V8 hashes
-a longer string by its length alone, so a set of many as long is one chain, and each lookup
-compares it with all of them (two columns of 200 allowed strings of 17,000 characters and 40
-rules took 12 seconds); in a cell such a string makes no claim, a column that allows one is
+a longer string by its length alone, so each one a set looks up is compared with every one as
+long (two columns of 200 allowed strings of 17,000 characters and 40 rules took 12 seconds); in a cell such a string makes no claim, a column that allows one is
 not read, and as a result it counts as computed. Each string the check reads is kept as one
 copy per analysis, so a lookup tells two equal ones equal at once (240 blank allowed values
 of 16,383 code units that a rule listed too, compared with its copies for each pair of 400
@@ -319,10 +348,42 @@ this package and its engine, the version this workspace runs.
 ## Free variables
 
 Most real decision tables are written without modelled `InputData`: a column simply reads
-`kundentyp` and nothing declares it. Those free variables are discovered through the FEEL
-engine itself (evaluating against an empty context reports every unresolved name) and fed
+`kundentyp` and nothing declares it. Those free variables are read from the FEEL engine's
+own parse of each input expression and literal expression (`free-variables.ts`) and fed
 in as synthetic inputs, so such a table simulates exactly like a fully modelled DRD — and
 `decisionVariables()` doubles as the list a test case has to fill in.
+
+A free variable is a name the text reads that nothing in it binds (a `for`, `some` or
+`every` variable, `partial`, a function's parameter, a context's key, a filter's `item` in a
+test, which an `if` of tests and arithmetic of tests are too) and that is none of the engine's
+built-in functions, written as the engine writes it (its words joined by one space), each once
+in the order the text reads them. Nothing binds `__proto__`, as the engine sets no key of that
+name. A function a context's entry holds (its value, an element of a list or a branch of an
+`if` there) reads the context as it is when it is called: a key written after the function
+and before its first call is no variable (`{netto: function(b) b / (1 + satz), satz: 0.19,
+r: netto(Betrag)}.r` reads `Betrag` alone), one written after its first call is. The analysis
+never evaluates the text to find them. It evaluated it against an empty context before and
+read the names the engine reported unresolved, and a loop or a recursion in a literal
+expression ran there without bound: `count(for a in 1..8000, b in 1..8000 return 0)` ran 64
+million iterations and the validator's decision gate out of memory after a minute, and a
+recursion of 22 levels that doubles its calls took 8 seconds; each now takes a parse of a few
+milliseconds. Each call reads its function's parameters once, and each name the function's
+body reads of them counts once: a function of 1,000 parameters called 5,000 times took the
+evaluation 1.4 seconds, 1.3 of them its parse, and takes the walk about the parse.
+Where that evaluation read a part of the text only, the parse names more: the branch an `if`
+does not take, the body of a loop over a list that is null (`for x in Positionen return
+x.Preis * Menge` reads `Menge` too), the value `between` compares with a bound that is null,
+the arguments of a call of a name that is no function, a function's body, a name in a
+filter's test that may be a key of the elements it tests (`[{a: 1}][a > 0]` reads `a`), a
+type `instance of` names after its first name, a key written after a function that reads it
+where the function's key is read before that (`{f: function() g, h: f, g: 1, r: h()}.r` reads
+`g`), and every name of a text the engine failed on while it ran. Each such name is an input
+of the decision now, which a scenario can give and a test case can fill in. Such a name comes
+where the parse meets it first, and a function's body is read where it is written, not where
+it is called, so either may come earlier in the list than it did. A parameter a call leaves
+out is named as the engine named it, where the function is written in the call or held by a
+context's entry and called by its key; called through another name, a path or a list, it is
+not.
 
 A free variable, and an `InputData` of type `Any` (dmn-js's default) or of none, takes the
 type of a typed column that reads it directly. One read only in an expression

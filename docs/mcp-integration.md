@@ -501,7 +501,10 @@ not their labels); a table written without modelled InputData works exactly the 
 dependency order, so a chain comes back decision by decision, each with its matched and
 reported rules, outputs, aggregation and any hit-policy violation. Keys that match no
 variable, and variables the scenario left unset, are reported rather than quietly
-behaving like a rule that did not match.
+behaving like a rule that did not match. The variables are read from the FEEL engine's parse
+of each input expression and literal expression, never by evaluating it, so a loop in a
+literal expression costs the analysis nothing; a name that only a branch an empty scenario
+does not take reads (`if a then b else c`) is a variable too (packages/decisions/README.md).
 
 `analyze_decision` is the pass that needs **no** test data. It exists because every FEEL
 engine treats a broken expression as "did not match": a typo in a rule is otherwise

@@ -96,10 +96,11 @@ const POLICIES: HitPolicy[] = ["UNIQUE", "FIRST", "ANY", "PRIORITY", "COLLECT", 
 const otherOf = (f: { message: string; rule?: string }): string | undefined =>
   [...f.message.matchAll(/'([^']*)'/g)].map((m) => m[1]).find((id) => id !== f.rule);
 
-test("the shadow and duplicate findings are the pairwise comparison's: random tables of every hit policy", () => {
-  // few distinct entries, so that rules subsume each other often; spaces around a test and a rule of
-  // another arity (a broken table) among them, and rules that leave outputs out or write one past them
-  const entries = ["-", "", " - ", '"a"', ' "a" ', '"b"', ">= 3", "< 3"];
+/**
+ * random tables of every hit policy of `count`, their input entries drawn from `entries`, through the analysis and
+ * the reference: what each names, and how many findings were compared
+ */
+function compareRandom(entries: readonly string[], count: number) {
   // literals, and entries that compute a result the engine may read as one of them (10, null, null, "x")
   const literals = ['"x"', '"y"', ' "x" ', "10", "10.0", "", "null"];
   const outputs = [...literals, "5 + 5", "null + 1", '"x', '"" + "x"'];
@@ -116,7 +117,7 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
   // reference since the results may agree
   let claimed = 0;
   let left = 0;
-  for (let i = 0; i < 3_000; i++) {
+  for (let i = 0; i < count; i++) {
     const columns = 1 + next(3);
     const policy = POLICIES[next(POLICIES.length)]!;
     const rules = Array.from({ length: next(14) }, (_, n) => ({
@@ -169,14 +170,34 @@ test("the shadow and duplicate findings are the pairwise comparison's: random ta
     assert.deepEqual(
       found.map((f) => ({ severity: f.severity, code: f.code, decision: f.decision, rule: f.rule, other: otherOf(f) })),
       expected.map((e) => ({ severity: "WARN", code: e.code, decision: "d", rule: e.rule, other: e.other })),
-      `table ${i} (${policy}): ${JSON.stringify(rules)}`,
+      `table ${i} (${policy}): ${JSON.stringify(rules).slice(0, 2_000)}`,
     );
   }
+  return { compared, shadowed, claimed, left };
+}
+
+test("the shadow and duplicate findings are the pairwise comparison's: random tables of every hit policy", () => {
+  // few distinct entries, so that rules subsume each other often; spaces around a test and a rule of
+  // another arity (a broken table) among them, and rules that leave outputs out or write one past them
+  const entries = ["-", "", " - ", '"a"', ' "a" ', '"b"', ">= 3", "< 3"];
+  const { compared, shadowed, claimed, left } = compareRandom(entries, 3_000);
   assert.ok(compared > 1_000, `${compared} findings compared`);
   for (const policy of ["FIRST", "UNIQUE", "ANY"] as const) {
     assert.ok((shadowed.get(policy) ?? 0) > 100, `${policy}: ${shadowed.get(policy) ?? 0} shadowed rules compared`);
   }
   assert.ok(claimed > 100 && left > 50, `ANY with computed results: ${claimed} shadows named, ${left} left`);
+});
+
+test("the shadow and duplicate findings are the pairwise comparison's where entries are longer than 16,383 code units", () => {
+  // the analysis numbers each entry by its text, a long one by its pieces (text-numbers.ts): two of one length that
+  // differ in their last unit, one of them padded with spaces, beside short ones
+  const long = (k: number): string => `"${"a".repeat(16_390)}${k}"`;
+  const entries = ["-", "", long(0), ` ${long(0)}  `, long(1), '"a"', ">= 3"];
+  const { compared, shadowed } = compareRandom(entries, 600);
+  assert.ok(compared > 200, `${compared} findings compared`);
+  for (const policy of ["FIRST", "UNIQUE"] as const) {
+    assert.ok((shadowed.get(policy) ?? 0) > 20, `${policy}: ${shadowed.get(policy) ?? 0} shadowed rules compared`);
+  }
 });
 
 test("the shadow and duplicate findings are the pairwise comparison's on the tables the search prunes: the first rules general, an ANY table whose overlaps agree", () => {
@@ -462,10 +483,11 @@ test("the shadow check's bound is the file's: once one table spends it, a later 
   );
 });
 
-test("a rule's identity is looked up once and kept once: an identity longer than 16,383 code units costs a comparison with every one as long", () => {
+test("a rule's identity is the numbers of its entries: no Map is asked about one longer than 16,383 code units", () => {
   // V8 hashes a longer string by its length alone, so the identities of 960 rules of a string of 4,100 backslash
-  // pairs, each twice as long once written as JSON, are one hash chain: looked up four times for each rule they took
-  // 2.9 seconds, where main looks each up once and keeps it once (1.8)
+  // pairs, each twice as long once written as JSON, were each compared with every one as long: looked up four times
+  // for each rule they took 2.9 seconds, then once and kept once 1.8. Now an identity is a number of the numbers of
+  // its entries (entryNumbersOf), and no key is that long
   const rules = Array.from({ length: 60 }, (_, k) => ({
     id: `Rule_${k}`,
     when: [`"${"\\\\".repeat(4_100)}${k}"`],
@@ -506,7 +528,7 @@ test("a rule's identity is looked up once and kept once: an identity longer than
     } finally {
       Object.assign(Map.prototype, { get, has, set });
     }
-    assert.deepEqual(Object.fromEntries(asked), { get: 60, set: 60 }, hitPolicy);
+    assert.deepEqual(Object.fromEntries(asked), {}, hitPolicy);
   }
 });
 

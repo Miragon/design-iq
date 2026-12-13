@@ -107,7 +107,8 @@ test("each rule's output is looked up among the trimmed allowed values, not comp
 });
 
 test("an allowed value longer than 16,383 code units is still compared, trimmed, with a rule's output", () => {
-  // V8 hashes a longer string by its length alone, so such values stay out of the lookup and are compared as before
+  // V8 hashes a longer string by its length alone, so such values are looked up by the numbers of their pieces
+  // (text-numbers.ts), trimmed as a short one is
   const long = `"${"a".repeat(17_000)}"`;
   const other = `"${"a".repeat(16_999)}b"`;
   const found = notAllowed(table([`  ${long}`, '"x"'], [`${long} `, other, '"x"']));
