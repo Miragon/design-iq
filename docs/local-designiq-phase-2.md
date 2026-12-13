@@ -1697,6 +1697,23 @@ free number, which a name an op frees lowers to that name: 4.2 s and 0.9 s (CPU 
 batch). The tests count the elements read and the lookups made (`dmn-linear.test.ts`); the old and
 the new engine gave the same output on 7,476 random batches.
 
+The other ops of a batch looked through the file or a holder's requirements for each element they
+named: a rename searched every element for a clash and every decision's requirements for its
+readers, a connect and a disconnect read all requirements of their target, and each requirement
+or rule a disconnect or a remove took out filtered its holder's list or its table's again. A
+batch now also keeps the decisions that require each element (by the href their requirements
+name) and the requirements by both their ends, made with the first op that needs them, and takes
+requirements and rules out of their lists once per holder and table: when an op reads that list
+(a table's rules when an op adds, moves or rewrites them, adds or removes a column, removes the
+decision or looks for the cells that read a variable) or when the batch ends. A remove takes the
+requirements on the element it removes out of that index at once and puts their holders, not
+each requirement, in the file's order. Renaming the variable of each of 10,000 decisions a
+decision requires took 249.7 s, now 8.3 s; disconnecting 20,000 of them 95.5 s, now 14.3 s; one
+remove of 19,999 of them 14.8 s, now 7.8 s; one remove of 19,999 rules 7.2 s, now 4.7 s; 19,999
+removes of one rule each 15.4 s, now 7.4 s; one remove of an input data one decision requires
+100,000 times 79.0 s, now 5.8 s; 4,000 connects into one decision 8.9 s, now 5.9 s (CPU time of
+the whole batch, most of it now the read, the write and the analysis of a file of up to 7.5 MB).
+
 ### PR 12: phase 2 closes
 
 **Changes:** the kit over every fixture with the K13 bound; `docs/local-designiq-design.md`

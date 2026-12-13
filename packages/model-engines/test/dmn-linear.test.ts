@@ -9,6 +9,9 @@
  *   cycle without sorting every element left again.
  * - an add finds a free variable for its new element without a scan of the
  *   file per name it tries (an add to a file of 20,000 taken names took 16 s).
+ * - a rename, connect, disconnect or remove finds the requirements and names it
+ *   needs in indexes the batch keeps, and takes requirements and rules out of
+ *   their lists once (a rename of each of 20,000 decisions took 275 s).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -109,6 +112,10 @@ test("redraw breaks each requirement cycle at the smallest id left without sorti
     assert.equal(placed(`b${i}`), `drew b${i} in row 2`);
   }
 });
+
+/** the DRG element `id` of `root` */
+const drg = (root: DefinitionsElement, id: string): Record<string, unknown> =>
+  (root.drgElement ?? []).find((el) => el.id === id) as unknown as Record<string, unknown>;
 
 /**
  * `ops` applied to the read `text` as the engine applies them (DmnBatch), with every element read from the lists
@@ -257,4 +264,252 @@ test("adds of one name, each after a rename elsewhere, number each variable afte
   );
   // a rename frees only its own names: the code before tried every name of the base again after each, 501,500 names
   assert.ok(work <= 32 * k, `the adds and renames looked ${work} Map entries up`);
+});
+
+/** `n` literal decisions l0 to l<n-1> and a literal decision top that requires each of them and reads l0 */
+function hub(n: number): string {
+  let body = "";
+  const leaves = Array.from({ length: n }, (_, i) => `l${i}`);
+  for (const leaf of leaves) body += literal(leaf, "1");
+  return definitions(body + literal("top", "l0", leaves));
+}
+
+/** the lists of requirements top holds */
+const topList = (root: DefinitionsElement): [object, string][] => [[drg(root, "top"), "informationRequirement"]];
+
+test("a batch of renames finds clashes and readers without a scan of the file per rename", async () => {
+  const n = 2_000;
+  const ops = Array.from({ length: n }, (_, i) => ({ op: "set", id: `l${i}`, set: { variable: `v${i}` } }));
+  const { root, batch, reads } = await applied(hub(n), ops, (r) => [[r, "drgElement"], ...topList(r)]);
+  assert.equal((drg(root, "top").decisionLogic as { text?: string }).text, "v0");
+  assert.deepEqual(batch.out.changed.slice(0, 2), [
+    "decision l0: variable l0 -> v0, rewritten in 1 cell of top",
+    "decision l1: variable l1 -> v1",
+  ]);
+  // the code before scanned the file for a clash and for readers, and top's 2,000 requirements, per rename: 10,005,000
+  assert.ok(reads <= 4 * (n + 1), `the renames read ${reads} elements`);
+});
+
+test("a batch of disconnects finds each requirement and takes it out of its holder without a scan of the holder per op", async () => {
+  const n = 2_000;
+  const ops = Array.from({ length: n }, (_, i) => ({ op: "disconnect", source: `l${i}`, target: "top" }));
+  const { root, batch, reads } = await applied(hub(n), ops, topList);
+  assert.deepEqual(drg(root, "top").informationRequirement, []);
+  assert.equal(batch.out.removed.length, n);
+  assert.equal(batch.out.removed[0], "information requirement l0 -> top");
+  // top still reads l0 in its literal expression
+  assert.equal(batch.out.warnings.length, 1);
+  // the code before read top's requirements up to l<i> to find it and all of them to take it out: 4,002,000
+  assert.ok(reads <= 4 * n, `the disconnects read ${reads} requirements of top`);
+});
+
+test("one remove of many decisions takes their requirements out of the decision that holds them once", async () => {
+  const n = 2_000;
+  const ids = Array.from({ length: n - 1 }, (_, i) => `l${i + 1}`);
+  const { root, batch, reads } = await applied(hub(n), [{ op: "remove", ids }], topList);
+  const left = drg(root, "top").informationRequirement as { requiredDecision?: { href?: string } }[];
+  assert.deepEqual(
+    left.map((r) => r.requiredDecision?.href),
+    ["#l0"],
+  );
+  assert.equal(batch.out.removed.length, n - 1);
+  // the code before filtered top's list for each decision removed: 2,002,999
+  assert.ok(reads <= 4 * n, `the remove read ${reads} requirements of top`);
+});
+
+/**
+ * `work` with the elements array searches visit counted: each call find, findIndex, some, every and filter make of
+ * their callback, the elements indexOf passes up to its answer, and each element a splice moves
+ */
+function arrayWork(work: () => void): number {
+  type Method = (this: unknown[], ...args: unknown[]) => unknown;
+  const proto = Array.prototype as unknown as Record<string, Method>;
+  const searches = ["find", "findIndex", "findLast", "findLastIndex", "some", "every", "filter"];
+  const saved = new Map<string, Method>([...searches, "indexOf", "splice"].map((m) => [m, proto[m]!]));
+  let visits = 0;
+  for (const m of searches) {
+    const search = saved.get(m)!;
+    proto[m] = function (this: unknown[], callback: unknown, ...rest: unknown[]): unknown {
+      const each = callback as (this: unknown, ...args: unknown[]) => unknown;
+      const counted = function (this: unknown, ...args: unknown[]): unknown {
+        visits++;
+        return each.apply(this, args);
+      };
+      return search.call(this, counted, ...rest);
+    };
+  }
+  proto.indexOf = function (this: unknown[], ...args: unknown[]): unknown {
+    const at = saved.get("indexOf")!.apply(this, args) as number;
+    visits += at === -1 ? this.length : at + 1;
+    return at;
+  };
+  proto.splice = function (this: unknown[], ...args: unknown[]): unknown {
+    const start = Number(args[0] ?? 0);
+    visits += Math.max(0, this.length - (start < 0 ? this.length + start : start));
+    return saved.get("splice")!.apply(this, args);
+  };
+  try {
+    work();
+  } finally {
+    for (const [m, method] of saved) proto[m] = method;
+  }
+  return visits;
+}
+
+/** an input data a and a literal decision d that holds `n` information requirements on it, ir0 to ir<n-1> */
+function twins(n: number): string {
+  let requirements = "";
+  for (let i = 0; i < n; i++) {
+    requirements += `<informationRequirement id="ir${i}"><requiredInput href="#a"/></informationRequirement>`;
+  }
+  return definitions(
+    `<inputData id="a" name="a"/>\n<decision id="d" name="d"><variable id="v_d" name="d"/>${requirements}` +
+      `<literalExpression id="le_d"><text>1</text></literalExpression></decision>\n`,
+  );
+}
+
+test("one remove of an element one decision requires many times takes the twins out without a walk of them per twin", async () => {
+  const n = 2_000;
+  const { root, batch, reads, work } = await applied(
+    twins(n),
+    [{ op: "remove", ids: ["a"] }],
+    (r) => [[drg(r, "d"), "informationRequirement"]],
+    arrayWork,
+  );
+  assert.deepEqual(drg(root, "d").informationRequirement, []);
+  assert.equal(
+    batch.out.removed[0],
+    `inputData a, with ${n} requirements (a -> d, a -> d, a -> d, a -> d, a -> d and ${n - 5} more)`,
+  );
+  // the code before looked each twin up in d's list to put them in order, and spliced each out of the batch's index
+  assert.ok(reads + work <= 8 * n, `the remove read ${reads} requirements of d and did ${work} array steps`);
+});
+
+/** a literal decision d and `n` input data i0 to i<n-1> */
+function inputs(n: number): string {
+  let body = literal("d", "1");
+  for (let i = 0; i < n; i++) body += `<inputData id="i${i}" name="i${i}"/>\n`;
+  return definitions(body);
+}
+
+test("a batch of connects into one decision checks each for a twin without reading every requirement it holds", async () => {
+  const n = 2_000;
+  const ops = Array.from({ length: n }, (_, i) => ({ op: "connect", source: `i${i}`, target: "d" }));
+  const { root, reads } = await applied(inputs(n), ops, (r) => [[drg(r, "d"), "informationRequirement"]]);
+  assert.equal((drg(root, "d").informationRequirement as unknown[]).length, n);
+  // the code before read every requirement d held for each connect: 1,999,000
+  assert.ok(reads <= 4 * n, `the connects read ${reads} requirements of d`);
+});
+
+/** a decision t whose table has `n` rules R_0 to R_<n-1> */
+function table(n: number): string {
+  let rules = "";
+  for (let i = 0; i < n; i++) {
+    rules += `<rule id="R_${i}"><inputEntry id="ie_${i}"><text>-</text></inputEntry><outputEntry id="oe_${i}"><text>${i}</text></outputEntry></rule>\n`;
+  }
+  return definitions(
+    `<inputData id="x" name="x"/>\n<decision id="t" name="t"><variable id="v_t" name="t"/>` +
+      `<informationRequirement id="ir_t"><requiredInput href="#x"/></informationRequirement>` +
+      `<decisionTable id="dt"><input id="in1" label="x"><inputExpression id="ie" typeRef="number"><text>x</text></inputExpression></input>` +
+      `<output id="out1" name="r" typeRef="number"/>\n${rules}</decisionTable></decision>\n`,
+  );
+}
+
+test("one remove of many rules takes them out of their table once", async () => {
+  const n = 2_000;
+  const ids = Array.from({ length: n - 1 }, (_, i) => `R_${i + 1}`);
+  const { root, batch, reads } = await applied(table(n), [{ op: "remove", ids }], (r) => [
+    [drg(r, "t").decisionLogic as object, "rule"],
+  ]);
+  const rules = (drg(root, "t").decisionLogic as { rule?: { id?: string }[] }).rule ?? [];
+  assert.deepEqual(
+    rules.map((r) => r.id),
+    ["R_0"],
+  );
+  assert.equal(batch.out.removed.length, n - 1);
+  // the code before filtered the table's rules for each rule removed: 2,002,999
+  assert.ok(reads <= 4 * n, `the remove read ${reads} rules`);
+});
+
+test("removes of one rule each take the rules out of their table once", async () => {
+  const n = 2_000;
+  const ops = Array.from({ length: n - 1 }, (_, i) => ({ op: "remove", ids: [`R_${i + 1}`] }));
+  const { root, batch, reads } = await applied(table(n), ops, (r) => [[drg(r, "t").decisionLogic as object, "rule"]]);
+  const rules = (drg(root, "t").decisionLogic as { rule?: { id?: string }[] }).rule ?? [];
+  assert.deepEqual(
+    rules.map((r) => r.id),
+    ["R_0"],
+  );
+  assert.equal(batch.out.removed.length, n - 1);
+  // the code before filtered the table's rules at the end of each op: 2,002,999
+  assert.ok(reads <= 4 * n, `the removes read ${reads} rules`);
+});
+
+test("one remove of rules and input data in turn takes the rules out of their table once", async () => {
+  const n = 2_000;
+  let inputs = "";
+  for (let i = 0; i < n; i++) inputs += `<inputData id="y${i}" name="y${i}"/>\n`;
+  const text = table(n).replace("</definitions>", `${inputs}</definitions>`);
+  const ids = Array.from({ length: n - 1 }, (_, i) => [`R_${i + 1}`, `y${i}`]).flat();
+  const { root, batch, reads } = await applied(text, [{ op: "remove", ids }], (r) => [
+    [drg(r, "t").decisionLogic as object, "rule"],
+  ]);
+  const rules = (drg(root, "t").decisionLogic as { rule?: { id?: string }[] }).rule ?? [];
+  assert.deepEqual(
+    rules.map((r) => r.id),
+    ["R_0"],
+  );
+  assert.equal(batch.out.removed.length, 2 * (n - 1));
+  // the code before filtered the table's rules before each input data the op removed: 2,002,999
+  assert.ok(reads <= 4 * n, `the remove read ${reads} rules`);
+});
+
+test("a rule an earlier op of the batch removed is gone for every later op", async () => {
+  // t reads x in its column and in the result of each rule; R_1's alone reads z as well
+  const results = ["x", "x + z", "x + 2", "x + 3"];
+  const rules = results
+    .map(
+      (result, i) =>
+        `<rule id="R_${i}"><inputEntry id="ie_${i}"><text>-</text></inputEntry><outputEntry id="oe_${i}"><text>${result}</text></outputEntry></rule>`,
+    )
+    .join("\n");
+  const text = definitions(
+    `<inputData id="x" name="x"><variable id="vx" name="x"/></inputData>\n` +
+      `<inputData id="z" name="z"><variable id="vz" name="z"/></inputData>\n` +
+      `<decision id="t" name="t"><variable id="v_t" name="t"/>` +
+      `<informationRequirement id="ir_x"><requiredInput href="#x"/></informationRequirement>` +
+      `<informationRequirement id="ir_z"><requiredInput href="#z"/></informationRequirement>` +
+      `<decisionTable id="dt" hitPolicy="COLLECT"><input id="in1" label="x"><inputExpression id="ie" typeRef="number"><text>x</text></inputExpression></input>` +
+      `<output id="out1" name="r" typeRef="number"/>\n${rules}</decisionTable></decision>\n`,
+  );
+  const ruleIds = (root: DefinitionsElement): (string | undefined)[] =>
+    ((drg(root, "t").decisionLogic as { rule?: { id?: string }[] }).rule ?? []).map((r) => r.id);
+  const { root, batch, refusal } = await applied(text, [
+    { op: "remove", ids: ["R_1"] },
+    // no rule left reads z: it goes, with its requirement
+    { op: "remove", ids: ["z"] },
+    { op: "add", kind: "rule", decision: "t", after: "R_0", then: { out1: "x + 9" } },
+    { op: "move", ids: ["R_3"], at: "first" },
+    // the cells that read x: the column's and the results of the four rules there are now
+    { op: "set", id: "x", set: { variable: "y" } },
+    { op: "add", kind: "input", decision: "t", label: "w", expression: "w" },
+  ]);
+  assert.equal(refusal, undefined);
+  assert.deepEqual(ruleIds(root), ["R_3", "R_0", "Rule_t_1", "R_2"]);
+  assert.deepEqual(batch.out.removed, ["rule R_1 of decision t", "inputData z, with 1 requirement (z -> t)"]);
+  assert.deepEqual(batch.out.created, [
+    "rule Rule_t_1 of decision t, row 2 of 4",
+    'input Input_w "w" of decision t, column 2 of 2',
+  ]);
+  assert.deepEqual(batch.out.changed, [
+    "rule R_3 of decision t: row 1 of 4",
+    "inputData x: variable x -> y, rewritten in 5 cells of t",
+  ]);
+  // a disconnect warns of the cells that still read its source: no rule left does
+  const disconnected = await applied(text, [
+    { op: "remove", ids: ["R_1"] },
+    { op: "disconnect", source: "z", target: "t" },
+  ]);
+  assert.equal(disconnected.refusal, undefined);
+  assert.deepEqual(disconnected.batch.out.warnings, []);
 });
