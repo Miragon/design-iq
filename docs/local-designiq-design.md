@@ -1311,7 +1311,13 @@ base64 would take 4/3 of the cap, also past it. So:
   megabytes, whose answer holds its YAML and its parsed cases, and the decision tools
   (`analyze_decision`, `run_decision_tests`, `simulate_decision`) when their answer would not fit:
   an analysis of a table near the cap with 600-character ids took 11.51 MB and closed the
-  connection; it is refused in 336 bytes.
+  connection; it is refused in words. Such an answer is measured from its payload before it is
+  built (`payloadAnswerBytes`, on `jsonBytes` of `@designiq/mcp-kit/json-bytes`, which counts the
+  UTF-8 bytes JSON.stringify would write, once and escaped once more), and the count stops once
+  it passes the limit, so the refusal says "more than 8.39 MB". Building the answer to measure it
+  held its payload once more in one string: an analysis of 301 MB of JSON (issue #576, 6) killed
+  the server (`FATAL ERROR: Zone Allocation failed`), one past what a string holds was answered
+  "internal error". A save's answer is fitted with the same count (`fitsOneMessage`).
 - A file above the cap (written outside designIQ) is refused at open and at `get_model_content`
   (`content/too-large`, `aboveCap` of `application/models.ts`), never loaded in parts: no save
   could bring it back.

@@ -128,8 +128,9 @@ export default {
         "@designiq/mcp-kit's '.' entry is imported by the widget bundles — no Node " +
         "builtins, no SDK there; the transport lives behind ./mount. ./widgets, the " +
         "static widget list the servers serve the widgets from and apps/web checks " +
-        "its build against, is held to the same rule.",
-      from: { path: "^packages/mcp-kit/(index|widgets)\\.ts$" },
+        "its build against, is held to the same rule, and so is ./json-bytes, which " +
+        "counts an answer's bytes without building it.",
+      from: { path: "^packages/mcp-kit/(index|widgets|json-bytes)\\.ts$" },
       to: {
         dependencyTypesNot: ["type-only"],
         path: ["^(node:)?(fs|fs/promises|http|https|net|tls|path|crypto)$", "node_modules/@modelcontextprotocol/"],

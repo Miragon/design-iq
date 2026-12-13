@@ -31,7 +31,7 @@ import type { ResolvedRepo, ToolContext } from "./context.ts";
 import { guarded } from "./errors.ts";
 import { rootArg } from "./folder-tools.ts";
 import { folderFacts, inFolder, pathArg } from "./model-tools.ts";
-import { answerBytes, modelResult, tooLarge, type ToolResult } from "./results.ts";
+import { modelResult, payloadAnswerBytes, tooLarge, type ToolResult } from "./results.ts";
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
@@ -78,7 +78,8 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
 
   /**
    * The Live Host's answer and the folder it came from: its JSON as the text (what the decision modeler reads),
-   * structuredContent the same; a refusal inside the folder names it too
+   * structuredContent the same; a refusal inside the folder names it too. One that would not fit one message is
+   * refused in words, measured before it is built.
    */
   const answer = async (
     tool: string,
@@ -87,13 +88,11 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
   ): Promise<ToolResult> => {
     const at = await repoOf(tool, a);
     const payload = { ...(await inFolder(at, () => work(at.ctx))), ...folderFacts(at) };
-    const result = modelResult(JSON.stringify(payload), payload);
-    const bytes = answerBytes(result);
-    if (bytes > APP_ANSWER_MAX_BYTES) {
-      deps.log(`${tool}: an answer of ${bytes} bytes refused, the most is ${APP_ANSWER_MAX_BYTES}`);
-      throw tooLarge(tool, bytes);
+    if (payloadAnswerBytes(payload, { structured: true }) > APP_ANSWER_MAX_BYTES) {
+      deps.log(`${tool}: an answer of more than ${APP_ANSWER_MAX_BYTES} bytes refused`);
+      throw tooLarge(tool);
     }
-    return result;
+    return modelResult(JSON.stringify(payload), payload);
   };
 
   server.registerTool(

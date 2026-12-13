@@ -7,9 +7,10 @@
   "engines": {
     "node": ">=23.6"
   },
-  "//": "The '.' and './widgets' entries are browser-safe (the widget bundles import '.'; CI-enforced: pnpm arch, rule mcp-kit-index-stays-browser-safe; ./widgets reads only the @designiq/notations index and @designiq/contracts/mcp-app, rule mcp-kit-widgets-read-the-registry-only). ./mount is the ONLY Node entry (SDK transport + http-kit); ./testing is for test files.",
+  "//": "The '.' and './widgets' entries are browser-safe (the widget bundles import '.'; CI-enforced: pnpm arch, rule mcp-kit-index-stays-browser-safe; ./widgets reads only the @designiq/notations index and @designiq/contracts/mcp-app, rule mcp-kit-widgets-read-the-registry-only). ./json-bytes is browser-safe and dependency-free too. ./mount is the ONLY Node entry (SDK transport + http-kit); ./testing is for test files.",
   "exports": {
     ".": "./index.ts",
+    "./json-bytes": "./json-bytes.ts",
     "./mount": "./mount.ts",
     "./testing": "./testing.ts",
     "./widgets": "./widgets.ts"
