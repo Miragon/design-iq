@@ -211,20 +211,28 @@ const text = (value: unknown): string | undefined =>
  * so a payload example in a documentation (`<inv:Invoice inv:id="1"/>`), an
  * element commented out or an escaped one in a text never counts (review
  * M13). A namespace declaration counts where it is in scope: on the element
- * and below it.
+ * and below it. The walk keeps the namespaces in scope in one Map: an element
+ * sets its declarations over its ancestors' and puts theirs back after its
+ * children, so a declaration costs a set and an undo, never a copy of all in
+ * scope (a copy per declaration: 20,000 declarations on the definitions took
+ * 18.2 s to check).
  */
 function xmlFacts(qualified: Record<string, unknown>): XmlFacts {
   const facts: XmlFacts = { undeclared: new Set(), ids: new Map(), unbounded: [] };
-  const visit = (name: string, node: unknown, scope: ReadonlyMap<string, string>): void => {
+  /** prefix ("" the default namespace) → the namespace in scope at the element visited */
+  const inScope = new Map<string, string>();
+  const visit = (name: string, node: unknown): void => {
     // an element given as its text alone has no attributes and no children
     const fields =
       node !== null && typeof node === "object" && !Array.isArray(node) ? (node as Record<string, unknown>) : {};
     const keys = Object.keys(fields);
-    let inScope = scope;
+    // what each declaration hid, undone in the reverse order after the children
+    const hidden: Array<{ readonly prefix: string; readonly was: string | undefined }> = [];
     for (const key of keys) {
-      if (key === "@_xmlns") inScope = new Map(inScope).set("", String(fields[key]));
-      else if (key.startsWith("@_xmlns:"))
-        inScope = new Map(inScope).set(key.slice("@_xmlns:".length), String(fields[key]));
+      const prefix = key === "@_xmlns" ? "" : key.startsWith("@_xmlns:") ? key.slice("@_xmlns:".length) : undefined;
+      if (prefix === undefined) continue;
+      hidden.push({ prefix, was: inScope.get(prefix) });
+      inScope.set(prefix, String(fields[key]));
     }
     const use = (prefix: string | undefined): void => {
       if (prefix !== undefined && prefix !== "xml" && prefix !== "xmlns" && !inScope.has(prefix)) {
@@ -237,7 +245,12 @@ function xmlFacts(qualified: Record<string, unknown>): XmlFacts {
     const local = localOf(name);
     if (isSpecNamespace(inScope.get(prefix ?? ""))) {
       const id = text(fields["@_id"]);
-      if (id !== undefined) facts.ids.set(id, [...(facts.ids.get(id) ?? []), local]);
+      if (id !== undefined) {
+        // the list of an id grows in place: a copy per element was the square of the elements that share it
+        const carriers = facts.ids.get(id);
+        if (carriers === undefined) facts.ids.set(id, [local]);
+        else carriers.push(local);
+      }
       if (SHAPES.has(local) && !keys.some((key) => !key.startsWith("@_") && localOf(key) === "Bounds")) {
         const draws = text(fields["@_bpmnElement"] ?? fields["@_dmnElementRef"]);
         facts.unbounded.push({ shape: name, ...(id !== undefined ? { id } : {}), ...(draws ? { draws } : {}) });
@@ -245,12 +258,17 @@ function xmlFacts(qualified: Record<string, unknown>): XmlFacts {
     }
     for (const key of keys) {
       if (key.startsWith("@_") || key === "#text") continue;
-      for (const child of asArray(fields[key])) visit(key, child, inScope);
+      for (const child of asArray(fields[key])) visit(key, child);
+    }
+    for (let n = hidden.length - 1; n >= 0; n--) {
+      const { prefix, was } = hidden[n]!;
+      if (was === undefined) inScope.delete(prefix);
+      else inScope.set(prefix, was);
     }
   };
   for (const [key, node] of Object.entries(qualified)) {
     if (key.startsWith("?")) continue; // the XML declaration and processing instructions
-    for (const root of asArray(node)) visit(key, root, new Map());
+    for (const root of asArray(node)) visit(key, root);
   }
   return facts;
 }
