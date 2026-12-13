@@ -1714,6 +1714,14 @@ removes of one rule each 15.4 s, now 7.4 s; one remove of an input data one deci
 100,000 times 79.0 s, now 5.8 s; 4,000 connects into one decision 8.9 s, now 5.9 s (CPU time of
 the whole batch, most of it now the read, the write and the analysis of a file of up to 7.5 MB).
 
+The cell checks and the words of the analysis's findings cut a long id again for every rule, cell
+and finding that names it, and each cut folded and split the whole text: a cell set in a table of
+4,000 rules without ids, in a decision whose id has 100,000 letters, took 5.5 s to check. A cut now
+reads a text only as far as the code points it keeps (`folded`, `kit/report.ts`), the cell checks
+cut the decision's and each column's id once per table, and the words of the findings cut a
+column's id once per analysis and look rules up by id only for a finding that carries no places:
+0.02 s.
+
 ### PR 12: phase 2 closes
 
 **Changes:** the kit over every fixture with the K13 bound; `docs/local-designiq-design.md`

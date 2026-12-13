@@ -188,12 +188,13 @@ function candidates(f: DecisionFinding, decision: DecisionView, rule: RuleView |
  * the matching columns in the order the analysis checked them.
  */
 function columnsOf(analysis: Analysis): (ColumnAt | undefined)[] {
-  const index = indexOf(analysis.view);
   const groups = new Map<string, { readonly columns: ColumnAt[]; next: number }>();
   return analysis.findings.map((f) => {
     if (!COLUMN_CODES.has(f.code)) return undefined;
     if (f.decisionAt !== undefined) return placedColumn(f, analysis.view.decisions[f.decisionAt]);
     if (f.decision === undefined) return undefined;
+    // a finding without places, by its ids: the only one that needs the view's index
+    const index = indexOf(analysis.view);
     const decision = index.decisions.get(f.decision);
     if (decision === undefined) return undefined;
     const rule = f.rule !== undefined ? index.rules.get(f.decision)?.get(f.rule) : undefined;
@@ -257,16 +258,23 @@ function earlierOf(
 }
 
 /**
- * An id of the view as a line shows it (cut), worked out once per decision or
- * rule: the analysis names a long id by its place, and cut reads the whole of
- * it, for each finding that names it again (300 findings of a rule id of
- * 1,000,000 letters).
+ * An id of the view as a line shows it (cut), worked out once per decision,
+ * rule or column: the analysis names a long id by its place, and each finding
+ * that names it again would cut it again (300 findings of a rule id of
+ * 1,000,000 letters, 4,000 of a column's).
  */
 const cutIds = new WeakMap<object, string>();
 function cutId(element: { readonly id: string }): string {
   let shown = cutIds.get(element);
   if (shown === undefined) cutIds.set(element, (shown = cut(element.id)));
   return shown;
+}
+
+/** a column's id as a line shows it: cut once per column of the view (cutId), however many findings name it */
+function columnId(column: ColumnAt, decision: DecisionView | undefined): string {
+  const own =
+    decision === undefined ? undefined : (column.kind === "input" ? decision.inputs : decision.outputs)[column.n];
+  return own !== undefined && own.id === column.id ? cutId(own) : cut(column.id);
 }
 
 /** the ids a message quotes that `known` holds, in their order: an id the outline shows, never other text */
@@ -279,7 +287,13 @@ function quotedIds(message: string, known: (id: string) => boolean, except?: str
   return out;
 }
 
-/** a view's decisions and each decision's rules by id: a finding looks its places up in constant time */
+/**
+ * A view's decisions and each decision's rules by id, made the first time a
+ * finding needs to look one up by its id (a finding without places, an
+ * earlier rule or a required element a message quotes): a finding that carries
+ * its places needs none of it, and a Map of ids longer than 16,383 characters,
+ * which V8 hashes by their length alone, costs the square of the rules.
+ */
 interface ViewIndex {
   readonly decisions: ReadonlyMap<string, DecisionView>;
   readonly rules: ReadonlyMap<string, ReadonlyMap<string, RuleView>>;
@@ -424,12 +438,10 @@ export function findingWords(
   view: DerivedDecision,
   column?: ColumnAt,
 ): { line: string; place: FindingPlace; same: string } {
-  const index = indexOf(view);
   const { decision, rule } = placeOf(f, view);
-  const rules = decision !== undefined ? index.rules.get(decision.id) : undefined;
   const d = decision !== undefined ? cutId(decision) : cut(f.decision ?? "");
   const r = rule !== undefined ? cutId(rule) : cut(f.rule ?? "");
-  const c = column ? cut(column.id) : "a column";
+  const c = column ? columnId(column, decision) : "a column";
   const cell = rule && column ? ((column.kind === "input" ? rule.when : rule.then)[column.n] ?? "") : "";
   const where =
     rule && column
@@ -442,8 +454,9 @@ export function findingWords(
   const text =
     rule && column ? cell : column ? (decision?.inputs[column.n]?.expression ?? "") : (decision?.expression ?? "");
   const shown = text.trim() === "" ? "" : `: ${cut(text)}`;
-  const isRule = (id: string): boolean => rules?.has(id) ?? false;
-  const isDrg = (id: string): boolean => index.decisions.has(id) || index.inputData.has(id);
+  const isRule = (id: string): boolean =>
+    decision !== undefined && (indexOf(view).rules.get(decision.id)?.has(id) ?? false);
+  const isDrg = (id: string): boolean => indexOf(view).decisions.has(id) || indexOf(view).inputData.has(id);
   let line: string;
   let same: string | undefined;
   switch (f.code) {
@@ -515,7 +528,7 @@ export function findingWords(
     case "requirement-unused": {
       const [other] = quotedIds(f.message, isDrg, decision?.id ?? f.decision);
       if (other === undefined) line = `decision ${d} requires an element whose value it never reads`;
-      else if (index.inputData.has(other)) {
+      else if (indexOf(view).inputData.has(other)) {
         line = `decision ${d} requires ${cut(other)}, whose variable no column reads`;
       } else line = `decision ${d} requires ${cut(other)}, whose result it never reads`;
       break;

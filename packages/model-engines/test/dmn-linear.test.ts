@@ -12,16 +12,23 @@
  * - a rename, connect, disconnect or remove finds the requirements and names it
  *   needs in indexes the batch keeps, and takes requirements and rules out of
  *   their lists once (a rename of each of 20,000 decisions took 275 s).
+ * - a cut reads a text only as far as the code points it shows, and the cell
+ *   checks and the words of the analysis's findings cut each long id once and
+ *   look rules up by id only for a finding without places (4,000 rules without
+ *   ids in a decision of a long id took 4.7 s to check).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { addedFindings, analysisOf } from "../src/dmn/analysis.ts";
 import { DmnBatch } from "../src/dmn/apply.ts";
+import { tableProblems } from "../src/dmn/cells.ts";
 import { redraw } from "../src/dmn/layout.ts";
 import { FORMATS, HINTS, SPECS } from "../src/dmn/ops.ts";
 import { type DefinitionsElement, moddle, readDmn } from "../src/dmn/read.ts";
 import { EngineRefusal } from "../src/index.ts";
 import { parseOps } from "../src/kit/ops.ts";
+import { cut } from "../src/kit/report.ts";
 
 const NS = `xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"`;
 
@@ -512,4 +519,160 @@ test("a rule an earlier op of the batch removed is gone for every later op", asy
   ]);
   assert.equal(disconnected.refusal, undefined);
   assert.deepEqual(disconnected.batch.out.warnings, []);
+});
+
+/** the process's CPU time `work` takes, in milliseconds: the fastest of three runs */
+function cpuMs(work: () => void): number {
+  let fastest = Number.POSITIVE_INFINITY;
+  for (let run = 0; run < 3; run++) {
+    const start = process.cpuUsage();
+    work();
+    const used = process.cpuUsage(start);
+    fastest = Math.min(fastest, (used.user + used.system) / 1000);
+  }
+  return fastest;
+}
+
+test("a cut reads a long text only as far as the code points it shows", () => {
+  assert.equal(cut("a".repeat(2_000_000)), `${"a".repeat(119)}…`);
+  assert.equal(cut(`  a \n\t b${" ".repeat(1_000_000)}`), "a b");
+  assert.equal(cut(`${"a".repeat(118)} \u{1F600}\u0007${"b".repeat(1_000)}`), `${"a".repeat(118)} …`);
+  assert.equal(cut(`${"a".repeat(119)}\u{1F600}`), `${"a".repeat(119)}\u{1F600}`);
+  assert.equal(cut(`\u0007${"a".repeat(120)}`), ` ${"a".repeat(118)}…`);
+  const long = "a".repeat(5_000_000);
+  const short = "a".repeat(2_000);
+  const longMs = cpuMs(() => {
+    for (let n = 0; n < 3; n++) cut(long);
+  });
+  const shortMs = cpuMs(() => {
+    for (let n = 0; n < 3; n++) cut(short);
+  });
+  // the code before folded, trimmed and split the whole text: about 50 ms a cut of 5,000,000 letters
+  assert.ok(longMs <= 3 * shortMs + 5, `3 cuts of 5,000,000 letters took ${longMs} ms, of 2,000 letters ${shortMs} ms`);
+});
+
+/** `work` with each call of a string method or of Array.from on a text of at least `long` characters counted */
+function longReads(long: number, work: () => void): number {
+  const methods = [
+    "at",
+    "charAt",
+    "charCodeAt",
+    "codePointAt",
+    "endsWith",
+    "includes",
+    "indexOf",
+    "match",
+    "matchAll",
+    "normalize",
+    "replace",
+    "replaceAll",
+    "search",
+    "slice",
+    "split",
+    "startsWith",
+    "substring",
+    "toLowerCase",
+    "toUpperCase",
+    "trim",
+    "trimEnd",
+    "trimStart",
+    Symbol.iterator,
+  ] as const;
+  const proto = String.prototype as unknown as Record<string | symbol, (...args: unknown[]) => unknown>;
+  const saved = methods.map((m) => proto[m]!);
+  const from = Array.from;
+  let reads = 0;
+  methods.forEach((m, n) => {
+    proto[m] = function (this: string, ...args: unknown[]): unknown {
+      if (this.length >= long) reads++;
+      return saved[n]!.apply(this, args);
+    };
+  });
+  Array.from = function (this: unknown, items: unknown, ...rest: unknown[]): unknown[] {
+    if (typeof items === "string" && items.length >= long) reads++;
+    return (from as (...args: unknown[]) => unknown[]).call(this, items, ...rest);
+  } as typeof Array.from;
+  try {
+    work();
+  } finally {
+    methods.forEach((m, n) => {
+      proto[m] = saved[n]!;
+    });
+    Array.from = from;
+  }
+  return reads;
+}
+
+/**
+ * A FIRST table of decision `decision` (the id given), one number input column `input` and one output column
+ * `output` (the ids given; its allowed values `allowed` when given), with `n` rules testing 0 to n-1 and returning
+ * "b", each with the id `ruleId` gives it or none
+ */
+function firstTable(
+  n: number,
+  ids: { decision?: string; input?: string; output?: string; ruleId?: (i: number) => string | undefined },
+  allowed?: string,
+): string {
+  const { decision = "D", input = "In_1", output = "Out_1", ruleId = (i: number) => `R_${i}` } = ids;
+  let rules = "";
+  for (let i = 0; i < n; i++) {
+    const id = ruleId(i);
+    rules += `<rule${id === undefined ? "" : ` id="${id}"`}><inputEntry><text>${i}</text></inputEntry><outputEntry><text>"b"</text></outputEntry></rule>\n`;
+  }
+  const values = allowed === undefined ? "" : `<outputValues><text>${allowed}</text></outputValues>`;
+  return definitions(
+    `<decision id="${decision}" name="D"><decisionTable id="DT" hitPolicy="FIRST">` +
+      `<input id="${input}"><inputExpression typeRef="number"><text>x</text></inputExpression></input>` +
+      `<output id="${output}" name="o" typeRef="string">${values}</output>\n${rules}</decisionTable></decision>\n`,
+  );
+}
+
+test("the cell checks cut a long decision or column id once, not once per rule and cell", async () => {
+  const long = (first: string): string => first + "a".repeat(19_999);
+  const ids = { decision: long("d"), input: long("c"), output: long("o"), ruleId: () => undefined };
+  const doc = await readDmn(firstTable(1_000, ids));
+  const decision = (doc.root.drgElement ?? [])[0] as unknown as { decisionLogic: Parameters<typeof tableProblems>[1] };
+  let problems: unknown[] = [];
+  const reads = longReads(20_000, () => {
+    problems = tableProblems(ids.decision, decision.decisionLogic);
+  });
+  assert.deepEqual(problems, []);
+  // the code before cut the decision's id for each rule and a column's for each cell, reading all of it each time:
+  // 12,012 reads; now each of the three ids is cut once or twice, a few reads for each code point a cut keeps
+  assert.ok(reads <= 2 * 3 * 4 * 121, `the cell checks read a long id ${reads} times`);
+});
+
+test("the words of an analysis's findings cut a long column id once, not once per finding", () => {
+  const text = firstTable(1_000, { output: `o${"a".repeat(19_999)}` }, '"a"');
+  const before = analysisOf(text);
+  const after = analysisOf(text);
+  assert.equal(after.findings.filter((f) => f.code === "output-value-not-allowed").length, 1_000);
+  let added: unknown[] = [""];
+  const reads = longReads(20_000, () => {
+    added = addedFindings(before, after);
+  });
+  assert.deepEqual(added, []);
+  // the code before cut the column's id for each of the 2,000 findings, reading all of it each time: 8,000 reads
+  assert.ok(reads <= 4 * 2 * 121, `the words read the long id ${reads} times`);
+});
+
+test("the words of an analysis's findings look rules up by id only for a finding without places", () => {
+  // rule ids longer than 16,383 characters, which V8 hashes by their length alone: one Map of them is quadratic
+  const text = firstTable(300, { ruleId: (i) => `R${String(i).padStart(4, "0")}${"a".repeat(16_400)}` }, '"a"');
+  const before = analysisOf(text);
+  const after = analysisOf(text);
+  assert.equal(after.findings.length, 300);
+  const set = Map.prototype.set;
+  let keyed = 0;
+  Map.prototype.set = function <K, V>(this: Map<K, V>, key: K, value: V): Map<K, V> {
+    if (typeof key === "string" && key.length > 16_383) keyed++;
+    return set.call(this, key, value) as Map<K, V>;
+  };
+  try {
+    assert.deepEqual(addedFindings(before, after), []);
+  } finally {
+    Map.prototype.set = set;
+  }
+  // the code before indexed every rule of both views by its id for the words of findings that carry their places: 600
+  assert.equal(keyed, 0, `the words keyed ${keyed} Map entries by a long rule id`);
 });
