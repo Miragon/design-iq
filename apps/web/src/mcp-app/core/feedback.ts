@@ -372,6 +372,42 @@ export function elsewhereDetail(what: "export" | "fix", local: boolean): string 
     : "Open the model in designIQ and fix it there.";
 }
 
+/**
+ * What came of "Ask the assistant to fix it" (ui/message): `in-chat`, a
+ * result without isError, which may come before the user agreed and says
+ * nothing of their decision (the chat client may put the request in the
+ * message box under a caution of its own); `not-taken`, isError; `no-answer`,
+ * a rejection (the SDK's timeout, the connection), after which the request may
+ * still reach the chat.
+ */
+export type AskOutcome = "in-chat" | "not-taken" | "no-answer";
+
+/** the toast of an Ask: where the request is, never that it was sent; one key, so a later Ask replaces it */
+export function askToast(outcome: AskOutcome, local: boolean): ToastSpec {
+  const fix = elsewhereDetail("fix", local);
+  switch (outcome) {
+    case "in-chat":
+      return {
+        tone: "info",
+        title: "Your request is in the chat",
+        detail: local
+          ? "If it waits in the message box, send it from there. A caution above it comes from your chat client: " +
+            "the request names the file and what went wrong, never what the file holds."
+          : "If it waits in the message box, send it from there.",
+        key: "ask",
+      };
+    case "not-taken":
+      return { tone: "danger", title: "Your chat client did not take the request", detail: fix, key: "ask" };
+    case "no-answer":
+      return {
+        tone: "warning",
+        title: "Your chat client has not answered",
+        detail: `The request may still reach the chat. If it does not, ${fix.charAt(0).toLowerCase()}${fix.slice(1)}`,
+        key: "ask",
+      };
+  }
+}
+
 export type StateActionId = "retry" | "open" | "ask" | "open-model" | "new-model";
 export interface StateActionPlan {
   id: StateActionId;

@@ -56,9 +56,8 @@ import { mountModelsPanel } from "../models-panel.ts";
 import { downloadExport, mountChrome, openExternal, showLoadFailure, wireApp } from "../shell.ts";
 import { startChangeProbe } from "./change-probe.ts";
 import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
-import { elsewhereDetail } from "./feedback.ts";
 import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
-import { liveHostAskText, localAskText, widgetPlan } from "./local.ts";
+import { liveHostAskText, localAskText, sendAsk, widgetPlan } from "./local.ts";
 import { type ModelerMemory, modelerMemory } from "./modeler-memory.ts";
 import { modelsActions } from "./models-actions.ts";
 import { openGate } from "./open-gate.ts";
@@ -263,19 +262,7 @@ function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | un
         const text = cfg.local
           ? localAskText(nounAt(path), path, error)
           : liveHostAskText(nounAt(path), doc ?? { repo: input?.repo, path: input?.path, id: input?.id }, error);
-        app.sendMessage({ role: "user", content: [{ type: "text", text }] }).then(
-          (result) => {
-            if (result.isError) {
-              chrome.toast({
-                tone: "danger",
-                title: "Your client refused the prompt",
-                detail: elsewhereDetail("fix", cfg.local === true),
-              });
-            }
-          },
-          (err: unknown) =>
-            chrome.toast({ tone: "danger", title: "Could not ask the assistant", detail: (err as Error).message }),
-        );
+        void sendAsk(app, text, cfg.local === true, (t) => chrome.toast(t));
       },
       state: () => {
         const s = lc?.state();

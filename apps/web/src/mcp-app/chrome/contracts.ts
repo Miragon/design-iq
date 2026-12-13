@@ -454,7 +454,7 @@ export interface ChromeActions {
   retry(): void;
   /** import-failed: ui/message with the path (quoted by quotablePath, or none) and the line and column of the
    *  parser error, never its message (core/local.ts localAskText, liveHostAskText); only with the message
-   *  capability */
+   *  capability. A toast says where the request is (core/local.ts sendAsk) */
   askAssistant(error: string): void;
   /** the lifecycle state the menu, the popover and ⌘S read */
   state(): {

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  askToast,
   decisionAnnouncement,
   elsewhereDetail,
   isUrlDetail,
@@ -359,4 +360,59 @@ test("designIQ local's gone file: its card says what happened and what happens t
   ]);
   assert.deepEqual(plan({ noun: "process", create: false }), ["*Open another model (folder-open)"], "a viewer");
   assert.deepEqual(plan(), [], "no Open… without the models panel");
+});
+
+test('"Ask the assistant to fix it": where the request is, on each server, never that it was sent', () => {
+  // a result without isError may come before the user agreed: the request is in the chat, maybe in the message box
+  assert.deepEqual(askToast("in-chat", true), {
+    tone: "info",
+    title: "Your request is in the chat",
+    detail:
+      "If it waits in the message box, send it from there. A caution above it comes from your chat client: the " +
+      "request names the file and what went wrong, never what the file holds.",
+    key: "ask",
+  });
+  assert.deepEqual(askToast("in-chat", false), {
+    tone: "info",
+    title: "Your request is in the chat",
+    detail: "If it waits in the message box, send it from there.",
+    key: "ask",
+  });
+  // isError: the client did not take it, the way on is the user's own
+  for (const local of [true, false]) {
+    assert.deepEqual(
+      askToast("not-taken", local),
+      {
+        tone: "danger",
+        title: "Your chat client did not take the request",
+        detail: elsewhereDetail("fix", local),
+        key: "ask",
+      },
+      `isError, local ${local}`,
+    );
+  }
+  // a rejection (the SDK's timeout, the connection) says nothing of the request: it may still arrive
+  assert.deepEqual(askToast("no-answer", true), {
+    tone: "warning",
+    title: "Your chat client has not answered",
+    detail:
+      "The request may still reach the chat. If it does not, open the file in an editor on your computer and fix it " +
+      "there.",
+    key: "ask",
+  });
+  assert.deepEqual(askToast("no-answer", false), {
+    tone: "warning",
+    title: "Your chat client has not answered",
+    detail: "The request may still reach the chat. If it does not, open the model in designIQ and fix it there.",
+    key: "ask",
+  });
+  for (const outcome of ["in-chat", "not-taken", "no-answer"] as const) {
+    for (const local of [true, false]) {
+      const t = askToast(outcome, local);
+      const text = `${t.title} ${t.detail ?? ""}`;
+      assert.doesNotMatch(text, /\bAsked\b|\bSent\b|\bsent\b|refused the prompt/, `${outcome} ${local}: ${text}`);
+      assert.doesNotMatch(text, /[\u2013\u2014]/, `${outcome} ${local}: no en or em dash`);
+      assert.equal(t.key, "ask", "one toast for Ask: a later one replaces it");
+    }
+  }
 });

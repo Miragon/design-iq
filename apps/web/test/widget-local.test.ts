@@ -17,7 +17,8 @@ import { test } from "node:test";
 import { roomName } from "@designiq/contracts/live";
 
 import { bindWidgetKey } from "../src/mcp-app/bridge.ts";
-import { createWidgetLifecycle, type LifecycleDeps, LoadError } from "../src/mcp-app/core/lifecycle.ts";
+import { askToast } from "../src/mcp-app/core/feedback.ts";
+import { createWidgetLifecycle, type LifecycleDeps, LoadError, type ToastSpec } from "../src/mcp-app/core/lifecycle.ts";
 import {
   acceptToolInput,
   errorSummary,
@@ -29,6 +30,7 @@ import {
   quotablePath,
   QUOTED_PATH_MAX,
   refusedOpen,
+  sendAsk,
   widgetPlan,
 } from "../src/mcp-app/core/local.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
@@ -107,6 +109,27 @@ test("a refused open's reason, as the result's text; nothing for an open that we
 });
 
 // ── Ask the assistant ──────────────────────────────────────────────────────
+
+test("ask the assistant, both servers: one user message; the toast says where the request is, that the client did not take it, or that it has not answered", async () => {
+  const cases = [
+    ["take", "in-chat"],
+    ["refuse", "not-taken"],
+    [new Error("Request timed out"), "no-answer"],
+  ] as const;
+  for (const local of [true, false]) {
+    for (const [onMessage, outcome] of cases) {
+      const label = `local ${local}, ${outcome}`;
+      const f = fakeApp();
+      f.onMessage = onMessage;
+      const toasts: ToastSpec[] = [];
+      await sendAsk(f.app, "Fix the model, please.", local, (t) => toasts.push(t));
+      assert.deepEqual(f.messages, [{ role: "user", text: "Fix the model, please." }], `${label}: one message`);
+      assert.deepEqual(toasts, [askToast(outcome, local)], `${label}: its toast`);
+      // the SDK's words say nothing of whether the request reaches the chat
+      assert.ok(!JSON.stringify(toasts).includes("timed out"), `${label}: no raw error`);
+    }
+  }
+});
 
 test("ask the assistant, local: the path and a one-line error, no word of the parser's message, no 'fix the file'", () => {
   const secret = canary();

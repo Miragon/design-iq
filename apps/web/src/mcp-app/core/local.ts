@@ -23,7 +23,8 @@
  *    the parser's message and the tools that answer without file text,
  *    because the model must never read the file itself. The Live Host's
  *    twin, liveHostAskText, quotes the path and the error by the same rules
- *    and asks the model to fix the file.
+ *    and asks the model to fix the file. sendAsk sends either and says where
+ *    the request is (core/feedback.ts askToast), never that it was sent.
  *  - the state cards' copy (core/feedback.ts stateCopy, noInputStatus): no
  *    designIQ app and no connector to point to; the assistant opens the
  *    model again.
@@ -32,8 +33,10 @@
  */
 import type { WidgetBootWire } from "@designiq/contracts/live-host";
 import { folderOf, OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
+import type { App } from "@modelcontextprotocol/ext-apps";
 
-import type { ModelInput, StateKind } from "./lifecycle.ts";
+import { type AskOutcome, askToast } from "./feedback.ts";
+import type { ModelInput, StateKind, ToastSpec } from "./lifecycle.ts";
 
 /** what the composition (core/widget.ts) mounts for this boot */
 export interface WidgetPlan {
@@ -218,6 +221,22 @@ export function errorSummary(message: string): string {
   if (line && column) return `the modeler could not read it near line ${line}, column ${column}`;
   if (line) return `the modeler could not read it near line ${line}`;
   return "the modeler could not read it";
+}
+
+/**
+ * "Ask the assistant to fix it" on either server: `text` (localAskText,
+ * liveHostAskText) as one user message, then the toast that says where the
+ * request is (askToast). Resolves once the toast is shown.
+ */
+export async function sendAsk(app: App, text: string, local: boolean, toast: (t: ToastSpec) => void): Promise<void> {
+  let outcome: AskOutcome;
+  try {
+    const result = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
+    outcome = result.isError ? "not-taken" : "in-chat";
+  } catch {
+    outcome = "no-answer";
+  }
+  toast(askToast(outcome, local));
 }
 
 /** "Ask the assistant" in local mode: the path, the sanitized error, and the
