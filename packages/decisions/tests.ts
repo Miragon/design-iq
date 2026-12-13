@@ -267,9 +267,26 @@ function writeInto(raw: string, suite: TestSuite, mode: "splice" | "document"): 
   // each case of the suite: the stored node it continues (changed or not), or a new one
   const plain = suite.cases.map(plainCase);
   const used = new Set<number>();
+  // the stored cases of each name that are a mapping, in file order, read up to the first one not used yet: a case
+  // takes the one at its place, or else that first unmatched one of its name. Indexed once, where a search of the
+  // stored cases for each case cost the square of the cases that moved (1,000 cases behind a new first one asked
+  // 502,500 times whether a stored case was used)
+  const byName = new Map<string, { next: number; indexes: number[] }>();
+  storedCases.forEach((c, i) => {
+    if (!isMap(items[i])) return;
+    const named = byName.get(c.name);
+    if (named) named.indexes.push(i);
+    else byName.set(c.name, { next: 0, indexes: [i] });
+  });
+  const firstUnused = (name: string): number => {
+    const named = byName.get(name);
+    if (!named) return -1;
+    while (named.next < named.indexes.length && used.has(named.indexes[named.next]!)) named.next++;
+    return named.indexes[named.next] ?? -1;
+  };
   const plan = plain.map((value, n) => {
     const at = n < items.length && !used.has(n) && storedCases[n]?.name === value.name ? n : undefined;
-    const stored = at ?? storedCases.findIndex((c, i) => !used.has(i) && c.name === value.name && isMap(items[i]));
+    const stored = at ?? firstUnused(suite.cases[n]!.name);
     if (stored < 0 || !isMap(items[stored])) return { value, stored: undefined, same: false, keepName: false };
     used.add(stored);
     // a case the file names by its place (`case 2`) reads otherwise at another place
