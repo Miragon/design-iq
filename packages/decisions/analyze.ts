@@ -21,6 +21,7 @@
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
+import { MentionIndex, type NameShape, nameShape } from "./mentions.ts";
 import { type DecisionVariable, decisionVariables, variableOf } from "./model.ts";
 import {
   cellOf,
@@ -1000,32 +1001,6 @@ export function earlierRuleOf(
   return file.decisions[f.decisionAt]?.rules[f.earlierAt]?.id;
 }
 
-/** a letter, a digit or `_` of any script: a character a FEEL name runs on with */
-const NAME_CHAR = /[\p{L}\p{N}_]/u;
-
-/** the character before `at` and the one at `at`, by code point (a letter
- *  beyond the BMP is two UTF-16 units) */
-const charBefore = (text: string, at: number): string =>
-  at > 0 ? (Array.from(text.slice(Math.max(0, at - 2), at)).pop() ?? "") : "";
-const charAt = (text: string, at: number): string => String.fromCodePoint(text.codePointAt(at) ?? 32);
-
-/**
- * Whether `text` mentions the name `name` on its own: not as a part of a
- * longer name. A word boundary (`\b`) knows ASCII letters only, so a name
- * that starts or ends in another letter (`Übertrag`) never matched, and a
- * requirement it is read through was reported unused (review L23).
- */
-function mentions(text: string, name: string): boolean {
-  if (name === "") return false;
-  for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + 1)) {
-    const end = at + name.length;
-    const before = charBefore(text, at);
-    const after = end < text.length ? charAt(text, end) : "";
-    if (!(before !== "" && NAME_CHAR.test(before)) && !(after !== "" && NAME_CHAR.test(after))) return true;
-  }
-  return false;
-}
-
 /**
  * wiring: an information requirement whose value nothing reads does nothing. A finding names the element a
  * requirement names by its id whole, as the requirement in the file does (its href), and every other id and name
@@ -1050,12 +1025,17 @@ function analyzeWiring(
     }
   }
 
+  // each required decision's variable as its search reads it (nameShape), worked out once
+  const shapes = new Map<DecisionView, NameShape>();
   for (const [decisionAt, decision] of view.decisions.entries()) {
     const reads = readsOf.get(decision.id) ?? new Set<string>();
     const at = { ...field("decision", decision.id), decisionAt };
     const id = shortId(decision.id);
-    // a decision's expressions also read upstream decision variables
+    // a decision's expressions also read upstream decision variables: its text is read once (MentionIndex), and a
+    // decision it requires several times over is asked about once
     const expressions = [...decision.inputs.map((i) => i.expression), decision.expression ?? ""].join(" ");
+    const index = new MentionIndex(expressions);
+    const answered = new Map<DecisionView, boolean>();
     for (const required of decision.requires.decisions) {
       const upstream = byId.get(required);
       if (!upstream) {
@@ -1069,7 +1049,13 @@ function analyzeWiring(
       }
       // the variable name is what the expressions must mention — matching on the
       // raw text keeps compound expressions (`upper case(zone)`) in scope
-      if (!mentions(expressions, upstream.variable)) {
+      let mentioned = answered.get(upstream);
+      if (mentioned === undefined) {
+        let shape = shapes.get(upstream);
+        if (shape === undefined) shapes.set(upstream, (shape = nameShape(upstream.variable)));
+        answered.set(upstream, (mentioned = index.mentions(shape)));
+      }
+      if (!mentioned) {
         findings.push({
           severity: "WARN",
           code: "requirement-unused",

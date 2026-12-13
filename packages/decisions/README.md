@@ -123,6 +123,24 @@ decisions that 1,000 requirements close wrote 172 MB of JSON from a file of 2.4 
 of them ran the process out of memory. The decisions are walked on a stack of the analysis's
 own, so a chain of thousands of decisions no longer overflows the call stack.
 
+A required decision is `requirement-unused` (a WARN) when the decision's text, its input
+expressions and its literal expression read as they are, names its variable nowhere on its
+own: where the characters on both sides of the name are no name characters (a letter, a
+digit or `_` of any script) or the text's edge. The analysis reads each decision's text once
+into its runs of name characters (`mentions.ts`), so a variable of one word is a lookup, and
+a variable of several words is looked for only where its first word can start a run. It
+searched the text again for each requirement, through every occurrence of the name inside a
+longer name too: 500 names `x`, `xx`, ... against a string literal of 200,000 x's took 29
+seconds of CPU time for the analysis, and 2,000 requirements of a text of 1 MB that names
+none of them 6.6; now 0.3 and 0.6. A name that starts or ends with a character no name has
+(a variable called `.x`) is still looked for at each place its words take in the text, so
+such names cost their number times those places: 500 of them against a text of 50,000 `.x`
+took 15 seconds and take 0.6. From such a place the text is searched for the name, and each
+search ends at an occurrence of it, as each step of the old search did, so it never reads more
+of the text than that did. A comparison with the text at each place would read a name of 1,003
+units up to its end at each of 20,000 places of a run of a's one space apart: a file of 2.7 MB
+took 67 seconds that way in the validator's decision gate, 0.6 now and 0.4 before.
+
 ### Rules that match together
 
 UNIQUE allows one rule per input, ANY several only when their results agree; the simulator
