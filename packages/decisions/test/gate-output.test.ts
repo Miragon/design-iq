@@ -88,18 +88,16 @@ test("a pending case names its value cut after 200 characters: a long value is n
 });
 
 test("a failing case names its first six failure lines, each cut after 300 characters, and how many more", () => {
-  // 30 unknown inputs are a line each, then the line of the value: of six lines, the line of the value keeps its
-  // place, as it says what the decision did
+  // 30 unknown inputs are six lines and one that counts the rest (tests.ts), then the line of the value: of six
+  // lines, the line of the value keeps its place, as it says what the decision did
   const unknown = Array.from({ length: 30 }, (_, i) => `k${i}: 1`).join(", ");
-  const tests = `cases:\n  - name: many\n    given: { kundentyp: neu, ${unknown} }\n    expect: { value: "${"b".repeat(1_000)}" }\n`;
+  const tests = `cases:\n  - name: many\n    given: { kundentyp: neu, ${unknown} }\n    expect: { value: 7 }\n`;
   const result = checkDecision("processes/rabatt.dmn", RABATT, tests);
   const failed = result.findings.find((f) => f.ruleId === "decision/test-failed");
   const line = (key: string): string => `'${key}' is not an input of this decision (check the spelling and the case)`;
-  const whole = `decision 'rabatt': expected "${"b".repeat(1_000)}", got 0`;
   assert.equal(
     failed?.message,
-    `many: ${["k0", "k1", "k2", "k3", "k4"].map(line).join("; ")}; ${Array.from(whole).slice(0, 300).join("")}...; ` +
-      "and 25 more",
+    `many: ${["k0", "k1", "k2", "k3", "k4"].map(line).join("; ")}; decision 'rabatt': expected 7, got 0; and 2 more`,
   );
   // six unknown inputs and both lines of an expectation: the two lines of the expectation are written
   const six = Array.from({ length: 6 }, (_, i) => `k${i}: 1`).join(", ");
@@ -125,14 +123,15 @@ test("a failing case names its first six failure lines, each cut after 300 chara
     many.findings.find((f) => f.ruleId === "decision/test-failed")?.message,
     `lines: ${["k0", "k1", "k2"].map(line).join("; ")}; ${["d0", "d1", "d2"].map(missing).join("; ")}; and 8 more`,
   );
-  // the line of the value, cut, where it is among the first six
+  // a line longer than 300 characters: an unknown input of a long name
+  const key = "k".repeat(1_000);
   const one = checkDecision(
     "processes/rabatt.dmn",
     RABATT,
-    `cases:\n  - name: one\n    given: { kundentyp: neu }\n    expect: { value: "${"b".repeat(1_000)}" }\n`,
+    `cases:\n  - name: one\n    given: { kundentyp: neu, ${key}: 1 }\n`,
   );
   assert.equal(
     one.findings.find((f) => f.ruleId === "decision/test-failed")?.message,
-    `one: ${Array.from(whole).slice(0, 300).join("")}...`,
+    `one: ${Array.from(line(key)).slice(0, 300).join("")}...`,
   );
 });

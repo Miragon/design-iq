@@ -32,6 +32,7 @@ export {
   analyzeDecision,
   type DecisionAnalysis,
   type DecisionFinding,
+  runId,
   type Severity,
   shortId,
   type VariableProfile,

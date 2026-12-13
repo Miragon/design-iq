@@ -123,8 +123,27 @@ const SHOWN_CHARACTERS = 40;
  * consumer that names an element a finding's fields leave out (by its place) cuts it so too.
  */
 export function shortId(id: string): string {
-  const points = Array.from(id.slice(0, 2 * SHOWN_CHARACTERS + 1));
-  return points.length <= SHOWN_CHARACTERS ? id : `${points.slice(0, SHOWN_CHARACTERS).join("")}...`;
+  return cutAfter(id, SHOWN_CHARACTERS);
+}
+
+/** the characters of an id a test run writes whole (runDecisionTests: a decision in its coverage, a decision or a rule
+ *  in a failure line); a longer one it cuts after them and names by its place */
+const RUN_CHARACTERS = 200;
+
+/**
+ * An id as a test run writes it where it repeats it (runDecisionTests): whole up to 200 characters, else its first 200
+ * and "...", which the run follows with the element's place (`(decision 2)`, `(rule 3)`) where it has one. Ids a
+ * modeler writes are whole; one of 16,380 characters was written once for each of its rules.
+ */
+export function runId(id: string): string {
+  return cutAfter(id, RUN_CHARACTERS);
+}
+
+/** `id` whole up to `characters` characters, else its first ones and "...", of which no more than twice as many code
+ *  units and one are read */
+function cutAfter(id: string, characters: number): string {
+  const points = Array.from(id.slice(0, 2 * characters + 1));
+  return points.length <= characters ? id : `${points.slice(0, characters).join("")}...`;
 }
 
 /**

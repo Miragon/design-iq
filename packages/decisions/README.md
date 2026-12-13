@@ -330,6 +330,21 @@ cases that matched it (40,000 cases of one rule took 22 to 24 seconds, now 8 to 
 decision `a` with a rule `b/c` and a decision `a/b` with a rule `c` each keep their own
 cases, where both shared one list before (an XML id holds no `/`).
 
+What a run answers stays in proportion to the files where it repeats what they hold once:
+`coverage` and `uncoveredRules` name a decision id longer than 200 characters cut and by its
+place (`runId`: `Dxxx... (decision 2)`), once for each of its rules; a failure line names a
+decision and a rule by its id, one longer than 200 characters so cut and placed (`(rule 3)`),
+a value cut after 200 characters and at most 20 rule ids of a list, then how many more; a
+case writes its first six unknown inputs in a line each and counts the rest in one
+(`unknownInputs` names them all); and its `missingInputs` keep every variable a decision reads
+(its FEEL reads it, or a requirement connects it) but only the first six that no decision
+reads, counting the others in `missingInputsOmitted`. An id up to 200 characters is written
+whole, as the files hold it. The suite's `decision`, a case's
+`actual` and `unknownInputs` stay whole: a reader writes expectations with them, and the
+recorded and compared results are these. Written whole, a decision id of 16,380 characters
+over 2,000 rules made a run of 65.7 million characters of JSON (now 1.04 million), and 2,000
+input data nothing reads 5.2 million for 200 cases (now 55,196).
+
 A result is plain data (`plainValue`): a date, a time, a date and time or a duration is its
 ISO text (`2024-03-01`, `P1DT2H`), a number has no binary noise (`0.1 + 0.2` is `0.3`) but
 every digit it has beyond it (`1234567.123456789` stays as it is), and an expectation is

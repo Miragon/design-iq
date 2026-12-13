@@ -17,7 +17,7 @@
 import type { DerivedDecision } from "@designiq/notations/derive";
 
 import { drdEvaluator, plainValue, type RawValue } from "./engine.ts";
-import { decisionVariables, drdModelFor } from "./model.ts";
+import { type DecisionVariable, decisionVariables, drdModelFor } from "./model.ts";
 
 /** input values keyed by variable name (InputData name or a free variable) */
 export type Scenario = Record<string, RawValue>;
@@ -74,8 +74,10 @@ export function simulateDecision(view: DerivedDecision, scenario: Scenario): Sim
  * expression that is no plain name with feelin twice per case (a literal of
  * 1 MB took 4.3 of 6.5 seconds for 100 cases).
  */
-export function decisionSimulator(view: DerivedDecision): (scenario: Scenario) => SimulationResult {
-  const variables = decisionVariables(view);
+export function decisionSimulator(
+  view: DerivedDecision,
+  variables: DecisionVariable[] = decisionVariables(view),
+): (scenario: Scenario) => SimulationResult {
   const byName = new Map(variables.map((v) => [v.name, v]));
   const modelFor = drdModelFor(view, variables);
   const evaluate = drdEvaluator(modelFor());

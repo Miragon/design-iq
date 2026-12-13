@@ -17,6 +17,7 @@ import {
   type DecisionAnalysis,
   type DecisionFinding,
   isUntyped,
+  runId,
   type Scenario,
   valueOfText,
 } from "@designiq/decisions";
@@ -70,20 +71,51 @@ export function coverageRules(coverage: SuiteOutcome["coverage"]): RuleLists {
   return [...lists].map(([decision, ruleIds]) => ({ decision, ruleIds }));
 }
 
+/**
+ * The keys a run names a decision by where it cuts its id (runId: an id over 200 characters,
+ * `<first 200>... (decision 2)`), by that cut: the one key of each cut, undefined where two
+ * decisions share it.
+ */
+function cutKeys(keys: Iterable<string>): Map<string, string | undefined> {
+  const byCut = new Map<string, string | undefined>();
+  for (const key of keys) {
+    const at = key.lastIndexOf(" (decision ");
+    if (at < 0 || !key.endsWith(")") || !key.endsWith("...", at)) continue;
+    const cut = key.slice(0, at);
+    byCut.set(cut, byCut.has(cut) ? undefined : key);
+  }
+  return byCut;
+}
+
+/** the key of `byCut` (cutKeys) a decision's whole id has where a run cuts it */
+const cutKeyOf = (decision: string, byCut: Map<string, string | undefined>): string | undefined => {
+  const cut = runId(decision);
+  return cut === decision ? undefined : byCut.get(cut);
+};
+
 /** first list wins per decision — pass the freshest source first. Kept by decision, then
  *  rule: a key joined from both was one V8 hashes by its length alone where the decision's
- *  id is near 16,384 units */
+ *  id is near 16,384 units. A decision the suite names cut (runId, with its place) is found
+ *  by its whole id too, where one decision of the lists has that cut */
 export function ruleNumbering(...sources: Array<RuleLists | undefined>): RuleNumbers {
-  const index = new Map<string, Map<string, number>>();
-  for (const lists of sources) {
+  const index = new Map<string, { numbers: Map<string, number>; source: number }>();
+  sources.forEach((lists, source) => {
     for (const { decision, ruleIds } of lists ?? []) {
       if (index.has(decision)) continue;
       const numbers = new Map<string, number>();
       ruleIds.forEach((rule, i) => numbers.set(rule, i + 1));
-      index.set(decision, numbers);
+      index.set(decision, { numbers, source });
     }
-  }
-  return (decision, rule) => index.get(decision)?.get(rule);
+  });
+  let byCut: Map<string, string | undefined> | undefined;
+  return (decision, rule) => {
+    const whole = index.get(decision);
+    byCut ??= cutKeys(index.keys());
+    const key = cutKeyOf(decision, byCut);
+    const cut = key === undefined ? undefined : index.get(key);
+    // of the two, the list of the fresher source
+    return (cut && (!whole || cut.source < whole.source) ? cut : whole)?.numbers.get(rule);
+  };
 }
 
 /** rule id → its 1-based position, across the model's decisions (XML ids
@@ -113,7 +145,9 @@ export function rulesLabel(numbers: number[]): string {
 }
 
 /** "No case decides rule 4." / "… rules 2 and 4." — a rule of another
- *  decision of the DRD names its decision; one the numbering misses keeps its id */
+ *  decision of the DRD names its decision; one the numbering misses keeps its id. The
+ *  suite names a decision longer than 200 characters cut and by its place (runId), its own
+ *  included, which is found by its cut where no other decision shares it */
 export function coverageLine(uncovered: string[], numbers: RuleNumbers, mainDecision?: string): string | undefined {
   if (uncovered.length === 0) return undefined;
   const parts = uncovered.map((key) => {
@@ -130,13 +164,16 @@ export function coverageLine(uncovered: string[], numbers: RuleNumbers, mainDeci
     else byDecision.set(p.decision, [p.label]);
   }
   const groups = [...byDecision].map(([decision, labels]) => ({ decision, labels }));
+  const main = mainDecision === undefined ? undefined : cutKeyOf(mainDecision, cutKeys(byDecision.keys()));
   const list = (labels: string[]): string =>
     labels.length === 1 ? labels[0]! : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
   const phrase = groups
     .map(
       (g) =>
         `${g.labels.length === 1 ? "rule" : "rules"} ${list(g.labels)}` +
-        (mainDecision !== undefined && g.decision !== mainDecision && g.decision ? ` of ${g.decision}` : ""),
+        (mainDecision !== undefined && g.decision !== mainDecision && g.decision !== main && g.decision
+          ? ` of ${g.decision}`
+          : ""),
     )
     .join("; ");
   return `No case decides ${phrase}.`;

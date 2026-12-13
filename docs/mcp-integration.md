@@ -589,7 +589,11 @@ whose result no case ever observed. Note the distinction it draws: under `FIRST`
 shadowed rule can match in every case without ever deciding anything, so "matched" would
 overstate coverage; the metric counts rules the hit policy actually _reported_. `coverage`
 names each rule by its decision and its id, with the cases that matched it (`matchedBy`)
-and the ones it decided (`decidedBy`).
+and the ones it decided (`decidedBy`). A decision id longer than 200 characters is cut there
+and in `uncoveredRules` and named by its place (`(decision 2)`); a case's failure lines name
+its first six unknown inputs and count the rest, and its `missingInputs` keep every variable a
+decision reads (its FEEL reads it, or a requirement connects it) but only six that none reads
+(`missingInputsOmitted` counts the others), so the answer stays in proportion to the files.
 
 The same suites run headless in CI: the published validator's decision gate,
 `designiq-validate --root . --decisions` (`@miragon/design-iq-validator`, see its README),

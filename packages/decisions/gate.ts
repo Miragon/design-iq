@@ -14,7 +14,7 @@ import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
 import { analyzeDecision, type DecisionFinding, shortId } from "./analyze.ts";
-import { type CaseOutcome, parseTestSuite, runDecisionTests, testsPathFor } from "./tests.ts";
+import { type CaseOutcome, parseTestSuite, runDecisionTests, testsPathFor, unknownInputLines } from "./tests.ts";
 
 /** one finding of the gate, in the validator's shape */
 export interface DecisionGateFinding {
@@ -72,8 +72,7 @@ const counted = (n: number): string => n.toLocaleString("en-US");
  */
 function failureText(c: CaseOutcome): string {
   const lines = c.failures;
-  // the lines about unknown inputs: one for each
-  const unknown = Math.min(c.unknownInputs.length, lines.length);
+  const unknown = Math.min(unknownInputLines(c.unknownInputs.length), lines.length);
   const expectations = lines.length - unknown;
   const shownExpectations =
     lines.length <= FAILURE_LINES

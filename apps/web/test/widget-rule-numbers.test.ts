@@ -8,7 +8,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { SuiteOutcome } from "@designiq/decisions/tests";
+import { runId } from "@designiq/decisions";
+import { runDecisionTests, type SuiteOutcome } from "@designiq/decisions/tests";
+import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
 
 import {
   coverageLine,
@@ -207,4 +209,76 @@ test("the groups, the numbers and the line are the ones computed before, on rand
     if (uncovered.length > 0) lines++;
   }
   assert.ok(lines > 2_000, `${lines} lines compared`);
+});
+
+/** a FIRST table `id` reading `score`, rules `<id>_low` (< 50) and `<id>_high` (>= 50) */
+const table = (id: string): DecisionView =>
+  ({
+    id,
+    name: id,
+    variable: id,
+    typeRef: "",
+    kind: "decisionTable",
+    hitPolicy: "FIRST",
+    inputs: [{ id: `In_${id}`, label: "score", expression: "score", typeRef: "number", inputValues: [] }],
+    outputs: [{ id: `Out_${id}`, name: "ok", typeRef: "boolean", outputValues: [] }],
+    rules: [
+      { id: `${id}_low`, when: ["< 50"], then: ["false"] },
+      { id: `${id}_high`, when: [">= 50"], then: ["true"] },
+    ],
+    requires: { inputData: [], decisions: [] },
+  }) as unknown as DecisionView;
+
+/** the card's coverage line for a run of `decisions` whose suite is about `main`, one case of score 10 */
+function lineOf(decisions: string[], main: string): string | undefined {
+  const view: DerivedDecision = {
+    name: null,
+    decisions: decisions.map(table),
+    inputData: [],
+    stats: { decisions: decisions.length, inputData: 0, rules: 2 * decisions.length },
+  };
+  const outcome = runDecisionTests(view, { decision: main, cases: [{ name: "low score", given: { score: 10 } }] });
+  const analysis = decisions.map((decision) => ({ decision, ruleIds: [`${decision}_low`, `${decision}_high`] }));
+  return coverageLine(
+    outcome.uncoveredRules,
+    ruleNumbering(coverageRules(outcome.coverage), analysis),
+    outcome.decision,
+  );
+}
+
+test("two decisions whose ids share their first 40 characters keep their own rules and numbers", () => {
+  const retail = "Decision_check_customer_creditworthiness_retail";
+  const business = "Decision_check_customer_creditworthiness_business";
+  assert.equal(lineOf([retail, business], business), `No case decides rule 2 of ${retail}; rule 2.`);
+});
+
+test("a decision id over 200 characters, which the suite answers cut and by its place, meets its whole id", () => {
+  const long = (end: string): string => `credit_${"x".repeat(250)}_${end}`;
+  const [a, b] = [long("a"), long("b")];
+  assert.equal(lineOf([a, "short"], a), "No case decides rule 2; rule 2 of short.");
+  assert.equal(lineOf(["short", a], "short"), `No case decides rule 2; rule 2 of ${runId(a)} (decision 2).`);
+  // two that share their first 200 characters: each keeps its rules, and neither is the suite's by its cut
+  assert.equal(
+    lineOf([a, b], b),
+    `No case decides rule 2 of ${runId(a)} (decision 1); rule 2 of ${runId(b)} (decision 2).`,
+  );
+  // the suite's list comes first, and is found by the whole id where one decision of it has that cut
+  const coverage = ["R1", "R2"].map((rule) => entry(`${runId(a)} (decision 1)`, rule));
+  const numbers = ruleNumbering(coverageRules(coverage), [{ decision: a, ruleIds: ["R2", "R1", "R3"] }]);
+  assert.equal(numbers(a, "R2"), 2);
+  assert.equal(numbers(`${runId(a)} (decision 1)`, "R1"), 1);
+  assert.equal(numbers(a, "R3"), undefined);
+  assert.equal(numbers(`other_${"z".repeat(250)}`, "R1"), undefined, "a decision the lists do not hold");
+  assert.equal(coverageLine([`${runId(a)} (decision 1)/R2`], numbers, a), "No case decides rule 2.");
+  assert.equal(
+    coverageLine([`${runId(a)} (decision 1)/R2`], numbers, "other"),
+    `No case decides rule 2 of ${runId(a)} (decision 1).`,
+  );
+  // two cut decisions that share their first 200 characters: neither is found by a whole id, each by its own key
+  const both = ruleNumbering([
+    { decision: `${runId(a)} (decision 1)`, ruleIds: ["R1"] },
+    { decision: `${runId(b)} (decision 2)`, ruleIds: ["R9", "R1"] },
+  ]);
+  assert.equal(both(`${runId(b)} (decision 2)`, "R1"), 2);
+  assert.equal(both(a, "R1"), undefined);
 });
