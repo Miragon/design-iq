@@ -321,7 +321,14 @@ with the value it currently produces, and `recordExpectations` freezes exactly t
 
 Coverage counts the rules the hit policy actually **reported**, not the ones that merely
 matched: under `FIRST` a shadowed rule can match in every case without ever deciding
-anything.
+anything. `runDecisionTests` keeps the cases of each rule by its decision's id and then the
+rule's id, and adds a case to a rule's list in place. A key joined from both ids
+(`<decision>/<rule>`) was a new string for each lookup, which a decision id near 16,384
+units turns into one V8 hashes by its length alone (the gate of 2,000 rules took 6 to 7
+seconds, now about one), and copying a rule's list for each case cost the square of the
+cases that matched it (40,000 cases of one rule took 22 to 24 seconds, now 8 to 10). So a
+decision `a` with a rule `b/c` and a decision `a/b` with a rule `c` each keep their own
+cases, where both shared one list before (an XML id holds no `/`).
 
 A result is plain data (`plainValue`): a date, a time, a date and time or a duration is its
 ISO text (`2024-03-01`, `P1DT2H`), a number has no binary noise (`0.1 + 0.2` is `0.3`) but

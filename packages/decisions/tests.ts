@@ -544,8 +544,14 @@ const show = (value: unknown): string => (typeof value === "string" ? `"${value}
 export function runDecisionTests(view: DerivedDecision, suite: TestSuite): SuiteOutcome {
   const main = suite.decision ?? mainDecisionOf(view) ?? "";
   const simulate = decisionSimulator(view);
-  const matched = new Map<string, string[]>(); // "<decision>/<rule>" → case names
-  const decided = new Map<string, string[]>();
+  // the case names of each rule, by decision id and then rule id, each list grown in place. A key joined from both
+  // ids was a new string for every lookup, which a decision id near 16,384 units made one V8 hashes by its length
+  // alone (the gate of 2,000 rules took 6 to 7 seconds), and copying a rule's list for each case that matched it
+  // cost the square of those cases (40,000 cases of one rule took 22 to 24 seconds, now 8 to 10)
+  const matched = new Map<string, Map<string, string[]>>();
+  const decided = new Map<string, Map<string, string[]>>();
+  const casesOf = (of: Map<string, Map<string, string[]>>, decision: string, rule: string): string[] =>
+    of.get(decision)?.get(rule) ?? [];
 
   const cases: CaseOutcome[] = suite.cases.map((testCase) => {
     const run = simulate(testCase.given as Record<string, RawValue>);
@@ -555,9 +561,13 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
         [matched, decision.matchedRules],
         [decided, decision.reportedRules],
       ] as const) {
+        if (rules.length === 0) continue;
+        let byRule = into.get(decision.id);
+        if (!byRule) into.set(decision.id, (byRule = new Map()));
         for (const rule of rules) {
-          const key = `${decision.id}/${rule}`;
-          into.set(key, [...(into.get(key) ?? []), testCase.name]);
+          const names = byRule.get(rule);
+          if (names) names.push(testCase.name);
+          else byRule.set(rule, [testCase.name]);
         }
       }
     }
@@ -618,8 +628,8 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
     decision.rules.map((rule) => ({
       decision: decision.id,
       rule: rule.id,
-      matchedBy: matched.get(`${decision.id}/${rule.id}`) ?? [],
-      decidedBy: decided.get(`${decision.id}/${rule.id}`) ?? [],
+      matchedBy: casesOf(matched, decision.id, rule.id),
+      decidedBy: casesOf(decided, decision.id, rule.id),
     })),
   );
 

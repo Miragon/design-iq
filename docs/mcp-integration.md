@@ -587,7 +587,9 @@ removed case held), it writes the file anew. A save without cases writes `cases:
 `run_decision_tests` also reports **rule coverage**: `uncoveredRules` lists every rule
 whose result no case ever observed. Note the distinction it draws: under `FIRST` a
 shadowed rule can match in every case without ever deciding anything, so "matched" would
-overstate coverage; the metric counts rules the hit policy actually _reported_.
+overstate coverage; the metric counts rules the hit policy actually _reported_. `coverage`
+names each rule by its decision and its id, with the cases that matched it (`matchedBy`)
+and the ones it decided (`decidedBy`).
 
 The same suites run headless in CI: the published validator's decision gate,
 `designiq-validate --root . --decisions` (`@miragon/design-iq-validator`, see its README),
