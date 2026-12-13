@@ -623,7 +623,10 @@ model, read from `GET /api/repos/:owner/:repo/problems?path=<model path>` (the f
 of the live document). A shipped decision's test cases (`<stem>.tests.yaml`) run too, as
 `pnpm validate --decisions` runs them: the dialog counts the failing ones per changed
 decision (`decisionTests` on the same rows), and the Validation section names them, so it
-never reads "no problems" above a Decision impact that says FAILING. A row an open release
+never reads "no problems" above a Decision impact that says FAILING. The Decision impact
+lists a shipped decision's first five findings, each message cut after 500 characters as
+the Validation section cuts one: a finding quotes a cell whole, and GitHub takes a PR body
+of at most 65,536 characters. A row an open release
 of this host ships already carries `inReview` (the request's address and number): the
 dialog and the editor say "in review" instead of offering the same change for a second
 request. On a GitLab's repository both speak of merge requests (`!12`).
