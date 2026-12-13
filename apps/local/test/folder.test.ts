@@ -5,12 +5,19 @@
  * needs `root` once one process serves more than one folder.
  */
 import assert from "node:assert/strict";
-import fs, { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
+import { type BpmnEngineRunner, InlineRunner } from "@designiq/model-engines";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+
 import { fsFolderProbe } from "../src/adapters/fs/folder-probe.ts";
+import { fsImportSource } from "../src/adapters/fs/import-source.ts";
+import { fsRepoInit } from "../src/adapters/fs/repo-init.ts";
+import { FileContentStore } from "../src/adapters/fs/store.ts";
 import {
   expandHome,
   findContentRoot,
@@ -23,9 +30,11 @@ import {
   rootIdOf,
   type RootsAnswer,
   ruleLine,
+  upwardRule,
   usable,
 } from "../src/domain/folder.ts";
 import type { Workspace } from "../src/domain/places.ts";
+import { createLocalServer } from "../src/mcp/create-server.ts";
 import { fault } from "./fs-fault.ts";
 import { tempDir } from "./temp-dir.ts";
 
@@ -697,6 +706,189 @@ test("the fs probe tells a missing contract file from one it cannot check: absen
   }
   rmSync(join(root, "designiq.yml"));
   assert.equal(fsFolderProbe.contentState(root), "absent", "removed");
+});
+
+test("a designiq.yml the upward search cannot check just now (EIO, say) stops it there: `root`, use_folder and rules a, b and d never climb past it to a parent repository; a pinned or detected folder is kept and refused meanwhile", async () => {
+  const { home, repo } = sandbox();
+  const parent = repo("home/work");
+  const inner = repo("home/work/models");
+  const deep = join(inner, "processes");
+  let failing: string | undefined;
+  const probe: FolderProbe = {
+    ...fsFolderProbe,
+    contentState: (dir) =>
+      failing !== undefined && dir === inner ? { unreadable: failing } : fsFolderProbe.contentState(dir),
+  };
+  const folders = (env: Partial<FolderEnv> = {}) =>
+    new FolderState({ kind: "plugin", env: { cwd: home, home, ...env }, probe, roots: noRoots });
+  failing = "EIO";
+  assert.equal(findContentRoot(inner, probe, home), undefined, "findContentRoot: not the parent");
+  assert.equal(findContentRoot(deep, probe, home), undefined, "findContentRoot from below: not the parent");
+  for (const start of [inner, deep]) {
+    const answer = await folders().resolve({ root: start });
+    assert.deepEqual(
+      answer,
+      {
+        ok: false,
+        code: "folder/unreadable",
+        message: `\`root\`: designIQ could not read ${join(inner, "designiq.yml")} just now (EIO); try again.`,
+      },
+      `root ${start}`,
+    );
+    const pinned = folders().pin(start);
+    assert.deepEqual(
+      pinned,
+      {
+        ok: false,
+        code: "folder/unreadable",
+        message: `use_folder: designIQ could not read ${join(inner, "designiq.yml")} just now (EIO); try again.`,
+      },
+      `use_folder ${start}`,
+    );
+  }
+  // a denial (a macOS privacy setting, say): access first, then a retry
+  failing = "EPERM";
+  assert.deepEqual(
+    await folders().resolve({ root: deep }),
+    {
+      ok: false,
+      code: "folder/unreadable",
+      message:
+        `\`root\`: designIQ is not allowed to read ${join(inner, "designiq.yml")} (EPERM); once the user allows it ` +
+        "(on a Mac: System Settings, Privacy & Security, Files and Folders), try again.",
+    },
+    "root, EPERM",
+  );
+  failing = "EIO";
+  for (const id of ["a", "b", "d"] as const) {
+    const outcome = upwardRule(id, deep, probe, home);
+    assert.deepEqual(
+      [outcome.roots, outcome.note],
+      [[], `could not read designiq.yml at ${inner} (EIO)`],
+      `rule ${id}: no root, and why`,
+    );
+  }
+  const detected = await folders({ claudeProjectDir: deep }).resolve();
+  assert.ok(!detected.ok || detected.root !== parent, "detection: never the parent");
+  // a pinned folder whose designiq.yml cannot be checked just now: refused, and the pin stays
+  failing = undefined;
+  const withPin = folders({ cwd: parent });
+  assert.ok(withPin.pin(inner).ok, "fixture: pinned");
+  failing = "EIO";
+  const meanwhile = await withPin.resolve();
+  assert.deepEqual(meanwhile, {
+    ok: false,
+    code: "folder/unreadable",
+    message: `designIQ could not read the folder ${inner} just now (EIO); try again.`,
+  });
+  failing = undefined;
+  const after = await withPin.resolve();
+  assert.ok(after.ok && after.root === inner && after.via === "pin", "the pin stays");
+  // a detected folder: refused meanwhile, never detected anew (which would climb or take another rule's folder)
+  const detecting = folders({ claudeProjectDir: inner });
+  const first = await detecting.resolve();
+  assert.ok(first.ok && first.root === inner && first.via === "b", "fixture: detected");
+  failing = "EIO";
+  const detectedMeanwhile = await detecting.resolve();
+  assert.deepEqual(detectedMeanwhile, {
+    ok: false,
+    code: "folder/unreadable",
+    message: `designIQ could not read the folder ${inner} just now (EIO); try again.`,
+  });
+  failing = undefined;
+  const back = await detecting.resolve();
+  assert.ok(back.ok && back.root === inner && back.via === "b", "detected as before");
+  // a designiq.yml that is gone still climbs, like git: only one that cannot be checked stops the search
+  rmSync(join(inner, "designiq.yml"));
+  const climbed = await folders().resolve({ root: inner });
+  assert.ok(climbed.ok && climbed.root === parent, "a missing designiq.yml: the parent's");
+});
+
+test("a detected folder whose designiq.yml cannot be checked just now is detected again when detection is due anyway (a client without listChanged is asked on every call): the root it offers in its place is used", async () => {
+  const { home, repo } = sandbox();
+  const share = repo("home/share/repo");
+  const work = repo("home/work/repo");
+  let offered = [share];
+  /** the code a stat of the share's designiq.yml fails with, once it does */
+  const shareStat: { failing?: string } = {};
+  const probe: FolderProbe = {
+    ...fsFolderProbe,
+    contentState: (dir) =>
+      shareStat.failing !== undefined && dir === share
+        ? { unreadable: shareStat.failing }
+        : fsFolderProbe.contentState(dir),
+  };
+  const polled = async (): Promise<RootsAnswer> => ({
+    supported: true,
+    listChanged: false,
+    uris: offered.map((f) => pathToFileURL(f).href),
+  });
+  const folders = new FolderState({ kind: "plugin", env: { cwd: home, home }, probe, roots: polled });
+  const first = await folders.resolve();
+  assert.ok(first.ok && first.root === share && first.via === "c", "fixture: the client's root, detected");
+  // the share stops answering (EIO on a disconnected mount) and the client offers another root now
+  shareStat.failing = "EIO";
+  offered = [work];
+  for (const call of [1, 2]) {
+    const now = await folders.resolve();
+    assert.ok(now.ok && now.root === work && now.via === "c", `call ${call}: the root the client offers now`);
+  }
+});
+
+test("a write with `root` whose designiq.yml a stat cannot check just now is refused, and nothing is written in the parent repository or the folder; a read is refused too", async (t) => {
+  const { home, repo } = sandbox();
+  const parent = repo("home/work");
+  const inner = repo("home/work/models");
+  const engine: BpmnEngineRunner = { run: () => Promise.reject(new Error("no BPMN engine in this test")) };
+  const { server } = createLocalServer({
+    kind: "plugin",
+    version: "0.0.0-test",
+    env: { cwd: home, home },
+    probe: fsFolderProbe,
+    store: new FileContentStore(),
+    repoInit: fsRepoInit,
+    importSource: fsImportSource(),
+    engines: { bpmn: engine, runner: new InlineRunner({}) },
+    log: () => undefined,
+    runtime: {
+      pid: 0,
+      node: process.version,
+      platform: "test",
+      startedAt: "",
+      kindSource: "test",
+      envNames: [],
+      build: { from: "source", commit: null },
+    },
+  });
+  const client = new Client({ name: "designiq-folder-test", version: "0.0.0" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  await client.connect(clientSide);
+  t.after(() => client.close());
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = await client.callTool({ name, arguments: args });
+    const text = ((r.content ?? []) as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n");
+    return { isError: r.isError === true, text };
+  };
+  const contract = join(inner, "designiq.yml");
+  const words = `\`root\`: designIQ could not read ${contract} just now (EIO); try again.`;
+  const f = fault(fs, "statSync", (_n, args) => (args[0] === contract ? "EIO" : undefined));
+  try {
+    const created = await call("create_model", { path: "processes/new.bpmn", root: inner });
+    const listed = await call("list_models", { root: inner });
+    assert.ok(f.calls() > 0, "fixture: the stat failed");
+    assert.equal(created.isError, true, "create_model: refused");
+    assert.ok(created.text.startsWith(words), `create_model: says why (${created.text.split("\n")[0]})`);
+    assert.equal(listed.isError, true, "list_models: refused");
+    assert.ok(listed.text.startsWith(words), "list_models: says why");
+  } finally {
+    f.restore();
+  }
+  assert.ok(!existsSync(join(parent, "processes/new.bpmn")), "nothing in the parent repository");
+  assert.ok(!existsSync(join(inner, "processes/new.bpmn")), "nothing in the folder either");
+  const later = await call("create_model", { path: "processes/new.bpmn", root: inner });
+  assert.equal(later.isError, false, "once it reads, the write goes to the folder");
+  assert.ok(existsSync(join(inner, "processes/new.bpmn")), "there");
 });
 
 test("mcpb kind: two conversations, a pin in one, a write without root in the other is refused", async () => {

@@ -570,6 +570,19 @@ the only recent folder.
   refused, so a stray `designiq.yml` there cannot turn a whole tree into the repository. The
   2026-12-04 run showed a transient root `…/Application Support/Claude/claude-code-spare`, whose
   upward search would otherwise pass through `$HOME`.
+- **A `designiq.yml` it cannot check stops the search** (2026-12-13). A stat that fails otherwise
+  than with `ENOENT` or `ENOTDIR` (`EACCES`, `EPERM`, `EIO`, `EMFILE`, `EBUSY`: a denial, a disk
+  error, too many files open, a file another program holds) says nothing about whether the
+  folder holds one, so the search stops there instead of climbing past it to a parent folder's.
+  A `root` or `use_folder` path is refused as `folder/unreadable` ("`root`: designIQ could not
+  read `<folder>/designiq.yml` just now (EIO); try again."; a denial says designIQ "is not
+  allowed to read" it, as for a modeler's folder), rules a, b and d note "could not
+  read designiq.yml at `<folder>` (EIO)" and find nothing, and a pinned or detected folder is
+  refused in the same words and kept, never dropped for another. A detected folder is detected
+  anew only when detection is due anyway (after `list_changed`, and on every call for a client
+  without `listChanged`), so a root such a client offers in its place is used. Before, a content repository
+  nested in another read as without one for that moment: reads came from the parent repository,
+  and `create_model` wrote into it.
 - **A path may start with `~`.** `root`, `use_folder` and `init_content_repo` read `~`, `$HOME`,
   `${HOME}` and `%USERPROFILE%` (in any case), alone or before a separator, as the server's home
   folder (2026-12-05; before, `~` was refused although the server knows `$HOME`); a backslash

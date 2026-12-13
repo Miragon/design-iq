@@ -6,7 +6,9 @@
  * found by an upward search like git's. The search stops below $HOME (below the
  * filesystem root outside $HOME), and $HOME, a folder above it and a filesystem
  * root are never a content root: a stray designiq.yml there must not turn a whole
- * tree into the repository.
+ * tree into the repository. It also stops at a folder whose designiq.yml a stat
+ * cannot check just now (ContentState unreadable): it never climbs past a contract
+ * file it could not see to a parent repository's.
  *
  * Detection, the first rule that finds at least one repository decides (exactly
  * one: used; several: none is used, the candidates are listed):
@@ -233,21 +235,35 @@ export function refusedRoot(dir: string, home: string): string | undefined {
   return undefined;
 }
 
+/** what the upward search found: the content root, the folder whose designiq.yml it could not check, or nothing */
+export type ContentRootSearch =
+  { readonly root: string } | { readonly unreadable: { readonly dir: string; readonly code: string } } | undefined;
+
 /**
  * The nearest folder with a designiq.yml from `start` upwards, like git looks for
  * .git, never at or above `home` and never at a filesystem root. Both are compared
- * by their canonical spelling.
+ * by their canonical spelling. A folder whose designiq.yml a stat cannot check just
+ * now (ContentState unreadable) ends the search: it may well hold one, and a parent
+ * repository's above it is another repository.
  */
-export function findContentRoot(start: string, probe: FolderProbe, home: string): string | undefined {
+export function searchContentRoot(start: string, probe: FolderProbe, home: string): ContentRootSearch {
   const ceiling = probe.canonical(resolve(home));
   let dir = probe.canonical(resolve(start));
   for (;;) {
     if (refusedRoot(dir, ceiling) !== undefined) return undefined;
-    if (probe.configFileAt(dir) !== undefined) return dir;
+    const state = contentStateOf(probe, dir);
+    if (state === "present") return { root: dir };
+    if (typeof state === "object") return { unreadable: { dir, code: state.unreadable } };
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
   }
+}
+
+/** searchContentRoot's root, undefined when it found none or stopped at a designiq.yml it could not check */
+export function findContentRoot(start: string, probe: FolderProbe, home: string): string | undefined {
+  const found = searchContentRoot(start, probe, home);
+  return found !== undefined && "root" in found ? found.root : undefined;
 }
 
 /** `dir`'s ContentState by the probe, by its configFileAt when it tells no more */
@@ -255,6 +271,9 @@ export function contentStateOf(probe: FolderProbe, dir: string): ContentState {
   if (probe.contentState !== undefined) return probe.contentState(dir);
   return probe.configFileAt(dir) !== undefined ? "present" : "absent";
 }
+
+/** the contract file's name, as a refusal names the file it could not check */
+const CONTRACT_FILE = "designiq.yml";
 
 /** why a folder a modeler was opened in is no content repository now (goneFolder) */
 const NO_FOLDER = "does not exist any more (renamed, moved or unmounted)";
@@ -311,9 +330,13 @@ export function upwardRule(id: RuleId, value: string | undefined, probe: FolderP
   if (v === undefined) return { id, input: `${label} unset`, roots: [], note: "skipped" };
   const start = resolve(v);
   if (!probe.isDirectory(start)) return { id, input: `${label}=${start}`, roots: [], note: "not an existing folder" };
-  const root = findContentRoot(start, probe, home);
-  return root
-    ? { id, input: `${label}=${start}`, roots: [root], note: `designiq.yml at ${root}` }
+  const found = searchContentRoot(start, probe, home);
+  if (found !== undefined && "unreadable" in found) {
+    const { dir, code } = found.unreadable;
+    return { id, input: `${label}=${start}`, roots: [], note: `could not read designiq.yml at ${dir} (${code})` };
+  }
+  return found
+    ? { id, input: `${label}=${start}`, roots: [found.root], note: `designiq.yml at ${found.root}` }
     : { id, input: `${label}=${start}`, roots: [], note: "no designiq.yml there or above (below the home folder)" };
 }
 
@@ -709,7 +732,10 @@ export class FolderState {
     }
     const usedBefore = [...this.#used.keys()];
     let answer: FolderAnswer;
-    if (this.#pin !== undefined && this.#probe.configFileAt(this.#pin) !== undefined) {
+    const pinned = this.#pin !== undefined ? contentStateOf(this.#probe, this.#pin) : undefined;
+    // a pinned designiq.yml a stat cannot check just now: the pin stays, and nothing is detected in its place
+    if (this.#pin !== undefined && typeof pinned === "object") return unreadableFolder(this.#pin, pinned.unreadable);
+    if (this.#pin !== undefined && pinned === "present") {
       await this.#freshRoots(trigger);
       answer = this.#answer(this.#pin, "pin");
     } else {
@@ -1075,14 +1101,23 @@ export class FolderState {
     if (refused !== undefined) {
       return refuse(`${noun}: ${abs} ${refused}, which is never a designIQ content repository.`);
     }
-    const root = findContentRoot(canonicalStart, this.#probe, this.#env.home);
-    if (root === undefined) {
+    const found = searchContentRoot(canonicalStart, this.#probe, this.#env.home);
+    // a designiq.yml it could not check just now: never a parent repository's above it
+    if (found !== undefined && "unreadable" in found) {
+      const { dir, code } = found.unreadable;
+      return {
+        ok: false,
+        code: "folder/unreadable",
+        message: `${noun}: ${unreadableWords(join(dir, CONTRACT_FILE), code)}`,
+      };
+    }
+    if (found === undefined) {
       return {
         ...refuse(`${noun}: no designiq.yml in ${abs} or above it (the search stops below the home folder).`),
         missing: canonicalStart,
       };
     }
-    return { ok: true, root };
+    return { ok: true, root: found.root };
   }
 
   /**
@@ -1098,10 +1133,18 @@ export class FolderState {
 
   /** the detected folder, re-detected when needed */
   async #fromDetection(trigger: string): Promise<FolderAnswer> {
-    const lost = this.#detected !== undefined && this.#probe.configFileAt(this.#detected.root) === undefined;
-    if (lost) this.#log(`designiq.yml is gone from ${this.#detected?.root}; detecting again`);
+    const now = this.#detected !== undefined ? contentStateOf(this.#probe, this.#detected.root) : undefined;
+    const lost = this.#detected !== undefined && now === "absent";
     const polled = this.#last?.roots?.supported === true && !this.#last.roots.listChanged;
-    if (this.#stale || lost || polled || this.#detected === undefined) await this.#detect(trigger, polled || lost);
+    const due = this.#stale || lost || polled || this.#detected === undefined;
+    // a designiq.yml a stat cannot check just now is not lost: kept and refused, never detected anew for it alone;
+    // detection that is due anyway (after list_changed, for a client asked on every call) still runs, so a root the
+    // client offers in its place is used
+    if (!due && this.#detected !== undefined && typeof now === "object") {
+      return unreadableFolder(this.#detected.root, now.unreadable);
+    }
+    if (lost) this.#log(`designiq.yml is gone from ${this.#detected?.root}; detecting again`);
+    if (due) await this.#detect(trigger, polled || lost);
     const d = this.#detected;
     if (d !== undefined) return this.#answer(d.root, d.rule);
     const decision = this.#last?.decision;
