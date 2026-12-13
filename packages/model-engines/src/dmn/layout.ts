@@ -207,11 +207,14 @@ function depths(router: Router): Map<string, number> {
   const order = [...router.elements.keys()];
   let ready = order.filter((id) => waiting.get(id) === 0);
   const left = new Set(order);
+  // the ids sorted once: a cycle is broken at the first of them still left, never by sorting what is left again
+  const byId = [...order].sort();
+  let smallest = 0;
   while (left.size > 0) {
     if (ready.length === 0) {
       // a cycle: broken at its smallest id
-      const id = [...left].sort()[0]!;
-      ready = [id];
+      while (!left.has(byId[smallest]!)) smallest++;
+      ready = [byId[smallest]!];
     }
     const next: string[] = [];
     for (const id of ready) {
@@ -266,8 +269,11 @@ export function redraw(root: DefinitionsElement, moddle: Moddle, taken: Set<stri
   const heights: number[] = [];
   for (const [d, row] of rows.entries()) {
     tops[d] = y;
-    heights[d] = Math.max(0, ...(row ?? []).map((id) => size(id).height));
-    y += heights[d]! + ROW_GAP;
+    // a loop, not a spread: a row of 150,000 shapes is more arguments than one call takes
+    let height = 0;
+    for (const id of row ?? []) height = Math.max(height, size(id).height);
+    heights[d] = height;
+    y += height + ROW_GAP;
   }
   for (let d = rows.length - 1; d >= 0; d--) {
     let right = Number.NEGATIVE_INFINITY;
@@ -285,7 +291,9 @@ export function redraw(root: DefinitionsElement, moddle: Moddle, taken: Set<stri
       right = x + width;
     }
   }
-  const shift = LEFT - Math.min(...[...rects.values()].map((r) => r.x));
+  let leftmost = Number.POSITIVE_INFINITY;
+  for (const r of rects.values()) leftmost = Math.min(leftmost, r.x);
+  const shift = LEFT - leftmost;
   const format: string[] = [];
   for (const [d, row] of rows.entries()) {
     for (const id of row ?? []) {
@@ -297,7 +305,8 @@ export function redraw(root: DefinitionsElement, moddle: Moddle, taken: Set<stri
     }
   }
   // what else the diagram draws (text annotations): a row below the diagram
-  let bottom = Math.max(TOP, ...[...rects.values()].map((r) => r.y + r.height));
+  let bottom = TOP;
+  for (const r of rects.values()) bottom = Math.max(bottom, r.y + r.height);
   let x = LEFT;
   const others: { el: ModdleElement; rect: Rect }[] = [];
   for (const { el, rect } of drawing.shapes())
