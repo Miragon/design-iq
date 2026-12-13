@@ -184,7 +184,8 @@ async function main(): Promise<void> {
   let widgets: WidgetDeps | undefined;
   if (opts.kind === "mcpb") {
     const candidates = opts.widgets ? [opts.widgets] : [HERE, join(HERE, "widgets"), resolve(HERE, "../../web/dist")];
-    // designIQ local's one widget, never the Live Host's seven: they would hand another notation's model to Claude
+    // designIQ local's one widget, never the Live Host's seven: each opens one notation, so a model of another one
+    // chosen in its Open… would end on a refused read
     const files = loadWidgetFiles(candidates, [LOCAL_WIDGET.file]);
     const key = await loadWidgetKey(keyDir, version, { platform: process.platform });
     const keyKept = !key.source.startsWith("this process only");

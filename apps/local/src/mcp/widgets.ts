@@ -8,7 +8,8 @@
  * hides "Open in designIQ". Every open tool and every app-only tool names it. The
  * only resource this server has: no model files, no templates. The Live Host's
  * seven widget files (WIDGET_FILES) are never served here, even when they lie
- * beside it: they hand a model of another notation off to Claude.
+ * beside it: each opens one notation, so a model of another one chosen in its
+ * Open… would end on a refused read (path/wrong-notation).
  *
  * The hash in the URI folds in the served HTML, key included: hosts cache resources
  * by URI, so a new widget build or a rotated key must mint a new URI, or a cached

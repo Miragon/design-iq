@@ -80,7 +80,7 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 | `src/mcp/`                    | Tool and resource registration, result shapes, the error policy, the server instructions                                                                                                                                                                                                                                                                                                                                                                                  |
 | `src/domain/folder.ts`        | Folder detection (rules a to e, the `$HOME` ceiling, candidates) and the start answer                                                                                                                                                                                                                                                                                                                                                                                     |
 | `src/domain/places.ts`        | Where the designIQ workspace, the state file of the recent folders and the folder of the modelers' records beside it lie, per platform                                                                                                                                                                                                                                                                                                                                    |
-| `src/domain/modelers.ts`      | A modeler's record (schema version 1, paths and times only): a new modeler id from ten random bytes, the record an open writes, a move through `nextHistory` of `@designiq/contracts/modeler`, what a record's text reads as (a bad root, notation or path makes it corrupt, a higher version a newer designIQ's), the caps and the pruning's bounds, a path or folder with a line break on one line (`oneLine`), and Open…'s Recent from the visits (`recentPaths`)      |
+| `src/domain/modelers.ts`      | A modeler's record (schema version 2, paths and times only, of any notation a modeler opens): a new id from ten random bytes, the record an open writes, a move through `nextHistory` of `@designiq/contracts/modeler`, what a record's text reads as (version 1 too; a bad root, notation or path is corrupt, a higher version a newer designIQ's), the caps, the pruning's bounds, a path or folder with a line break on one line (`oneLine`), Recent (`recentPaths`)   |
 | `src/domain/outline/`         | `outline(input): OutlineResult` for every notation but BPMN, and `fitBudget` (contract: `types.ts`)                                                                                                                                                                                                                                                                                                                                                                       |
 | `src/domain/text-edit/`       | `applyTextEdit(input): TextEditResult` for Wardley, Event Storming and Markdown (contract: `types.ts`)                                                                                                                                                                                                                                                                                                                                                                    |
 | `src/domain/edit-lanes.ts`    | Which tool changes a model of which notation: `edit_model` for BPMN and every registered engine's (`EDIT_NOTATIONS`), `edit_text` for the text lane, a person for the rest; what to use instead, in the words every generated text uses                                                                                                                                                                                                                                   |
@@ -95,7 +95,7 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 | `src/adapters/fs/`            | The write path on disk (path gate, bytes kept, lock, compare-and-set, replace), the widget key file, the recent folders (`recents.ts`), the modelers' records (`modelers.ts`: one file per modeler id, written through a temp file and a rename, read fresh, pruned on each mint) and the source of an import (`import-source.ts`: a stat, and a read that never blocks and reads only the file the stat saw)                                                             |
 | `src/adapters/stdio/`         | stdin as whole lines for the SDK's stdio transport (`line-reader.ts`), so the read of a large request costs as much as its bytes, not their square                                                                                                                                                                                                                                                                                                                        |
 | `plugin/`                     | The Claude Code plugin `design-iq-local`: `.mcp.json`, the guard hook (`hooks/guard.mjs`), the skill                                                                                                                                                                                                                                                                                                                                                                      |
-| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the seven widgets from `apps/web/dist`, the icon, the manifest (its long description and keywords from `scripts/manifest-text.ts`), the commit it is built from (for `whereami`), the reproducible pack                                                                                                                                    |
+| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the modeler widget (`mcp-app-local.html`) from `apps/web/dist`, which stops the build at its budget, the icon, the manifest (its long description and keywords from `scripts/manifest-text.ts`), the commit it is built from (for `whereami`), the reproducible pack                                                                       |
 | `scripts/icon.ts`, `assets/`  | The `.mcpb`'s icon: `apps/web/public/favicon.svg` rasterized at 512, 64, 128 and 256 pixels (`pnpm build:icon` writes `assets/*.png`), until the brand owners provide a designIQ icon                                                                                                                                                                                                                                                                                     |
 | `scripts/session-check.ts`    | The scripted session check (`pnpm session-check`): 41 tasks of a user's session over the nine notations through the stdio server, on a copy of the example content, with times; no test script or CI job runs it                                                                                                                                                                                                                                                          |
 | `scripts/build-plugin-zip.ts` | The plugin zip (`pnpm build:plugin-zip`): `plugin/` with the `.mcpb`'s server bundled and started with `node`, for tests before npm; `scripts/build-files.ts` holds what both builds share                                                                                                                                                                                                                                                                                |
@@ -103,11 +103,12 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 ## Run it from the monorepo
 
 ```sh
-pnpm --filter @designiq/web build   # the widgets the server serves
+pnpm --filter @designiq/web build   # the modeler widget the server serves
 node apps/local/src/server.ts --kind mcpb --root process-documentation
 ```
 
-Run from source, the mcpb kind takes the widgets from `apps/web/dist` (or `--widgets <dir>`) and
+Run from source, the mcpb kind takes the modeler widget, `mcp-app-local.html`, from
+`apps/web/dist` (or `--widgets <dir>`) and
 keeps the widget key in `apps/local/src/.designiq-widget-key` (or `--key-dir <dir>`), which git
 ignores; `node apps/local/src/server.ts rotate-key` replaces it. A server that is running then
 refuses its modelers until it restarts and serves the new key. `DESIGNIQ_DEBUG=1` adds the
@@ -117,7 +118,7 @@ worker module when it does not sit next to `@designiq/model-engines` (a bundle).
 ## The .mcpb for Claude Desktop
 
 The desktop extension runs in Claude Desktop's own Node, so its users need no Node of their own.
-Build it from the monorepo; it ships the widgets apps/web builds, so build those first:
+Build it from the monorepo; it ships the modeler widget apps/web builds, so build that first:
 
 ```sh
 pnpm --filter @designiq/web build
@@ -125,17 +126,19 @@ pnpm --filter @miragon/design-iq-local build:mcpb
 ```
 
 This writes `apps/local/dist/miragon-design.mcpb` and `miragon-design.mcpb.sha256` next to it
-(`dist/` is git-ignored; about 5 MB packed and 18 MB unpacked). Inside: `manifest.json`
+(`dist/` is git-ignored; about 3.5 MB packed and 14 MB unpacked). Inside: `manifest.json`
 (manifest 0.3, `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no settings;
 the docs page as `homepage` and `documentation`, the repository's issues as `support`, a
 `long_description` for users), the icon (`icon.png` and `icon-64.png`, `icon-128.png`,
 `icon-256.png`), `server/index.js` (the server as one CommonJS file, with `NODE_ENV` set to
 `production`), `server/engine-worker.js` (the BPMN engine's worker thread),
 `server/change-worker.js` (the change worker: the registered engines and their gate in one thread,
-the store's save gate and the outline ids of a large text in another), `server/package.json` and `server/widgets/` (the seven
-modelers). The manifest's tool list is what the built server answers on `tools/list`, without the
-app-only tools. The build stops with a message when `apps/web/dist` lacks a widget, and warns when
-the widget sources changed after it was built.
+the store's save gate and the outline ids of a large text in another), `server/package.json` and `server/widgets/` (`mcp-app-local.html`, one
+widget with all seven modelers, since 2026-12-13). The manifest's tool list is what the built
+server answers on `tools/list`, without the app-only tools. The build stops with a message when
+`apps/web/dist` lacks the modeler widget or when the widget, its boot literal included, reaches
+its budget of 4,000,000 bytes (`LOCAL_WIDGET.budget`), and warns when the widget sources changed
+after it was built.
 `pnpm build` does not run it.
 
 The server carries the commit it was built from, and `whereami` names it in the line after the
@@ -183,15 +186,13 @@ A modeler moves on to another model without a new chat message: its menu starts 
 app-only `widget_list_folder`, at most 500 entries each, the models folder's answer headed since
 2026-12-11 by Recent, the models this folder's modelers showed most recently, from their records'
 visits; its filter asks `widget_list_models`
-across notations with the typed words; a model of the modeler's notation opens in place, one
-of another notation says "Opens through Claude" and is handed to Claude as a `ui/message` with
-its repo-relative path in backticks, which waits up to ten minutes for the user's approval,
-never one with a control or invisible character (a joiner inside a word or an emoji sequence
-goes as it is), a Markdown document or a board says "No modeler yet" and sends nothing) and
-"New <noun>…" (a name and any of the
-seven notations in the open model's folder, through `widget_create_model`, which writes
-`create_model`'s starter and never over a file; a new model of another notation goes to
-Claude the same way), and since 2026-12-11 "Back" (the model the modeler showed before, the
+across notations with the typed words; a model of any of the seven notations opens in place, in
+its notation's engine, since 2026-12-13, when one widget took all seven modelers (before, one of
+another notation was handed to Claude as a `ui/message`); a Markdown document or a board says
+"No modeler yet" and sends nothing) and "New <noun>…" (the noun of the model on screen; a name
+and any of the seven notations in the open model's folder, through `widget_create_model`, which
+writes `create_model`'s starter and never over a file, then opens it in place), and since
+2026-12-11 "Back" (the model the modeler showed before, of any notation, the
 newest of its record's `back` that `model_version` still finds, a refusal of the path counting
 as gone, written as a `back` move through `widget_modeler_moved`). It saves the open model first and stays on it
 when that save does not go through. It tells the model the path of the model it shows now, after
@@ -203,7 +204,9 @@ its instructions and the open result's Modeler line tell it: by the ids the open
 the modelers whose model changed most recently, which model each modeler shows, from their records. A model that
 holds only its starter shows an empty card until the first edit, and a model whose file was moved
 or deleted outside the modeler shows a card that offers both ways on and saves nothing until the
-file is back. The widget side is items 9 and 11 of the design's
+file is back. Navigation sends no message to Claude; the one `ui/message` a modeler sends is
+"Ask the assistant to fix it" on a model it cannot open, whose toast says the request is in the
+chat. The widget side is items 9, 11 and 12 of the design's
 [widget changes](../../docs/local-designiq-design.md#widget-changes).
 
 Every model up to the size cap (8,000,000 bytes) opens in its modeler and saves back. An MCP
