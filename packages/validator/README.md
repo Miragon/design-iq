@@ -14,6 +14,11 @@ carries a stable `ruleId` (e.g. `bpmn/flow`, `dmn/di`, `refs/dangling`). It trea
 repo as pure data — it never executes content-repo code. Exit code 0 = no errors (warnings
 allowed), 1 = errors.
 
+An id that several findings name (a process's id in each of its nodes' `bpmn/flow` findings, a
+decision's in each of its rules' `dmn/rules` and requirements' `dmn/requirements`) is written
+whole up to 40 characters, a longer one cut after 40 with "...": a decision's id of 1,000,000
+characters named in each of 600 rules' findings made 600 MB of messages from a file of 1.1 MB.
+
 A models folder that is a link out of the checkout, or into its `.git` folder, is an ERROR
 (`content/models-folder-link`) and no file in it is read: a link to another folder of the same
 checkout is a models folder like any other.

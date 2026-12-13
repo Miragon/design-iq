@@ -258,6 +258,26 @@ function xmlFacts(qualified: Record<string, unknown>): XmlFacts {
 /** an exception's message, for a finding */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** an id several findings name is written whole up to this many characters (code points), as the decision analysis does */
+const SHOWN_CHARACTERS = 40;
+
+/**
+ * `id` as a message that names it next to others writes it: whole up to
+ * SHOWN_CHARACTERS, else its first ones and "...". A decision's id of 1,000,000
+ * characters, named in each of its 600 rules' findings, made 600 MB of messages
+ * from a file of 1.1 MB (issue #576).
+ */
+function shown(id: string): string {
+  const points = Array.from(id.slice(0, 2 * SHOWN_CHARACTERS + 1));
+  return points.length <= SHOWN_CHARACTERS ? id : `${points.slice(0, SHOWN_CHARACTERS).join("")}...`;
+}
+
+/** a container's label ("process <id>", "subProcess <id>") with its id shown */
+function shownLabel(label: string): string {
+  const space = label.indexOf(" ");
+  return space === -1 ? shown(label) : `${label.slice(0, space + 1)}${shown(label.slice(space + 1))}`;
+}
+
 /**
  * The two parses every check of a BPMN or DMN file reads (the names as
  * written for xmlFacts, the namespace-free tree for the rest), or undefined
@@ -563,9 +583,10 @@ export function checkBpmnXml(
     const flowMap = new Map(c.flows.map((f) => [f.id, [f.from, f.to] as [string, string]]));
     const inc = new Map<string, number>();
     const out = new Map<string, number>();
+    const where = shownLabel(c.label);
     for (const [fid, [s, t]] of flowMap) {
       for (const ref of [s, t]) {
-        if (!c.nodes.has(ref)) err("bpmn/flow", `sequenceFlow ${fid} references missing node '${ref}' (${c.label})`);
+        if (!c.nodes.has(ref)) err("bpmn/flow", `sequenceFlow ${fid} references missing node '${ref}' (${where})`);
       }
       out.set(s, (out.get(s) ?? 0) + 1);
       inc.set(t, (inc.get(t) ?? 0) + 1);
@@ -573,8 +594,8 @@ export function checkBpmnXml(
     if (c.nodes.size === 0) continue; // empty pool / collapsed reference — nothing to check
     const starts = [...c.nodes.values()].filter((n) => n.tag === "startEvent").length;
     if (!c.isSubProcess && starts !== 1)
-      err("bpmn/flow", `expected exactly one start event in ${c.label}, found ${starts}`);
-    if (c.isSubProcess && !c.triggeredByEvent && starts > 1) err("bpmn/flow", `${c.label} has ${starts} start events`);
+      err("bpmn/flow", `expected exactly one start event in ${where}, found ${starts}`);
+    if (c.isSubProcess && !c.triggeredByEvent && starts > 1) err("bpmn/flow", `${where} has ${starts} start events`);
     for (const [id, { tag }] of c.nodes) {
       // an event sub-process attaches to its own trigger, not the parent flow —
       // it is legitimately unconnected to the parent's sequence flow
@@ -582,9 +603,9 @@ export function checkBpmnXml(
       if (tag === "startEvent" && (inc.get(id) ?? 0) > 0) err("bpmn/flow", `start event ${id} has incoming flows`);
       if (tag === "endEvent" && (out.get(id) ?? 0) > 0) err("bpmn/flow", `end event ${id} has outgoing flows`);
       if (tag !== "startEvent" && tag !== "boundaryEvent" && (inc.get(id) ?? 0) === 0)
-        err("bpmn/flow", `${id} is unreachable (no incoming flow, ${c.label})`);
+        err("bpmn/flow", `${id} is unreachable (no incoming flow, ${where})`);
       if (tag !== "endEvent" && id !== freshDraftStart && (out.get(id) ?? 0) === 0)
-        err("bpmn/flow", `${id} is a dead end (no outgoing flow, ${c.label})`);
+        err("bpmn/flow", `${id} is a dead end (no outgoing flow, ${where})`);
     }
   }
   for (const [b, attached] of boundaries) {
@@ -718,6 +739,8 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
   const diRequired = new Set<string>();
   for (const decision of decisions) {
     const id = decision["@_id"] ? String(decision["@_id"]) : "(anonymous)";
+    // named in each of its rules' and requirements' findings
+    const decisionId = shown(id);
     if (!decision["@_id"]) err("dmn/structure", "a <decision> has no id");
     else diRequired.add(id);
 
@@ -737,9 +760,12 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
         const given = asArray(rule.inputEntry as unknown[]).length;
         const produced = asArray(rule.outputEntry as unknown[]).length;
         if (given !== inputs)
-          err("dmn/rules", `rule ${ruleId} of decision ${id} has ${given} input entries, expected ${inputs}`);
+          err("dmn/rules", `rule ${ruleId} of decision ${decisionId} has ${given} input entries, expected ${inputs}`);
         if (produced !== outputs) {
-          err("dmn/rules", `rule ${ruleId} of decision ${id} has ${produced} output entries, expected ${outputs}`);
+          err(
+            "dmn/rules",
+            `rule ${ruleId} of decision ${decisionId} has ${produced} output entries, expected ${outputs}`,
+          );
         }
       }
     }
@@ -750,7 +776,7 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
       const target = r.href.replace(/^#/, "");
       // an href into another file (namespace-qualified) is out of scope here
       if (r.local && !known.has(target)) {
-        err("dmn/requirements", `decision ${id} requires '${target}', which does not exist in this file`);
+        err("dmn/requirements", `decision ${decisionId} requires '${target}', which does not exist in this file`);
       }
     }
   }
