@@ -338,3 +338,10 @@ A form field holds text alone, so the SPA's Checks panel and the MCP-App widget 
 for a variable of no type with `valueOfText`: a number as JSON writes it (`100`, `-4.5`) is
 that number, `true` and `false` are booleans, a text in double quotes is the string in them
 (`"80331"`), and any other text is the string as typed (`01067`).
+
+`decisionVariables()` reads the decisions once: each variable's `usedBy` names the decisions
+that read it once each, in the order they read it, collected in a set and listed at the end
+(a search of the list for each decision cost the square of their number: 60,000 decisions
+that read one variable took 4 seconds). `toDrdModel()` and `simulateDecision()` look an
+`InputData` and a decision up by its id, the first of an id where two share one, as a search
+of the list did.

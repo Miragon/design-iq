@@ -76,10 +76,14 @@ export function simulateDecision(view: DerivedDecision, scenario: Scenario): Sim
 
   const result = evaluateDrd(toDrdModel(view, values), values);
 
+  // each decision by its id, the first of an id where two share it, as a search of the list finds it: a search for
+  // each result cost the square of the decisions
+  const byId = new Map<string, DerivedDecision["decisions"][number]>();
+  for (const decision of view.decisions) if (!byId.has(decision.id)) byId.set(decision.id, decision);
   const decisions: DecisionOutcome[] = [];
   for (const id of result.order) {
     const evaluation = result.results[id];
-    const source = view.decisions.find((d) => d.id === id);
+    const source = byId.get(id);
     if (!evaluation || !source) continue;
     const ruleIds = source.rules.map((r) => r.id);
     const table = evaluation.table;
