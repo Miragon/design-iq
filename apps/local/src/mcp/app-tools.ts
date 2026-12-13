@@ -45,7 +45,9 @@
  * result names the modeler id, `widget_modeler_state {modeler}` answers what the
  * record says it shows (WidgetModelerStateWire, `known: false` for an id this
  * computer does not know or one whose folder holds no designiq.yml any more; a stat,
- * no folder is resolved), and `widget_modeler_moved {modeler, notation, repo, path,
+ * no folder is resolved; a stat that fails otherwise, EACCES or EIO say, is refused
+ * as a check that failed just now, never answered as a gone folder), and
+ * `widget_modeler_moved {modeler, notation, repo, path,
  * via}` moves it after the checks of a write: `path` of the notation the call names
  * (the engine's that shows it), the modeler's folder (its root id) the record's and
  * the model a file in it. A modeler opens a model of every notation a modeler opens,
@@ -99,7 +101,7 @@ import {
   PART_FRAME_BYTES,
   twiceEscapedBytes,
 } from "../domain/content-parts.ts";
-import { rootIdOf } from "../domain/folder.ts";
+import { contentStateOf, rootIdOf } from "../domain/folder.ts";
 import { type ModelerRecord, RECENT_CANDIDATES, RECENT_RECORDS, recentPaths, sameRoot } from "../domain/modelers.ts";
 import { Refusal } from "../domain/refusal.ts";
 import type { ToolContext, WidgetDeps } from "./context.ts";
@@ -691,12 +693,19 @@ export function registerAppOnlyTools(
             "widget_modeler_state: designIQ could not read this modeler's record on this computer just now.",
           );
         }
+        if (record === undefined) return { modeler: a.modeler, known: false };
         // a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown too: the
         // modeler then reads the folder the open result names exactly (`exactRoot`), which refuses that folder, and
         // no read climbs to a parent folder's designiq.yml
-        return record !== undefined && deps.probe.configFileAt(record.root) !== undefined
-          ? stateWire(record)
-          : { modeler: a.modeler, known: false };
+        const folder = contentStateOf(deps.probe, record.root);
+        // a stat that failed otherwise (a denial, a disk error) is no gone folder: refused as no answer, as above
+        if (typeof folder === "object") {
+          throw new Refusal(
+            "modeler/folder-unreadable",
+            "widget_modeler_state: designIQ could not check this modeler's folder just now.",
+          );
+        }
+        return folder === "present" ? stateWire(record) : { modeler: a.modeler, known: false };
       },
     ),
   );

@@ -1209,9 +1209,10 @@ export interface WidgetModelerMovedArgs extends WidgetModelerStateArgs {
 
 /** designIQ local only (ADR 0010): the answer of `widget_modeler_state` and `widget_modeler_moved`:
  *  `known: false` when this computer keeps no record of that modeler (another computer, a record
- *  pruned, unreadable or written by a newer designIQ) or keeps one whose folder holds no
- *  designiq.yml any more, else what the modeler shows, the model its open call named and its Back,
- *  paths only, each of any notation a modeler opens */
+ *  pruned, unreadable or written by a newer designIQ) or keeps one whose folder or designiq.yml is
+ *  missing now (a stat that found nothing; one that failed otherwise is a refusal, no answer),
+ *  else what the modeler shows, the model its open call named and its Back, paths only, each of
+ *  any notation a modeler opens */
 export type WidgetModelerStateWire =
   | { modeler: string; known: false }
   | {

@@ -5,7 +5,7 @@
  * needs `root` once one process serves more than one folder.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -16,6 +16,7 @@ import {
   findContentRoot,
   type FolderEnv,
   type FolderPlaces,
+  type FolderProbe,
   FolderState,
   type Kind,
   refusedRoot,
@@ -25,6 +26,7 @@ import {
   usable,
 } from "../src/domain/folder.ts";
 import type { Workspace } from "../src/domain/places.ts";
+import { fault } from "./fs-fault.ts";
 import { tempDir } from "./temp-dir.ts";
 
 /** a sandbox: a home folder and a folder outside it, with content repositories where asked */
@@ -587,6 +589,98 @@ test("a widget's exactRoot reads from that very folder while it holds a designiq
   // a blank one names none: the first read's rules as before
   const blank = await folders.resolveForWidget({ exactRoot: " " });
   assert.ok(blank.ok && blank.root === other, "detection");
+});
+
+test("a folder whose designiq.yml cannot be checked just now (a stat that fails with EIO, say) is no gone folder: exactRoot and its root id are refused as unreadable, never folder/gone or folder/unknown-repo, and both work again once it reads", async () => {
+  const { home, repo } = sandbox();
+  const models = repo("home/work/models");
+  const other = repo("home/other");
+  let failing: string | undefined;
+  const probe: FolderProbe = {
+    ...fsFolderProbe,
+    contentState: (dir) =>
+      failing !== undefined && dir === models ? { unreadable: failing } : fsFolderProbe.contentState(dir),
+  };
+  const folders = new FolderState({ kind: "mcpb", env: { cwd: other, home }, probe, roots: noRoots });
+  const exact = await folders.resolveForWidget({ exactRoot: models });
+  assert.ok(exact.ok && exact.root === models, "fixture: read once");
+  const words = `designIQ could not read the folder ${models} just now (EIO); try again.`;
+  failing = "EIO";
+  const again = await folders.resolveForWidget({ exactRoot: models });
+  assert.deepEqual(again, { ok: false, code: "folder/unreadable", message: words }, "exactRoot");
+  const byId = await folders.resolveForWidget({ repo: exact.id });
+  assert.deepEqual(byId, { ok: false, code: "folder/unreadable", message: words }, "its root id");
+  assert.equal(folders.rootForId(exact.id), undefined, "no root to act on meanwhile");
+  failing = undefined;
+  const back = await folders.resolveForWidget({ repo: exact.id });
+  assert.ok(back.ok && back.root === models, "its root id maps back once it reads");
+  assert.equal(folders.rootForId(exact.id), models);
+});
+
+test("folder/unreadable says what helps: a denial (EACCES, EPERM: a macOS privacy setting, say) needs access first, an error that passes a retry, any other a look at the folder", async () => {
+  const { home, repo } = sandbox();
+  const models = repo("home/models");
+  const code: { now?: string } = {};
+  const probe: FolderProbe = {
+    ...fsFolderProbe,
+    contentState: (dir) =>
+      code.now !== undefined && dir === models ? { unreadable: code.now } : fsFolderProbe.contentState(dir),
+  };
+  const folders = new FolderState({ kind: "mcpb", env: { cwd: home, home }, probe, roots: noRoots });
+  const denied = (c: string): string =>
+    `designIQ is not allowed to read the folder ${models} (${c}); once the user allows it (on a Mac: System ` +
+    "Settings, Privacy & Security, Files and Folders), try again.";
+  const passing = (c: string): string => `designIQ could not read the folder ${models} just now (${c}); try again.`;
+  const other = (c: string): string =>
+    `designIQ could not read the folder ${models} (${c}); check that folder, then try again.`;
+  const cases: Array<[string, string]> = [
+    ["EACCES", denied("EACCES")],
+    ["EPERM", denied("EPERM")],
+    ["EIO", passing("EIO")],
+    ["EMFILE", passing("EMFILE")],
+    ["ENFILE", passing("ENFILE")],
+    ["EBUSY", passing("EBUSY")],
+    ["EAGAIN", passing("EAGAIN")],
+    ["ELOOP", other("ELOOP")],
+    ["ENAMETOOLONG", other("ENAMETOOLONG")],
+    ["ESTALE", other("ESTALE")],
+  ];
+  for (const [c, words] of cases) {
+    code.now = c;
+    const answer = await folders.resolveForWidget({ exactRoot: models });
+    assert.deepEqual(answer, { ok: false, code: "folder/unreadable", message: words }, c);
+  }
+});
+
+test("the fs probe tells a missing contract file from one it cannot check: absent for ENOENT, ENOTDIR, a folder that is gone or a folder named designiq.yml; unreadable with the code otherwise", () => {
+  const { base, repo } = sandbox();
+  const root = repo("home/models");
+  assert.equal(fsFolderProbe.contentState(root), "present");
+  assert.equal(fsFolderProbe.contentState(join(base, "home/gone")), "absent", "no folder");
+  const file = join(base, "home/file");
+  writeFileSync(file, "x\n");
+  assert.equal(fsFolderProbe.contentState(file), "absent", "a file, not a folder");
+  const named = join(base, "home/named");
+  mkdirSync(join(named, "designiq.yml"), { recursive: true });
+  assert.equal(fsFolderProbe.contentState(named), "absent", "a folder named designiq.yml is no contract file");
+  for (const code of ["EACCES", "EPERM", "EIO", "EMFILE", "EBUSY"]) {
+    const f = fault(fs, "statSync", (_n, args) => (args[0] === join(root, "designiq.yml") ? code : undefined));
+    try {
+      assert.deepEqual(fsFolderProbe.contentState(root), { unreadable: code }, code);
+    } finally {
+      f.restore();
+    }
+  }
+  for (const code of ["ENOENT", "ENOTDIR"]) {
+    const f = fault(fs, "statSync", (_n, args) => (args[0] === join(root, "designiq.yml") ? code : undefined));
+    try {
+      assert.equal(fsFolderProbe.contentState(root), "absent", code);
+    } finally {
+      f.restore();
+    }
+  }
+  rmSync(join(root, "designiq.yml"));
+  assert.equal(fsFolderProbe.contentState(root), "absent", "removed");
 });
 
 test("mcpb kind: two conversations, a pin in one, a write without root in the other is refused", async () => {

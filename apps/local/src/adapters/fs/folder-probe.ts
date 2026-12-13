@@ -5,10 +5,11 @@
  * (docs/local-designiq-design.md#folder-detection).
  */
 import { realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
 
-import { resolveContentConfigFile } from "@designiq/notations/content";
+import { CONTENT_CONFIG_FILES, resolveContentConfigFile } from "@designiq/notations/content";
 
-import type { FolderProbe } from "../../domain/folder.ts";
+import type { ContentState, FolderProbe } from "../../domain/folder.ts";
 
 const kind = (path: string): "dir" | "file" | undefined => {
   try {
@@ -19,8 +20,36 @@ const kind = (path: string): "dir" | "file" | undefined => {
   }
 };
 
-export const fsFolderProbe: FolderProbe = {
+/** the stat errors that say a path is not there: anything else (EACCES, EPERM, EIO, EMFILE, EBUSY) says nothing */
+const MISSING = new Set(["ENOENT", "ENOTDIR"]);
+
+/** a stat of `path`: its kind, "missing", or the code of an error that says nothing about whether it is there */
+function statOf(path: string): "dir" | "file" | "other" | "missing" | { readonly unreadable: string } {
+  try {
+    const s = statSync(path);
+    return s.isDirectory() ? "dir" : s.isFile() ? "file" : "other";
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException | null)?.code;
+    return code !== undefined && MISSING.has(code) ? "missing" : { unreadable: code ?? "unknown" };
+  }
+}
+
+/** the folder first, then each contract name in its order (resolveContentConfigFile's rule: a regular file) */
+function contentState(dir: string): ContentState {
+  const folder = statOf(dir);
+  if (typeof folder === "object") return folder;
+  if (folder !== "dir") return "absent";
+  for (const name of CONTENT_CONFIG_FILES) {
+    const file = statOf(join(dir, name));
+    if (typeof file === "object") return file;
+    if (file === "file") return "present";
+  }
+  return "absent";
+}
+
+export const fsFolderProbe = {
   configFileAt: (dir) => resolveContentConfigFile(dir),
+  contentState,
   isDirectory: (path) => kind(path) === "dir",
   isFile: (path) => kind(path) === "file",
   // native: the JS realpath keeps the caller's letter case, so on a
@@ -32,4 +61,4 @@ export const fsFolderProbe: FolderProbe = {
       return path;
     }
   },
-};
+} satisfies FolderProbe;

@@ -61,10 +61,20 @@ export const ROOTS_TIMEOUT_MS = 4000;
 /** how many roots/list answers whereami keeps */
 export const ROOTS_HISTORY_MAX = 10;
 
+/**
+ * whether a folder holds a contract file now, by stat: `absent` only when the folder or both contract names are
+ * missing (ENOENT, ENOTDIR, a file where the folder was, a folder named like the contract), `unreadable` with the
+ * error code when a stat failed otherwise (a denial, a disk error, too many files open, a file another program
+ * holds), which says nothing about whether the folder is still a content repository
+ */
+export type ContentState = "present" | "absent" | { readonly unreadable: string };
+
 /** the disk as folder detection sees it: stat calls only, never a file's text */
 export interface FolderProbe {
   /** the contract file's name at `dir` (designiq.yml, else the legacy bpmiq.yml), by existence only */
   configFileAt(dir: string): string | undefined;
+  /** the three-way state of `dir` (ContentState); a probe without it answers present or absent by configFileAt */
+  contentState?(dir: string): ContentState;
   isDirectory(path: string): boolean;
   isFile(path: string): boolean;
   /** the path's real spelling on disk (realpath, native); the path itself when it cannot be resolved */
@@ -240,6 +250,41 @@ export function findContentRoot(start: string, probe: FolderProbe, home: string)
   }
 }
 
+/** `dir`'s ContentState by the probe, by its configFileAt when it tells no more */
+export function contentStateOf(probe: FolderProbe, dir: string): ContentState {
+  if (probe.contentState !== undefined) return probe.contentState(dir);
+  return probe.configFileAt(dir) !== undefined ? "present" : "absent";
+}
+
+/** the refusal of a folder whose contract file could not be checked just now: neither gone nor unknown */
+function unreadableFolder(folder: string, code: string): Extract<FolderAnswer, { ok: false }> {
+  return {
+    ok: false,
+    code: "folder/unreadable",
+    message: unreadableWords(`the folder ${folder}`, code),
+  };
+}
+
+/** stat codes of a denial: an access right, or on a Mac a privacy setting (Files and Folders) */
+const DENIED = new Set(["EACCES", "EPERM"]);
+/** stat codes a retry may get past: a disk or share that hiccups, too many files open, a file another program holds */
+const PASSING = new Set(["EIO", "EMFILE", "ENFILE", "EBUSY", "EAGAIN", "EINTR", "ETIMEDOUT"]);
+
+/**
+ * why designIQ could not read `what` (a folder, a contract file), in words that say what helps: a denial needs the
+ * user's access first, an error that passes a retry, any other (ELOOP, ENAMETOOLONG, ESTALE) a look at the folder
+ */
+function unreadableWords(what: string, code: string): string {
+  if (DENIED.has(code)) {
+    return (
+      `designIQ is not allowed to read ${what} (${code}); once the user allows it (on a Mac: System Settings, ` +
+      "Privacy & Security, Files and Folders), try again."
+    );
+  }
+  if (PASSING.has(code)) return `designIQ could not read ${what} just now (${code}); try again.`;
+  return `designIQ could not read ${what} (${code}); check that folder, then try again.`;
+}
+
 /** the root id a widget names its folder by: `<folder basename>@<first 8 hex of sha256(canonical root)>` */
 export function rootIdOf(canonicalRoot: string): string {
   return `${basename(canonicalRoot)}@${createHash("sha256").update(canonicalRoot).digest("hex").slice(0, 8)}`;
@@ -396,7 +441,9 @@ export type FolderRefusalCode =
   /** a widget's root id that names no root this process used, or one without a designiq.yml now */
   | "folder/unknown-repo"
   /** a widget's exactRoot that is no content root now: renamed, moved, unmounted or without its designiq.yml */
-  | "folder/gone";
+  | "folder/gone"
+  /** a widget's exactRoot or root id whose designiq.yml could not be checked just now (ContentState unreadable) */
+  | "folder/unreadable";
 
 /** how the folder of a call was chosen */
 export type Via = "root" | "pin" | "widget" | RuleId;
@@ -693,15 +740,19 @@ export class FolderState {
   async resolveForWidget(req: { repo?: string; root?: string; exactRoot?: string } = {}): Promise<FolderAnswer> {
     const id = usable(req.repo);
     if (id !== undefined) {
-      const root = this.rootForId(id);
-      if (root === undefined) {
+      const found = this.#byId(id);
+      // a stat that failed just now: neither gone nor unknown, so Try again may find it
+      if (found !== undefined && typeof found.state === "object") {
+        return unreadableFolder(found.root, found.state.unreadable);
+      }
+      if (found?.state !== "present") {
         return {
           ok: false,
           code: "folder/unknown-repo",
           message: `The modeler's folder ${id} is not one this designIQ server has open now; open the model again.`,
         };
       }
-      return this.#answer(root, "widget");
+      return this.#answer(found.root, "widget");
     }
     // a blank one names no folder; any other is that folder as spelled, never trimmed into another one
     if (req.exactRoot !== undefined && req.exactRoot.trim() !== "") return this.#exactly(req.exactRoot);
@@ -712,7 +763,8 @@ export class FolderState {
    * A content root as an open result named it, for a widget's first read in a process that may never have
    * used it: that very folder while it holds a designiq.yml, never searched upward. A folder renamed, moved,
    * unmounted or without its designiq.yml now is refused, where `root` would climb to a parent folder's
-   * designiq.yml and open, and autosave over, a model of the same name there.
+   * designiq.yml and open, and autosave over, a model of the same name there. One whose designiq.yml could not
+   * be checked just now (ContentState unreadable) is refused as that, never as gone.
    */
   #exactly(raw: string): FolderAnswer {
     const refuse = (why: string): FolderAnswer => ({
@@ -722,11 +774,13 @@ export class FolderState {
     });
     if (raw.includes("\0") || !isAbsolute(raw)) return refuse("is no absolute path");
     const abs = resolve(raw);
+    const state = contentStateOf(this.#probe, abs);
+    if (typeof state === "object") return unreadableFolder(raw, state.unreadable);
     if (!this.#probe.isDirectory(abs)) return refuse("does not exist any more (renamed, moved or unmounted)");
     const root = this.#probe.canonical(abs);
     const refused = refusedRoot(root, this.#probe.canonical(resolve(this.#env.home)));
     if (refused !== undefined) return refuse(`${refused}, which is never a designIQ content repository`);
-    if (this.#probe.configFileAt(root) === undefined) return refuse("holds no designiq.yml any more");
+    if (state === "absent") return refuse("holds no designiq.yml any more");
     return this.#answer(root, "widget");
   }
 
@@ -854,8 +908,14 @@ export class FolderState {
 
   /** the canonical root a root id names: only a root this process used that still holds a designiq.yml */
   rootForId(id: string): string | undefined {
+    const found = this.#byId(id);
+    return found?.state === "present" ? found.root : undefined;
+  }
+
+  /** the root this process used that a root id names, and its folder's state now; undefined for any other id */
+  #byId(id: string): { root: string; state: ContentState } | undefined {
     for (const [root, rootId] of this.#used) {
-      if (rootId === id) return this.#probe.configFileAt(root) !== undefined ? root : undefined;
+      if (rootId === id) return { root, state: contentStateOf(this.#probe, root) };
     }
     return undefined;
   }

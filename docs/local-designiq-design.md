@@ -1692,7 +1692,13 @@ move after each landing on another model.
   `WidgetModelerStateWire`: `{modeler, known: false}` when this computer keeps no readable record
   of that id or one whose folder holds no `designiq.yml` any more
   (renamed, moved, unmounted; a stat, 2026-12-12), whose read of the folder the open result names
-  the server then refuses ([Widget changes](#widget-changes) 2 and 10), else
+  the server then refuses ([Widget changes](#widget-changes) 2 and 10). Since 2026-12-13 only a
+  stat that finds nothing (`ENOENT`, `ENOTDIR`, a file where the folder was) counts as that: one
+  that fails otherwise (`EACCES`, `EPERM`, `EIO`, `EMFILE`, `EBUSY`: a denial, a disk error, too
+  many files open, a file another program holds) is refused as "widget_modeler_state: designIQ
+  could not check this modeler's folder just now." (`modeler/folder-unreadable`), which the
+  widget takes for no answer, as `modeler/busy` below; before, such a folder read as gone, and
+  every read and save there said so. Else
   `{modeler, known: true, root, repo, notation, opened, shows, back}`: the folder's absolute path
   as the open call resolved it, its root id (`rootIdOf`, so a late open result can compare it with
   the canvas's `ContentWire.repo`), the notation of the model the open named, that model, the
@@ -1850,6 +1856,14 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
    while it holds a `designiq.yml` and refuses it otherwise (`folder/gone`, "The folder `<folder>`
    this model was opened in does not exist any more (renamed, moved or unmounted)" or "holds no
    designiq.yml any more; open the model again."), never searching upward as it does for `root`.
+   A stat of that folder or its `designiq.yml` that fails otherwise than with `ENOENT` or `ENOTDIR`
+   is no gone folder: a read by `exactRoot` or by a root id is refused as `folder/unreadable`
+   ("designIQ could not read the folder `<folder>` just now (`<code>`); try again.", 2026-12-13),
+   and Try again reads it again. The words say what helps: a denial (`EACCES`, `EPERM`, a macOS
+   privacy setting say) says designIQ "is not allowed to read" the folder and names where the user
+   allows it on a Mac, an error that passes (`EIO`, `EMFILE`, `ENFILE`, `EBUSY`, `EAGAIN`) asks for
+   a retry as above, and any other (`ELOOP`, `ENAMETOOLONG`, `ESTALE`) asks to check that folder
+   first (`unreadableWords`).
    A folder renamed, moved, unmounted or without its `designiq.yml` since the open so opens a card,
    never a parent folder's model of the same name or one of the view process's own folder, which
    autosave would write over (2026-12-12). Open… asks by it too until a read named the root id. A
