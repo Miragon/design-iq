@@ -240,9 +240,21 @@ export const getModelContent = (app: App, ref: ModelRef | LocalContentRef): Prom
   );
 
 /** designIQ local: the file's current version, polled by the change probe
- *  (core/change-probe.ts); `baseVersion` is null when the file is gone */
-export const modelVersion = (app: App, ref: { repo: string; path: string }): Promise<ModelVersionWire> =>
-  call(app, "model_version", { repo: ref.repo, path: ref.path });
+ *  (core/change-probe.ts); `baseVersion` is null when the file is gone. By
+ *  `exactRoot` (that folder only, as a read names it) it answers the root id
+ *  the answering process names the folder by too (`repo`), or refuses a folder
+ *  that is gone: the check of a late open result (core/restore.ts) */
+export const modelVersion = (
+  app: App,
+  ref: { repo: string; path: string } | { exactRoot: string; path: string },
+  options?: CallOptions,
+): Promise<ModelVersionWire> =>
+  call(
+    app,
+    "model_version",
+    "repo" in ref ? { repo: ref.repo, path: ref.path } : { exactRoot: ref.exactRoot, path: ref.path },
+    options,
+  );
 
 /** lint:"warn" — the widget autosaves like the live rooms do: findings inform,
  *  never block; the strict default stays for agent saves */

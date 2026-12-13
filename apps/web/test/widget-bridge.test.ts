@@ -133,6 +133,22 @@ test("a bound key rides on every app-only call, and on no other tool", async () 
   assert.deepEqual(Object.keys(first.args).sort(), ["path", "root", "widgetKey"]);
 });
 
+test("model_version by a folder exactly (a late open result's check, core/restore.ts): exactRoot and path, no repo, the key, and the timeout it is told", async () => {
+  const f = fakeApp();
+  const widgetKey = newKey();
+  bindWidgetKey(f.app, widgetKey);
+  f.reply("model_version", () => ({ repo: ROOT, path: DOC.path, baseVersion: "v1" }));
+  const answer = await modelVersion(f.app, { exactRoot: "/work/models", path: DOC.path }, { timeout: 5000 });
+  assert.equal(answer.repo, ROOT);
+  assert.deepEqual(f.calls, [
+    {
+      name: "model_version",
+      args: { exactRoot: "/work/models", path: DOC.path, widgetKey },
+      options: { timeout: 5000 },
+    },
+  ]);
+});
+
 test("a modeler's record: the state call waits as long as it is told, a move sends the wire's arguments", async () => {
   const f = fakeApp();
   bindWidgetKey(f.app, newKey());

@@ -47,7 +47,15 @@ import { fileDeepLink, repoDeepLink } from "@designiq/contracts/deep-link";
 import { byId, modelStem } from "@designiq/notations";
 import type { App } from "@modelcontextprotocol/ext-apps";
 
-import { bootConfig, claimDocument, makeApp, reportSwitch, widgetModelerMoved, widgetModelerState } from "../bridge.ts";
+import {
+  bootConfig,
+  claimDocument,
+  makeApp,
+  modelVersion,
+  reportSwitch,
+  widgetModelerMoved,
+  widgetModelerState,
+} from "../bridge.ts";
 import type { WidgetChrome } from "../chrome/contracts.ts";
 import { pageSignals } from "../chrome/visibility.ts";
 import { type EngineHost, inHost } from "../engines/host.ts";
@@ -548,6 +556,9 @@ function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | un
         settled: () => life.settled(),
       },
       state: (modeler) => widgetModelerState(app, { modeler }, { timeout: STATE_TIMEOUT_MS }),
+      // the root id the view's process names a late result's folder by: a canvas read from it is not read again
+      folderId: async (folder, path) =>
+        (await modelVersion(app, { exactRoot: folder, path }, { timeout: STATE_TIMEOUT_MS })).repo,
       memory: mem,
       toast: (t) => chrome.toast(t),
       loadFailed: (err) => showLoadFailure(chrome, err),

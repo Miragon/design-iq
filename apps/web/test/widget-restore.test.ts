@@ -796,11 +796,61 @@ test("a late result rereads a lone input whose folder is gone exactly, and nothi
     assert.equal(w.lc.document()?.repo, REPO, "landed there: the model shown stays");
     assert.deepEqual(w.failures, []);
   }
+  // the same without _meta (a host that drops it): the view's process names the root id of the result's folder
+  // (model_version, exactly), which is the canvas's, so nothing is read or imported again
+  const fails = (): Error => new Error("widget_modeler_state: designIQ could not read this modeler's record just now.");
+  const cases: Array<[string, string, Parameters<typeof modeler>[1]]> = [
+    ["no id", withoutId(openText(ID)), {}],
+    ["an id designIQ keeps no record of", openText(ID), {}],
+    ["a state call that fails", openText(ID), { state: fails }],
+  ];
+  for (const [label, text, o] of cases) {
+    const name = `landed there, without _meta, ${label}`;
+    const s = server();
+    s.detects.root = ROOT;
+    const w = modeler(s, o);
+    w.gate.input({ path: A });
+    w.timers.advance(RESULT_GRACE_MS);
+    await until(() => shows(w, A), `${name}: the lone read landed`);
+    const imports = w.engine.imported.length;
+    await late(w, text);
+    assert.deepEqual(reads(w), [{ path: A, notation: "wardley" }], `${name}: no second read`);
+    assert.deepEqual(
+      w.f.calls.filter((c) => c.name === "model_version").map((c) => c.args),
+      [{ exactRoot: ROOT, path: A }],
+      `${name}: one check of the result's folder`,
+    );
+    assert.equal(w.engine.imported.length, imports, `${name}: no second import`);
+    assert.deepEqual(w.lc.document(), { repo: REPO, path: A }, `${name}: the model shown stays`);
+    assert.deepEqual(w.failures, [], name);
+  }
+  // the result's folder lost its designiq.yml since the lone read landed from it: the check is refused, and the
+  // input is read again from that folder exactly, which shows the folder-gone card
+  {
+    const s = server();
+    s.detects.root = ROOT;
+    const w = modeler(s);
+    w.gate.input({ path: A });
+    w.timers.advance(RESULT_GRACE_MS);
+    await until(() => shows(w, A), "gone since: the lone read landed");
+    folderGone(s, true);
+    await late(w, withoutId(openText(ID)));
+    assert.deepEqual(
+      reads(w),
+      [
+        { path: A, notation: "wardley" },
+        { path: A, exactRoot: ROOT, notation: "wardley" },
+      ],
+      "gone since: read again, exactly",
+    );
+    assert.equal(w.lc.document(), undefined, "gone since: nothing of the parent folder");
+    assert.match(String(w.failures[0]), /holds no designiq\.yml any more/, "gone since: the card says so");
+  }
 });
 
 test("a late result rereads a lone input that landed in another folder (the view process's own) from the folder it names, over a clean canvas the user has not moved, with _meta and without", async () => {
   for (const meta of [true, false]) {
-    const name = meta ? "with _meta" : "without _meta (no root id to compare: read again)";
+    const name = meta ? "with _meta" : "without _meta (the root id of the result's folder asked for)";
     const s = server();
     const w = modeler(s);
     w.gate.input({ path: A });
@@ -822,6 +872,11 @@ test("a late result rereads a lone input that landed in another folder (the view
       `${name}: the second read names the folder the result names`,
     );
     assert.deepEqual(w.binds, [], `${name}: no root id bound beside the folder the result names`);
+    assert.deepEqual(
+      w.f.calls.filter((c) => c.name === "model_version").map((c) => c.args),
+      meta ? [] : [{ exactRoot: ROOT, path: A }],
+      `${name}: without _meta, the view's process names the result's folder's root id, another than the canvas's`,
+    );
     assert.deepEqual(w.failures, [], `${name}: no card`);
     assert.equal(w.memory.opened(), A, name);
     // the canvas now reads from that folder: a Reload and the change probe name its root id
@@ -1038,6 +1093,70 @@ test("a late result that names no record binds no root id under a draft beside t
     await w.memory.settled();
     stays(w, A, 1, name);
     assert.deepEqual(w.binds, [], `${name}: nothing bound under the draft`);
+  }
+});
+
+/** the late step's check of the result's folder (model_version by exactRoot), answered once `release` runs */
+function heldCheck(w: ReturnType<typeof modeler>) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let asked = 0;
+  w.f.reply("model_version", async (args) => {
+    if (typeof args.exactRoot !== "string") return { repo: args.repo, path: args.path, baseVersion: "b1" };
+    asked++;
+    await gate;
+    return { repo: REPO, path: args.path, baseVersion: "b1" };
+  });
+  return { asked: () => asked, release };
+}
+
+test("a late result without _meta whose folder check runs while a Reload reads waits for that Reload: landed or failed, the lone input is then read again from the folder the result names; the user's move or edit meanwhile keeps the canvas", async () => {
+  for (const reload of ["lands", "fails"] as const) {
+    const name = `a Reload that ${reload}`;
+    const { s, w } = await landedElsewhere(name);
+    const check = heldCheck(w);
+    w.result({ content: [{ type: "text", text: withoutId(openText(ID)) }] });
+    await until(() => check.asked() === 1, `${name}: the folder check`);
+    // the user presses Reload (or the change probe reloads) while the check runs: it reads the view process's folder
+    if (reload === "fails") s.roots[ELSEWHERE]!.files.delete(A);
+    const release = s.hold(A);
+    const reloading = w.lc.reload().catch((err: unknown) => err);
+    await until(() => reads(w).length === 2, `${name}: the Reload's read`);
+    check.release();
+    await tick(30);
+    assert.equal(reads(w).length, 2, `${name}: nothing read over the Reload`);
+    release();
+    const outcome = await reloading;
+    if (reload === "fails") assert.match(String(outcome), /is gone/, `${name}: fixture: the Reload's read failed`);
+    await until(() => w.lc.document()?.repo === REPO, `${name}: A, read again from the result's folder`);
+    await w.memory.settled();
+    assert.deepEqual(
+      reads(w),
+      [
+        { path: A, notation: "wardley" },
+        { path: A, repo: ELSEWHERE_REPO, notation: "wardley" },
+        { path: A, exactRoot: ROOT, notation: "wardley" },
+      ],
+      `${name}: the Reload, then the folder the result names, exactly`,
+    );
+    assert.deepEqual(w.binds, [], `${name}: no root id bound`);
+    // the canvas reads from the result's folder now: autosave, Reload and Try again name its root id
+    await w.lc.reload();
+    assert.deepEqual(reads(w).at(-1), { path: A, repo: REPO, notation: "wardley" }, `${name}: a later Reload`);
+  }
+  for (const meanwhile of ["move", "edit"] as const) {
+    const name = `the user's ${meanwhile} while the check runs`;
+    const { w } = await landedElsewhere(name);
+    const check = heldCheck(w);
+    w.result({ content: [{ type: "text", text: withoutId(openText(ID)) }] });
+    await until(() => check.asked() === 1, `${name}: the folder check`);
+    if (meanwhile === "move") await w.host.load({ repo: ELSEWHERE_REPO, path: B });
+    else w.engine.fire.dirty();
+    check.release();
+    await tick(30);
+    await w.memory.settled();
+    stays(w, meanwhile === "move" ? B : A, meanwhile === "move" ? 2 : 1, name);
+    assert.deepEqual(w.binds, [], `${name}: nothing bound`);
   }
 });
 

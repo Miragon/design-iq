@@ -589,6 +589,9 @@ test("the view's process reads the folder the open result names exactly (exactRo
   assert.equal(folder, models, "fixture: the result names the folder");
   const read = await b.app<{ repo: string }>("get_model_content", { path: X, exactRoot: folder, notation: "bpmn" });
   assert.equal(read.repo, rootIdOf(models), "B reads from that very folder");
+  // a late open result's check (the widget's core/restore.ts): the root id B names that folder by
+  const version = await b.app<{ repo: string; path: string }>("model_version", { path: X, exactRoot: folder });
+  assert.deepEqual([version.repo, version.path], [rootIdOf(models), X], "model_version names that folder's root id");
   const listed = await b.app<{ repo: string }>("widget_list_models", { exactRoot: folder, notation: "bpmn" });
   assert.equal(listed.repo, rootIdOf(models), "Open… lists it too");
   // the tree is Open…'s first call, and B has a folder of its own now (another chat's use_folder pinned it): the
@@ -616,6 +619,9 @@ test("the view's process reads the folder the open result names exactly (exactRo
   assert.ok(lost.text.includes(models), "it names the folder");
   const list = await b.call("widget_list_models", { exactRoot: folder, notation: "bpmn" });
   assert.equal(list.isError, true, "Open… is refused as the read is");
+  const lostVersion = await b.call("model_version", { path: X, exactRoot: folder });
+  assert.equal(lostVersion.isError, true, "the late result's check is refused as the read is");
+  assert.match(lostVersion.text, /^The folder .* this model was opened in holds no designiq\.yml any more; /);
   const lostTree = await b.call("widget_list_folder", { exactRoot: folder });
   assert.equal(lostTree.isError, true, "Open…'s tree is refused too");
   assert.match(lostTree.text, /^The folder .* this model was opened in holds no designiq\.yml any more; /);

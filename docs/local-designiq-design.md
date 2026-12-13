@@ -2107,7 +2107,12 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
       first waits until no load runs (the user's Try again; the lifecycle's `settled`), then
       reads a lone input that loaded nothing (its read failed: several recent folders in the
       view's process, say) or landed from another folder (the view's process detected one of its
-      own: a root id other than the result's `_meta` one, or a result without one) again from the
+      own: a root id other than the result's `_meta` one; for a result without one, since
+      2026-12-13, other than the root id the view's process names that folder by, which the
+      app-only `model_version` answers for `exactRoot`, so a canvas already read from it is not
+      read and imported a second time, and a folder it refuses counts as another; a load that
+      starts while that check runs, a Reload say, is waited for, and the check holds for the
+      same model or none it landed on) again from the
       folder it names, exactly, as the open plans it without a record (2026-12-12; until
       2026-12-13 it bound the root id after it). Only over a canvas that holds no work, that the
       user has not moved, and for an input without Claude's `root`; otherwise it binds the root

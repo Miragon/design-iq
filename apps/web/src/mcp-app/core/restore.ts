@@ -54,9 +54,11 @@
  * lone input again from the folder it names, with the plan planOpen makes
  * without a record, when that input loaded nothing (its read failed:
  * several recent folders, say) or landed from another folder (the view's
- * process detected one of its own; the `_meta` root id tells, and a result
- * without one reads again): only over a clean canvas the user has not moved,
- * and for an input without Claude's root. A load the user started (Try
+ * process detected one of its own; the `_meta` root id tells, and without
+ * one the view's process names the root id of the result's folder,
+ * RestoreDeps.folderId, so a canvas already read from that folder is not
+ * read again): only over a clean canvas the user has not moved, and for an
+ * input without Claude's root. A load the user started (Try
  * again on the card) is waited for first, and decides by its outcome
  * (lifecycle.settled). A result that names no folder binds its `_meta` root
  * id instead, as planOpen does; one that names a folder binds none. Once the
@@ -164,6 +166,10 @@ export interface RestoreDeps {
   lifecycle: RestoreLifecycle;
   /** widget_modeler_state (bridge.ts widgetModelerState), which names no notation */
   state(modeler: string): Promise<WidgetModelerStateWire>;
+  /** the root id the view's process names `folder` by (model_version with `exactRoot`, asked for `path`), to tell
+   *  whether a canvas a late result finds was read from the folder the result names when the result carries no
+   *  `_meta` root id; a rejection (the folder is gone, no answer) counts as another folder */
+  folderId?(folder: string, path: string): Promise<string | undefined>;
   memory: ModelerMemory;
   toast(t: ToastSpec): void;
   /** a load that did not land (shell.ts showLoadFailure) */
@@ -253,19 +259,37 @@ export function createRestore(deps: RestoreDeps): Restore {
     if (unanswered && modeler !== undefined) memory.follow(modeler);
   }
 
+  /** the root id the view's process names `folder` by, undefined when it refuses the folder or gives no answer */
+  function folderIdOf(folder: string, path: string): Promise<string | undefined> {
+    return deps.folderId ? deps.folderId(folder, path).catch(() => undefined) : Promise.resolve(undefined);
+  }
+
   /**
    * A late result's read of a lone input that loaded nothing (its read failed: with several recent folders the
    * process that answered it found none of its own) or landed from another folder than the one the result names
-   * (the view's process detected one of its own; without a `_meta` root id to compare, read again): the input from
-   * that folder, as a plan without a record reads it. Only over a canvas that holds no work, that the user
-   * has not moved, and for an input that names no root of Claude's; undefined otherwise. The caller waited for a
-   * load in flight (lifecycle.settled), so the canvas is that load's outcome.
+   * (the view's process detected one of its own): the input from that folder, as a plan without a record reads it.
+   * The `_meta` root id names the result's folder; without one the view's process names it (folderId), and a folder
+   * it refuses or no answer counts as another. Only over a canvas that holds no work, that the user has not moved,
+   * and for an input that names no root of Claude's; undefined otherwise. The caller waited for a load in flight
+   * (lifecycle.settled), so the canvas is that load's outcome. A load that started while the check took its round
+   * trip (a Reload, the change probe's, a Try again) is waited for too, and the check holds for what it landed on,
+   * the same model or nothing; a move, an edit or another model meanwhile keeps the canvas.
    */
-  function reread(r: OpenResult): OpenPlan | undefined {
+  async function reread(r: OpenResult): Promise<OpenPlan | undefined> {
     if (!input || input.root !== undefined || r.folder === undefined) return undefined;
-    if (memory.hasNavigated() || !clean(lifecycle.state(), deps.draft?.())) return undefined;
+    const free = (): boolean => !memory.hasNavigated() && clean(lifecycle.state(), deps.draft?.());
+    if (!free()) return undefined;
     const doc = lifecycle.document();
-    if (doc !== undefined && r.repo !== undefined && doc.repo === r.repo) return undefined;
+    if (doc !== undefined) {
+      const id = r.repo ?? (await folderIdOf(r.folder, doc.path));
+      if (id === doc.repo) return undefined;
+      // a load that started while the check ran (a Reload, say) first: dropping the reread for it would keep the
+      // other folder's model for good, since its Reload, Try again and autosave name that folder's root id
+      await lifecycle.settled();
+      // the user moved or edited meanwhile, or the canvas shows another model now: their canvas stays
+      const now = lifecycle.document();
+      if (!free() || (now !== undefined && (now.repo !== doc.repo || now.path !== doc.path))) return undefined;
+    }
     return planOpen({ input, folder: r.folder }, undefined);
   }
 
@@ -317,7 +341,7 @@ export function createRestore(deps: RestoreDeps): Restore {
         // a load the user started (Try again) first: what the canvas shows is its outcome, and no root id is bound
         // into its input while it reads
         await lifecycle.settled();
-        const plan = reread(r);
+        const plan = await reread(r);
         if (plan) {
           remember(plan, modeler, unanswered);
           opening = run(plan);

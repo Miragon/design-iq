@@ -162,9 +162,13 @@ export function server() {
       });
       f.reply("save_model_content", (args) => ({ ok: true, path: args.path, baseVersion: "b2", warnings: [] }));
       f.reply("model_version", (args) => {
-        const root = byId(args.repo);
+        // by the root id, or before one was adopted by a folder exactly (the restore's check of a late result)
+        const root =
+          args.repo === undefined && typeof args.exactRoot === "string" ? exactly(args.exactRoot) : byId(args.repo);
         if (root instanceof Error) return root;
-        return { baseVersion: roots[root]!.files.has(args.path as string) ? "b1" : null };
+        used.add(root);
+        const folder = roots[root]!;
+        return { repo: folder.repo, path: args.path, baseVersion: folder.files.has(args.path as string) ? "b1" : null };
       });
       f.reply("widget_modeler_state", (args) => {
         const r = records.get(args.modeler as string);
@@ -283,6 +287,8 @@ export function modeler(
       settled: () => lc.settled(),
     },
     state: (id) => widgetModelerState(f.app, { modeler: id }, { timeout: STATE_TIMEOUT_MS }),
+    folderId: async (folder, path) =>
+      (await modelVersion(f.app, { exactRoot: folder, path }, { timeout: STATE_TIMEOUT_MS })).repo,
     memory,
     toast: chrome.port.toast,
     loadFailed: (err) => void failures.push(err),
