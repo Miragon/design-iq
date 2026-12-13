@@ -58,29 +58,32 @@ export type RuleLists = Array<{ decision: string; ruleIds: string[] }>;
 /** 1-based table position of a rule — undefined when the model has no such rule */
 export type RuleNumbers = (decision: string, rule: string) => number | undefined;
 
-/** the coverage list IS the rule order (runDecisionTests maps view.decisions → rules) */
+/** the coverage list IS the rule order (runDecisionTests maps view.decisions → rules);
+ *  grouped by a map of the decisions, not a search of the groups for each rule */
 export function coverageRules(coverage: SuiteOutcome["coverage"]): RuleLists {
-  const lists: RuleLists = [];
+  const lists = new Map<string, string[]>();
   for (const { decision, rule } of coverage) {
-    const list = lists.find((l) => l.decision === decision);
-    if (list) list.ruleIds.push(rule);
-    else lists.push({ decision, ruleIds: [rule] });
+    const ruleIds = lists.get(decision);
+    if (ruleIds) ruleIds.push(rule);
+    else lists.set(decision, [rule]);
   }
-  return lists;
+  return [...lists].map(([decision, ruleIds]) => ({ decision, ruleIds }));
 }
 
-/** first list wins per decision — pass the freshest source first */
+/** first list wins per decision — pass the freshest source first. Kept by decision, then
+ *  rule: a key joined from both was one V8 hashes by its length alone where the decision's
+ *  id is near 16,384 units */
 export function ruleNumbering(...sources: Array<RuleLists | undefined>): RuleNumbers {
-  const index = new Map<string, number>();
-  const seen = new Set<string>();
+  const index = new Map<string, Map<string, number>>();
   for (const lists of sources) {
     for (const { decision, ruleIds } of lists ?? []) {
-      if (seen.has(decision)) continue;
-      seen.add(decision);
-      ruleIds.forEach((rule, i) => index.set(`${decision}/${rule}`, i + 1));
+      if (index.has(decision)) continue;
+      const numbers = new Map<string, number>();
+      ruleIds.forEach((rule, i) => numbers.set(rule, i + 1));
+      index.set(decision, numbers);
     }
   }
-  return (decision, rule) => index.get(`${decision}/${rule}`);
+  return (decision, rule) => index.get(decision)?.get(rule);
 }
 
 /** rule id → its 1-based position, across the model's decisions (XML ids
@@ -120,12 +123,13 @@ export function coverageLine(uncovered: string[], numbers: RuleNumbers, mainDeci
     const n = numbers(decision, rule);
     return { decision, label: n === undefined ? rule : String(n) };
   });
-  const groups: Array<{ decision: string; labels: string[] }> = [];
+  const byDecision = new Map<string, string[]>();
   for (const p of parts) {
-    const group = groups.find((g) => g.decision === p.decision);
-    if (group) group.labels.push(p.label);
-    else groups.push({ decision: p.decision, labels: [p.label] });
+    const labels = byDecision.get(p.decision);
+    if (labels) labels.push(p.label);
+    else byDecision.set(p.decision, [p.label]);
   }
+  const groups = [...byDecision].map(([decision, labels]) => ({ decision, labels }));
   const list = (labels: string[]): string =>
     labels.length === 1 ? labels[0]! : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
   const phrase = groups
