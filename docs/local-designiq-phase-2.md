@@ -1686,6 +1686,17 @@ with every second pair drawn 17.1 s, the remove of 7,381 input data 9.8 s; the o
 3.0 and 3.2 s. G9 holds: the `redraw` through the change worker took 21.5 s, the longest ping
 1.1 s.
 
+A sweep after issue #576 (Decision analysis: the seven slow or failing inputs that #547 left open)
+found more batches whose cost grew with the square of the file. An `add` without a `variable`
+tried each numbered name (`country`, `country2`, ...) against every element of the file, and a
+batch of adds of one name tried every name again for each add: one add to a file of 20,000 taken
+names took 58.0 s, 1,000 adds of one name 28.3 s. A batch now keeps the DRG elements by the names
+FEEL reads them by (each one's variable and its name, a set per name), made with the first op that
+looks a name up and kept as ops add, rename and remove elements, and each name remembers its last
+free number, which a name an op frees lowers to that name: 4.2 s and 0.9 s (CPU time of the whole
+batch). The tests count the elements read and the lookups made (`dmn-linear.test.ts`); the old and
+the new engine gave the same output on 7,476 random batches.
+
 ### PR 12: phase 2 closes
 
 **Changes:** the kit over every fixture with the K13 bound; `docs/local-designiq-design.md`

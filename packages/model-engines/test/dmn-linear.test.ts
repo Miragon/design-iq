@@ -7,12 +7,18 @@
  * - `redraw` hands no call as many arguments as the diagram has shapes (a spread
  *   of 150,000 input data overflowed the stack), and breaks each requirement
  *   cycle without sorting every element left again.
+ * - an add finds a free variable for its new element without a scan of the
+ *   file per name it tries (an add to a file of 20,000 taken names took 16 s).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { DmnBatch } from "../src/dmn/apply.ts";
 import { redraw } from "../src/dmn/layout.ts";
-import { moddle, readDmn } from "../src/dmn/read.ts";
+import { FORMATS, HINTS, SPECS } from "../src/dmn/ops.ts";
+import { type DefinitionsElement, moddle, readDmn } from "../src/dmn/read.ts";
+import { EngineRefusal } from "../src/index.ts";
+import { parseOps } from "../src/kit/ops.ts";
 
 const NS = `xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"`;
 
@@ -102,4 +108,153 @@ test("redraw breaks each requirement cycle at the smallest id left without sorti
     assert.equal(placed(`a${i}`), `drew a${i} in row 1`);
     assert.equal(placed(`b${i}`), `drew b${i} in row 2`);
   }
+});
+
+/**
+ * `ops` applied to the read `text` as the engine applies them (DmnBatch), with every element read from the lists
+ * `watched` names counted (a proxy on each list, set again where an op replaces it): by default the file's list of DRG
+ * elements. `counted` runs around the batch alone and gives `work` what it counts.
+ */
+async function applied(
+  text: string,
+  ops: readonly Record<string, unknown>[],
+  watched: (root: DefinitionsElement) => [object, string][] = (root) => [[root, "drgElement"]],
+  counted: (work: () => void) => number = (work) => {
+    work();
+    return 0;
+  },
+): Promise<{ root: DefinitionsElement; batch: DmnBatch; reads: number; work: number; refusal?: EngineRefusal }> {
+  const doc = await readDmn(text);
+  let reads = 0;
+  const proxied = (list: unknown[] | undefined): unknown[] | undefined =>
+    list &&
+    new Proxy(list, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+  for (const [holder, key] of watched(doc.root)) {
+    let list = proxied((holder as Record<string, unknown[] | undefined>)[key]);
+    Object.defineProperty(holder, key, {
+      get: () => list,
+      set: (next: unknown[] | undefined) => {
+        list = proxied(next);
+      },
+      configurable: true,
+      enumerable: true,
+    });
+  }
+  const batch = new DmnBatch(doc.root, doc.ids, moddle());
+  const parsed = parseOps(ops, SPECS, HINTS, "edit_model", FORMATS);
+  let refusal: EngineRefusal | undefined;
+  reads = 0;
+  const work = counted(() => {
+    try {
+      batch.apply(parsed);
+    } catch (e) {
+      if (!(e instanceof EngineRefusal)) throw e;
+      refusal = e;
+    }
+  });
+  return { root: doc.root, batch, reads, work, ...(refusal !== undefined ? { refusal } : {}) };
+}
+
+/** `work` with each Map lookup (Map.prototype.get) counted */
+function mapLookups(work: () => void): number {
+  const get = Map.prototype.get;
+  let lookups = 0;
+  Map.prototype.get = function <K, V>(this: Map<K, V>, key: K): V | undefined {
+    lookups++;
+    return get.call(this, key) as V | undefined;
+  };
+  try {
+    work();
+  } finally {
+    Map.prototype.get = get;
+  }
+  return lookups;
+}
+
+/** one literal decision and `n` input data whose variables are country, country2, ..., country<n> */
+function taken(n: number): string {
+  let body = literal("d", "1");
+  for (let i = 1; i <= n; i++) {
+    body += `<inputData id="i${i}" name="Country ${i}"><variable id="vi${i}" name="${i === 1 ? "country" : `country${i}`}"/></inputData>\n`;
+  }
+  return definitions(body);
+}
+
+/** the variables of the file's input data, in its order */
+const inputVariables = (root: DefinitionsElement): string[] =>
+  (root.drgElement ?? [])
+    .filter((el) => el.$type === "dmn:InputData")
+    .map((el) => (el as { variable?: { name?: string } }).variable?.name ?? "");
+
+test("an add numbers its new element's variable after the taken ones without a scan of the file per name it tries", async () => {
+  const { root, reads } = await applied(taken(3_000), [{ op: "add", kind: "inputData", name: "Country" }]);
+  assert.equal(inputVariables(root).at(-1), "country3001");
+  // the code before read the elements up to a holder for each of the 3,001 names it tried: 4,507,501 reads
+  assert.ok(reads <= 4 * 3_001, `the add read ${reads} elements of the file`);
+});
+
+test("a batch of adds of one name numbers each variable after the last without trying every name again", async () => {
+  const ops = Array.from({ length: 300 }, () => ({ op: "add", kind: "inputData", name: "Country" }));
+  const { root, reads } = await applied(definitions(literal("d", "1")), ops);
+  assert.deepEqual(
+    inputVariables(root),
+    Array.from({ length: 300 }, (_, i) => (i === 0 ? "country" : `country${i + 1}`)),
+  );
+  // the code before tried every name again for each add, reading the elements up to a holder for each: 4,589,950 reads
+  assert.ok(reads <= 4 * 300, `the adds read ${reads} elements of the file`);
+});
+
+test("a variable an add gives that another element holds is refused, naming the first element that holds it", async () => {
+  const { refusal } = await applied(taken(5), [{ op: "add", kind: "inputData", name: "X", variable: "country3" }]);
+  assert.equal(refusal?.code, "exists");
+  assert.equal(
+    refusal?.message,
+    "op 0 (add): country3 is the variable or name of i3; give the variable a name no other element of the file has",
+  );
+});
+
+/** `n` input data i0 to i<n-1>, named n<i>, their variables v<i> */
+function named(n: number): string {
+  let body = "";
+  for (let i = 0; i < n; i++)
+    body += `<inputData id="i${i}" name="n${i}"><variable id="vi${i}" name="v${i}"/></inputData>\n`;
+  return definitions(body);
+}
+
+test("renames onto one name, the last element of the file first, file each element without a walk of the others", async () => {
+  const n = 2_000;
+  // the add makes the batch's index of names; then each input data, from the last to the first, takes the name Same
+  const ops: Record<string, unknown>[] = [{ op: "add", kind: "inputData", name: "Zed" }];
+  for (let i = n - 1; i >= 0; i--) ops.push({ op: "set", id: `i${i}`, set: { name: "Same" } });
+  ops.push({ op: "add", kind: "inputData", name: "Y", variable: "Same" });
+  const { refusal, work } = await applied(named(n), ops, () => [], mapLookups);
+  // the first element of the file that holds the name, whatever the order the ops gave it in
+  assert.equal(
+    refusal?.message,
+    `op ${n + 1} (add): Same is the variable or name of i0; give the variable a name no other element of the file has`,
+  );
+  // the code before walked each element in past the ones filed after it in the file: 2,017,007 lookups
+  assert.ok(work <= 32 * n, `the renames looked ${work} Map entries up`);
+});
+
+test("adds of one name, each after a rename elsewhere, number each variable after the last without trying every name again", async () => {
+  const k = 1_000;
+  const ops: Record<string, unknown>[] = [];
+  for (let i = 0; i < k; i++) {
+    ops.push({ op: "add", kind: "inputData", name: "Customer" });
+    ops.push({ op: "set", id: `i${i}`, set: { name: `m${i}` } });
+  }
+  const { root, refusal, work } = await applied(named(k), ops, () => [], mapLookups);
+  assert.equal(refusal, undefined);
+  assert.deepEqual(
+    inputVariables(root).slice(k),
+    Array.from({ length: k }, (_, i) => (i === 0 ? "customer" : `customer${i + 1}`)),
+  );
+  // a rename frees only its own names: the code before tried every name of the base again after each, 501,500 names
+  assert.ok(work <= 32 * k, `the adds and renames looked ${work} Map entries up`);
 });

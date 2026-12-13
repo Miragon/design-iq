@@ -217,6 +217,113 @@ function requirementCount(root: DefinitionsElement): { count: number; idless: bo
 /** a problem's identity: the same problem before and after the batch is the file's, not the batch's */
 const problemKey = (p: CellProblem): string => `${p.code}\u0000${p.what}\u0000${p.ids.join("\u0000")}`;
 
+/**
+ * The DRG elements by the names FEEL reads them by: each element's variable's
+ * name and its own name. Knowledge sources hold neither. A batch makes it the
+ * first time an op looks a name up and keeps it as ops add, rename and remove
+ * elements, so filing an element and looking a name up cost time in the
+ * elements of that name, never in the file (a new element's free variable was
+ * a scan of the file per name tried: one add to a file of 20,000 taken names
+ * took 16 seconds). The elements of a name are a set: filing one costs the
+ * same wherever it stands in the file, and the first of them in the file's
+ * order is looked for only where a refusal names it.
+ */
+class NameIndex {
+  readonly #byName = new Map<string, Set<ModdleElement>>();
+  readonly #place: (el: ModdleElement) => number;
+  /** per base of a new variable, the first name not known to be taken (1: the base itself); a name freed lowers it */
+  readonly #next = new Map<string, number>();
+
+  constructor(elements: readonly ModdleElement[], place: (el: ModdleElement) => number) {
+    this.#place = place;
+    for (const el of elements) this.add(el);
+  }
+
+  /** the names an element is read by: its variable's and its own, once each */
+  static #namesOf(el: ModdleElement): string[] {
+    if (el.$type === "dmn:KnowledgeSource") return [];
+    const variable = (el as DecisionElement).variable?.name;
+    const names = typeof variable === "string" ? [variable] : [];
+    if (typeof el.name === "string" && el.name !== variable) names.push(el.name);
+    return names;
+  }
+
+  /** files `el` under its names */
+  add(el: ModdleElement): void {
+    for (const name of NameIndex.#namesOf(el)) {
+      let holders = this.#byName.get(name);
+      if (holders === undefined) this.#byName.set(name, (holders = new Set()));
+      holders.add(el);
+    }
+  }
+
+  /** takes `el` out under the names it has now: before an op renames it, or as it is removed */
+  drop(el: ModdleElement): void {
+    for (const name of NameIndex.#namesOf(el)) {
+      const holders = this.#byName.get(name);
+      if (holders?.delete(el) !== true) continue;
+      if (holders.size === 0) this.#byName.delete(name);
+      this.#freed(name);
+    }
+  }
+
+  /**
+   * `name` may be free again: each base whose numbered names hold it (the
+   * base itself, or the base and a number from 2 on, written without a
+   * leading zero) starts its next search there, not past it. A number of
+   * more than 15 digits is no number a search reached.
+   */
+  #freed(name: string): void {
+    if (this.#next.size === 0) return;
+    this.#lower(name, 1);
+    let digits = name.length;
+    while (digits > 0 && name.length - digits < 15 && isDigit(name.charCodeAt(digits - 1))) digits--;
+    for (let at = digits; at < name.length; at++) {
+      if (name[at] === "0") continue;
+      const n = Number(name.slice(at));
+      if (n >= 2) this.#lower(name.slice(0, at), n);
+    }
+  }
+
+  #lower(base: string, n: number): void {
+    const next = this.#next.get(base);
+    if (next !== undefined && next > n) this.#next.set(base, n);
+  }
+
+  /** whether an element `accept` takes is read by `name` */
+  #holds(name: string, accept: (el: ModdleElement) => boolean): boolean {
+    for (const el of this.#byName.get(name) ?? []) if (accept(el)) return true;
+    return false;
+  }
+
+  /** the first element of the file read by `name` that `accept` takes */
+  first(name: string, accept: (el: ModdleElement) => boolean): ModdleElement | undefined {
+    let first: ModdleElement | undefined;
+    for (const el of this.#byName.get(name) ?? []) {
+      if (accept(el) && (first === undefined || this.#place(el) < this.#place(first))) first = el;
+    }
+    return first;
+  }
+
+  /**
+   * The first of `base`, `base2`, `base3`, ... that no element `accept` takes
+   * is read by. Each base remembers where its last answer was found, so a
+   * batch of adds of one name tries each name once; a name an op frees
+   * (drop) sends the bases whose names hold it back to that name.
+   */
+  free(base: string, accept: (el: ModdleElement) => boolean): string {
+    for (let n = this.#next.get(base) ?? 1; ; n++) {
+      const name = n === 1 ? base : `${base}${n}`;
+      if (this.#holds(name, accept)) continue;
+      this.#next.set(base, n);
+      return name;
+    }
+  }
+}
+
+/** whether a UTF-16 code is one of the digits 0 to 9 */
+const isDigit = (code: number): boolean => code >= 48 && code <= 57;
+
 export class DmnBatch {
   readonly out: BatchResult = {
     created: [],
@@ -256,6 +363,8 @@ export class DmnBatch {
   private readonly goneAssociations = new Set<ModdleElement>();
   private readers: ReaderIndex | undefined;
   private services: DecisionServiceElement[] | undefined;
+  /** the DRG elements by the names FEEL reads them by: made when an op first looks a name up, kept with the batch */
+  private nameIndex: NameIndex | undefined;
   /** each table as it was before the first op that touched it, by decision id */
   private readonly before = new Map<string, DecisionTableElement>();
   /** each literal expression as it was before the first op that set it, by decision id */
@@ -906,7 +1015,9 @@ export class DmnBatch {
     const word = KIND_WORDS[entry.kind];
     const e = cut(entry.id);
     if (typeof set.name === "string" && set.name !== el.name) {
+      this.nameIndex?.drop(el);
       el.name = set.name;
+      this.nameIndex?.add(el);
       (entry as { name?: string }).name = set.name;
       // a decision without a variable is read by its name: the analysis looks again
       this.analysed = true;
@@ -985,6 +1096,7 @@ export class DmnBatch {
         { op: op.index, ids: [cut(entry.id), cut(other.id ?? "")] },
       );
     }
+    this.nameIndex?.drop(el);
     if (el.variable === undefined) {
       el.variable = this.moddle.create<VariableElement>("dmn:InformationItem", {
         id: this.take(columnPartId("Variable_", entry.id, this.isTaken)),
@@ -993,6 +1105,7 @@ export class DmnBatch {
     } else {
       el.variable.name = to;
     }
+    this.nameIndex?.add(el);
     this.analysed = true;
     const href = `#${entry.id}`;
     const reads = (r: RequirementElement): boolean =>
@@ -1303,15 +1416,20 @@ export class DmnBatch {
     return entry;
   }
 
-  /** the element of the file other than `except` whose variable or name `name` is, the way the analysis binds them */
-  private variableHolder(name: string, except?: ModdleElement): ModdleElement | undefined {
-    return (this.root.drgElement ?? []).find(
-      (drg) =>
-        drg !== except &&
-        drg.$type !== "dmn:KnowledgeSource" &&
-        drg.$type !== "dmn:DecisionService" &&
-        ((drg as DecisionElement).variable?.name === name || drg.name === name),
-    );
+  /** the DRG elements by the names FEEL reads them by, made once a batch (NameIndex) */
+  private names(): NameIndex {
+    return (this.nameIndex ??= new NameIndex(
+      this.root.drgElement ?? [],
+      (el) => this.places.get(el) ?? Number.MAX_SAFE_INTEGER,
+    ));
+  }
+
+  /** the elements whose names a new variable may not take: every one but a decision service (and a knowledge source) */
+  private static readonly holdsVariable = (el: ModdleElement): boolean => el.$type !== "dmn:DecisionService";
+
+  /** the first element of the file whose variable or name `name` is, the way the analysis binds them */
+  private variableHolder(name: string): ModdleElement | undefined {
+    return this.names().first(name, DmnBatch.holdsVariable);
   }
 
   /** a new element's variable: the one given, checked, or the lowerCamel of its name, numbered where it is taken */
@@ -1331,9 +1449,7 @@ export class DmnBatch {
       }
       return given;
     }
-    const base = lowerCamel(name);
-    if (this.variableHolder(base) === undefined) return base;
-    for (let n = 2; ; n++) if (this.variableHolder(`${base}${n}`) === undefined) return `${base}${n}`;
+    return this.names().free(lowerCamel(name), DmnBatch.holdsVariable);
   }
 
   private addDrg(op: ParsedOp, kind: "decision" | "inputData" | "knowledgeSource"): void {
@@ -1397,6 +1513,7 @@ export class DmnBatch {
     }
     (this.root.drgElement ??= []).push(el);
     this.places.set(el, this.places.size);
+    this.nameIndex?.add(el);
     this.index.set(id, { id, name, kind, el });
     this.alias(v.as, id);
     this.touchDrg(op, el);
@@ -1608,6 +1725,7 @@ export class DmnBatch {
     }
     gone.add(el);
     this.readers?.drop(el);
+    this.nameIndex?.drop(el);
     this.drd.erased.push(el);
     // one this batch added is drawn by no one: the drawing pass draws what the file still has
     const added = this.drd.added.findIndex((p) => p.el === el);
@@ -1653,10 +1771,14 @@ export class DmnBatch {
     const el = entry.el as DecisionElement;
     const word = KIND_WORDS[entry.kind];
     if (typeof set.typeRef === "string" && set.typeRef !== el.variable?.typeRef) {
-      el.variable ??= this.moddle.create<VariableElement>("dmn:InformationItem", {
-        id: this.take(columnPartId("Variable_", entry.id, this.isTaken)),
-        name: el.name ?? entry.id,
-      });
+      if (el.variable === undefined) {
+        this.nameIndex?.drop(el);
+        el.variable = this.moddle.create<VariableElement>("dmn:InformationItem", {
+          id: this.take(columnPartId("Variable_", entry.id, this.isTaken)),
+          name: el.name ?? entry.id,
+        });
+        this.nameIndex?.add(el);
+      }
       el.variable.typeRef = set.typeRef;
       this.touchDrg(op, el);
       this.changed(`${word} ${cut(entry.id)}: typeRef ${cut(set.typeRef, 40)}`, entry.id);
