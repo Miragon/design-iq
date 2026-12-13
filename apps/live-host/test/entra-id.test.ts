@@ -19,7 +19,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -53,6 +53,7 @@ import {
   startMockEntra,
   TENANT,
 } from "./entra-idp.ts";
+import { teardown } from "./teardown.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
@@ -644,32 +645,38 @@ test("entraMcpProblems: what AI clients still need on an Entra ID issuer, named 
 
 // ── the real server: configuration at boot, a sign-in end to end ─────────────
 
-/** boot server.ts in oidc mode against the stand-in; resolves with its output and a stop
- *  that ends it and removes its data folder (awaited, so a forced exit of the test run
- *  leaves none behind), or rejects with its output */
-function bootHost(env: Record<string, string>): Promise<{ log: string[]; stop: () => Promise<void> }> {
-  const data = tempDir("designiq-entra-data-");
+/** boot server.ts in oidc mode against the stand-in; resolves with its output once it is
+ *  ready, or rejects with its output once it exits or is not ready within 60 s. The test's
+ *  teardown (test/teardown.ts) is added before the host starts: it kills the host and awaits
+ *  its exit, then removes its data folder, also when the host never got ready */
+function bootHost(t: TestContext, env: Record<string, string>): Promise<{ log: string[] }> {
+  const close = teardown(t);
+  const data = close.dir(tempDir("designiq-entra-data-"));
   const log: string[] = [];
-  const child = spawn(process.execPath, [SERVER], {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...baseEnv(data), ...env },
-  });
-  const remove = (): void => rmSync(data, { recursive: true, force: true });
-  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-  void exited.then(remove);
-  const stop = async (): Promise<void> => {
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-    await exited;
-    remove();
-  };
+  const child = close.child(
+    spawn(process.execPath, [SERVER], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...baseEnv(data), ...env },
+    }),
+  );
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`the Live Host was not ready within 60 s:\n${log.join("\n")}`)),
+      60_000,
+    );
     const take = (chunk: Buffer): void => {
       for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
-      if (log.some((line) => line.includes("Live Host ready"))) resolve({ log, stop });
+      if (log.some((line) => line.includes("Live Host ready"))) {
+        clearTimeout(timer);
+        resolve({ log });
+      }
     };
     child.stdout!.on("data", take);
     child.stderr!.on("data", take);
-    child.on("exit", (code) => reject(new Error(`the Live Host exited (${code}):\n${log.join("\n")}`)));
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`the Live Host exited (${code}):\n${log.join("\n")}`));
+    });
   });
 }
 
@@ -751,7 +758,7 @@ test("the real server signs a person in at Entra ID with LIVE_OIDC_SCOPE, LIVE_O
   const port = await freePort();
   const publicUrl = `http://127.0.0.1:${port}`;
   entra.app.redirectUris.push(`${publicUrl}/auth/oidc/callback`);
-  const { log, stop } = await bootHost({
+  const { log } = await bootHost(t, {
     PORT: String(port),
     LIVE_PUBLIC_URL: publicUrl,
     LIVE_OIDC_ISSUER: entra.issuerV2,
@@ -760,7 +767,6 @@ test("the real server signs a person in at Entra ID with LIVE_OIDC_SCOPE, LIVE_O
     LIVE_OIDC_SCOPE: `openid profile email ${APP_SCOPE}`,
     LIVE_OIDC_LOGIN_CLAIM: "extn.gitlabUsername",
   });
-  t.after(stop);
   const report = await until("the startup report", () => banner(log));
   assert.ok(
     report.some((line) => line.startsWith(`oidc      : Entra ID tenant ${TENANT}, v2 tokens`)),
@@ -777,7 +783,7 @@ test("the real server signs a person in at Entra ID with LIVE_OIDC_SCOPE, LIVE_O
 test("the real server: an empty LIVE_OIDC_LOGIN_CLAIM and LIVE_OIDC_AUDIENCE count as unset, as an env file leaves them", async (t) => {
   const port = await freePort();
   const publicUrl = `http://127.0.0.1:${port}`;
-  const { log, stop } = await bootHost({
+  const { log } = await bootHost(t, {
     PORT: String(port),
     LIVE_PUBLIC_URL: publicUrl,
     LIVE_OIDC_ISSUER: entra.issuerV2,
@@ -787,7 +793,6 @@ test("the real server: an empty LIVE_OIDC_LOGIN_CLAIM and LIVE_OIDC_AUDIENCE cou
     LIVE_OIDC_LOGIN_CLAIM: "",
     LIVE_OIDC_AUDIENCE: "",
   });
-  t.after(stop);
   // the startup report warns of the audience in a warning line of its own (configuration.md).
   // A warning goes to stderr and the rest of the report to stdout, so only the line is read
   await until("the audience warning of the startup report", () =>
@@ -978,8 +983,7 @@ test("AI clients at Entra ID directly, as entra-id.md configures them: the MCP c
   // a GitLab with a project the person is a Developer of, by their user id
   const gitlab = await gitlabForTheHost();
   t.after(gitlab.close);
-  const { log, stop } = await bootHost({ PORT: String(port), ...env, GITLAB_URL: gitlab.url });
-  t.after(stop);
+  const { log } = await bootHost(t, { PORT: String(port), ...env, GITLAB_URL: gitlab.url });
   const report = await until("the startup report", () => banner(log));
   assert.ok(
     report.includes(
@@ -1112,8 +1116,7 @@ test("today's documented values (no LIVE_MCP_SCOPES): the startup report says wh
   entra.app.redirectUris.push(`${publicUrl}/auth/oidc/callback`);
   const env = documentedValues("### The Live Host's values", publicUrl);
   assert.equal(env.LIVE_MCP_SCOPES, undefined, "the browser sign-in's values name no scope for AI clients");
-  const { log, stop } = await bootHost({ PORT: String(port), LIVE_PUBLIC_URL: publicUrl, ...env });
-  t.after(stop);
+  const { log } = await bootHost(t, { PORT: String(port), LIVE_PUBLIC_URL: publicUrl, ...env });
   const report = await until("the startup report", () => banner(log));
   assert.ok(
     report.some((line) =>
@@ -1155,8 +1158,7 @@ test("this page's values: a person signs in by their object id, with the GitLab 
   entra.app.redirectUris.push(`${publicUrl}/auth/oidc/callback`);
   const env = documentedValues("### The Live Host's values", publicUrl);
   assert.deepEqual([env.LIVE_OIDC_LOGIN_CLAIM, env.LIVE_OIDC_GITLAB_ID_CLAIM], ["oid", "extn.gitlabUserId"]);
-  const { log, stop } = await bootHost({ PORT: String(port), LIVE_PUBLIC_URL: publicUrl, ...env });
-  t.after(stop);
+  const { log } = await bootHost(t, { PORT: String(port), LIVE_PUBLIC_URL: publicUrl, ...env });
   const report = await until("the startup report", () => banner(log));
   assert.ok(
     report.includes(
@@ -1218,8 +1220,7 @@ test("the client ids in upper case, as Entra ID takes them: the host boots witho
     LIVE_OIDC_ALLOWED_CLIENTS: upper(env.LIVE_OIDC_ALLOWED_CLIENTS!),
   };
   assert.notEqual(shouted.LIVE_OIDC_ALLOWED_CLIENTS, env.LIVE_OIDC_ALLOWED_CLIENTS);
-  const { log, stop } = await bootHost({ PORT: String(port), ...shouted });
-  t.after(stop);
+  const { log } = await bootHost(t, { PORT: String(port), ...shouted });
   const report = await until("the startup report", () => banner(log));
   assert.ok(
     report.some((line) =>

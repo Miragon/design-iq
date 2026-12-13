@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import WebSocket from "ws";
 
+import { type Teardown, teardown } from "./teardown.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
@@ -27,7 +28,13 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-function liveHost(port: number, content: string, data: string): Promise<{ child: ChildProcess; log: string[] }> {
+/** the real Live Host on `content` and `data`; resolves once it is ready, and the test's teardown kills it */
+function liveHost(
+  close: Teardown,
+  port: number,
+  content: string,
+  data: string,
+): Promise<{ child: ChildProcess; log: string[] }> {
   const log: string[] = [];
   const child = spawn(process.execPath, [SERVER], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -54,6 +61,7 @@ function liveHost(port: number, content: string, data: string): Promise<{ child:
       LIVE_HEALTH_SECRET: "health-secret",
     },
   });
+  close.child(child);
   return new Promise((resolve, reject) => {
     const take = (chunk: Buffer): void => {
       for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
@@ -85,26 +93,20 @@ function connect(url: string): Promise<{ socket: WebSocket; refused?: number }> 
 }
 
 test("a connection refused at LIVE_MAX_WS_PER_IP: one WARN naming the setting, and the counts behind the health secret", async (t) => {
-  const content = tempDir("designiq-cap-content-");
-  const data = tempDir("designiq-cap-data-");
-  t.after(() => {
-    rmSync(content, { recursive: true, force: true });
-    rmSync(data, { recursive: true, force: true });
-  });
+  // the sockets, then the host (killed and awaited), the folders last: one hook (test/teardown.ts)
+  const close = teardown(t);
+  const content = close.dir(tempDir("designiq-cap-content-"));
+  const data = close.dir(tempDir("designiq-cap-data-"));
   mkdirSync(join(content, "processes"));
   writeFileSync(join(content, "designiq.yml"), "models: processes\n");
   writeFileSync(join(content, "processes", "a.bpmn"), '<definitions id="a" />\n');
   const port = await freePort();
-  const host = await liveHost(port, content, data);
-  t.after(() => host.child.kill("SIGKILL"));
+  const host = await liveHost(close, port, content, data);
   const url = `ws://127.0.0.1:${port}/acme/models/processes/a.bpmn`;
 
   const first = await connect(url);
   const second = await connect(url);
-  t.after(() => {
-    first.socket.terminate();
-    second.socket.terminate();
-  });
+  for (const { socket } of [first, second]) close.session({ destroy: () => socket.terminate() });
   assert.equal(first.refused, undefined);
   assert.equal(second.refused, undefined);
   const third = await connect(url);

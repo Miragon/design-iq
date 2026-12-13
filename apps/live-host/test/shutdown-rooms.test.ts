@@ -49,7 +49,6 @@ async function until(what: string, condition: () => boolean, timeoutMs = 8000): 
 
 test("a room that finishes loading during the flush is closed at once: the flush ends, the edit before it is stored", async (t) => {
   const workspace = tempDir("designiq-shutdown-rooms-");
-  t.after(() => rmSync(workspace, { recursive: true, force: true }));
   mkdirSync(join(workspace, "processes"));
   writeFileSync(join(workspace, CONTENT_CONFIG_FILE), "models: processes\n");
   writeFileSync(join(workspace, "processes", "open.bpmn"), '<definitions id="open" />\n');
@@ -87,8 +86,16 @@ test("a room that finishes loading during the flush is closed at once: the flush
   await server.listen();
   const url = `ws://127.0.0.1:${server.address.port}`;
   const sessions: LiveSession[] = [];
-  t.after(() => {
+  // one hook: the sessions first (a session left open reconnects on a timer and holds the
+  // process), then the loads the test holds, the server (a test that failed before its
+  // destroy left it listening), the workspace last. Removed in a hook of its own, added
+  // first, a removal that threw skipped the sessions' destroy
+  t.after(async () => {
     for (const session of sessions) session.destroy();
+    held = false;
+    for (const go of waiting.splice(0)) go();
+    await server.destroy();
+    rmSync(workspace, { recursive: true, force: true });
   });
   const join_ = (path: string) => {
     const session = openLiveSession({

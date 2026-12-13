@@ -15,7 +15,7 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -27,6 +27,7 @@ import { type LiveSession, openLiveSession } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
 import WebSocket from "ws";
 
+import { teardown } from "./teardown.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
@@ -59,12 +60,10 @@ const moved = (i: number): string => {
 };
 
 test("a long editing run fills the limit; the next open renews the lineage and edits are taken again", async (t) => {
-  const content = tempDir("designiq-renew-content-");
-  const data = tempDir("designiq-renew-data-");
-  t.after(() => {
-    rmSync(content, { recursive: true, force: true });
-    rmSync(data, { recursive: true, force: true });
-  });
+  // the sessions, then the host (killed and awaited), the folders last: one hook (test/teardown.ts)
+  const close = teardown(t);
+  const content = close.dir(tempDir("designiq-renew-content-"));
+  const data = close.dir(tempDir("designiq-renew-data-"));
   mkdirSync(join(content, "processes"));
   writeFileSync(join(content, "designiq.yml"), "models: processes\n");
   writeFileSync(join(content, "processes", "grown.bpmn"), moved(-1));
@@ -89,7 +88,7 @@ test("a long editing run fills the limit; the next open renews the lineage and e
       LIVE_OIDC_CLIENT_ID: "",
     },
   });
-  t.after(() => child.kill("SIGKILL"));
+  close.child(child);
   const take = (chunk: Buffer): void => {
     for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
   };
@@ -104,7 +103,7 @@ test("a long editing run fills the limit; the next open renews the lineage and e
       token: "local",
       WebSocketPolyfill: WebSocket,
     });
-    t.after(() => session.destroy());
+    close.session(session);
     const state = { synced: false, unsynced: -1, closed: "" };
     session.onSynced(() => (state.synced = true));
     session.onUnsynced((n) => (state.unsynced = n));

@@ -95,7 +95,12 @@ test("a session that joins a room while its store still runs syncs, whatever the
     }),
   });
   await server.listen();
+  // one hook: the sessions first (a session left open reconnects on a timer and holds the
+  // process), then the store the test holds, the server last. In hooks of their own, added
+  // after the server's, the sessions' destroy was skipped once the server's destroy threw
+  const sessions: LiveSession[] = [];
   t.after(async () => {
+    for (const session of sessions) session.destroy();
     release();
     await server.destroy();
   });
@@ -107,7 +112,7 @@ test("a session that joins a room while its store still runs syncs, whatever the
       WebSocketPolyfill: WebSocket,
       network: null,
     });
-    t.after(() => session.destroy());
+    sessions.push(session);
     const state = { synced: false, unsynced: -1, closed: "" };
     session.onSynced(() => (state.synced = true));
     session.onUnsynced((n) => (state.unsynced = n));

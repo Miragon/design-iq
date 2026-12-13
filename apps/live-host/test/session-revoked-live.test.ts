@@ -62,11 +62,15 @@ const servers: Server[] = [];
 const sessions: LiveSession[] = [];
 const groups: LiveSessionGroup[] = [];
 const stops: Array<() => void> = [];
+/** removed once every server is destroyed: a removal that throws ends the hook, and a server
+ *  not yet destroyed then kept the process listening until the exit guard ended the run */
+const dirs: string[] = [];
 after(async () => {
   for (const session of sessions) session.destroy();
   for (const group of groups) group.destroy();
   for (const stop of stops) stop();
   await Promise.all(servers.map((server) => server.destroy()));
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
 async function until(what: string, condition: () => boolean, timeoutMs = 8000): Promise<void> {
@@ -598,7 +602,7 @@ test("a sign-out while a joining room loads: the messages queued behind the sign
 
 test("forget-user.ts ends what designIQ stores, a bearer JWT's widget room lasts until the token expires (as docs/on-prem says)", async () => {
   const dataDir = tempDir("designiq-forget-");
-  stops.push(() => rmSync(dataDir, { recursive: true, force: true }));
+  dirs.push(dataDir);
   const host = await liveHost({ ...model("tab"), ...model("agent") }, { dataDir });
   const stored = host.signIn();
   const tab = open(host.url, ROOM("tab"), () => stored.id);
