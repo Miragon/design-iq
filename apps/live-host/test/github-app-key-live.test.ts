@@ -16,12 +16,13 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { type Teardown, teardown } from "./teardown.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -45,35 +46,29 @@ async function until<T>(what: string, probe: () => Promise<T | undefined>, timeo
   }
 }
 
-/** a child process that is killed when the test ends, and whose output is kept */
-function started(child: ChildProcess, t: { after(fn: () => unknown): void }): string[] {
+/** a child process that the test's teardown kills, and whose output is kept */
+function started(child: ChildProcess, close: Teardown): string[] {
   const log: string[] = [];
   const take = (chunk: Buffer): void => {
     for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
   };
   child.stdout?.on("data", take);
   child.stderr?.on("data", take);
-  t.after(
-    () =>
-      new Promise<void>((resolve) => {
-        if (child.exitCode !== null || child.signalCode !== null) return resolve();
-        child.once("exit", () => resolve());
-        child.kill("SIGKILL");
-      }),
-  );
+  close.child(child);
   return log;
 }
 
 test("a refused GitHub App key: one ERROR line naming its settings, /healthz behind the secret, a notice in /api/me", async (t) => {
   const stubPort = await freePort();
   const port = await freePort();
-  const data = tempDir("designiq-appkey-data-");
-  t.after(() => rmSync(data, { recursive: true, force: true }));
+  // the stub and both hosts (killed and awaited), then the folders: one hook (test/teardown.ts)
+  const close = teardown(t);
+  const data = close.dir(tempDir("designiq-appkey-data-"));
   const stub = spawn(process.execPath, [join(HERE, "stub-provider.ts")], {
     env: { PATH: process.env.PATH, STUB_PORT: String(stubPort) },
     stdio: ["ignore", "pipe", "pipe"],
   });
-  started(stub, t);
+  started(stub, close);
   const stubUrl = `http://127.0.0.1:${stubPort}`;
   await until("the stub", async () => ((await fetch(`${stubUrl}/_control`)).ok ? true : undefined));
   // GitHub revoked the app's key
@@ -111,7 +106,7 @@ test("a refused GitHub App key: one ERROR line naming its settings, /healthz beh
           LIVE_OIDC_CLIENT_ID: "",
         },
       }),
-      t,
+      close,
     );
   const log = boot(port, data, "health-secret");
   const base = `http://127.0.0.1:${port}`;
@@ -130,8 +125,7 @@ test("a refused GitHub App key: one ERROR line naming its settings, /healthz beh
   // what only the secret's holder reads: the fields a host without the secret leaves out of
   // its public detail. The admin reference names each of them
   const openPort = await freePort();
-  const openData = tempDir("designiq-appkey-open-");
-  t.after(() => rmSync(openData, { recursive: true, force: true }));
+  const openData = close.dir(tempDir("designiq-appkey-open-"));
   boot(openPort, openData, "");
   const open = await until("the public detail of a host without the secret", async () => {
     const body = (await (await fetch(`http://127.0.0.1:${openPort}/healthz`)).json()) as Record<string, unknown>;
