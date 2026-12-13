@@ -12,7 +12,7 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -22,6 +22,7 @@ import { openLiveSession } from "@designiq/live-client";
 import { updateText } from "@designiq/live-client/text";
 import WebSocket from "ws";
 
+import { type Teardown, teardown } from "./teardown.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
@@ -43,21 +44,29 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-function fixture(t: { after(fn: () => void): void }) {
+/** a model folder and a data directory, and the test's teardown: the sessions, then the hosts
+ *  (killed and awaited), the folders last, in one hook (test/teardown.ts) */
+function fixture(t: { after(fn: () => unknown): void }) {
+  const close = teardown(t);
   const content = tempDir("designiq-stop-content-");
   const data = tempDir("designiq-stop-data-");
-  t.after(() => {
-    chmodSync(join(content, "processes"), 0o755);
-    rmSync(content, { recursive: true, force: true });
-    rmSync(data, { recursive: true, force: true });
-  });
+  // a models folder a test made read-only is writable again for its removal
+  close.last(() => chmodSync(join(content, "processes"), 0o755));
+  close.dir(content);
+  close.dir(data);
   mkdirSync(join(content, "processes"));
   writeFileSync(join(content, "designiq.yml"), "models: processes\n");
   writeFileSync(join(content, "processes", "open.bpmn"), '<definitions id="open" />\n');
-  return { content, data };
+  return { content, data, close };
 }
 
-function liveHost(port: number, content: string, data: string): Promise<{ child: ChildProcess; log: string[] }> {
+/** the real Live Host on `content` and `data`; resolves once it is ready, and the test's teardown kills it */
+function liveHost(
+  close: Teardown,
+  port: number,
+  content: string,
+  data: string,
+): Promise<{ child: ChildProcess; log: string[] }> {
   const log: string[] = [];
   const child = spawn(process.execPath, [SERVER], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -79,6 +88,7 @@ function liveHost(port: number, content: string, data: string): Promise<{ child:
       LIVE_OIDC_CLIENT_ID: "",
     },
   });
+  close.child(child);
   return new Promise((resolve, reject) => {
     const take = (chunk: Buffer): void => {
       for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
@@ -102,17 +112,16 @@ async function halfSent(port: number, head: string): Promise<{ socket: Socket; a
 }
 
 test("SIGTERM under an open editor: a request or upgrade still arriving is refused, the host exits at once with 0", async (t) => {
-  const { content, data } = fixture(t);
+  const { content, data, close } = fixture(t);
   const port = await freePort();
-  const host = await liveHost(port, content, data);
-  t.after(() => host.child.kill("SIGKILL"));
+  const host = await liveHost(close, port, content, data);
   const session = openLiveSession({
     url: `ws://127.0.0.1:${port}`,
     room: ROOM,
     token: "local",
     WebSocketPolyfill: WebSocket,
   });
-  t.after(() => session.destroy());
+  close.session(session);
   let synced = false;
   let online = false;
   session.onSynced(() => (synced = true));
@@ -161,23 +170,21 @@ test("SIGTERM under an open editor: a request or upgrade still arriving is refus
   assert.match(said, /shutdown complete in \d+ms/);
   assert.ok(!said.includes("content saved"), "the save that came after the signal wrote nothing");
   // a clean stop: the next start has nothing to warn about (adapters/sqlite/instance-lock.ts, finding 43)
-  const next = await liveHost(await freePort(), content, data);
-  t.after(() => next.child.kill("SIGKILL"));
+  const next = await liveHost(close, await freePort(), content, data);
   assert.ok(!next.log.some((line) => line.includes("did not finish a shutdown")), next.log.join("\n"));
 });
 
 test("a document whose store still fails at the shutdown is named, and the exit code is 1", async (t) => {
-  const { content, data } = fixture(t);
+  const { content, data, close } = fixture(t);
   const port = await freePort();
-  const host = await liveHost(port, content, data);
-  t.after(() => host.child.kill("SIGKILL"));
+  const host = await liveHost(close, port, content, data);
   const session = openLiveSession({
     url: `ws://127.0.0.1:${port}`,
     room: ROOM,
     token: "local",
     WebSocketPolyfill: WebSocket,
   });
-  t.after(() => session.destroy());
+  close.session(session);
   let synced = false;
   session.onSynced(() => (synced = true));
   await until("the editor synced", () => synced);
@@ -193,8 +200,7 @@ test("a document whose store still fails at the shutdown is named, and the exit 
   assert.ok(!said.includes("hard exit"), said);
   // no clean stop: the next start warns that edits of the last seconds may be lost (finding 43)
   chmodSync(join(content, "processes"), 0o755);
-  const next = await liveHost(await freePort(), content, data);
-  t.after(() => next.child.kill("SIGKILL"));
+  const next = await liveHost(close, await freePort(), content, data);
   const unclean = next.log.filter((line) => line.includes("did not finish a shutdown with every document stored"));
   assert.equal(unclean.length, 1, next.log.join("\n"));
   assert.match(unclean[0]!, /WARN .*the flush gave up a document/);
