@@ -538,3 +538,70 @@ test("every --cd-* name the shell's dialog reads is declared by each renderer's 
     );
   }
 });
+
+/**
+ * designIQ local's one widget (mcp-app-local.html) loads every renderer's sheet into one page, beside
+ * bpmn-js and dmn-js: its build scopes each like the SPA does (vite.widget.config.ts localWidgetConfig).
+ * The seven Live Host widgets carry one engine each and scope nothing. Each config's own postcss list runs
+ * here over every renderer's sheet, from the file it is read from.
+ */
+const widgetConfigs = (await import(new URL("../vite.widget.config.ts", import.meta.url).href)) as {
+  widgetConfig: (htmlFile: string) => { css?: { postcss?: { plugins?: postcss.AcceptedPlugin[] } } };
+  miragonWidgetConfig: (spec: MiragonRendererSpec) => { css?: { postcss?: { plugins?: postcss.AcceptedPlugin[] } } };
+  localWidgetConfig: () => { css?: { postcss?: { plugins?: postcss.AcceptedPlugin[] } } };
+};
+
+/** the selectors of `spec`'s sheet after a build's postcss plugins, outside @keyframes */
+async function selectorsAfter(plugins: postcss.AcceptedPlugin[], spec: MiragonRendererSpec): Promise<string[]> {
+  const from = stylesheetOf(spec);
+  const root = (await postcss(plugins).process(readFileSync(from, "utf8"), { from })).root;
+  return rulesOf(root).flatMap((rule) => rule.selectors);
+}
+
+test("designIQ local's widget scopes every renderer's sheet as the SPA does; the Live Host's seven scope none", async () => {
+  const live = [
+    widgetConfigs.widgetConfig("mcp-app.html"),
+    widgetConfigs.widgetConfig("mcp-app-dmn.html"),
+    ...MIRAGON_RENDERERS.map(widgetConfigs.miragonWidgetConfig),
+  ];
+  const local = widgetConfigs.localWidgetConfig().css?.postcss?.plugins ?? [];
+  for (const spec of MIRAGON_RENDERERS) {
+    const scoped = rulesOf(await scopedSheet(spec)).flatMap((rule) => rule.selectors);
+    assert.deepEqual(await selectorsAfter(local, spec), scoped, `${spec.id} in mcp-app-local.html`);
+    const raw = rulesOf(postcss.parse(readFileSync(stylesheetOf(spec), "utf8"))).flatMap((rule) => rule.selectors);
+    for (const config of live) {
+      assert.deepEqual(await selectorsAfter(config.css?.postcss?.plugins ?? [], spec), raw, `${spec.id}, Live Host`);
+    }
+  }
+});
+
+/** the --cd-* tokens a sheet sets on :root inside a cascade layer */
+function layeredTokens(sheet: Root): Record<string, string> {
+  const tokens: Record<string, string> = {};
+  sheet.walkRules((rule) => {
+    if (!rule.selectors.includes(":root") || !atRulesOf(rule).some((at) => at.name === "layer")) return;
+    rule.walkDecls(/^--cd-/, (decl) => void (tokens[decl.prop] = canonicalValue(decl.value)));
+  });
+  return tokens;
+}
+
+test("every layered --cd-* token ui-kit does not set has one value across the renderers, so the one widget's load order never changes it", async () => {
+  // ui-kit's unlayered tokens win over every layer; a name only the layers set takes the value of the layer
+  // declared last, which in designIQ local's one page is the renderer that loaded first
+  const values = new Map<string, Map<string, string[]>>();
+  let layered = 0;
+  for (const spec of MIRAGON_RENDERERS) {
+    for (const [name, value] of Object.entries(layeredTokens(await scopedSheet(spec)))) {
+      layered++;
+      if (APP_TOKENS.has(name)) continue;
+      const byValue = values.get(name) ?? new Map<string, string[]>();
+      byValue.set(value, [...(byValue.get(value) ?? []), spec.id]);
+      values.set(name, byValue);
+    }
+  }
+  assert.ok(layered > 0, "the renderers set --cd-* tokens in their layers");
+  const conflicts = [...values]
+    .filter(([, byValue]) => byValue.size > 1)
+    .map(([name, byValue]) => `${name}: ${[...byValue].map(([v, ids]) => `${v} (${ids.join(", ")})`).join(" | ")}`);
+  assert.deepEqual(conflicts, []);
+});

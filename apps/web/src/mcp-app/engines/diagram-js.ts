@@ -1,8 +1,11 @@
 /**
- * The diagram-js surface every engine adapter touches — STRUCTURALLY. The
- * widgets bundle different diagram-js copies (each Miragon renderer pins its
- * own, bpmn-js another), so nothing here may `instanceof` or import a
- * diagram-js module: only `get(service)` and the documented service APIs.
+ * The diagram-js surface every engine adapter touches, STRUCTURALLY only.
+ * bpmn-js, dmn-js and the Miragon renderers (which take it as a peer
+ * dependency) resolve one installed copy, which designIQ local's one widget
+ * bundles once for all of them. Still nothing here imports a diagram-js
+ * module or tests `instanceof`: an engine hands in its own instance, and only
+ * `get(service)` and the documented service APIs are touched, so a renderer
+ * that brought a copy of its own again would still work.
  *
  * diagramView() is the engines' ViewControls (core/engine.ts): fit into the
  * frame minus the chrome's insets, zoom around the centre, auto-fit until

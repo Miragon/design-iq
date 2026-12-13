@@ -1,0 +1,34 @@
+/* designIQ local's one widget (local-main.ts): every engine's sheets once,
+ * then the shared chrome, then the rules of each Live Host widget kind
+ * (bpmn-kind.css, dmn-kind.css, miragon-kind.css), which key on
+ * #app[data-kind] and so apply to the engine on screen only. No Todos sheet:
+ * designIQ local has no tracker. Everything inlines into
+ * mcp-app-local.html (vite-plugin-singlefile), the bpmn and dmn icon fonts
+ * and Geist once each.
+ *
+ * Isolation as in the SPA: bpmn-js and dmn-js mount into #bpmn-io-canvas, the
+ * host lib/bpmn-io-theme.css themes; each Miragon renderer's own sheet comes in
+ * with its renderer module (its spec's load(): the sheet and the modeler
+ * shell's) and is scoped under the renderer's canvas class at build time
+ * (vite.widget.config.ts localWidgetConfig, vendorCssScoping), so none of
+ * them restyles bpmn-js or dmn-js. diagram-js.css comes from bpmn-js, as in
+ * the decision widget (dmn-styles.css). The order is the one measured with no
+ * computed difference to the seven Live Host widgets. */
+@import "bpmn-js/dist/assets/diagram-js.css";
+@import "bpmn-js/dist/assets/bpmn-js.css";
+@import "bpmn-js/dist/assets/bpmn-font/css/bpmn.css";
+@import "dmn-js/dist/assets/dmn-js-shared.css";
+@import "dmn-js/dist/assets/dmn-js-drd.css";
+@import "dmn-js/dist/assets/dmn-js-decision-table.css";
+@import "dmn-js/dist/assets/dmn-js-decision-table-controls.css";
+@import "dmn-js/dist/assets/dmn-js-literal-expression.css";
+@import "dmn-js/dist/assets/dmn-font/css/dmn.css";
+@import "@emaarco/dmn-js-simulation/assets/dmn-js-simulation.css";
+@import "../lib/bpmn-io-theme.css";
+@import "./chrome.css";
+@import "./models.css";
+@import "./geist-mono.css";
+@import "../lib/miragon-legend.css";
+@import "./bpmn-kind.css";
+@import "./dmn-kind.css";
+@import "./miragon-kind.css";

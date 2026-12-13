@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>designIQ modeler</title>
+    <!-- boot config injected by designIQ local when serving the ui:// resource
+         (apps/local/src/mcp/widgets.ts replaces the marker) -->
+    <script>
+      window.DESIGNIQ_BOOT = "__DESIGNIQ_BOOT__";
+    </script>
+  </head>
+  <body>
+    <!-- designIQ local's one widget: a modeler of every notation the seven
+         Live Host widgets show, each engine loaded when a model of its
+         notation opens (local-main.ts, local-kit.ts). The skeleton of
+         mcp-app.html without the Todos card (designIQ local has no tracker),
+         with the Checks card of mcp-app-dmn.html, which its DMN modeler
+         mounts. #app names no data-kind: the chrome sets it for the engine on
+         screen (shell.ts setNotation). test/widget-templates.test.ts keeps the
+         four templates in step. data-icon: a Lucide icon shell.ts prepends at
+         boot (mcp-app/icons.ts). Every control starts hidden; the chrome
+         reveals it. -->
+    <div id="app">
+      <div id="canvas"></div>
+      <div id="tl" class="corner tl">
+        <button
+          id="menu-trigger"
+          class="fb trigger"
+          type="button"
+          hidden
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="menu"
+          data-icon="menu"
+        >
+          <span class="sep" aria-hidden="true"></span><span id="doc-name" class="name"></span>
+        </button>
+        <button
+          id="tools"
+          class="fb icon"
+          type="button"
+          hidden
+          aria-label="Tools"
+          aria-expanded="false"
+          title="Tools — the modelling palette"
+          data-icon="shapes"
+        ></button>
+        <!-- the Workshop chip (BPMN) or the DRD | Table view switch (DMN) -->
+        <span id="mode-slot" class="slot"></span>
+      </div>
+      <!-- which model Claude opened here (chrome/origin.ts) -->
+      <div id="origin" class="origin" hidden></div>
+      <div id="tr" class="corner tr">
+        <button
+          id="checks-toggle"
+          class="fb toggle"
+          type="button"
+          hidden
+          aria-controls="checks"
+          aria-expanded="false"
+          title="Findings, a scenario and the test cases of this decision"
+          data-icon="shield-check"
+        >
+          <span class="label">Checks</span><span id="checks-verdict" class="verdict" hidden></span>
+        </button>
+        <button
+          id="fullscreen"
+          class="fb icon"
+          type="button"
+          hidden
+          aria-label="Open fullscreen"
+          title="Open fullscreen"
+          data-icon="maximize-2"
+        ></button>
+        <button
+          id="open"
+          class="fb primary open"
+          type="button"
+          hidden
+          aria-label="Open in designIQ (new tab)"
+          data-icon="external-link"
+        >
+          <span class="label long">Open in designIQ</span><span class="label short">Open</span>
+        </button>
+      </div>
+      <div id="bl" class="corner bl"><span id="sync" class="sync" hidden></span></div>
+      <div id="br" class="corner br">
+        <div id="zoom" class="zoom" role="group" aria-label="Zoom" hidden>
+          <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>
+          <button id="zoom-pct" class="pct" type="button" title="Zoom to 100%">100%</button>
+          <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
+          <span class="vsep" aria-hidden="true"></span>
+          <button
+            id="zoom-fit"
+            type="button"
+            aria-label="Fit to view"
+            title="Fit to view (Shift+1)"
+            data-icon="scan"
+          ></button>
+        </div>
+      </div>
+      <!-- the Checks card of a DMN modeler: stacked sections in the SPA's
+           Decision-checks order (findings, a scenario, the test cases);
+           mcp-app/dmn-checks.ts renders each section's row and body, and
+           leaves the aside clean when its modeler goes -->
+      <aside id="checks" class="panel" hidden aria-labelledby="checks-h">
+        <div class="panel-head">
+          <h2 id="checks-h" tabindex="-1" data-icon="shield-check">Checks</h2>
+          <span class="spacer"></span>
+          <button
+            id="test-run"
+            class="pb"
+            type="button"
+            title="Run every test case against the saved decision"
+            data-icon="play"
+            data-icon-size="14"
+          >
+            Run
+          </button>
+          <button
+            id="test-hide"
+            class="pb icon ghost"
+            type="button"
+            title="Close checks (Esc)"
+            aria-label="Close checks"
+            data-icon="x"
+          ></button>
+        </div>
+        <div class="panel-scroll">
+          <section id="checks-findings" class="sect" hidden></section>
+          <section id="checks-scenario" class="sect" hidden></section>
+          <section id="checks-cases" class="sect"></section>
+        </div>
+      </aside>
+      <!-- bottom-centre: toasts and decision cards -->
+      <div id="lane" class="lane"></div>
+      <!-- centred dead ends (loading, failed, no input): the work chrome hides -->
+      <div id="state" class="state" hidden></div>
+      <div id="menu" class="menu" role="menu" aria-labelledby="menu-trigger" hidden></div>
+      <div id="sync-popover" class="popover" role="dialog" hidden></div>
+      <div id="announce" class="sr-only" aria-live="polite"></div>
+      <div id="alert" class="sr-only" role="alert"></div>
+    </div>
+    <script type="module" src="/src/mcp-app/local-main.ts"></script>
+  </body>
+</html>

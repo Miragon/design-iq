@@ -495,6 +495,51 @@ export default {
       to: { path: "(^|/)node_modules/mermaid/", dependencyTypesNot: ["type-only"] },
     },
     {
+      name: "local-widget-engines-load-lazily",
+      severity: "error",
+      comment:
+        "designIQ local's one widget (mcp-app-local.html: local-main.ts, local-kit.ts) carries every engine in " +
+        "one single-file bundle and evaluates one when a model of its notation opens: each spec module " +
+        "(mcp-app/specs/) is reached through import() in local-kit.ts. Only the Live Host's entries (main.ts, " +
+        "dmn-main.ts, miragon-main.ts), the specs, the engines and the modules only a spec imports (dmn-checks.ts, " +
+        "legend.ts, todos.ts) import an engine statically. One static import from any other widget module, the " +
+        "local entry and the kit included, would evaluate bpmn-js, dmn-js or a renderer at boot with a green " +
+        "build. The engine host (engines/host.ts) and the nouns table (specs/nouns.ts) hold no engine. An " +
+        "`import type` is erased and free. The rule sees direct imports only (a reachability rule would follow " +
+        "the kit's import() too), so its targets also name every module outside mcp-app/ that imports an engine " +
+        "statically, itself or through another: the DMN simulation, the SPA's bpmn-js and dmn-js editors and " +
+        "their modules, the BPMN diff and the board. A module outside mcp-app/ that comes to import an engine " +
+        "joins this list. The SPA's @/ alias does not resolve in this cruise, so its imports are matched as " +
+        "written and never followed.",
+      from: {
+        path: "^apps/web/src/mcp-app/",
+        pathNot: [
+          "^apps/web/src/mcp-app/(main|dmn-main|miragon-main|dmn-checks|legend|todos)\\.ts$",
+          "^apps/web/src/mcp-app/(specs|engines)/",
+        ],
+      },
+      to: {
+        dynamic: false,
+        dependencyTypesNot: ["type-only"],
+        path: [
+          "^apps/web/src/mcp-app/(specs|engines)/",
+          "^apps/web/src/notations/miragon/(?!index|vendor-css)",
+          // outside mcp-app/: the modules that import an engine statically, themselves or through another
+          "^apps/web/src/lib/dmn-simulation\\.ts$",
+          "^apps/web/src/notations/(bpmn-editor|bpmn-diff|bpmn-color|bpmn-io-menu|dmn-editor)\\.tsx?$",
+          "^apps/web/src/notations/(bpmn-sticky|board)/",
+          // the SPA's "@/" alias does not resolve in this cruise: match the import as written
+          "^@/mcp-app/(specs|engines)/",
+          "^@/notations/miragon/(?!index|vendor-css)",
+          "^@/lib/dmn-simulation($|\\.)",
+          "^@/notations/(bpmn-editor|bpmn-diff|bpmn-color|bpmn-io-menu|dmn-editor)($|\\.)",
+          "^@/notations/(bpmn-sticky|board)($|/)",
+          "(^|/)node_modules/(bpmn-js[^/]*|dmn-js[^/]*|diagram-js|@emaarco|@miragon/[^/]+-renderer)/",
+        ],
+        pathNot: ["^apps/web/src/mcp-app/(engines/host|specs/nouns)\\.ts$"],
+      },
+    },
+    {
       name: "local-widget-carries-no-todos",
       severity: "error",
       comment:
