@@ -21,10 +21,10 @@
  * What Open…'s Recent shows comes from the records too (recentPaths): the visits of
  * every modeler of one folder, newest first, each model once.
  *
- * What modeler_state tells Claude of a record (stateRow, stateLine): the id, the
- * notation, what it shows, what it was opened with, since when it shows it, a newer
- * modeler of the same model that shows another one (newerOf) and its folder, never a
- * file's text.
+ * What modeler_state tells Claude of a record (stateRow, stateLine): the id, what it
+ * shows and its notation, what it was opened with (and that model's notation when it
+ * is another), since when it shows it, a newer modeler of the same model that shows
+ * another one (newerOf) and its folder, never a file's text.
  *
  * Pure: the bytes of a new id, the record's JSON, the path flavour (path.posix,
  * path.win32) and the times come in, so a test on Linux reads Windows roots too.
@@ -298,9 +298,14 @@ export function recentPaths(
 export interface ModelerStateRow {
   readonly id: string;
   readonly known: true;
+  /** the notation of the model the modeler shows (`shows`) */
   readonly notation: string;
-  /** the notation's label ("BPMN 2.0") */
+  /** that notation's label ("BPMN 2.0") */
   readonly label: string;
+  /** the notation of `opened`, only when it is not `notation`: the user opened a model of another notation since */
+  readonly openedNotation?: string;
+  /** that notation's label, beside openedNotation */
+  readonly openedLabel?: string;
   /** the folder's absolute path */
   readonly root: string;
   /** the model the open call named */
@@ -346,13 +351,21 @@ export function newerOf(
   return newest !== undefined && newest.shows !== record.shows ? newest : undefined;
 }
 
-/** modeler_state's row of `record`; `newer` the newer modeler newerOf found */
+/** a notation's label ("BPMN 2.0"), its id when the registry has none */
+const labelOf = (notation: string): string => byId(notation)?.label ?? notation;
+
+/**
+ * modeler_state's row of `record`; `newer` the newer modeler newerOf found. Its notation is the one of the model the
+ * modeler shows, and the one it was opened with stands beside it when that is another
+ */
 export function stateRow(record: ModelerRecord, newer?: ModelerRecord): ModelerStateRow {
+  const notation = modelerNotationOf(record.shows) ?? record.notation;
   return {
     id: record.modeler,
     known: true,
-    notation: record.notation,
-    label: byId(record.notation)?.label ?? record.notation,
+    notation,
+    label: labelOf(notation),
+    ...(notation !== record.notation ? { openedNotation: record.notation, openedLabel: labelOf(record.notation) } : {}),
     root: record.root,
     opened: record.opened,
     shows: record.shows,
@@ -384,10 +397,11 @@ export function ageWords(ms: number): string {
 }
 
 /**
- * modeler_state's line on one modeler, its ages measured at `now`: what it shows and what it was opened with, since
- * when it shows it, a newer modeler of the same model that shows another one (newerOf) and its folder. One that has said
- * nothing since its open shows what it was opened with, if anything: below LOADING_MS after the open it may still be
- * loading it, from then on it may not show in that client at all.
+ * modeler_state's line on one modeler, its ages measured at `now`: what it shows and what it was opened with (with
+ * that model's notation when it is another), since when it shows it, a newer modeler of the same model that shows
+ * another one (newerOf) and its folder. One that has said nothing since its open shows what it was opened with, if
+ * anything: below LOADING_MS after the open it may still be loading it, from then on it may not show in that client at
+ * all.
  */
 export function stateLine(row: ModelerStateRow, now: Date): string {
   const at = now.getTime();
@@ -414,8 +428,10 @@ export function stateLine(row: ModelerStateRow, now: Date): string {
   if (row.shows === row.opened) {
     return `${head} shows ${row.shows}, the model it was opened with. Shown since ${age}.${folder}`;
   }
+  // a model of another notation than the one it was opened with: Claude reads both notations, never the open tool's
+  const opened = row.openedLabel !== undefined ? `${row.opened} (${row.openedLabel})` : row.opened;
   return (
-    `${head} shows ${row.shows}; it was opened with ${row.opened}, and the user opened the other model since. ` +
+    `${head} shows ${row.shows}; it was opened with ${opened}, and the user opened the other model since. ` +
     `Shown since ${age}.${folder}`
   );
 }
