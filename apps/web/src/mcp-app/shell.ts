@@ -265,6 +265,12 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
         handle.setBadge(badge);
         menu.refresh();
       },
+      dispose() {
+        handle.dispose();
+        // a panel registered again since keeps its own entry
+        if (registered.get(spec.id) === entry) registered.delete(spec.id);
+        menu.refresh();
+      },
     };
   }
   /** the menu's view of a panel — absent until discovery answered, and for a viewer */

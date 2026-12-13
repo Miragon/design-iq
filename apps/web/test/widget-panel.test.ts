@@ -3,7 +3,8 @@
  * panel.ts): one panel at a time, focus to the heading and back to the
  * toggle, the Escape layers (the panel's own form first), the compact sheet's
  * collapse with its scroll memory, the fold under a decision card,
- * availability and the toggle badge. Driven
+ * availability and the toggle badge, and a panel registered again or
+ * disposed (an engine mounted again leaves no second handler). Driven
  * through a minimal fake DOM — only what the shell touches.
  */
 import assert from "node:assert/strict";
@@ -79,6 +80,13 @@ class FakeEl {
   }
   addEventListener(type: string, cb: (e: unknown) => void): void {
     if (type === "keydown") this.keydown.push(cb);
+  }
+  removeEventListener(type: string, cb: (e: unknown) => void): void {
+    if (type === "keydown") this.keydown = this.keydown.filter((k) => k !== cb);
+  }
+  /** how many keydown listeners the element holds */
+  keydownCount(): number {
+    return this.keydown.length;
   }
   /** a keydown on `target` bubbling through this element — true when it stopped here */
   pressEscape(target: FakeEl): { prevented: boolean; stopped: boolean } {
@@ -433,4 +441,67 @@ test("a panel without a toggle (designIQ local's picker): its own field takes th
   handle.open();
   handle.setAvailable(false);
   assert.equal(f.panel.hidden, true, "unavailable closes it");
+});
+
+test("a panel registered again leaves one keyboard handler: an Escape in its field closes the form and nothing else", () => {
+  const f = fixture("checks");
+  const panels = mount();
+  panels.register(f.spec);
+  // the DMN modeler mounted again on the same aside: its Checks card registers the same panel
+  const handle = panels.register(f.spec);
+  assert.equal(f.panel.keydownCount(), 1, "one keydown handler on the panel");
+  handle.open();
+  f.form.open = true;
+  assert.deepEqual(f.panel.pressEscape(f.input), { prevented: true, stopped: true });
+  assert.equal(f.form.open, false, "the form closed");
+  assert.equal(f.panel.hidden, false, "a second handler would have closed the panel too");
+  assert.deepEqual(f.calls, ["open", "form closed"]);
+});
+
+test("dispose: the panel hides, its keyboard handler and the toggle's click go, the shell forgets it; a stale handle changes nothing", () => {
+  const f = fixture("checks");
+  const panels = mount();
+  const handle = panels.register(f.spec);
+  handle.setAvailable(true);
+  handle.open();
+  assert.equal(panels.active(), "checks");
+  changes = 0;
+  handle.dispose();
+  assert.equal(f.panel.hidden, true, "hidden");
+  assert.equal(f.panel.keydownCount(), 0, "no keydown handler left");
+  assert.equal(f.toggle.onclick, null, "the toggle's click is gone");
+  assert.equal(panels.active(), undefined, "no open panel");
+  assert.equal(panels.escape(), false, "nothing for Escape to close");
+  assert.ok(changes > 0, "the shell hears of it");
+  // a handle of a disposed panel opens nothing and badges nothing
+  handle.open();
+  handle.setBadge({ count: 2, ariaLabel: "Checks, 2" });
+  assert.equal(f.panel.hidden, true, "a stale open shows nothing");
+  assert.equal(f.toggle.getAttribute("aria-label"), null, "a stale badge writes nothing");
+  handle.dispose();
+  assert.equal(f.panel.keydownCount(), 0, "disposing twice is harmless");
+  // registered again, the panel works as on its first mount
+  const again = panels.register(f.spec);
+  assert.equal(f.panel.keydownCount(), 1);
+  f.toggle.onclick!();
+  assert.equal(again.isOpen(), true);
+  assert.equal(panels.active(), "checks");
+});
+
+test("a disposed handle leaves the panel registered after it alone", () => {
+  const f = fixture("checks");
+  const panels = mount();
+  const old = panels.register(f.spec);
+  const current = panels.register(f.spec);
+  old.dispose();
+  assert.equal(f.panel.keydownCount(), 1, "the newer registration keeps its handler");
+  assert.notEqual(f.toggle.onclick, null, "and its toggle");
+  current.open();
+  assert.equal(panels.active(), "checks");
+  // the stale handle closes nothing of the newer one's
+  old.close();
+  old.collapse();
+  old.setAvailable(false);
+  assert.equal(f.panel.hidden, false, "the panel the newer registration opened stays open");
+  assert.equal(panels.active(), "checks");
 });

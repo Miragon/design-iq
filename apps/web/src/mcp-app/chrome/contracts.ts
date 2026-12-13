@@ -371,6 +371,9 @@ export interface PanelHandle {
   /** discovery answered: the toggle appears (with the canvas); false = absent for good */
   setAvailable(available: boolean): void;
   setBadge(badge: PanelBadge | undefined): void;
+  /** its extras go (their engine is destroyed): the panel hides, its keyboard handler and the toggle's click go,
+   *  and the shell forgets it; the handle does nothing after it. Idempotent */
+  dispose(): void;
 }
 
 export interface PanelsChrome {
