@@ -26,7 +26,7 @@ import {
 } from "../src/mcp-app/core/tree.ts";
 
 const REPO = "models@1a2b3c4d";
-const HERE = { notation: "wardley", current: "processes/maps/tea.owm" };
+const HERE = { current: "processes/maps/tea.owm" };
 
 const answer = (
   folder: string,
@@ -72,13 +72,15 @@ const MAPS = answer(
   [m("processes/maps/coffee.owm", "wardley", "Coffee"), m("processes/maps/tea.owm", "wardley", "Tea shop")],
 );
 
-test("what choosing a model does here: the open one nothing, its notation a switch, another modeler's a hand-off, Markdown and boards nothing", () => {
+test("what choosing a model does here: the open one nothing, a model of any notation a designIQ modeler opens a switch in place, Markdown and boards nothing", () => {
   assert.equal(modelAction(m("processes/maps/tea.owm", "wardley"), HERE), "current");
   assert.equal(modelAction(m("processes/maps/coffee.owm", "wardley"), HERE), "switch");
   for (const notation of ["bpmn", "dmn", "team-topology", "event-storming", "context-map", "value-chain"]) {
-    assert.equal(modelAction(m(`processes/x.${notation}`, notation), HERE), "hand-off", notation);
+    assert.equal(modelAction(m(`processes/x.${notation}`, notation), HERE), "switch", notation);
     assert.equal(hasModeler(notation), true, notation);
   }
+  // the open model of another notation than the one first opened is the current one all the same
+  assert.equal(modelAction(m("processes/order.bpmn", "bpmn"), { current: "processes/order.bpmn" }), "current");
   for (const notation of ["markdown", "board"]) {
     assert.equal(modelAction(m(`processes/x.${notation}`, notation), HERE), "none", notation);
     assert.equal(hasModeler(notation), false, notation);
@@ -95,7 +97,7 @@ test("the browsed rows: the models folder's folders first, then its models; an o
     "  Tea shop {wardley current}",
     "> sales (1)",
     "Release notes {markdown none}",
-    "Order {bpmn hand-off}",
+    "Order {bpmn switch}",
     "wall {board none}",
   ]);
   // what the tree's ARIA attributes say: level, the size of the row's set and its place, the parent row
@@ -153,10 +155,10 @@ test("two models of one folder with the same name show their file names; one wit
     ],
   );
   assert.deepEqual(lines(browseRows(twins, new Map(), HERE)), [
-    "Order [a.bpmn] {bpmn hand-off}",
-    "order [b.dmn] {dmn hand-off}",
+    "Order [a.bpmn] {bpmn switch}",
+    "order [b.dmn] {dmn switch}",
     "Tea {wardley switch}",
-    "team {team-topology hand-off}",
+    "team {team-topology switch}",
   ]);
 });
 
@@ -176,15 +178,15 @@ test("browseRows puts Recent first with keys recent:<path>, without the current 
   const rows = browseRows(withRecent, new Map(), HERE);
   assert.deepEqual(lines(rows), [
     "v Recent (5)",
-    "  Order {bpmn hand-off}",
+    "  Order {bpmn switch}",
     "  Coffee <maps> {wardley switch}",
     "  Tea shop 2019 <maps/old> {wardley switch}",
-    "  Discount <sales> {dmn hand-off}",
-    "  flow <sales> {event-storming hand-off}",
+    "  Discount <sales> {dmn switch}",
+    "  flow <sales> {event-storming switch}",
     "> maps (3)",
     "> sales (1)",
     "Release notes {markdown none}",
-    "Order {bpmn hand-off}",
+    "Order {bpmn switch}",
     "wall {board none}",
   ]);
   // keys of their own, apart from the same model's row in the tree, where a switch opens them
@@ -230,7 +232,7 @@ test("browseRows puts Recent first with keys recent:<path>, without the current 
   // the filter's rows: never a group, whatever the answer brought
   const matches = [m("processes/order.bpmn", "bpmn", "Order")];
   const searched = searchRows(matches, "processes", new Set(), { repo: REPO, root: "/work" }, HERE);
-  assert.deepEqual(lines(searched), ["Order {bpmn hand-off}"]);
+  assert.deepEqual(lines(searched), ["Order {bpmn switch}"]);
 });
 
 test("a filter's rows: its matches under their folders, every folder open with the count of matches below it", () => {
@@ -247,7 +249,7 @@ test("a filter's rows: its matches under their folders, every folder open with t
     "    Tea shop 2019 {wardley switch}",
     "  Coffee {wardley switch}",
     "  Tea shop {wardley current}",
-    "Order {bpmn hand-off}",
+    "Order {bpmn switch}",
   ]);
   const closed = searchRows(matches, "processes", new Set(["processes/maps/old"]), { repo: REPO, root: "/w" }, HERE);
   assert.deepEqual(lines(closed).slice(0, 3), ["v maps (3)", "  > old (1)", "  Coffee {wardley switch}"]);

@@ -158,7 +158,6 @@ async function panelOf(
     slow?: (call: string) => Promise<void>;
     debounceMs?: number;
     open?: (to: { repo: string; path: string; root: string }) => Promise<string | undefined>;
-    handOff?: (to: { path: string; notation: string }) => Promise<string | undefined>;
     create?: (path: string) => Promise<string | undefined>;
     /** the models folder's Recent, as designIQ local answers it from the modelers' records */
     recent?: readonly Model[];
@@ -203,10 +202,6 @@ async function panelOf(
       calls.push(`open ${to.repo} ${to.path} ${to.root}`);
       return o.open?.(to);
     },
-    handOff: async (to) => {
-      calls.push(`hand-off ${to.path} ${to.notation}`);
-      return o.handOff?.(to);
-    },
     create: async (path, notation) => {
       calls.push(`create ${path} ${notation}`);
       return o.create?.(path);
@@ -248,9 +243,6 @@ async function panelOf(
   return { ...w, panel, calls, $, aside, key, type, tree, filter, items, labels, described };
 }
 
-/** the description of a row a designIQ modeler of another notation opens: what choosing it does */
-const HAND_OFF_HINT = "Choosing it asks Claude in the chat to open it in its own designIQ modeler.";
-
 /** a few models of every notation in two folders: what the tree is for */
 const MIXED: Model[] = [
   { path: "maps/one.owm", notation: "wardley", name: null },
@@ -286,13 +278,13 @@ test("Open… shows the models folder as a tree of every notation; a folder is a
   assert.deepEqual(p.labels().slice(0, 2), ["flows", "Loading…"], "a note while the folder is asked for");
   await tick();
   assert.deepEqual(p.labels().slice(0, 3), ["flows", "Notes", "Order"]);
-  // each row says beforehand what choosing it does: a document no modeler opens yet, a process through Claude
+  // each row says beforehand what choosing it does: a document no modeler opens yet; a process opens in place
   assert.deepEqual(
     p.items().map((i) => i.text),
     [
       "flows2",
       "Notes, documentNo modeler yet",
-      "Order, processOpens through Claude",
+      "Order, process",
       "teams1",
       "one, Wardley MapOpen now",
       "Tea shop, Wardley Map",
@@ -302,25 +294,26 @@ test("Open… shows the models folder as a tree of every notation; a folder is a
   p.close();
 });
 
-test("a model of another notation says Opens through Claude while it is not active", async () => {
+test("a model of another notation says nothing, as one of the notation on screen, and a click opens it in place", async () => {
   const p = await panelOf({ models: MIXED });
   p.panel.showOpen();
   await tick();
-  // open teams: a team topology, which another designIQ modeler opens
+  // open teams: a team topology, which the one widget opens as it opens the Wardley Map on screen
   p.$<HTMLElement>('#models-tree [aria-label="teams, 1 model"]')!.click();
   await tick();
-  const shop = p.$<HTMLElement>('#models-tree [title="maps/teams/shop.ttm.json"]')!;
-  const active = p.tree().getAttribute("aria-activedescendant");
-  assert.notEqual(active, shop.id, "the row is not the active one");
-  assert.equal(shop.getAttribute("aria-selected"), "false");
-  assert.equal(shop.querySelector(".models-tag")?.textContent, "Opens through Claude");
-  assert.equal(p.described(shop), HAND_OFF_HINT, "a screen reader hears what choosing it does");
-  assert.equal(shop.hasAttribute("aria-disabled"), false, "it can be chosen");
-  // the modeler's own notation: no tag, it opens in place
-  const tea = p.$<HTMLElement>('#models-tree [title="maps/tea.owm"]')!;
-  assert.equal(tea.querySelector(".models-tag"), null);
-  assert.equal(tea.hasAttribute("aria-describedby"), false);
-  assert.equal(p.described(tea), "");
+  for (const path of ["maps/teams/shop.ttm.json", "maps/tea.owm"]) {
+    const row = p.$<HTMLElement>(`#models-tree [title="${path}"]`)!;
+    assert.equal(row.querySelector(".models-tag"), null, `${path}: no tag`);
+    assert.equal(row.hasAttribute("aria-describedby"), false, `${path}: no description`);
+    assert.equal(p.described(row), "", `${path}: nothing to hear but the row`);
+    assert.equal(row.hasAttribute("aria-disabled"), false, `${path}: it can be chosen`);
+  }
+  assert.equal(p.$("#models-hint-hand-off"), null, "no line says a model goes to Claude");
+  assert.equal(p.document.body.textContent?.includes("Claude in the chat to open"), false);
+  p.$<HTMLElement>('#models-tree [title="maps/teams/shop.ttm.json"]')!.click();
+  await tick();
+  assert.deepEqual(p.calls, ["folder", "folder maps/teams", "open models@1a2b3c4d maps/teams/shop.ttm.json /w"]);
+  assert.equal(p.aside.hidden, true, "opened in place: the panel closes");
   p.close();
 });
 
@@ -341,7 +334,7 @@ test("Open… makes the first Recent row active; Enter in the field opens it", a
     [
       ["Recent2", false],
       ["Tea shop, Wardley Map", true],
-      ["Order, in flows, processOpens through Claude", false],
+      ["Order, in flows, process", false],
       ["flows2", false],
       ["teams1", false],
       ["one, Wardley MapOpen now", false],
@@ -356,10 +349,10 @@ test("Open… makes the first Recent row active; Enter in the field opens it", a
   const first = p.items()[1]!;
   assert.equal(p.filter().getAttribute("aria-activedescendant"), first.id, "the field points to it");
   assert.equal(p.tree().getAttribute("aria-activedescendant"), first.id);
-  // a Recent row of another notation says what choosing it does, as the tree's rows do
+  // a Recent row of another notation opens in place too: no tag, no description, as the tree's rows
   const order = p.$<HTMLElement>(`#${p.items()[2]!.id}`)!;
-  assert.equal(order.querySelector(".models-tag")?.textContent, "Opens through Claude");
-  assert.equal(p.described(order), HAND_OFF_HINT);
+  assert.equal(order.querySelector(".models-tag"), null);
+  assert.equal(p.described(order), "");
   assert.equal(order.querySelector(".tree-dir")?.textContent, "flows", "its folder beside its name");
   assert.deepEqual(p.calls, ["folder"], "Recent comes with the models folder's answer");
   assert.equal(p.key(p.filter(), "Enter"), true);
@@ -430,11 +423,7 @@ test("the group folds with the arrow keys without a server call", async () => {
   assert.equal(p.items()[0]!.id, p.tree().getAttribute("aria-activedescendant"), "the group stays active");
   assert.equal(p.$('#models-tree [role="treeitem"]')!.getAttribute("aria-expanded"), "false");
   p.key(p.tree(), "ArrowRight");
-  assert.deepEqual(texts().slice(0, 3), [
-    "Recent2",
-    "Tea shop, Wardley Map",
-    "Shop, in teams, Team TopologyOpens through Claude",
-  ]);
+  assert.deepEqual(texts().slice(0, 3), ["Recent2", "Tea shop, Wardley Map", "Shop, in teams, Team Topology"]);
   p.key(p.tree(), "ArrowRight");
   assert.equal(activeText(), "Tea shop, Wardley Map", "→ on the open group: its first row");
   // Enter and a click fold it too
@@ -465,9 +454,9 @@ test("showOpen(at) opens the folders down to at with it active; the models folde
     [
       ["flows3", false],
       ["old1", true],
-      ["First, processOpens through Claude", false],
+      ["First, process", false],
       ["Notes, documentNo modeler yet", false],
-      ["Order, processOpens through Claude", false],
+      ["Order, process", false],
       ["teams1", false],
       ["one, Wardley MapOpen now", false],
       ["Tea shop, Wardley Map", false],
@@ -521,7 +510,7 @@ test("showOpen(at) opens the folders down to at with it active; the models folde
       ["flows3", true],
       ["old1", false],
       ["Notes, documentNo modeler yet", false],
-      ["Order, processOpens through Claude", false],
+      ["Order, process", false],
       ["teams1", false],
       ["one, Wardley MapOpen now", false],
       ["Tea shop, Wardley Map", false],
@@ -630,13 +619,17 @@ test("the filter is a combobox over the tree: a screen reader hears the row Ente
   assert.equal(filter.getAttribute("aria-controls"), "models-tree");
   const active = () => p.items().find((i) => i.selected)?.id;
   assert.equal(filter.getAttribute("aria-activedescendant"), active(), "the open model, as the tree points to it");
-  // a match of another notation: the field points to it, and its description says it goes to Claude
+  // a match of another notation: the field points to it; it opens in place, so no line under the tree shows
   p.type(filter, "order");
   await tick(20);
   const row = p.$<HTMLElement>(`#${filter.getAttribute("aria-activedescendant")!}`)!;
   assert.match(row.textContent ?? "", /^Order/);
-  assert.equal(p.described(row), HAND_OFF_HINT);
-  assert.equal(p.$("#models-hint-hand-off")!.hidden, false, "and the line under the tree says it");
+  assert.equal(p.described(row), "");
+  assert.deepEqual(
+    [...p.document.querySelectorAll<HTMLElement>(".models-hint")].filter((l) => !l.hidden),
+    [],
+    "no line under the tree",
+  );
   // the keys in the tree move the field's pointer too
   p.key(filter, "ArrowDown");
   p.key(p.tree(), "Home");
@@ -649,29 +642,34 @@ test("the filter is a combobox over the tree: a screen reader hears the row Ente
   p.close();
 });
 
-test("the filter chooses a match this modeler opens in place before one it hands to Claude", async () => {
+test("the filter makes its first match in tree order active, of any notation a modeler opens; Enter opens it in place", async () => {
   const p = await panelOf({
-    models: [...MIXED, { path: "maps/flows/tea.bpmn", notation: "bpmn", name: "Tea" }],
+    models: [
+      ...MIXED,
+      { path: "maps/flows/tea.bpmn", notation: "bpmn", name: "Tea" },
+      { path: "maps/flows/tea-notes.md", notation: "markdown", name: "Tea notes" },
+    ],
     debounceMs: 5,
   });
   p.panel.showOpen();
   await tick();
   p.type(p.filter(), "tea");
   await tick(20);
-  // the folders' rows come first, a process and a team topology in them; the map is still the one Enter opens
+  // the folders' rows come first, by path in each; a document no modeler opens yet is passed over
   assert.deepEqual(
     p.items().map((i) => [i.text, i.selected]),
     [
-      ["flows1", false],
-      ["Tea, processOpens through Claude", false],
+      ["flows2", false],
+      ["Tea notes, documentNo modeler yet", false],
+      ["Tea, process", true],
       ["teams1", false],
-      ["Shop, Team TopologyOpens through Claude", false],
-      ["Tea shop, Wardley Map", true],
+      ["Shop, Team Topology", false],
+      ["Tea shop, Wardley Map", false],
     ],
   );
   p.key(p.filter(), "Enter");
   await tick();
-  assert.equal(p.calls.at(-1), "open models@1a2b3c4d maps/tea.owm /w");
+  assert.equal(p.calls.at(-1), "open models@1a2b3c4d maps/flows/tea.bpmn /w");
   p.close();
 });
 
@@ -1066,7 +1064,7 @@ test("New <noun>… makes a model of any notation a modeler opens: the choice, t
   p.$<HTMLButtonElement>('#models-new button[type="submit"]')!.click();
   await tick();
   assert.deepEqual(p.calls, ["create maps/Order.bpmn bpmn"]);
-  assert.equal(p.aside.hidden, true, "handed on: the panel closes");
+  assert.equal(p.aside.hidden, true, "created and opened: the panel closes");
   // shown again: the widget's own notation
   p.panel.showNew();
   await tick();

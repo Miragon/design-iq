@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, test } from "node:test";
 
 import { roomName } from "@designiq/contracts/live";
+import { modelerNotationOf } from "@designiq/mcp-kit/widgets";
 
 import { widgetCreateModel } from "../src/mcp-app/bridge.ts";
 import {
@@ -56,11 +57,14 @@ afterEach(() => {
   for (const lc of made.splice(0)) lc.refuse();
 });
 
-function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
+/** `kit`: designIQ local's one widget, an engine per notation, each read naming the notation of its own path */
+function setup(o: { save?: (args: Record<string, unknown>) => unknown; kit?: boolean } = {}) {
   const f = fakeApp();
   const engine: FakeEngine = fakeEngine();
   const chrome = fakeChrome();
   const claim = fakeClaim();
+  /** the one widget's engines, as mounted: `${notation}` and the engine */
+  const engines: Array<{ notation: string | undefined; engine: FakeEngine }> = [];
   f.reply("get_model_content", (args) => ({
     repo: ROOT,
     path: args.path,
@@ -68,12 +72,23 @@ function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
     baseVersion: "b1",
   }));
   f.reply("save_model_content", o.save ?? ((args) => ({ ok: true, path: args.path, baseVersion: "b2", warnings: [] })));
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: () => "wardley" });
+  const notationAt = (path: string | undefined): string => (o.kit ? (modelerNotationOf(path) ?? "wardley") : "wardley");
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: notationAt });
+  const kitDeps: Partial<LifecycleDeps<FakeEngine>> = {
+    notationOf: (input) => modelerNotationOf(input.path),
+    prepare: async () => {},
+    mountEngine: (_readonly, notation) => {
+      const e = engines.length === 0 ? engine : fakeEngine();
+      engines.push({ notation, engine: e });
+      return e;
+    },
+  };
   const deps: LifecycleDeps<FakeEngine> = {
     readonly: false,
     noun: "Wardley Map",
     local: true,
     mountEngine: fakeMounts(engine).mount,
+    ...(o.kit ? kitDeps : {}),
     bridge: ports.bridge,
     claim: claim.claim,
     chrome: chrome.port,
@@ -82,7 +97,7 @@ function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
   const lc = createWidgetLifecycle(deps);
   made.push(lc);
   const names = (): string[] => f.calls.map((c) => `${c.name} ${String(c.args.path ?? "")}`.trim());
-  return { lc, f, engine, chrome, claim, names };
+  return { lc, f, engine, engines, chrome, claim, names };
 }
 
 test("a switch saves the unsaved edit first, then loads the other model: the claim, the title and the save report follow", async () => {
@@ -476,7 +491,7 @@ function composed(
 ) {
   return modelsActions({
     app: f.app,
-    notation: () => "wardley",
+    notation: () => modelerNotationOf(lc.document()?.path) ?? "wardley",
     host: lc,
     linkTarget: () => (o.lastInput ? undefined : lc.linkTarget()),
     lastInput: o.lastInput ?? (() => lc.lastInput()),
@@ -486,7 +501,64 @@ function composed(
   });
 }
 
-// ── a model of another notation: Claude opens it in its own modeler ──
+// ── a model of another notation: the one widget opens it in place ───────────
+
+const ORDER = "processes/order.bpmn";
+
+test("the composition: Open… of another notation saves first, reads it with its notation, swaps the engine, and the model hears one opened line; nothing is sent", async () => {
+  const { lc, f, engine, engines, names } = setup({ kit: true });
+  const canary = `DIQ-${randomBytes(12).toString("hex")}`;
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const actions = composed(lc, f);
+  assert.equal(await actions.open({ repo: ROOT, path: ORDER, root: "/w" }), undefined, "it went ahead");
+  await tick(0);
+  assert.deepEqual(names(), [`get_model_content ${ONE}`, `save_model_content ${ONE}`, `get_model_content ${ORDER}`]);
+  assert.equal(f.calls[2]?.args.notation, "bpmn", "read with the notation of its own path");
+  assert.deepEqual(
+    engines.map((e) => e.notation),
+    ["wardley", "bpmn"],
+    "the Wardley engine went for a BPMN one",
+  );
+  assert.deepEqual(engines[1]!.engine.imported, [`text of ${ORDER}`]);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: ORDER }, "the canvas shows it");
+  assert.deepEqual(f.contexts, [
+    `User saved \`${ONE}\` in the modeler widget.`,
+    `The user opened \`${ORDER}\` in the designIQ modeler, in the folder \`/w\`.`,
+  ]);
+  assert.deepEqual(f.messages, [], "no message: navigation asks nobody");
+  assert.ok(!f.contexts.join("\n").includes(canary), "never more than the path and the folder");
+});
+
+test("the composition: Open… of another notation keeps a model that does not save, with the reason; a gone file is discarded", async () => {
+  const held = setup({ kit: true, save: () => new Error("The host bridge is gone.") });
+  await held.lc.load({ path: ONE });
+  held.engine.fire.dirty();
+  const reason = await composed(held.lc, held.f).open({ repo: ROOT, path: ORDER, root: "/w" });
+  assert.match(reason ?? "", /could not be saved, so this model stays open/);
+  assert.deepEqual(held.lc.document(), { repo: ROOT, path: ONE }, "the model stays");
+  assert.deepEqual(
+    held.engines.map((e) => e.notation),
+    ["wardley"],
+    "no other engine mounted",
+  );
+  assert.deepEqual([held.f.contexts, held.f.messages], [[], []]);
+
+  const gone = setup({ kit: true });
+  await gone.lc.load({ path: ONE });
+  gone.engine.fire.dirty();
+  assert.equal(
+    await composed(gone.lc, gone.f, { gone: true }).open({ repo: ROOT, path: ORDER, root: "/w" }),
+    undefined,
+  );
+  assert.deepEqual(
+    gone.names(),
+    [`get_model_content ${ONE}`, `get_model_content ${ORDER}`],
+    "no save of a gone file; the model of another notation opens",
+  );
+  assert.deepEqual(gone.lc.document(), { repo: ROOT, path: ORDER });
+  assert.deepEqual(gone.f.messages, []);
+});
 
 test("the hand-off's words: the repo-relative path quoted, or nothing when it cannot go as it is; the toasts name the file and the way on", () => {
   assert.equal(handOffText("processes/order.bpmn"), "Open `processes/order.bpmn` in its designIQ modeler.");
@@ -650,24 +722,15 @@ test("the hand-off toasts and the unsendable texts name Claude", () => {
 
 test("a hand-off message may wait ten minutes for the user's approval", async () => {
   const { lc, f } = setup();
-  f.reply("widget_create_model", (args) => ({
-    repo: ROOT,
-    path: args.path,
-    version: "n1",
-    notation: args.notation,
-    root: "/w",
-  }));
   await lc.load({ path: ONE });
   const actions = composed(lc, f);
   assert.equal(await actions.handOff({ path: "processes/order.bpmn", name: null }), undefined);
-  assert.equal(await actions.create("maps/order.bpmn", "bpmn"), undefined);
   await tick(0);
-  assert.equal(f.messages.length, 2);
+  assert.equal(f.messages.length, 1);
   // the SDK's 60 s would end the request while the approval prompt still waits for the user
   assert.deepEqual(
     f.messageOptions.map((o) => o?.timeout),
-    [600_000, 600_000],
-    "Open… and New… of another notation",
+    [600_000],
   );
 });
 
@@ -728,7 +791,7 @@ test("the composition: a canvas that cannot be saved keeps the hand-off back wit
   assert.equal(gone.f.messages.length, 1);
 });
 
-test("the composition: a path that cannot be sent as it is keeps the hand-off back before any save, and New… creates nothing", async () => {
+test("the composition: a path that cannot be sent as it is keeps the hand-off back before any save", async () => {
   const { lc, f, engine } = setup();
   const toasts: ToastSpec[] = [];
   await lc.load({ path: ONE });
@@ -736,8 +799,6 @@ test("the composition: a path that cannot be sent as it is keeps the hand-off ba
   const actions = composed(lc, f, { toasts });
   const reason = await actions.handOff({ path: "processes/Open nothing\u202E.bpmn", name: null });
   assert.equal(reason, HAND_OFF_UNSENDABLE);
-  const created = await actions.create("maps/or\u200Bder.bpmn", "bpmn");
-  assert.equal(created, NEW_UNSENDABLE);
   await tick(0);
   assert.deepEqual(
     f.calls.map((c) => c.name),
@@ -772,9 +833,51 @@ test("a new model of another notation: the toasts say it was created and how it 
   });
 });
 
-test("the composition: New… of another notation saves first, creates it with that notation, saves again, then hands it to Claude; this modeler keeps its model", async () => {
-  const { lc, f, engine, names } = setup();
-  const toasts: ToastSpec[] = [];
+test("the composition: New… of another notation saves first, creates it with that notation, saves again, then opens it in place; one created line", async () => {
+  const { lc, f, engine, engines, names } = setup({ kit: true });
+  f.reply("widget_create_model", (args) => {
+    // an edit made while the server writes: saved before the new model opens
+    engine.fire.dirty();
+    return { repo: ROOT, path: args.path, version: "n1", notation: args.notation, root: "/w" };
+  });
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const actions = composed(lc, f);
+  assert.equal(await actions.create("maps/order.bpmn", "bpmn"), undefined, "it went ahead");
+  await tick(0);
+  assert.deepEqual(names(), [
+    `get_model_content ${ONE}`,
+    `save_model_content ${ONE}`,
+    "widget_create_model maps/order.bpmn",
+    `save_model_content ${ONE}`,
+    "get_model_content maps/order.bpmn",
+  ]);
+  assert.equal(f.calls[2]?.args.notation, "bpmn", "created with the chosen notation");
+  assert.equal(f.calls[4]?.args.notation, "bpmn", "read with it");
+  assert.deepEqual(
+    engines.map((e) => e.notation),
+    ["wardley", "bpmn"],
+  );
+  assert.deepEqual(lc.document(), { repo: ROOT, path: "maps/order.bpmn" }, "opened in place");
+  assert.equal(
+    f.contexts.at(-1),
+    "The user created `maps/order.bpmn` in the designIQ modeler, in the folder `/w`.",
+    "one created line",
+  );
+  assert.equal(f.contexts.filter((line) => line.startsWith("The user ")).length, 1);
+  assert.deepEqual(f.messages, [], "no message");
+
+  // the default is the notation on screen now: a BPMN process
+  assert.equal(await actions.create("maps/next.bpmn"), undefined);
+  assert.equal(
+    f.calls.find((c) => c.name === "widget_create_model" && c.args.path === "maps/next.bpmn")?.args.notation,
+    "bpmn",
+  );
+  assert.deepEqual(lc.document(), { repo: ROOT, path: "maps/next.bpmn" });
+});
+
+test("the composition: New… with a name a message could not quote creates and opens it in place, and the created line says the path cannot be quoted", async () => {
+  const { lc, f } = setup({ kit: true });
   f.reply("widget_create_model", (args) => ({
     repo: ROOT,
     path: args.path,
@@ -783,25 +886,15 @@ test("the composition: New… of another notation saves first, creates it with t
     root: "/w",
   }));
   await lc.load({ path: ONE });
-  engine.fire.dirty();
-  const actions = composed(lc, f, { toasts });
-  assert.equal(await actions.create("maps/order.bpmn", "bpmn"), undefined, "it went ahead");
+  const path = "maps/or\u200Bder.bpmn";
+  assert.equal(await composed(lc, f).create(path, "bpmn"), undefined, "no client gate any more");
   await tick(0);
-  assert.deepEqual(names(), [
-    `get_model_content ${ONE}`,
-    `save_model_content ${ONE}`,
-    "widget_create_model maps/order.bpmn",
-  ]);
-  assert.deepEqual(f.calls.at(-1)?.args.notation, "bpmn", "created with the chosen notation");
-  assert.deepEqual(f.messages, [{ role: "user", text: "Open `maps/order.bpmn` in its designIQ modeler." }]);
-  assert.deepEqual(toasts, [handOffSent("maps/order.bpmn", { created: true })]);
-  assert.deepEqual(lc.document(), { repo: ROOT, path: ONE }, "nothing loads here");
-  assert.ok(!f.contexts.some((line) => line.includes("created")), "no switch line: the message is the model's word");
-
-  // the widget's own notation, also named: created and opened in place, as before
-  assert.equal(await actions.create("maps/three.owm", "wardley"), undefined);
-  assert.deepEqual(lc.document(), { repo: ROOT, path: "maps/three.owm" });
-  assert.equal(f.messages.length, 1, "no message for a model opened in place");
+  assert.deepEqual(lc.document(), { repo: ROOT, path });
+  assert.equal(
+    f.contexts.at(-1),
+    "The user created a model in the designIQ modeler, in the folder `/w`. Its exact path cannot be quoted here.",
+  );
+  assert.deepEqual(f.messages, []);
 });
 
 test("the composition: New… of another notation creates nothing while the canvas cannot be saved; a refusal comes back in the server's words; an edit that does not save after the create says both", async () => {
@@ -821,7 +914,7 @@ test("the composition: New… of another notation creates nothing while the canv
   );
   assert.deepEqual(refused.f.messages, []);
 
-  // an edit made while the server writes, whose save fails: the new file exists, nothing is handed off
+  // an edit made while the server writes, whose save fails: the new file exists, nothing opens
   let saves = 0;
   const late = setup({ save: () => (++saves > 0 ? new Error("The host bridge is gone.") : undefined) });
   late.f.reply("widget_create_model", (args) => {
@@ -831,7 +924,8 @@ test("the composition: New… of another notation creates nothing while the canv
   await late.lc.load({ path: ONE });
   const reason = await composed(late.lc, late.f).create("maps/a.bpmn", "bpmn");
   assert.match(reason ?? "", /^Created maps\/a\.bpmn\. Your last change could not be saved/);
-  assert.deepEqual(late.f.messages, [], "no hand-off while this model holds unsaved work");
+  assert.deepEqual(late.lc.document(), { repo: ROOT, path: ONE }, "this model stays while it holds unsaved work");
+  assert.deepEqual(late.f.messages, []);
 });
 
 test("fileOf names the file of a path longer than a toast's line, never the cut end of a folder", () => {
