@@ -26,6 +26,8 @@ import {
   OPEN_RESULT_REPO_META,
   openedRepo,
   promptPath,
+  quotablePath,
+  QUOTED_PATH_MAX,
   refusedOpen,
   widgetPlan,
 } from "../src/mcp-app/core/local.ts";
@@ -149,6 +151,16 @@ test("ask the assistant, local: a path that cannot be quoted as it is is not quo
       label,
     );
   }
+});
+
+test("a quoted path: the bound itself is quoted, one character more is not", () => {
+  const longest = `${"a".repeat(QUOTED_PATH_MAX - 5)}.bpmn`;
+  assert.equal(longest.length, QUOTED_PATH_MAX);
+  assert.equal(quotablePath(longest), true, "the bound itself goes");
+  assert.equal(quotablePath(`a${longest}`), false, "one character over it does not");
+  const text = localAskText("model", longest, "boom");
+  assert.ok(text.startsWith(`The model \`${longest}\` could not be displayed`), "Ask quotes the longest path");
+  assert.ok(localAskText("model", `a${longest}`, "boom").includes("Its exact path cannot be quoted here"));
 });
 
 test("ask the assistant, local: a joiner inside a word or an emoji sequence is quoted as it is, so the path names the file", () => {

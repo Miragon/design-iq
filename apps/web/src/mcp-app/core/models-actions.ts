@@ -1,6 +1,6 @@
 /**
  * designIQ local's "Open…" and "New <noun>…" as the models panel calls them
- * (models-panel.ts: folder, list, open, handOff, create), and the menu's
+ * (models-panel.ts: folder, list, open, create), and the menu's
  * "Back", composed from the switch rules (core/switch.ts), the bridge's calls
  * (widget_list_folder, widget_list_models, widget_create_model,
  * model_version) and the switch report. core/widget.ts binds it to the panel
@@ -37,7 +37,6 @@ import type { WidgetFolderWire, WidgetListModelsWire } from "@designiq/contracts
 import type { App } from "@modelcontextprotocol/ext-apps";
 
 import {
-  askAssistant,
   modelVersion,
   reportSwitch,
   ToolRefusal,
@@ -51,11 +50,6 @@ import {
   createThenOpen,
   type CreateVerdict,
   fileOf,
-  HAND_OFF_UNSENDABLE,
-  handOff,
-  handOffFailed,
-  handOffSent,
-  handOffText,
   settle,
   type SwitchHost,
   switchModel,
@@ -114,7 +108,7 @@ export interface ModelsActionsDeps {
   gone(): boolean;
   /** a load that failed: its card shows, as for any load */
   loadFailed(err: unknown): void;
-  /** the chrome's toast: what came of a hand-off, of a Back */
+  /** the chrome's toast: what came of a Back */
   toast(t: ToastSpec): void;
   /** what this modeler showed before, which Back walks (core/modeler-memory.ts); absent: Back does nothing */
   memory?: Pick<ModelerMemory, "back" | "expect" | "navigations">;
@@ -129,11 +123,6 @@ export interface ModelsActions {
   list(query: string): Promise<WidgetListModelsWire>;
   /** open a listed model; the reason when the model stays open, else undefined */
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
-  /** ask Claude to open a listed model of another notation in its own
-   *  modeler, after the canvas is saved: only `path` is sent. The reason when
-   *  the canvas holds work that does not save, else undefined (a toast says
-   *  whether the host took the message) */
-  handOff(to: { path: string; name?: string | null }): Promise<string | undefined>;
   /** create `path` of `notation` (default the one on screen) and open it in place; the reason (the server's
    *  refusal among them) when not */
   create(path: string, notation?: string): Promise<string | undefined>;
@@ -156,18 +145,6 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
   const discard = (): { discard?: true } => (d.gone() ? { discard: true } : {});
   /** a Back runs: another click waits for nothing and does nothing */
   let backing = false;
-
-  /** ask Claude to open `path` (ui/message); a toast says whether the host took it */
-  const send = (path: string, created: boolean): void => {
-    const text = handOffText(path);
-    // the server named another path than the one checked before the create: said, not sent
-    if (text === undefined) return d.toast(handOffFailed(path, HAND_OFF_UNSENDABLE, { created }));
-    askAssistant(d.app, text).then(
-      (result) =>
-        d.toast(result.isError ? handOffFailed(path, undefined, { created }) : handOffSent(path, { created })),
-      (err: unknown) => d.toast(handOffFailed(path, err instanceof Error ? err.message : String(err), { created })),
-    );
-  };
 
   /** undefined once the switch went ahead (or its load shows a card), else the reason */
   async function after(
@@ -192,12 +169,6 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
     folder: (path) => widgetListFolder(d.app, { ...where(), ...(path !== undefined ? { folder: path } : {}) }),
     list: (query) => widgetListModels(d.app, { ...where(), ...(query.trim() !== "" ? { query } : {}) }),
     open: (to) => after("opened", switchModel(d.host, { repo: to.repo, path: to.path }, discard()), () => to.root),
-    handOff: async ({ path }) => {
-      // before the save: nothing to send, so nothing changes
-      if (handOffText(path) === undefined) return HAND_OFF_UNSENDABLE;
-      const v = await handOff(d.host, () => send(path, false), discard());
-      return v.ok ? undefined : v.reason;
-    },
     create: async (path, notation = d.notation()) => {
       const { repo } = where();
       if (repo === undefined) return "This modeler has not opened a model yet.";

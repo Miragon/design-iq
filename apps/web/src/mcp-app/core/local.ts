@@ -183,7 +183,7 @@ function quoteMarks(chars: readonly string[]): boolean[] {
 
 /**
  * Whether a message may quote `path` as it is, the one rule of every quoted
- * path (the hand-off's handOffText, "Ask the assistant"'s localAskText): not
+ * path ("Ask the assistant"'s localAskText, the reports the model hears): not
  * empty, at most QUOTED_PATH_MAX long, and every character one quoteMarks
  * takes. The user approves exactly the text the model reads, and a quoted path
  * names the file: a path with a hidden character is not quoted at all, since
@@ -222,8 +222,8 @@ export function errorSummary(message: string): string {
 
 /** "Ask the assistant" in local mode: the path, the sanitized error, and the
  *  designIQ tools that show what is wrong without the file's text. The path
- *  goes between backticks, as the hand-off's does, since quotablePath refuses
- *  the backtick and so nothing in a name ends the quote (a double quote may
+ *  goes between backticks, as in the reports the model hears, since quotablePath
+ *  refuses the backtick and so nothing in a name ends the quote (a double quote may
  *  stand in one). A path a message may not quote as it is, or none, is not
  *  written at all: the text says so and that list_models finds it. */
 export function localAskText(noun: string, path: string | undefined, error: string): string {

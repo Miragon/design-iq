@@ -200,8 +200,11 @@ export type Server = ReturnType<typeof server>;
 /** the lifecycles the modelers of a test made: stopModelers stops them (their autosave timers would hold the
  *  process), as each suite's afterEach */
 const made: Array<{ refuse(): void }> = [];
+/** the Apps of the modelers a test made: navigation (Open…, Back, the origin line, the restore) sends no message */
+const apps: FakeApp[] = [];
 export function stopModelers(): void {
   for (const lc of made.splice(0)) lc.refuse();
+  for (const f of apps.splice(0)) assert.deepEqual(f.messages, [], "a modeler's navigation sends no message");
 }
 
 /** one modeler as core/widget.ts composes it in local mode, on its own App; `state` and `save` answer those calls
@@ -218,6 +221,7 @@ export function modeler(
   } = {},
 ) {
   const f = fakeApp();
+  apps.push(f);
   const used = s.serve(f);
   if (o.state) f.reply("widget_modeler_state", o.state);
   if (o.save) f.reply("save_model_content", o.save);
