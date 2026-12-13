@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { DataDirTaken, HOLDER_FILE, lockDataDir } from "../src/adapters/sqlite/instance-lock.ts";
 import { gracefulShutdown, type ShutdownDeps } from "../src/http/shutdown.ts";
+import { type Teardown, teardown } from "./teardown.ts";
 import { tempDir } from "./temp-dir.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -58,8 +59,8 @@ test("a second Live Host waits for the first to stop (a restart that overlaps), 
   );
 });
 
-/** a process that takes the lock and holds it until it is killed */
-function holderProcess(dir: string): Promise<ChildProcess> {
+/** a process that takes the lock and holds it until it is killed (by the test's teardown at the latest) */
+function holderProcess(close: Teardown, dir: string): Promise<ChildProcess> {
   const child = spawn(
     process.execPath,
     [
@@ -72,6 +73,7 @@ function holderProcess(dir: string): Promise<ChildProcess> {
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
+  close.child(child);
   return new Promise((resolve, reject) => {
     child.stdout!.on("data", (chunk: Buffer) => chunk.toString().includes("holding") && resolve(child));
     child.once("exit", (code) => reject(new Error(`the holder exited (${code})`)));
@@ -79,10 +81,10 @@ function holderProcess(dir: string): Promise<ChildProcess> {
 }
 
 test("across processes: held by another process it is refused; that process killed with -9, it is free at once", async (t) => {
-  const dir = tempDir("designiq-lock-");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const holder = await holderProcess(dir);
-  t.after(() => holder.kill("SIGKILL"));
+  // the holder (killed and awaited), then the folder: one hook (test/teardown.ts)
+  const close = teardown(t);
+  const dir = close.dir(tempDir("designiq-lock-"));
+  const holder = await holderProcess(close, dir);
   await assert.rejects(
     () => lockDataDir(dir, { waitMs: 0, log: () => undefined }),
     (e: unknown) => e instanceof DataDirTaken && e.message.includes(`(process ${holder.pid} on `),
@@ -97,8 +99,8 @@ test("across processes: held by another process it is refused; that process kill
 });
 
 test("a release notes the clean stop; a holder killed with -9 is named to the next one; an older release's file says nothing (finding 43)", async (t) => {
-  const dir = tempDir("designiq-lock-");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const close = teardown(t);
+  const dir = close.dir(tempDir("designiq-lock-"));
   // a fresh data directory: nobody before
   const first = await lockDataDir(dir, { waitMs: 0, log: () => undefined });
   assert.equal(first.uncleanStopOf, undefined);
@@ -110,7 +112,7 @@ test("a release notes the clean stop; a holder killed with -9 is named to the ne
   afterClean.release(true);
 
   // a holder that dies without its release (kill -9, an out-of-memory kill)
-  const holder = await holderProcess(dir);
+  const holder = await holderProcess(close, dir);
   const gone = new Promise((resolve) => holder.once("exit", resolve));
   holder.kill("SIGKILL");
   await gone;
@@ -193,8 +195,9 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** the real Live Host, LIVE_AUTH=none, on `data`: resolves once it is ready or has exited */
-function liveHost(port: number, content: string, data: string, env: Record<string, string> = {}) {
+/** the real Live Host, LIVE_AUTH=none, on `data`: resolves once it is ready or has exited, and
+ *  the test's teardown kills it */
+function liveHost(close: Teardown, port: number, content: string, data: string, env: Record<string, string> = {}) {
   const log: string[] = [];
   const child = spawn(process.execPath, [SERVER], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -218,6 +221,7 @@ function liveHost(port: number, content: string, data: string, env: Record<strin
       ...env,
     },
   });
+  close.child(child);
   const outcome = new Promise<{ ready: boolean; code: number | null }>((resolve) => {
     const take = (chunk: Buffer): void => {
       for (const line of chunk.toString().split("\n")) if (line.trim()) log.push(line.trim());
@@ -231,18 +235,15 @@ function liveHost(port: number, content: string, data: string, env: Record<strin
 }
 
 test("the real server: a second Live Host on the same data directory does not start; after a kill -9 the next one does", async (t) => {
-  const content = tempDir("designiq-lock-content-");
-  const data = tempDir("designiq-lock-data-");
-  t.after(() => {
-    rmSync(content, { recursive: true, force: true });
-    rmSync(data, { recursive: true, force: true });
-  });
+  // the hosts (killed and awaited), then the folders: one hook (test/teardown.ts)
+  const close = teardown(t);
+  const content = close.dir(tempDir("designiq-lock-content-"));
+  const data = close.dir(tempDir("designiq-lock-data-"));
   mkdirSync(join(content, "processes"));
   writeFileSync(join(content, "designiq.yml"), "models: processes\n");
   writeFileSync(join(content, "processes", "a.bpmn"), '<definitions id="a" />\n');
 
-  const first = liveHost(await freePort(), content, data);
-  t.after(() => first.child.kill("SIGKILL"));
+  const first = liveHost(close, await freePort(), content, data);
   assert.equal((await first.outcome).ready, true, first.log.join("\n"));
   // what the host writes is its own user's only (umask 077, finding 28)
   for (const file of ["live.db", "instance.lock"]) {
@@ -252,8 +253,10 @@ test("the real server: a second Live Host on the same data directory does not st
 
   // the refusal is ONE entry of the log, a JSON object under LIVE_LOG_FORMAT=json,
   // not Node's stack trace without a time or a level (finding 27)
-  const second = liveHost(await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "1000", LIVE_LOG_FORMAT: "json" });
-  t.after(() => second.child.kill("SIGKILL"));
+  const second = liveHost(close, await freePort(), content, data, {
+    LIVE_INSTANCE_WAIT_MS: "1000",
+    LIVE_LOG_FORMAT: "json",
+  });
   const refused = await second.outcome;
   assert.equal(refused.ready, false, second.log.join("\n"));
   assert.equal(refused.code, 1);
@@ -276,8 +279,7 @@ test("the real server: a second Live Host on the same data directory does not st
   first.child.kill("SIGKILL");
   await died;
   const started = Date.now();
-  const third = liveHost(await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "0" });
-  t.after(() => third.child.kill("SIGKILL"));
+  const third = liveHost(close, await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "0" });
   assert.equal((await third.outcome).ready, true, third.log.join("\n"));
   assert.ok(Date.now() - started < 15_000);
   assert.ok(!third.log.some((line) => line.includes("instance lock")), "nothing to wait for after a kill -9");
@@ -291,14 +293,12 @@ test("the real server: a second Live Host on the same data directory does not st
   const stopped = new Promise((resolve) => third.child.once("exit", resolve));
   third.child.kill("SIGTERM");
   await stopped;
-  const refusedAfterLock = liveHost(await freePort(), content, data, { LIVE_AUTH: "neither" });
-  t.after(() => refusedAfterLock.child.kill("SIGKILL"));
+  const refusedAfterLock = liveHost(close, await freePort(), content, data, { LIVE_AUTH: "neither" });
   const refusal = await refusedAfterLock.outcome;
   assert.equal(refusal.ready, false, refusedAfterLock.log.join("\n"));
   assert.match(refusedAfterLock.log.join("\n"), /LIVE_AUTH must be "oidc" or "none"/);
   assert.ok(!refusedAfterLock.log.some((line) => line.includes("did not finish a shutdown")));
-  const fourth = liveHost(await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "0" });
-  t.after(() => fourth.child.kill("SIGKILL"));
+  const fourth = liveHost(close, await freePort(), content, data, { LIVE_INSTANCE_WAIT_MS: "0" });
   assert.equal((await fourth.outcome).ready, true, fourth.log.join("\n"));
   assert.ok(!fourth.log.some((line) => line.includes("did not finish a shutdown")), fourth.log.join("\n"));
 });
