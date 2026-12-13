@@ -23,7 +23,6 @@ import { attachSurfaceTodoCanvas } from "@/lib/todo-surface-canvas";
 import { spec } from "@/mcp-app/widget-spec";
 import type { LoadedMiragonRenderer } from "@/notations/miragon/spec";
 
-import { h } from "./chrome/dom";
 import { bootWidget } from "./core/widget";
 import { type MiragonEngine, mountMiragonEngine } from "./engines/miragon";
 import { WIDGET_FONT_MONO } from "./font";
@@ -47,30 +46,13 @@ bootWidget<MiragonEngine>({
   prepare: async () => {
     renderer = await spec.load();
   },
-  // each mount gets a host of its own inside #canvas, sized by
-  // miragon-styles.css (the renderer's root fills it), and removed with the
-  // engine: a renderer's destroy removes only that root, and the superseded
-  // freeze destroys the editor before it mounts a viewer into the same
-  // #canvas. The host carries the scope class like the SPA's editor host, for
-  // the dev server's vendor-CSS prefix
   engine: (container, readonly, opts) => {
     if (!renderer) throw new Error(`the ${notation.label} renderer is not loaded`);
-    const host = h("div", { class: spec.canvasClassName });
-    container.append(host);
-    try {
-      const engine = mountMiragonEngine(spec, renderer, host, readonly, opts);
-      return {
-        ...engine,
-        destroy: () => {
-          engine.destroy();
-          host.remove();
-        },
-      };
-    } catch (error) {
-      host.remove();
-      throw error;
-    }
+    return mountMiragonEngine(spec, renderer, container, readonly, opts);
   },
+  // the engine host (engines/host.ts) carries the scope class like the SPA's
+  // editor host, for the dev server's vendor-CSS prefix
+  host: { className: spec.canvasClassName },
   extras: ({ app, engine, readonly, chrome, withTodos }) => {
     const legend = spec.hasLegend ? mountLegend(chrome, (body) => renderer?.legend?.(body) ?? (() => {})) : undefined;
     // bound BEFORE the first import: the canvas controller re-renders its

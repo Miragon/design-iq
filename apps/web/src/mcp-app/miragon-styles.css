@@ -32,10 +32,3 @@
   z-index: 150;
   max-height: calc(100% - var(--under-row) - var(--lane-bottom));
 }
-
-/* the per-mount host (miragon-main.ts) fills the frame; the renderer's root
-   inside it is 100 % of it */
-#app[data-kind="miragon"] #canvas > div {
-  position: absolute;
-  inset: 0;
-}

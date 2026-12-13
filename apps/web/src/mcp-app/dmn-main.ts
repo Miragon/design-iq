@@ -29,6 +29,8 @@ bootWidget<DmnEngine>({
   notation: "dmn",
   noun: "decision",
   engine: mountDmnEngine,
+  // the id lib/bpmn-io-theme.css puts dmn-js' tokens on
+  host: { id: "bpmn-io-canvas" },
   // the FEEL cells are set in Geist Mono (geist-mono.css)
   fonts: ["dmn", WIDGET_FONT_MONO],
   extras: ({ app, engine, readonly, chrome }) => {

@@ -1,7 +1,7 @@
 /* Widget chrome + the bpmn-js stylesheets — everything inlines into the
  * single-file build (vite-plugin-singlefile), including the bpmn icon font
  * and Geist. bpmn-io-theme.css puts bpmn-js' own tokens (palette, context
- * pad, popups) on the CI aliases, scoped to #canvas. */
+ * pad, popups) on the CI aliases, scoped to its engine host #bpmn-io-canvas. */
 @import "bpmn-js/dist/assets/diagram-js.css";
 @import "bpmn-js/dist/assets/bpmn-js.css";
 @import "bpmn-js/dist/assets/bpmn-font/css/bpmn.css";

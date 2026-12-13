@@ -3,10 +3,10 @@
  * the card shell is chrome.css .panel).
  * Everything inlines into mcp-app-dmn.html (vite-plugin-singlefile).
  * bpmn-io-theme.css puts dmn-js' own tokens (DRD palette, decision table) on
- * the CI aliases, scoped to #canvas. diagram-js.css comes from bpmn-js, like in
- * the SPA (main.tsx): dmn-js ships an older copy with literal bpmn.io blues
- * that never read the --bio-* tokens; the newer one matches the diagram-js
- * dmn-js runs on. */
+ * the CI aliases, scoped to its engine host #bpmn-io-canvas. diagram-js.css
+ * comes from bpmn-js, like in the SPA (main.tsx): dmn-js ships an older copy
+ * with literal bpmn.io blues that never read the --bio-* tokens; the newer
+ * one matches the diagram-js dmn-js runs on. */
 @import "bpmn-js/dist/assets/diagram-js.css";
 @import "dmn-js/dist/assets/dmn-js-shared.css";
 @import "dmn-js/dist/assets/dmn-js-drd.css";

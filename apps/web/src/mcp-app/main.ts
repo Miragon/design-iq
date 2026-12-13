@@ -24,6 +24,8 @@ bootWidget<BpmnEngine>({
   notation: "bpmn",
   noun: "model",
   engine: mountBpmnEngine,
+  // the id lib/bpmn-io-theme.css puts bpmn-js' tokens on
+  host: { id: "bpmn-io-canvas" },
   fonts: ["bpmn"],
   // the process route, carrying the canvas selection (?element=)
   deepLink: (publicUrl, doc, engine) =>

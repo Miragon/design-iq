@@ -42,6 +42,7 @@ import type { App } from "@modelcontextprotocol/ext-apps";
 import { bootConfig, claimDocument, makeApp, reportSwitch, widgetModelerMoved, widgetModelerState } from "../bridge.ts";
 import type { WidgetChrome } from "../chrome/contracts.ts";
 import { pageSignals } from "../chrome/visibility.ts";
+import { type EngineHost, inHost } from "../engines/host.ts";
 import { loadInlinedFont, WIDGET_FONT } from "../font.ts";
 import { mountModelsPanel } from "../models-panel.ts";
 import { downloadExport, mountChrome, openExternal, showLoadFailure, wireApp } from "../shell.ts";
@@ -75,8 +76,12 @@ export interface WidgetSpec<E extends WidgetEngine = WidgetEngine> {
   /** chrome copy ("Loading model…", the Open button title); bpmn passes
    *  "model" to keep today's strings, the others the descriptor's noun */
   noun: string;
-  /** mounted with the chrome's fit insets (EngineOptions) */
+  /** mounted with the chrome's fit insets (EngineOptions), into a host of its
+   *  own inside #canvas (engines/host.ts) */
   engine: EngineFactory<E>;
+  /** that host's id or class: bpmn-js and dmn-js `#bpmn-io-canvas` (the id
+   *  lib/bpmn-io-theme.css themes), a Miragon renderer its scope class */
+  host?: EngineHost;
   /** before the App connects (Miragon: the renderer module); a rejection
    *  shows "The <notation> modeler could not start" with Try again */
   prepare?: () => Promise<void>;
@@ -226,20 +231,23 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     local: cfg.local === true,
     emptyCard: plan.empty,
     ...(memory ? { onLanded: (doc: DocRef) => memory.landed(doc) } : {}),
-    // the editor (or the boot-flag viewer) first; a viewer for the superseded freeze
+    // the editor (or the boot-flag viewer) first; a viewer for the superseded freeze. Each mount in a host of
+    // its own inside #canvas, removed with the engine (engines/host.ts)
     mountEngine: (readonly) =>
-      spec.engine(chrome.els.canvas, readonly, {
-        insets: () => chrome.fitInsets(),
-        chromeKeys: chrome.canvasKeys,
-        menuHost: {
-          trigger: chrome.els.trigger,
-          fileStem: () => {
-            const doc = lc?.linkTarget();
-            return doc ? modelStem(doc.path) : spec.notation;
+      inHost(chrome.els.canvas, spec.host, (host) =>
+        spec.engine(host, readonly, {
+          insets: () => chrome.fitInsets(),
+          chromeKeys: chrome.canvasKeys,
+          menuHost: {
+            trigger: chrome.els.trigger,
+            fileStem: () => {
+              const doc = lc?.linkTarget();
+              return doc ? modelStem(doc.path) : spec.notation;
+            },
+            download: (build) => downloadExport(app, build, (t) => chrome.toast(t), cfg.local === true),
           },
-          download: (build) => downloadExport(app, build, (t) => chrome.toast(t), cfg.local === true),
-        },
-      }),
+        }),
+      ),
     bridge: ports.bridge,
     // absent in local mode (widgetPlan): no upgrade is attempted
     ...(plan.live && ports.live ? { live: ports.live } : {}),

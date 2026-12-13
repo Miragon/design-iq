@@ -10,9 +10,11 @@
  * is renderer config, not CSS: lib/canvas-theme.ts.
  *
  * Scoped to the hosts of THESE engines: the SPA's editors + the diff viewer
- * and the widget canvas (#canvas — only the bpmn and dmn widget sheets import
- * this file). The Miragon renderers ship their own CI styling for the same
- * diagram-js classes; a global rule would override it. The :is() also lifts
+ * and the widget's engine host of bpmn-js and dmn-js (#bpmn-io-canvas,
+ * mcp-app/engines/host.ts, inside the widget's canvas). The Miragon renderers
+ * ship their own CI styling for the same diagram-js classes; a global rule
+ * would override it, and so would one on the widget's whole canvas, which a
+ * renderer's host sits in too. The :is() also lifts
  * specificity above the vendor sheets' `.bio-theme-parent` (and the
  * `.djs-parent` that sets the popup/search fonts — the same canvas element),
  * whatever the load order. Both widgets load bpmn-js' diagram-js.css, the
@@ -20,7 +22,7 @@
  *
  * Imported by the SPA (index.css) and the bpmn/dmn widget sheets. */
 
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) {
   background: var(--canvas-background);
 }
 
@@ -29,11 +31,11 @@
    back to the canvas level (CI §5), still over the decision table's sticky
    cells (z 1–4). Not by isolating the host: its popup menus (fixed, z 200)
    would then hide under a side panel they reach into */
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) :is(.bjs-powered-by, .djs-context-pad) {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) :is(.bjs-powered-by, .djs-context-pad) {
   z-index: 5 !important;
 }
 
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .bio-theme-parent {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .bio-theme-parent {
   --bio-surface: var(--card);
   --bio-surface-overlay: var(--popover);
   --bio-surface-subtle: var(--muted);
@@ -107,29 +109,30 @@
 
 /* ── shape and elevation of the chrome (CI §6) ─────────────────────────── */
 
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) :is(.djs-palette, .bjs-breadcrumbs, .dmn-definitions) {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas)
+  :is(.djs-palette, .bjs-breadcrumbs, .dmn-definitions) {
   box-shadow: var(--cd-shadow-1);
 }
 
 /* menus: surface, md, shadow-3, a short pop-in (reduced motion is honoured
    globally by tokens.css) */
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .djs-popup {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .djs-popup {
   border-radius: var(--cd-radius-md);
   box-shadow: var(--cd-shadow-3);
   animation: designiq-canvas-pop-in var(--cd-motion-fast) var(--cd-ease-out);
 }
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas)
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas)
   :is(.djs-popup-body .entry, .djs-popup-body .entry-header, .djs-popup-header .entry) {
   border-radius: var(--cd-radius-sm);
 }
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .djs-search-container {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .djs-search-container {
   box-shadow: var(--cd-shadow-3);
 }
 /* a one-line label: sm, or the surface radius turns it into a pill */
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .djs-hover-tooltip {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .djs-hover-tooltip {
   border-radius: var(--cd-radius-sm);
 }
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas)
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas)
   :is(.djs-popup-search input:focus, .djs-search-input input:focus) {
   box-shadow: 0 0 0 3px var(--accent);
 }
@@ -142,32 +145,33 @@
 }
 
 /* the vendors hard-code `monospace` here (element ids, shortcut chips, FEEL) */
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas)
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas)
   :is(.djs-search-result-secondary, .djs-palette-tooltip-shortcut, .cell-editor, .cell-editor .cm-scroller) {
   font-family: var(--designiq-font-mono);
 }
 
 /* ── palette + context pad: hover blue (CI §8) ─────────────────────────── */
 
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) :is(.djs-palette .entry, .djs-context-pad .entry) {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas)
+  :is(.djs-palette .entry, .djs-context-pad .entry) {
   transition:
     color var(--cd-motion-fast) var(--cd-ease),
     background-color var(--cd-motion-fast) var(--cd-ease);
 }
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .djs-context-pad .entry {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .djs-context-pad .entry {
   border-radius: var(--cd-radius-sm);
 }
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .djs-context-pad .entry:hover {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .djs-context-pad .entry:hover {
   color: var(--primary);
 }
 
 /* the canvas svg takes focus on every click (diagram-js keyboard shortcuts):
    a frame around the whole diagram after each click is noise — the CI ring
    shows for keyboard focus only */
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .djs-container svg:focus:not(:focus-visible) {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .djs-container svg:focus:not(:focus-visible) {
   outline: none;
 }
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .djs-container svg:focus-visible {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .djs-container svg:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
@@ -175,22 +179,22 @@
 /* direct editing: external labels, annotations and stickies edit in a box
    with an inline grey border — a focused input, so the CI focus colour
    (!important beats the inline style; task labels edit borderless and stay so) */
-:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #canvas) .djs-direct-editing-parent {
+:is(.bpmn-canvas, .dmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .djs-direct-editing-parent {
   border-color: var(--ring) !important;
   border-radius: var(--cd-radius-sm);
 }
 
 /* ── breadcrumbs (drill-down into a collapsed sub-process) ─────────────── */
 
-:is(.bpmn-canvas, .designiq-diff-viewer, #canvas) .bjs-breadcrumbs {
+:is(.bpmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .bjs-breadcrumbs {
   font-size: 14px;
 }
-:is(.bpmn-canvas, .designiq-diff-viewer, #canvas) .bjs-breadcrumbs li:last-child .bjs-crumb {
+:is(.bpmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .bjs-breadcrumbs li:last-child .bjs-crumb {
   font-weight: 600;
 }
 /* the separator is a Material chevron image in bpmn-js — Lucide's
    chevron-right (the one icon set, CI §11), masked so it takes the colour */
-:is(.bpmn-canvas, .designiq-diff-viewer, #canvas) .bjs-breadcrumbs li:not(:first-child)::before {
+:is(.bpmn-canvas, .designiq-diff-viewer, #bpmn-io-canvas) .bjs-breadcrumbs li:not(:first-child)::before {
   content: "";
   width: 16px;
   height: 16px;
@@ -205,20 +209,20 @@
 
 /* ── dmn-js: DRD, decision table, literal expression ───────────────────── */
 
-:is(.dmn-canvas, #canvas) .djs-overlay .drill-down-overlay > :is(button, span) {
+:is(.dmn-canvas, #bpmn-io-canvas) .djs-overlay .drill-down-overlay > :is(button, span) {
   border-radius: var(--cd-radius-sm);
 }
 
 /* the DRD's name and id are text fields (CI §8): focus = blue border +
    blue-soft ring, so it no longer looks like hover (an invalid id keeps red) */
-:is(.dmn-canvas, #canvas) .dmn-definitions > [contenteditable]:focus:not(.dmn-definitions-error) {
+:is(.dmn-canvas, #bpmn-io-canvas) .dmn-definitions > [contenteditable]:focus:not(.dmn-definitions-error) {
   border-color: var(--ring);
   box-shadow: 0 0 0 3px var(--accent);
 }
 
 /* "View DRD" is a secondary button (CI §8): md, 600, blue on hover — and
    Geist: the widget has no preflight, a button would fall back to the UA font */
-:is(.dmn-canvas, #canvas) .view-drd .view-drd-button {
+:is(.dmn-canvas, #bpmn-io-canvas) .view-drd .view-drd-button {
   border-radius: var(--cd-radius-md);
   font-family: inherit;
   font-weight: 600;
@@ -228,27 +232,27 @@
     border-color var(--cd-motion-fast) var(--cd-ease),
     background-color var(--cd-motion-fast) var(--cd-ease);
 }
-:is(.dmn-canvas, #canvas) .view-drd .view-drd-button:hover {
+:is(.dmn-canvas, #bpmn-io-canvas) .view-drd .view-drd-button:hover {
   border-color: var(--primary);
   color: var(--link);
   background: var(--accent);
 }
 
 /* the table is one card: its outer corners round (dmn-js keeps them square) */
-:is(.dmn-canvas, #canvas) :is(.dmn-decision-table-container, .dmn-literal-expression-container) {
+:is(.dmn-canvas, #bpmn-io-canvas) :is(.dmn-decision-table-container, .dmn-literal-expression-container) {
   --table-border-radius: var(--cd-radius-md);
   --panel-border-radius: var(--cd-radius-md);
 }
 
 /* hit policy / type-ref dropdowns and the cell context menu are menus */
-:is(.dmn-canvas, #canvas) :is(.dms-select-options, .dmn-decision-table-container .context-menu) {
+:is(.dmn-canvas, #bpmn-io-canvas) :is(.dms-select-options, .dmn-decision-table-container .context-menu) {
   border-radius: var(--cd-radius-md);
   box-shadow: var(--cd-shadow-3);
 }
-:is(.dmn-canvas, #canvas) :is(.dms-select-options .option, .context-menu-group-entry) {
+:is(.dmn-canvas, #bpmn-io-canvas) :is(.dms-select-options .option, .context-menu-group-entry) {
   border-radius: var(--cd-radius-sm);
 }
-:is(.dmn-canvas, #canvas) .dms-select-options {
+:is(.dmn-canvas, #bpmn-io-canvas) .dms-select-options {
   padding: var(--cd-space-1);
 }
 
@@ -256,7 +260,7 @@
 
 /* it ships the CI as literal defaults on :root; bind them to the aliases so
    there is one source */
-:is(.dmn-canvas, #canvas) {
+:is(.dmn-canvas, #bpmn-io-canvas) {
   --dmn-sim-font: var(--designiq-font-sans);
   --dmn-sim-font-mono: var(--designiq-font-mono);
   --dmn-sim-surface: var(--card);
@@ -294,32 +298,32 @@
   --dmn-sim-ease: var(--cd-ease);
 }
 /* the fired result is a full badge: black on the CI green (CI §8) */
-:is(.dmn-canvas, #canvas) .dmn-sim-badge {
+:is(.dmn-canvas, #bpmn-io-canvas) .dmn-sim-badge {
   color: var(--foreground);
 }
 /* its inputs draw the decorative line — an input needs ≥ 3:1 (the :is()
-   carries #canvas' specificity, so the focus colour is restated) */
-:is(.dmn-canvas, #canvas) .dmn-sim-input {
+   carries #bpmn-io-canvas' specificity, so the focus colour is restated) */
+:is(.dmn-canvas, #bpmn-io-canvas) .dmn-sim-input {
   border-color: var(--input);
 }
-:is(.dmn-canvas, #canvas) .dmn-sim-input:focus {
+:is(.dmn-canvas, #bpmn-io-canvas) .dmn-sim-input:focus {
   border-color: var(--dmn-sim-accent);
 }
 /* the type hint: SPA preflight greys it to 3.3:1, the widget shows the UA
    grey — the muted text on both */
-:is(.dmn-canvas, #canvas) .dmn-sim-input::placeholder {
+:is(.dmn-canvas, #bpmn-io-canvas) .dmn-sim-input::placeholder {
   color: var(--muted-foreground);
   opacity: 1;
 }
 /* its buttons mark keyboard focus with a 10% halo only (~1.15:1): the CI
    ring instead, over their resting elevation (which the halo replaced) */
-:is(.dmn-canvas, #canvas) :is(.dmn-sim-run, .dmn-sim-reset):focus-visible {
+:is(.dmn-canvas, #bpmn-io-canvas) :is(.dmn-sim-run, .dmn-sim-reset):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   box-shadow: var(--dmn-sim-shadow-1);
 }
 /* disabled = the button at half strength (CI §9), not a grey of its own */
-:is(.dmn-canvas, #canvas) .dmn-sim-run:disabled {
+:is(.dmn-canvas, #bpmn-io-canvas) .dmn-sim-run:disabled {
   background: var(--primary);
   color: var(--primary-foreground);
   opacity: 0.5;
