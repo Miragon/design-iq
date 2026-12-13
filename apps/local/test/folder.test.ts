@@ -835,6 +835,84 @@ test("a detected folder whose designiq.yml cannot be checked just now is detecte
   }
 });
 
+test("detection stops at a designiq.yml it cannot check just now: no later rule's folder and no other root the client offers takes its place, and once it reads it decides as before; a recent folder it cannot check counts as one more recent folder, never as the only one", async () => {
+  const { home, repo } = sandbox();
+  /** the folders whose designiq.yml a stat cannot check now, with the error code */
+  const failing = new Map<string, string>();
+  const probe: FolderProbe = {
+    ...fsFolderProbe,
+    contentState: (dir) => {
+      const code = failing.get(dir);
+      return code !== undefined ? { unreadable: code } : fsFolderProbe.contentState(dir);
+    },
+  };
+  const contract = (dir: string): string => join(dir, "designiq.yml");
+  const unreadable = (answer: Awaited<ReturnType<FolderState["resolve"]>>, dir: string, name: string): void => {
+    assert.ok(!answer.ok, `${name}: refused, got ${JSON.stringify(answer)}`);
+    assert.equal(answer.code, "folder/unreadable", name);
+    assert.ok(answer.message.includes(contract(dir)), `${name}: names the file (${answer.message})`);
+  };
+  // rule a: DESIGNIQ_ROOT, while the working directory is another repository (rule d)
+  {
+    const named = repo("home/named");
+    const cwd = repo("home/cwd");
+    const folders = new FolderState({ kind: "plugin", env: { cwd, home, designiqRoot: named }, probe, roots: noRoots });
+    failing.set(named, "EACCES");
+    unreadable(await folders.resolve({ write: true }), named, "rule a");
+    const report = await folders.report();
+    assert.deepEqual(report.unreadable, { rule: "a", dir: named, code: "EACCES" }, "rule a: whereami");
+    assert.equal(report.detected, undefined, "rule a: nothing detected");
+    failing.delete(named);
+    const after = await folders.resolve({ write: true });
+    assert.ok(after.ok && after.root === named && after.via === "a", "rule a: readable again, its folder");
+  }
+  // rule c: two roots the client offers, one unreadable
+  {
+    const a = repo("home/a");
+    const b = repo("home/b");
+    const folders = new FolderState({ kind: "plugin", env: { cwd: home, home }, probe, roots: roots(a, b) });
+    failing.set(b, "EIO");
+    const answer = await folders.resolve({ write: true });
+    unreadable(answer, b, "rule c");
+    assert.equal(
+      !answer.ok && answer.message,
+      `designIQ could not read ${contract(b)} just now (EIO); try again. Rule c (MCP roots) found that folder, so ` +
+        "designIQ uses no other folder in its place.",
+      "rule c: the words",
+    );
+    const c = (await folders.report()).rules.find((r) => r.id === "c");
+    assert.equal(
+      c && ruleLine(c),
+      `c MCP roots: 2 root(s) from roots/list -> ${a}; could not read designiq.yml at ${b} (EIO)`,
+      "rule c: whereami says why",
+    );
+    failing.delete(b);
+    const after = await folders.resolve();
+    assert.ok(!after.ok && after.code === "folder/candidates", "rule c: readable again, the two candidates");
+  }
+  // rule e, the mcpb kind: two recent folders, one unreadable, are two, and a lone one is never used meanwhile
+  {
+    const recent = repo("home/recent");
+    const second = repo("home/second");
+    const mcpb = (recents: string[]) =>
+      new FolderState({
+        kind: "mcpb",
+        env: { cwd: "/", home },
+        probe,
+        roots: noRoots,
+        places: placesFor(home, { recents }).places,
+      });
+    failing.set(second, "EACCES");
+    const several = await mcpb([recent, second]).resolve({ write: true });
+    assert.ok(!several.ok && several.code === "folder/not-found", "rule e: two recent folders, the user picks one");
+    const alone = mcpb([second]);
+    unreadable(await alone.resolve(), second, "rule e, alone");
+    failing.delete(second);
+    const after = await alone.resolve();
+    assert.ok(after.ok && after.root === second && after.via === "e", "rule e: readable again, the only one");
+  }
+});
+
 test("a write with `root` whose designiq.yml a stat cannot check just now is refused, and nothing is written in the parent repository or the folder; a read is refused too", async (t) => {
   const { home, repo } = sandbox();
   const parent = repo("home/work");

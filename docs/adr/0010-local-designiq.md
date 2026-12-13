@@ -122,7 +122,8 @@ Claude asks the user ([folder detection][d-folder]).
 - **The upward search stops below `$HOME`**, and a root at or above `$HOME` is refused. It stops
   at a `designiq.yml` a stat cannot check just now too (a denial, a disk error, a file another
   program holds), and the call is refused, never answered from a parent folder's repository
-  (2026-12-13).
+  (2026-12-13). Detection stops there as well: a rule that meets such a file uses no folder, and
+  no later rule's folder or other root takes its place (2026-12-13).
 - **Without a folder** (Desktop's chat names none), the start answer offers the recent designIQ
   folders and the designIQ workspace `~/designIQ`, which `init_content_repo` makes after the
   user's yes, with `models: .` (2026-12-05). The recent folders live in a state file outside

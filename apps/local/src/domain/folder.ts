@@ -11,7 +11,10 @@
  * file it could not see to a parent repository's.
  *
  * Detection, the first rule that finds at least one repository decides (exactly
- * one: used; several: none is used, the candidates are listed):
+ * one: used; several: none is used, the candidates are listed), and so does the
+ * first that meets a designiq.yml a stat cannot check just now: then no folder is
+ * used, since a later rule's folder or another root would be another repository
+ * (an unreadable recent folder counts as one more recent folder for rule e):
  *   a  DESIGNIQ_ROOT        a development override
  *   b  CLAUDE_PROJECT_DIR   the launch folder of Claude Code
  *   c  MCP roots            roots/list (4 s), re-asked after list_changed, and on
@@ -121,8 +124,17 @@ export interface RuleOutcome {
   readonly input: string;
   /** the content roots it found, canonical and de-duplicated */
   readonly roots: readonly string[];
+  /** the first folder whose designiq.yml it could not check (ContentState unreadable): the rule decides, and no
+   *  folder is used */
+  readonly unreadable?: UnreadableFolder;
   /** one line on what happened */
   readonly note: string;
+}
+
+/** a folder whose designiq.yml a stat could not check, and the error code */
+export interface UnreadableFolder {
+  readonly dir: string;
+  readonly code: string;
 }
 
 export interface Decision {
@@ -132,6 +144,8 @@ export interface Decision {
   readonly root?: string;
   /** several repositories from the deciding rule: none is used */
   readonly candidates: readonly string[];
+  /** the folder whose designiq.yml the deciding rule could not check: none is used */
+  readonly unreadable?: UnreadableFolder;
 }
 
 /** a value a host left unsubstituted ("${user_config.x}") or blank counts as unset */
@@ -333,7 +347,13 @@ export function upwardRule(id: RuleId, value: string | undefined, probe: FolderP
   const found = searchContentRoot(start, probe, home);
   if (found !== undefined && "unreadable" in found) {
     const { dir, code } = found.unreadable;
-    return { id, input: `${label}=${start}`, roots: [], note: `could not read designiq.yml at ${dir} (${code})` };
+    return {
+      id,
+      input: `${label}=${start}`,
+      roots: [],
+      unreadable: found.unreadable,
+      note: `could not read designiq.yml at ${dir} (${code})`,
+    };
   }
   return found
     ? { id, input: `${label}=${start}`, roots: [found.root], note: `designiq.yml at ${found.root}` }
@@ -356,26 +376,38 @@ export function rootPath(uri: string, options?: { readonly windows?: boolean }):
   }
 }
 
-/** rule c: every root the client offers, searched upward */
+/** rule c: every root the client offers, searched upward; one whose designiq.yml it cannot check decides too */
 export function rootsRule(answer: RootsAnswer | undefined, probe: FolderProbe, home: string): RuleOutcome {
   if (!answer?.supported) return { id: "c", input: "the client declares no roots", roots: [], note: "skipped" };
   if (answer.error !== undefined) return { id: "c", input: "roots/list failed", roots: [], note: answer.error };
   const found: string[] = [];
+  let unreadable: UnreadableFolder | undefined;
   for (const uri of answer.uris) {
     const { path } = rootPath(uri);
     if (path === undefined || !probe.isDirectory(path)) continue;
-    const root = findContentRoot(path, probe, home);
-    if (root !== undefined && !found.includes(root)) found.push(root);
+    const search = searchContentRoot(path, probe, home);
+    if (search !== undefined && "unreadable" in search) unreadable ??= search.unreadable;
+    else if (search !== undefined && !found.includes(search.root)) found.push(search.root);
   }
   const input = `${answer.uris.length} root(s) from roots/list`;
+  if (unreadable !== undefined) {
+    return {
+      id: "c",
+      input,
+      roots: found,
+      unreadable,
+      note: `could not read designiq.yml at ${unreadable.dir} (${unreadable.code})`,
+    };
+  }
   return found.length === 0
     ? { id: "c", input, roots: [], note: "no designiq.yml in or above any root" }
     : { id: "c", input, roots: found, note: `${found.length} with a designiq.yml` };
 }
 
-/** the first rule that found anything decides: one repository, or the candidates */
+/** the first rule that found anything decides: one repository, the candidates, or a designiq.yml it could not check */
 export function decide(outcomes: readonly RuleOutcome[]): Decision {
   for (const o of outcomes) {
+    if (o.unreadable !== undefined) return { rule: o.id, candidates: [], unreadable: o.unreadable };
     if (o.roots.length === 0) continue;
     if (o.roots.length === 1) return { rule: o.id, root: o.roots[0], candidates: [] };
     return { rule: o.id, candidates: o.roots };
@@ -423,7 +455,10 @@ export function runRules(
  * answer lists them for the user to pick.
  * `recents` are canonical content roots (FolderState checks them); `leftOut` counts
  * the recent folders FolderState left out at or above the desktop app's fixed start
- * folder, which the input names.
+ * folder, which the input names. `unreadable` are the recent folders whose designiq.yml
+ * a stat could not check just now: each may well be a content root, so it counts as one
+ * more recent folder, and when it is the only one, the rule stops there and no folder
+ * is used, never another one in its place.
  */
 export function recentRule(
   env: FolderEnv,
@@ -431,6 +466,7 @@ export function recentRule(
   recents: readonly string[],
   earlier: boolean,
   leftOut = 0,
+  unreadable: readonly UnreadableFolder[] = [],
 ): RuleOutcome {
   const skip = (input: string): RuleOutcome => ({ id: "e", input, roots: [], note: "skipped" });
   if (earlier) return skip("an earlier rule found a folder");
@@ -443,9 +479,21 @@ export function recentRule(
   if (roots?.supported && roots.uris.length > 0) return skip(`the client offered ${roots.uris.length} root(s)`);
   const input =
     `${recents.length} recent folder${recents.length === 1 ? "" : "s"} with a designiq.yml` +
+    (unreadable.length > 0 ? `, ${unreadable.length} whose designiq.yml could not be read` : "") +
     (leftOut > 0 ? ` (${leftOut} more at or above the desktop app's fixed start folder, left out)` : "");
-  if (recents.length === 1) return { id: "e", input, roots: [...recents], note: "the only one" };
-  return { id: "e", input, roots: [], note: recents.length === 0 ? "none" : "several: the user picks one" };
+  const count = recents.length + unreadable.length;
+  const lone = unreadable.length === 1 && count === 1 ? unreadable[0] : undefined;
+  if (lone !== undefined) {
+    return {
+      id: "e",
+      input,
+      roots: [],
+      unreadable: lone,
+      note: `could not read designiq.yml at ${lone.dir} (${lone.code})`,
+    };
+  }
+  if (count === 1) return { id: "e", input, roots: [...recents], note: "the only one" };
+  return { id: "e", input, roots: [], note: count === 0 ? "none" : "several: the user picks one" };
 }
 
 /** the local paths of the roots the client offered (canonical); empty when it offered none */
@@ -575,6 +623,8 @@ export interface FolderReport {
   /** the last detection's rules, in order */
   readonly rules: readonly RuleOutcome[];
   readonly candidates: readonly string[];
+  /** the folder whose designiq.yml the deciding rule could not check, when that decided */
+  readonly unreadable?: { readonly rule: RuleId; readonly dir: string; readonly code: string };
   readonly rootsHistory: readonly RootsEntry[];
   readonly listChanged: number;
   /** the folder of the current call, when the caller names it */
@@ -861,6 +911,7 @@ export class FolderState {
       detected: this.#detected,
       rules: this.#last?.rules ?? [],
       candidates: this.#last?.decision.candidates ?? [],
+      ...unreadableOf(this.#last?.decision),
       rootsHistory: [...this.#history],
       listChanged: this.#listChanged,
       current,
@@ -1036,16 +1087,25 @@ export class FolderState {
    * each, with a designiq.yml, never $HOME, a folder above it or a filesystem root.
    */
   #recentsNow(): string[] {
+    return this.#recentsChecked().present;
+  }
+
+  /** #recentsNow, and apart the recent folders whose designiq.yml a stat could not check just now */
+  #recentsChecked(): { present: string[]; unreadable: UnreadableFolder[] } {
     const list = this.#places?.recents.list() ?? [];
     const home = this.#probe.canonical(resolve(this.#env.home));
-    const out: string[] = [];
+    const present: string[] = [];
+    const unreadable: UnreadableFolder[] = [];
     for (const recent of list) {
       if (!isAbsolute(recent)) continue;
       const root = this.#probe.canonical(recent);
-      if (out.includes(root) || refusedRoot(root, home) !== undefined) continue;
-      if (this.#probe.configFileAt(root) !== undefined) out.push(root);
+      if (present.includes(root) || unreadable.some((u) => u.dir === root)) continue;
+      if (refusedRoot(root, home) !== undefined) continue;
+      const state = contentStateOf(this.#probe, root);
+      if (state === "present") present.push(root);
+      else if (typeof state === "object") unreadable.push({ dir: root, code: state.unreadable });
     }
-    return out;
+    return { present, unreadable };
   }
 
   /** a path as the disk spells it: canonical where it exists, else its parent's canonical spelling and its name */
@@ -1148,6 +1208,17 @@ export class FolderState {
     const d = this.#detected;
     if (d !== undefined) return this.#answer(d.root, d.rule);
     const decision = this.#last?.decision;
+    // a rule stopped at a designiq.yml it could not check: neither a later rule's folder nor another root in its place
+    const stopped = unreadableOf(decision).unreadable;
+    if (stopped !== undefined) {
+      return {
+        ok: false,
+        code: "folder/unreadable",
+        message:
+          `${unreadableWords(join(stopped.dir, CONTRACT_FILE), stopped.code)} Rule ${stopped.rule} ` +
+          `(${RULE_NAMES[stopped.rule]}) found that folder, so designIQ uses no other folder in its place.`,
+      };
+    }
     if (decision !== undefined && decision.candidates.length > 1) {
       return {
         ok: false,
@@ -1199,13 +1270,15 @@ export class FolderState {
     const rules = runRules(this.#env, roots, this.#probe, { fixedStart: this.fixedStart });
     if (this.kind === "mcpb" && this.#places !== undefined) {
       // a rule d skipped in the fixed start folder found nothing: rule e decides as when no rule found anything
-      const earlier = rules.some((r) => r.roots.length > 0);
-      const recents = earlier ? [] : this.#recentsNow();
+      const earlier = rules.some((r) => r.roots.length > 0 || r.unreadable !== undefined);
+      const { present: recents, unreadable } = earlier ? { present: [], unreadable: [] } : this.#recentsChecked();
       // nor does rule e take a folder at or above the fixed start folder: rule d's search from there found it
       // (before 2026-12-06), a stray designiq.yml in AppData, so it became a recent folder of no choice of the user's
       const start = this.fixedStart ? this.#probe.canonical(resolve(this.#env.cwd)) : undefined;
       const counted = start === undefined ? recents : recents.filter((r) => !within(r, start));
-      rules.push(recentRule(this.#env, roots, counted, earlier, recents.length - counted.length));
+      const unchecked = start === undefined ? unreadable : unreadable.filter((u) => !within(u.dir, start));
+      const leftOut = recents.length - counted.length + unreadable.length - unchecked.length;
+      rules.push(recentRule(this.#env, roots, counted, earlier, leftOut, unchecked));
     }
     const decision = decide(rules);
     const detection: Detection = { at: new Date().toISOString(), roots, rules, decision };
@@ -1258,7 +1331,17 @@ export class FolderState {
 
 /** one rule as whereami and the not-found message show it */
 export function ruleLine(r: RuleOutcome): string {
-  return `${r.id} ${RULE_NAMES[r.id]}: ${r.input} -> ${r.roots.length > 0 ? r.roots.join(", ") : r.note}`;
+  const found = r.roots.length > 0 ? r.roots.join(", ") : undefined;
+  const outcome = found === undefined ? r.note : r.unreadable !== undefined ? `${found}; ${r.note}` : found;
+  return `${r.id} ${RULE_NAMES[r.id]}: ${r.input} -> ${outcome}`;
+}
+
+/** the folder whose designiq.yml the deciding rule could not check, with that rule, as FolderReport names it */
+function unreadableOf(decision: Decision | undefined): Pick<FolderReport, "unreadable"> {
+  const u = decision?.unreadable;
+  return u !== undefined && decision?.rule !== undefined
+    ? { unreadable: { rule: decision.rule, dir: u.dir, code: u.code } }
+    : {};
 }
 
 /** an error's code or first line, for a roots answer that failed (a client's words, no file text) */

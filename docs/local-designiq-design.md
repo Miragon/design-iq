@@ -583,6 +583,18 @@ the only recent folder.
   without `listChanged`), so a root such a client offers in its place is used. Before, a content repository
   nested in another read as without one for that moment: reads came from the parent repository,
   and `create_model` wrote into it.
+- **Detection stops there too** (2026-12-13). A rule that meets a `designiq.yml` it cannot check
+  decides as one that found a repository would, but no folder is used: a call without `root` is
+  refused as `folder/unreadable` ("designIQ could not read `<folder>/designiq.yml` just now
+  (EIO); try again. Rule c (MCP roots) found that folder, so designIQ uses no other folder in its
+  place."), and `whereami` says "detection: none chosen, rule c could not read designiq.yml at
+  `<folder>` (EIO)". Rule c stops at such a root even when another root holds a repository, and
+  rule e counts such a recent folder as one more recent folder: beside another one the user
+  picks, alone it stops there. Each call detects again, so the folder is used once it reads.
+  Before, such a folder read as without a `designiq.yml`: `DESIGNIQ_ROOT` that could not be read
+  fell through to the working directory's repository, a client root to the other root, a recent
+  folder to the only other one, and a write without `root` landed there for the life of the
+  process.
 - **A path may start with `~`.** `root`, `use_folder` and `init_content_repo` read `~`, `$HOME`,
   `${HOME}` and `%USERPROFILE%` (in any case), alone or before a separator, as the server's home
   folder (2026-12-05; before, `~` was refused although the server knows `$HOME`); a backslash
