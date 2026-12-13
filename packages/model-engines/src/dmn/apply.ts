@@ -214,8 +214,59 @@ function requirementCount(root: DefinitionsElement): { count: number; idless: bo
   return { count, idless };
 }
 
-/** a problem's identity: the same problem before and after the batch is the file's, not the batch's */
-const problemKey = (p: CellProblem): string => `${p.code}\u0000${p.what}\u0000${p.ids.join("\u0000")}`;
+/** the problems of one code and words, then of each id in turn: how many end here, and the ones that go on */
+interface ProblemNode {
+  n: number;
+  next?: Map<string, ProblemNode>;
+}
+
+/**
+ * Problems counted by their identity (code, words and ids): the same problem
+ * before and after the batch is the file's, not the batch's. Filed by the code
+ * and the words, then by each id in turn, an id a key of its own: a key that
+ * joined the ids made every problem copy each id whole (4,000 problems of an
+ * output column whose id has 100,000 letters, 4.1 s), and a list of the
+ * problems of the same words compared each with the others (the words cut an
+ * id, so 27,000 rules whose ids share 150 letters, 15 s).
+ */
+class ProblemCount {
+  readonly #byWords = new Map<string, ProblemNode>();
+
+  #node(p: CellProblem, make: boolean): ProblemNode | undefined {
+    const words = `${p.code}\u0000${p.what}`;
+    let node: ProblemNode | undefined = this.#byWords.get(words);
+    if (node === undefined) {
+      if (!make) return undefined;
+      this.#byWords.set(words, (node = { n: 0 }));
+    }
+    for (const id of p.ids) {
+      let next: ProblemNode | undefined = node.next?.get(id);
+      if (next === undefined) {
+        if (!make) return undefined;
+        (node.next ??= new Map()).set(id, (next = { n: 0 }));
+      }
+      node = next;
+    }
+    return node;
+  }
+
+  add(p: CellProblem): void {
+    this.#node(p, true)!.n++;
+  }
+
+  /** whether `p` is one counted, at least once */
+  has(p: CellProblem): boolean {
+    return (this.#node(p, false)?.n ?? 0) > 0;
+  }
+
+  /** whether `p` is one counted and not yet taken, taking it */
+  take(p: CellProblem): boolean {
+    const node = this.#node(p, false);
+    if (node === undefined || node.n === 0) return false;
+    node.n--;
+    return true;
+  }
+}
 
 /**
  * The DRG elements by the names FEEL reads them by: each element's variable's
@@ -2047,15 +2098,10 @@ export class DmnBatch {
       }
       if (rules.size === 0 && columns.size === 0 && !hitPolicy) continue;
       const scope = { hitPolicy, columns: [...columns], rules: [...rules] };
-      const had = new Map<string, number>();
-      for (const p of tableProblems(id, before, scope)) had.set(problemKey(p), (had.get(problemKey(p)) ?? 0) + 1);
+      const had = new ProblemCount();
+      for (const p of tableProblems(id, before, scope)) had.add(p);
       for (const p of tableProblems(id, table, scope)) {
-        const key = problemKey(p);
-        const left = had.get(key) ?? 0;
-        if (left > 0) {
-          had.set(key, left - 1);
-          continue;
-        }
+        if (had.take(p)) continue;
         // a cell problem only where an op touched that cell, its rule or its column
         const touch = this.causeOf(p, id);
         found.push({ problem: p, touch });
@@ -2064,9 +2110,10 @@ export class DmnBatch {
     for (const [id, before] of this.literalsBefore) {
       const logic = (this.index.get(id)?.el as DecisionElement | undefined)?.decisionLogic;
       if (!isLiteral(logic)) continue;
-      const had = new Set(literalProblems(id, before).map(problemKey));
+      const had = new ProblemCount();
+      for (const p of literalProblems(id, before)) had.add(p);
       for (const p of literalProblems(id, logic.text ?? "")) {
-        if (!had.has(problemKey(p))) found.push({ problem: p, touch: this.causeOf(p, id) });
+        if (!had.has(p)) found.push({ problem: p, touch: this.causeOf(p, id) });
       }
     }
     if (found.length === 0) return;

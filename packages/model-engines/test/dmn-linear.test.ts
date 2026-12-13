@@ -16,6 +16,11 @@
  *   checks and the words of the analysis's findings cut each long id once and
  *   look rules up by id only for a finding without places (4,000 rules without
  *   ids in a decision of a long id took 4.7 s to check).
+ * - the cell checks tell a table's problems after a batch from those it had
+ *   without keys that join a long id with more (4,000 problems of an output
+ *   column whose id has 100,000 letters took 6.8 s to compare), and tell
+ *   problems of alike words apart by lookups, not by comparing each with the
+ *   others (27,000 rules whose ids share 150 letters took 15 s).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -675,4 +680,54 @@ test("the words of an analysis's findings look rules up by id only for a finding
   }
   // the code before indexed every rule of both views by its id for the words of findings that carry their places: 600
   assert.equal(keyed, 0, `the words keyed ${keyed} Map entries by a long rule id`);
+});
+
+test("the cell checks compare a table's problems before and after without a key that joins a long id with more", async () => {
+  const output = `o${"a".repeat(19_999)}`;
+  const text = firstTable(1_000, { output }, '"a"');
+  // the allowed values change to ones every rule's result is among: 1,000 problems before, none after
+  const { batch, refusal } = await applied(text, [{ op: "set", id: output, set: { allowedValues: '"a","b","c"' } }]);
+  assert.equal(refusal, undefined);
+  const set = Map.prototype.set;
+  const get = Map.prototype.get;
+  let keyed = 0;
+  // a key longer than any id of the file: one that holds a long id and more
+  const long = (key: unknown): boolean => typeof key === "string" && key.length > output.length;
+  Map.prototype.set = function <K, V>(this: Map<K, V>, key: K, value: V): Map<K, V> {
+    if (long(key)) keyed++;
+    return set.call(this, key, value) as Map<K, V>;
+  };
+  Map.prototype.get = function <K, V>(this: Map<K, V>, key: K): V | undefined {
+    if (long(key)) keyed++;
+    return get.call(this, key) as V | undefined;
+  };
+  try {
+    batch.checkCells();
+  } finally {
+    Map.prototype.set = set;
+    Map.prototype.get = get;
+  }
+  // the code before keyed each problem by its words and its ids joined whole: 2,000 lookups of long keys
+  assert.equal(keyed, 0, `the cell checks looked ${keyed} Map entries up by a key longer than any id`);
+});
+
+test("the cell checks tell problems of the same words apart by their ids without comparing each with the others", async () => {
+  const n = 2_000;
+  // rule ids of one long prefix: the words cut each id, so every rule's problem has the same words
+  const prefix = `R${"x".repeat(150)}`;
+  let rules = "";
+  for (let i = 0; i < n; i++) {
+    rules += `<rule id="${prefix}${i}"><inputEntry><text>"a"</text></inputEntry><outputEntry><text>1</text></outputEntry></rule>\n`;
+  }
+  const text = definitions(
+    `<decision id="D" name="D"><decisionTable id="DT" hitPolicy="COLLECT">` +
+      `<input id="c"><inputExpression typeRef="number"><text>x</text></inputExpression></input>` +
+      `<output id="o" name="o" typeRef="number"/>\n${rules}</decisionTable></decision>\n`,
+  );
+  // the column's expression changes: its cells are checked again, each with the problem it had (a text in a number column)
+  const { batch, refusal } = await applied(text, [{ op: "set", id: "c", set: { expression: "x + 0" } }]);
+  assert.equal(refusal, undefined);
+  const work = arrayWork(() => batch.checkCells());
+  // the code before compared each problem's ids with those of every problem of its words: 4,000,000 comparisons
+  assert.ok(work <= 16 * n, `the cell checks did ${work} array steps`);
 });

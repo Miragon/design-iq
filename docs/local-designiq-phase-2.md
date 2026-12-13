@@ -1720,7 +1720,12 @@ and finding that names it, and each cut folded and split the whole text: a cell 
 reads a text only as far as the code points it keeps (`folded`, `kit/report.ts`), the cell checks
 cut the decision's and each column's id once per table, and the words of the findings cut a
 column's id once per analysis and look rules up by id only for a finding that carries no places:
-0.02 s.
+0.02 s. They then told the table's problems after the batch from those it had by keys that held
+each id whole: 4,000 problems of an output column whose id has 100,000 letters took 4.1 s to
+compare. They now file the problems by their code and words, then by each id in turn, an id a key
+of its own and never joined with others: 0.13 s. Problems of the same words (the words cut each
+id, so rule ids that share their first 150 letters give the same words) are told apart by a
+lookup, not by comparing each with the others: 27,000 of them take 0.9 s, as on origin/main.
 
 ### PR 12: phase 2 closes
 
