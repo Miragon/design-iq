@@ -183,6 +183,17 @@ npx @miragon/design-iq-validator@5 --root . --sanitize
 `message`. The exit code is the same in both formats: 0 without errors, 1 with errors, 2 for
 wrong usage. `--help` prints the usage, `--version` the version.
 
+A report reaches a pipe whole (`designiq-validate ... | wc -c`): the CLI ends once stdout has
+taken it, and in text it writes the next line only while the pipe keeps up. It used to end
+right after the last line, and a pipe lost what still waited: 65,627 bytes of a report of
+600 MB arrived, without the summary line. A reader that stops early and closes the pipe
+(`| head -1`, `| grep -q`) ends the report quietly, and the exit code stays the report's own.
+A JSON report too large for one string (512 MiB, a decision of 1 MB whose 8,000 findings each
+list an output's 8,000 allowed values) is one object that says so instead: `ok` false, the
+counts and what was `checked`, and one finding `report/too-large` (its message on stderr too),
+with exit code 1. Run such a repository with `--format text`, which writes the report line by
+line, or, where it holds several models, validate one model at a time.
+
 `--sanitize` leaves every finding's message out, since a parser's message can quote the model's
 source (`Unexpected token 'D', ..."contexts": [Draft`): a finding is printed as its severity,
 file, the line its message names and its rule id (`[WARN] processes/map.owm line 2:

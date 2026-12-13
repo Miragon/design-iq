@@ -1402,6 +1402,66 @@ export function sanitizedLine(f: Finding): string {
   return `[${s.severity}] ${s.file}${s.line !== undefined ? ` line ${s.line}` : ""}: ${s.ruleId}`;
 }
 
+/** what ends a run of the CLI (exitWith): its exit code is set, and runCli returns */
+class CliExit extends Error {
+  readonly code: number;
+  constructor(code: number) {
+    super(`designiq-validate ends with exit code ${code}`);
+    this.code = code;
+  }
+}
+
+/**
+ * Ends a run of the CLI with `code`: the process ends once stdout and stderr have
+ * taken what the run wrote. On a pipe they write asynchronously, and a
+ * process.exit right after the report dropped what still waited: `| wc -c`
+ * counted 65,627 bytes of a report of 600 MB, without its summary line (issue #576).
+ */
+function exitWith(code: number): never {
+  process.exitCode = code;
+  throw new CliExit(code);
+}
+
+/** whether stdout's reader is gone (a write failed): the report writes no more */
+let stdoutGone = false;
+
+/**
+ * Takes the write errors of stdout for the run. A reader that closes the pipe
+ * before the report ends (`| head -1`, `| grep -q`) fails the next write with
+ * EPIPE, emitted a tick later: unheard, it ended the process with a stack trace
+ * and exit 1, also for a repository without errors. Such an error ends the
+ * report, and the exit code stays the report's own; another one is said on
+ * stderr.
+ */
+function stdoutFailed(e: NodeJS.ErrnoException): void {
+  stdoutGone = true;
+  if (e.code !== "EPIPE") console.error(`designiq-validate: the report could not be written: ${e.message}`);
+}
+
+/**
+ * One line of the text report on stdout. While a pipe has not taken what came
+ * before (stdout's buffer is full), the next line waits, so a report of several
+ * hundred megabytes is not held whole in memory; a reader that closes the pipe
+ * ends the wait and the report (stdoutFailed).
+ */
+async function reportLine(line: string): Promise<void> {
+  if (stdoutGone) return;
+  console.log(line);
+  const out = process.stdout;
+  if (!out.writableNeedDrain || out.destroyed) return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      out.off("drain", done);
+      out.off("close", done);
+      out.off("error", done);
+      resolve();
+    };
+    out.on("drain", done);
+    out.on("close", done);
+    out.on("error", done);
+  });
+}
+
 /** the CLI's options, out of argv (which keeps the rest: the model id) */
 function cliOptions(argv: string[]): {
   format: "text" | "json";
@@ -1421,14 +1481,14 @@ function cliOptions(argv: string[]): {
       const value = arg === "--format" ? argv[i + 1] : arg.slice("--format=".length);
       if (value !== "text" && value !== "json") {
         console.error(`--format takes text or json, got ${value === undefined ? "nothing" : `'${value}'`}`);
-        process.exit(2);
+        exitWith(2);
       }
       opts.format = value;
       argv.splice(i, arg === "--format" ? 2 : 1);
       continue;
     } else if (arg.startsWith("-") && arg !== "--root") {
       console.error(`unknown option '${arg}'\n\n${CLI_USAGE}`);
-      process.exit(2);
+      exitWith(2);
     } else {
       i += arg === "--root" ? 2 : 1;
       continue;
@@ -1517,16 +1577,30 @@ async function decisionGateOf(
   }
 }
 
+/**
+ * The CLI: validates the checkout and writes the report, then returns with
+ * process.exitCode set (0 without errors, 1 with errors, 2 for wrong usage);
+ * the process ends once stdout has taken the report.
+ */
 export async function runCli(meta: { version?: string } = {}): Promise<void> {
+  if (!process.stdout.listeners("error").includes(stdoutFailed)) process.stdout.on("error", stdoutFailed);
+  try {
+    await cliRun(meta);
+  } catch (e) {
+    if (!(e instanceof CliExit)) throw e;
+  }
+}
+
+async function cliRun(meta: { version?: string }): Promise<void> {
   const argv = process.argv.slice(2);
   const { format, help, version, decisions: withDecisions, sanitize } = cliOptions(argv);
   if (help) {
     console.log(CLI_USAGE);
-    process.exit(0);
+    exitWith(0);
   }
   if (version) {
     console.log(meta.version ?? "unknown");
-    process.exit(0);
+    exitWith(0);
   }
   /** content root: the checkout being validated (defaults to the cwd) */
   const ROOT = cliRoot(argv);
@@ -1547,7 +1621,7 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
     } else {
       for (const line of text) console.error(line);
     }
-    process.exit(1);
+    exitWith(1);
   };
 
   const {
@@ -1676,11 +1750,33 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
         sanitize ? sanitizedFinding(f) : { severity: f.severity, ruleId: f.ruleId, file: f.file, message: f.message },
       ),
     };
-    console.log(JSON.stringify(report, null, 2));
-    process.exit(errorCount === 0 ? 0 : 1);
+    let json: string;
+    try {
+      json = JSON.stringify(report, null, 2);
+    } catch (e) {
+      // past the 512 MiB a string holds: one object that says so, its counts and what was checked
+      if (!(e instanceof RangeError)) throw e;
+      // one model at a time helps only where the run checked more than one
+      const models = processes.length + decisions.length + others.length;
+      const message =
+        `the report is too large for one JSON string (${errorCount} error(s), ${warnCount} warning(s)); ` +
+        `run with --format text, which writes it line by line${models > 1 ? ", or validate one model at a time" : ""}`;
+      console.error(`designiq-validate: ${message}`);
+      const refusal = { severity: "ERROR" as const, ruleId: "report/too-large", file: "." };
+      const tooLarge: CliReport = {
+        ...report,
+        ok: false,
+        errors: errorCount + 1,
+        findings: [sanitize ? refusal : { ...refusal, message }],
+      };
+      console.log(JSON.stringify(tooLarge, null, 2));
+      exitWith(1);
+    }
+    console.log(json);
+    exitWith(errorCount === 0 ? 0 : 1);
   }
   for (const f of findings) {
-    console.log(sanitize ? sanitizedLine(f) : `[${f.severity}] ${f.file}: ${f.message}`);
+    await reportLine(sanitize ? sanitizedLine(f) : `[${f.severity}] ${f.file}: ${f.message}`);
   }
   const verdict = errorCount === 0 ? "OK" : "FAIL";
   const checked = [
@@ -1691,6 +1787,6 @@ export async function runCli(meta: { version?: string } = {}): Promise<void> {
   const cases = withDecisions
     ? `, ${decisionCases.run} decision test case(s) run${decisionCases.failed > 0 ? `, ${decisionCases.failed} failed` : ""}`
     : "";
-  console.log(`\n${errorCount} error(s), ${warnCount} warning(s) — ${verdict} (${checked} checked${cases})`);
-  process.exit(errorCount === 0 ? 0 : 1);
+  await reportLine(`\n${errorCount} error(s), ${warnCount} warning(s) — ${verdict} (${checked} checked${cases})`);
+  exitWith(errorCount === 0 ? 0 : 1);
 }

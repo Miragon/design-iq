@@ -5,8 +5,9 @@
  * without checking anything — a false green on a quality gate.
  */
 import { strict as assert } from "node:assert";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -182,4 +183,139 @@ test("sanitizedFinding keeps a line number its message names and nothing else of
   assert.equal(f("Unexpected token, Line: 9").line, 9);
   assert.equal(f("no number here").line, undefined);
   assert.equal(f("x", "not a rule id: quoted text").ruleId, "unknown/rule");
+});
+
+// ── what reaches a pipe (issue #576, 6) ───────────────────────────────────────
+
+/** a content repo of one decision table whose 3,000 later rules the first one shadows: a report of about 0.5 MB */
+function shadowedRepo(): string {
+  const root = tempDir("designiq-validate-pipe-");
+  mkdirSync(join(root, "processes"));
+  writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+  const rules = Array.from(
+    { length: 3_001 },
+    (_, i) =>
+      `<rule id="Rule_${i}_${"x".repeat(30)}"><inputEntry id="in${i}"><text>${i === 0 ? "-" : String(i)}</text></inputEntry>` +
+      `<outputEntry id="out${i}"><text>${i}</text></outputEntry></rule>`,
+  ).join("\n");
+  writeFileSync(
+    join(root, "processes", "shadowed.dmn"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Defs" name="S" namespace="http://designiq.dev/dmn/s">
+  <decision id="shadowed" name="Shadowed">
+    <decisionTable id="DT" hitPolicy="FIRST">
+      <input id="Input_1" label="x"><inputExpression id="IE_1" typeRef="number"><text>x</text></inputExpression></input>
+      <output id="Output_1" name="r" typeRef="number" />
+${rules}
+    </decisionTable>
+  </decision>
+</definitions>
+`,
+  );
+  return root;
+}
+
+/**
+ * The CLI's output as a slow reader gets it: the first chunk, then nothing for half a second, then the rest. On a
+ * pipe stdout writes asynchronously, and a process.exit right after the last line dropped what still waited to be
+ * written: `| wc -c` counted 65,627 of 600,069,062 bytes, and no summary line.
+ */
+async function slowlyRead(args: string[]) {
+  const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const closed = once(child, "close") as Promise<[number | null]>;
+  const out: Buffer[] = [];
+  const err: Buffer[] = [];
+  child.stderr.on("data", (d: Buffer) => err.push(d));
+  child.stdout.once("data", () => {
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), 500);
+  });
+  child.stdout.on("data", (d: Buffer) => out.push(d));
+  const [code] = await closed;
+  return { code, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") };
+}
+
+test("a report through a pipe arrives whole, in text and in JSON, the exit code as before", async () => {
+  const root = shadowedRepo();
+  const text = await slowlyRead([CLI, "--root", root, "--decisions"]);
+  assert.equal(text.code, 0, text.stderr);
+  const lines = text.stdout.split("\n").filter((l) => l.startsWith("[WARN]"));
+  assert.ok(text.stdout.length > 300_000, `${text.stdout.length} characters`);
+  assert.equal(lines.filter((l) => l.includes("is unreachable")).length, 3_000, `${lines.length} lines`);
+  assert.match(text.stdout, /\n0 error\(s\), \d+ warning\(s\) .* OK \(0 process\(es\), 1 decision\(s\) checked/);
+
+  const json = await slowlyRead([CLI, "--root", root, "--decisions", "--format", "json"]);
+  assert.equal(json.code, 0, json.stderr);
+  const report = JSON.parse(json.stdout) as { ok: boolean; findings: { ruleId: string }[] };
+  assert.equal(report.ok, true);
+  assert.equal(report.findings.filter((f) => f.ruleId === "decision/rule-shadowed").length, 3_000);
+});
+
+test("--format json on a report too large for one string: said in words, one object, exit 1, no stack", () => {
+  // what JSON.stringify does past the 512 MiB a string holds (600 findings that each quoted an id of 1,000,000
+  // letters, before the analysis wrote it once): thrown here for the report alone, as it threw at that size
+  const tooLarge =
+    "const s = JSON.stringify; JSON.stringify = function (v, ...rest) { " +
+    'if (v && typeof v === "object" && "checked" in v && Array.isArray(v.findings) && ' +
+    'v.findings[0]?.ruleId !== "report/too-large") ' +
+    'throw new RangeError("Invalid string length"); return s.call(this, v, ...rest); };';
+  const r = spawnSync(
+    process.execPath,
+    ["--import", `data:text/javascript,${encodeURIComponent(tooLarge)}`, CLI, "--root", INVALID, "--format", "json"],
+    { encoding: "utf8" },
+  );
+  assert.equal(r.status, 1, r.stderr);
+  assert.doesNotMatch(r.stderr, /RangeError|at runCli/, "no stack");
+  assert.match(r.stderr, /the report is too large for one JSON string/);
+  const report = JSON.parse(r.stdout) as {
+    ok: boolean;
+    errors: number;
+    checked: { processes: number };
+    findings: { severity: string; ruleId: string; message: string }[];
+  };
+  assert.equal(report.ok, false);
+  assert.ok(report.checked.processes > 0, "what was checked stays");
+  assert.deepEqual(
+    report.findings.map((f) => [f.severity, f.ruleId]),
+    [["ERROR", "report/too-large"]],
+  );
+  assert.match(report.findings[0]!.message, /too large for one JSON string.*--format text/);
+  // a run of one model: one model at a time is no way out
+  assert.match(report.findings[0]!.message, /--format text, which writes it line by line$/);
+  assert.doesNotMatch(r.stderr, /one model at a time/);
+
+  const several = spawnSync(
+    process.execPath,
+    ["--import", `data:text/javascript,${encodeURIComponent(tooLarge)}`, CLI, "--root", FIXTURE, "--format", "json"],
+    { encoding: "utf8" },
+  );
+  assert.equal(several.status, 1, several.stderr);
+  const checked = (JSON.parse(several.stdout) as { checked: Record<string, number> }).checked;
+  assert.ok(Object.values(checked).reduce((a, b) => a + b, 0) > 1, JSON.stringify(checked));
+  assert.match(several.stdout, /--format text, which writes it line by line, or validate one model at a time/);
+});
+
+/**
+ * The CLI's run when its reader stops after the first chunk and closes the pipe, as `| head -1` and `| grep -q` do:
+ * the write that follows fails (EPIPE), which ends the report, not the process with a stack trace.
+ */
+async function readFirstChunk(args: string[]) {
+  const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const closed = once(child, "close") as Promise<[number | null]>;
+  const err: Buffer[] = [];
+  child.stderr.on("data", (d: Buffer) => err.push(d));
+  child.stdout.once("data", () => child.stdout.destroy());
+  const [code] = await closed;
+  return { code, stderr: Buffer.concat(err).toString("utf8") };
+}
+
+test("a reader that closes the pipe early ends the report quietly, the exit code the report's own", async () => {
+  const root = shadowedRepo();
+  for (const args of [[], ["--format", "json"]]) {
+    for (let run = 0; run < 3; run++) {
+      const r = await readFirstChunk([CLI, "--root", root, "--decisions", ...args]);
+      assert.doesNotMatch(r.stderr, /EPIPE|Unhandled 'error'|\n\s+at /, `${args.join(" ")}: ${r.stderr}`);
+      assert.equal(r.code, 0, `${args.join(" ")}: ${r.stderr}`);
+    }
+  }
 });
