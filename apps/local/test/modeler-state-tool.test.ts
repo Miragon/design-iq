@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { isModelerId } from "@designiq/contracts/modeler";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import { type BpmnEngineRunner, InlineRunner } from "@designiq/model-engines";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -324,13 +324,11 @@ async function inProcess(opts: {
   const key = "0123456789abcdef".repeat(4);
   const widgets: WidgetDeps = {
     dir: undefined,
-    // the BPMN modeler's file, as the build writes it: a modeler can show
+    // designIQ local's widget file, as the build writes it: a modeler can show
     html:
       opts.widgets === "none found"
         ? new Map()
-        : new Map([
-            [MCP_APP_WIDGETS[0]!.file, `<!doctype html><script>window.DESIGNIQ_BOOT = ${BOOT_MARKER};</script>`],
-          ]),
+        : new Map([[LOCAL_WIDGET.file, `<!doctype html><script>window.DESIGNIQ_BOOT = ${BOOT_MARKER};</script>`]]),
     key,
     keyKept: false,
     matches: (given) => given === key,
@@ -667,7 +665,7 @@ test("registered only with the mcpb kind's widgets and records; the instructions
     ["widgets and records", { modelers }, true],
     ["no records", {}, false],
     ["no widgets", { modelers, widgets: false }, false],
-    // the mcpb kind always has its widgets, but every open says no modeler can show when no widget file was found
+    // the mcpb kind always has its widget deps, but every open says no modeler can show when the widget file was not found
     ["no widget file found", { modelers, widgets: "none found" }, false],
   ] as const) {
     const desk = await inProcess(opts);

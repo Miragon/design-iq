@@ -133,18 +133,18 @@ test("tools/list: the mcpb kind registers both app-only (visibility app, a widge
   assert.ok(!existsSync(join(repo, "processes/p.owm")), "plugin: nothing was created");
 });
 
-test("tools/list: a modeler's state and its move are app-only, bound to the first widget, a read and a state change", async () => {
+test("tools/list: a modeler's state and its move are app-only, bound to the one widget, a read and a state change", async () => {
   const { tools } = await desk.client.listTools();
   const ui = (name: string) =>
     (tools.find((x) => x.name === name)?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)
       ?.ui;
-  // the first served widget is the BPMN modeler's, as for every app-only tool but the decision tests
+  // designIQ local serves one widget, and every open tool and app-only tool names it
   const first = ui("open_modeler")?.resourceUri;
-  assert.ok(first !== undefined, "fixture: the BPMN modeler's resource");
+  assert.ok(first !== undefined, "fixture: the modeler widget's resource");
   for (const name of ["widget_modeler_state", "widget_modeler_moved"]) {
     const t = tools.find((x) => x.name === name);
     assert.ok(t, `mcpb: ${name} is registered`);
-    assert.deepEqual(ui(name), { resourceUri: first, visibility: ["app"] }, `${name}: app-only, the first widget's`);
+    assert.deepEqual(ui(name), { resourceUri: first, visibility: ["app"] }, `${name}: app-only, the one widget's`);
     assert.match(t.title ?? "", /\(designIQ modeler widget only\)$/, `${name}: its title says whose it is`);
     assert.match(
       t.description ?? "",

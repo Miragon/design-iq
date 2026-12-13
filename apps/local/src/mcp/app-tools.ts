@@ -327,13 +327,12 @@ export function registerAppOnlyTools(
   server: McpServer,
   tc: ToolContext,
   widgets: WidgetDeps,
-  served: readonly ServedWidget[],
+  served: ServedWidget | undefined,
 ): void {
   const { deps } = tc;
-  // the resource the tools are bound to: the first served widget's, the DMN widget's for the test tools
-  const first = served[0]?.uri;
-  const dmn = served.find((s) => s.widget.notation === "dmn")?.uri ?? first;
-  const meta = (uri: string | undefined) => ({
+  // the resource every tool is bound to: the one modeler widget's, none when its file was not found
+  const uri = served?.uri;
+  const meta = () => ({
     ui: { ...(uri !== undefined ? { resourceUri: uri } : {}), visibility: ["app" as const] },
   });
   const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -389,7 +388,7 @@ export function registerAppOnlyTools(
           .describe("internal to the designIQ modeler widget: where the part starts, a part's next"),
       }),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     app("get_model_content", async (a: AppArgs & Pick<LocalContentArgs, "from">) => {
       const ctx = await tc.widgetRepo("get_model_content", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
@@ -415,7 +414,7 @@ export function registerAppOnlyTools(
         lint: z.enum(["block", "warn"]).optional().describe('default "warn": findings are reported, not refused'),
       }),
       annotations: WRITE,
-      _meta: meta(first),
+      _meta: meta(),
     },
     app(
       "save_model_content",
@@ -452,7 +451,7 @@ export function registerAppOnlyTools(
         "Internal to the designIQ modeler widget (needs its key): the model's current version, null when gone.",
       inputSchema: z.object(appArgs),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     app("model_version", async (a: AppArgs) => {
       const ctx = await tc.widgetRepo("model_version", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
@@ -469,7 +468,7 @@ export function registerAppOnlyTools(
         "Internal to the designIQ decision modeler widget (needs its key): the decision's stored test suite.",
       inputSchema: z.object(appArgs),
       annotations: READ,
-      _meta: meta(dmn),
+      _meta: meta(),
     },
     app("get_decision_tests", async (a: AppArgs) => {
       const ctx = await tc.widgetRepo("get_decision_tests", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
@@ -491,7 +490,7 @@ export function registerAppOnlyTools(
         record: z.boolean().optional().describe("fill cases without an expectation with today's behaviour"),
       }),
       annotations: WRITE,
-      _meta: meta(dmn),
+      _meta: meta(),
     },
     app(
       "save_decision_tests",
@@ -539,7 +538,7 @@ export function registerAppOnlyTools(
         query: z.string().optional().describe("internal to the designIQ modeler widget: its filter text"),
       }),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_list_models",
@@ -578,7 +577,7 @@ export function registerAppOnlyTools(
           .describe("internal to the designIQ modeler widget: a folder an earlier answer named"),
       }),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_list_folder",
@@ -622,7 +621,7 @@ export function registerAppOnlyTools(
       }),
       // it writes to the user's disk (destructive, as a connector directory reads it), never over a file
       annotations: WRITE,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_create_model",
@@ -675,7 +674,7 @@ export function registerAppOnlyTools(
         "designIQ keeps on this computer.",
       inputSchema: z.object(modelerArgs),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_modeler_state",
@@ -722,7 +721,7 @@ export function registerAppOnlyTools(
           .describe("internal to the designIQ modeler widget: its first landing, an open or Back"),
       }),
       annotations: STATE,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_modeler_moved",

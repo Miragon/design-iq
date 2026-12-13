@@ -16,7 +16,7 @@ import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { MCP_APP_WIDGETS, WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+import { LOCAL_WIDGET, MCP_APP_WIDGETS, WIDGET_FILES } from "@designiq/mcp-kit/widgets";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
@@ -107,12 +107,16 @@ export interface SessionOptions {
 
 let fixtureWidgets: string | undefined;
 
-/** seven widget files that carry the boot marker, as apps/web builds them, without the modelers */
+/**
+ * apps/web/dist as the build leaves it, without the modelers: designIQ local's one widget file
+ * (LOCAL_WIDGET) and the Live Host's seven (WIDGET_FILES), each with the boot marker. designIQ local
+ * serves the one and never the seven.
+ */
 export function widgetFixture(): string {
   if (fixtureWidgets !== undefined) return fixtureWidgets;
   const dir = join(tempDir("designiq-widgets-"), "dist");
   mkdirSync(dir, { recursive: true });
-  for (const file of WIDGET_FILES) {
+  for (const file of [...WIDGET_FILES, LOCAL_WIDGET.file]) {
     writeFileSync(
       join(dir, file),
       `<!doctype html><html><head><script>window.DESIGNIQ_BOOT = "__DESIGNIQ_BOOT__";</script></head>` +

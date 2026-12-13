@@ -36,7 +36,7 @@ import {
   modelerIdOf,
   OPEN_RESULT_REPO_META,
 } from "@designiq/contracts/modeler";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import { type BpmnEngineRunner, InlineRunner } from "@designiq/model-engines";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -169,11 +169,11 @@ test("the plugin kind, a missing widget file and a path or folder with a line br
     assert.deepEqual(recordsIn(state), [], `${label}: no record`);
   };
   await none("plugin", { kind: "plugin", ui: true, env: { DESIGNIQ_ROOT: repo } }, X);
-  // the BPMN widget's file missing: the open answers that no modeler can show
+  // designIQ local's widget file missing, the Live Host's seven beside it: the open answers that no modeler can show
   const widgets = join(tempDir("designiq-widgets-"), "dist");
   cpSync(widgetFixture(), widgets, { recursive: true });
-  rmSync(join(widgets, MCP_APP_WIDGETS[0]!.file));
-  await none("no bpmn widget", { kind: "mcpb", ui: true, widgets, env: { DESIGNIQ_ROOT: repo } }, X);
+  rmSync(join(widgets, LOCAL_WIDGET.file));
+  await none("no modeler widget", { kind: "mcpb", ui: true, widgets, env: { DESIGNIQ_ROOT: repo } }, X);
 });
 
 /** a path or a folder as an open result shows it: as it is, or a JSON string when it holds a control character or a line separator */

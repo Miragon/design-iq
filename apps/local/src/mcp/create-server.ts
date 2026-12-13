@@ -1,13 +1,13 @@
 /**
- * designIQ local's MCP server (ADR 0010): the tools, the widget resources and the
+ * designIQ local's MCP server (ADR 0010): the tools, the widget resource and the
  * folder state of one process, on the dependencies src/server.ts builds.
  *
  * What is registered depends on the kind, never on the client's declared UI
  * capability (docs/local-designiq-design.md#registration-and-the-kind): both kinds
- * get the model-visible tools; only the mcpb kind gets the `ui://` widget resources
- * and the app-only tools, whose every call carries the widget key, and, with the
- * modelers' records and a widget file found, the model-visible modeler_state, which
- * its instructions name.
+ * get the model-visible tools; only the mcpb kind gets the `ui://` resource of its
+ * one modeler widget and the app-only tools, whose every call carries the widget key,
+ * and, with the modelers' records and the widget file found, the model-visible
+ * modeler_state, which its instructions name.
  *
  * One registration function per tool group, each in its own file beside this one,
  * on the same ToolContext, in the order tools/list shows them.
@@ -29,7 +29,7 @@ import { registerModelTools } from "./model-tools.ts";
 import { registerModelerTools } from "./modeler-tools.ts";
 import { registerOpenTools } from "./open-tools.ts";
 import { registerOutlineTools } from "./outline-tools.ts";
-import { registerWidgetResources, servedWidgets } from "./widgets.ts";
+import { registerWidgetResource, servedWidget } from "./widgets.ts";
 
 export interface LocalServer {
   readonly server: McpServer;
@@ -38,10 +38,10 @@ export interface LocalServer {
 }
 
 export function createLocalServer(deps: ServerDeps): LocalServer {
-  const served = deps.kind === "mcpb" && deps.widgets ? servedWidgets(deps.widgets, deps.log) : [];
-  // a modeler can show (a widget file was found) and its records are kept: modeler_state is registered and the
-  // instructions name it; with no widget file every open says no modeler can show and names no modeler id
-  const modelers = deps.kind === "mcpb" && served.length > 0 && deps.modelers !== undefined;
+  const served = deps.kind === "mcpb" && deps.widgets ? servedWidget(deps.widgets, deps.log) : undefined;
+  // a modeler can show (the widget file was found) and its records are kept: modeler_state is registered and the
+  // instructions name it; without the widget file every open says no modeler can show and names no modeler id
+  const modelers = deps.kind === "mcpb" && served !== undefined && deps.modelers !== undefined;
   const server = new McpServer(
     {
       name: SERVER_NAME,
@@ -79,7 +79,7 @@ export function createLocalServer(deps: ServerDeps): LocalServer {
   registerOpenTools(server, tools, served);
   if (modelers) registerModelerTools(server, tools);
   if (deps.kind === "mcpb" && deps.widgets) {
-    registerWidgetResources(server, served);
+    if (served !== undefined) registerWidgetResource(server, served);
     registerAppOnlyTools(server, tools, deps.widgets, served);
   }
 

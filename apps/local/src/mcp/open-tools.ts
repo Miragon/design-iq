@@ -34,10 +34,11 @@
  * tools stay read-only: they write designIQ's own state, as every folder resolve does,
  * never a file of the user's.
  *
- * Registration never depends on the declared capability. In the mcpb kind an open_*
- * tool with a served widget names its `ui://` resource; in the plugin kind (no
- * resources, no app-only tools) and for a widget whose file is missing it is a plain
- * tool, so no host tries to mount a modeler that cannot load.
+ * Registration never depends on the declared capability. In the mcpb kind with the
+ * modeler widget served every open_* tool names its one `ui://` resource, which opens a
+ * model of any of the seven notations; in the plugin kind (no resources, no app-only
+ * tools) and when the widget's file is missing it is a plain tool, so no host tries to
+ * mount a modeler that cannot load.
  */
 import { keepablePath, MODELER_META, modelerLine, OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
 import { MCP_APP_WIDGETS, type McpAppWidget } from "@designiq/mcp-kit/widgets";
@@ -115,8 +116,8 @@ export function openHint(
       );
     case "no-widget":
       return (
-        `${opened} No modeler can show: this designIQ server was started without the ${label} modeler's widget ` +
-        "file. Tell the user; never read or print the file yourself."
+        `${opened} No modeler can show: this designIQ server was started without its modeler widget file. ` +
+        "Tell the user; never read or print the file yourself."
       );
     case "plugin":
       return (
@@ -152,12 +153,11 @@ export function openDescription(widget: McpAppWidget): string {
   );
 }
 
-export function registerOpenTools(server: McpServer, tc: ToolContext, served: readonly ServedWidget[]): void {
+export function registerOpenTools(server: McpServer, tc: ToolContext, served: ServedWidget | undefined): void {
   const { deps } = tc;
   for (const widget of MCP_APP_WIDGETS) {
     const n = byId(widget.notation);
     const label = n?.label ?? widget.notation;
-    const servedWidget = served.find((s) => s.widget.tool === widget.tool);
     const config = {
       title: widget.title,
       description: openDescription(widget),
@@ -187,7 +187,7 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
         const declared = tc.uiDeclared();
         const client = tc.server.server.getClientVersion()?.name;
         const connection = connectionOf(client);
-        const state = modelerState(deps.kind, servedWidget !== undefined, declared);
+        const state = modelerState(deps.kind, served !== undefined, declared);
         const hint = openHint(state, path, label, lines, { name: client, connection });
         // a modeler that may show is named, its record written before the answer; not for a path or a folder a
         // record does not keep (the text quotes those on one line, oneLine)
@@ -219,8 +219,8 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: re
       },
       { debug: deps.debug },
     );
-    if (servedWidget !== undefined) {
-      registerAppTool(server, widget.tool, { ...config, _meta: { ui: { resourceUri: servedWidget.uri } } }, handler);
+    if (served !== undefined) {
+      registerAppTool(server, widget.tool, { ...config, _meta: { ui: { resourceUri: served.uri } } }, handler);
     } else {
       server.registerTool(widget.tool, config, handler);
     }

@@ -32,11 +32,11 @@ import type { Modelers } from "../ports/modelers.ts";
 import type { RepoInit } from "../ports/repo-init.ts";
 import { errorCode, type Log } from "./errors.ts";
 
-/** the widgets and the key of the mcpb kind */
+/** the modeler widget and the key of the mcpb kind */
 export interface WidgetDeps {
-  /** the folder the widget files came from; undefined when none was found */
+  /** the folder the widget file came from; undefined when it was not found */
   readonly dir: string | undefined;
-  /** file name (WIDGET_FILES) → its HTML, for the files found */
+  /** file name (LOCAL_WIDGET.file) → its HTML, when it was found */
   readonly html: ReadonlyMap<string, string>;
   /** the widget key (64 hex), injected into the widget HTML, never in a result or the log */
   readonly key: string;
