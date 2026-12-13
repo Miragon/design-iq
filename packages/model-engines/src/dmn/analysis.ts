@@ -19,7 +19,13 @@
  * (`rules-overlap`) it shows by the ids of the columns that read each of its
  * variables, each value cut at 40 characters. Pure.
  */
-import { analyzeDecision, type DecisionFinding, earlierRuleOf, numberDigits } from "@designiq/decisions/analyze";
+import {
+  AllowedOutputValues,
+  analyzeDecision,
+  type DecisionFinding,
+  earlierRuleOf,
+  numberDigits,
+} from "@designiq/decisions/analyze";
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
@@ -100,6 +106,20 @@ const COLUMN_CODES = new Set([
 ]);
 
 /**
+ * Each output column's allowed values of a decision as the analysis reads them (AllowedOutputValues), once for all
+ * its findings: trimmed and compared again for each finding, the 60,000 allowed values of a column took 8 seconds
+ * for 4,000 findings before an edit and after it
+ */
+const allowedOutputs = new WeakMap<DecisionView, (AllowedOutputValues | undefined)[]>();
+function allowedOutputsOf(decision: DecisionView, n: number): AllowedOutputValues | undefined {
+  const allowed = decision.outputs[n]?.outputValues ?? [];
+  if (allowed.length === 0) return undefined;
+  let columns = allowedOutputs.get(decision);
+  if (columns === undefined) allowedOutputs.set(decision, (columns = []));
+  return (columns[n] ??= new AllowedOutputValues(allowed));
+}
+
+/**
  * The columns a finding may be about, in the order the analysis checks them
  * (packages/decisions/analyze.ts): its `column` names an input column by its
  * label or its place (`#2`) for the column's expression, an input cell by its
@@ -147,12 +167,12 @@ function candidates(f: DecisionFinding, decision: DecisionView, rule: RuleView |
       if (rule) {
         outputs((n) => {
           const cell = then(n);
-          const allowed = decision.outputs[n]!.outputValues;
+          const allowed = allowedOutputsOf(decision, n);
           return (
             cell.trim() !== "" &&
             feelProblemOf("expression", cell) !== "feel-syntax" &&
-            allowed.length > 0 &&
-            !allowed.some((v) => v.trim() === cell.trim())
+            allowed !== undefined &&
+            !allowed.has(cell)
           );
         });
       }

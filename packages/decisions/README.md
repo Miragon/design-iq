@@ -50,6 +50,14 @@ fine and quietly decides nothing. `analyzeDecision` is the only place that tells
 apart. It also reports what the engine cannot: rules that can never be reported under the
 hit policy, requirements whose result variable nothing reads, cycles.
 
+A rule whose output is not among its column's allowed values is a WARN,
+`output-value-not-allowed`. The check trims each allowed value once per column and looks a
+rule's trimmed output up among them (trimmed and compared again for each rule, 4,000 rules
+against 20,000 values took 5 seconds), and its message names six of the values, each cut
+after 40 characters (a string closed again, `"aaa..."`), and how many more (`"value 0", …,
+"value 5" and 7,994 more`): the whole list in each message made 2,000 rules against 8,000
+values an analysis of 254 MB of JSON, and 64,000 rules (7.76 MB) ran the process out of heap.
+
 Findings are conservative by design. Rule shadowing, for instance, is only reported when
 one entry literally subsumes another (`-`, or an identical test) — never for ranges that
 would need interval arithmetic, because a false "unreachable" is worse than a missed one.
