@@ -103,7 +103,8 @@ export async function validateModels(
     const dmn = byExtension(path)?.id === "dmn";
     if ((opts.decisions ?? true) && dmn && !found.some((f) => f.ruleId === "dmn/xml")) {
       const gate = await decisionGate(ctx, path, text);
-      found.push(...gate.findings);
+      // one at a time: a file's findings as the arguments of one push overflowed the stack past about 125,000
+      for (const f of gate.findings) found.push(f);
       cases = { run: (cases?.run ?? 0) + gate.cases, failed: (cases?.failed ?? 0) + gate.failedCases };
     }
     const file = { path, text };

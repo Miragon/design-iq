@@ -319,3 +319,47 @@ test("a reader that closes the pipe early ends the report quietly, the exit code
     }
   }
 });
+
+// ── many findings (issue #576, 6) ─────────────────────────────────────────────
+
+/** a content repo of one decision table whose `rules` rules hold no entry: two findings each, again in the gate */
+function emptyRulesRepo(rules: number): string {
+  const root = tempDir("designiq-validate-many-");
+  mkdirSync(join(root, "processes"));
+  writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+  writeFileSync(
+    join(root, "processes", "many.dmn"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Defs" name="M" namespace="http://designiq.dev/dmn/m">
+  <decision id="many" name="Many">
+    <decisionTable id="DT" hitPolicy="FIRST">
+      <input id="Input_1" label="x"><inputExpression id="IE_1" typeRef="number"><text>x</text></inputExpression></input>
+      <output id="Output_1" name="r" typeRef="number" />
+${Array.from({ length: rules }, (_, i) => `<rule id="r${i}"/>`).join("\n")}
+    </decisionTable>
+  </decision>
+</definitions>
+`,
+  );
+  return root;
+}
+
+test("a file of 140,000 findings is reported whole: no stack overflow on the way", () => {
+  // the model checks and the decision gate each find 140,000 (an input and an output entry missing in each of
+  // 70,000 rules): pushed as the arguments of one call, they overflowed the stack (RangeError, no report, exit 1),
+  // in text and in JSON alike (the findings are collected before either is written)
+  const root = emptyRulesRepo(70_000);
+  const text = spawnSync(process.execPath, [CLI, "--root", root, "--decisions"], {
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+  });
+  assert.doesNotMatch(text.stderr, /RangeError|\n\s+at /, text.stderr.slice(0, 2_000));
+  assert.equal(text.status, 1, "errors found");
+  const lines = text.stdout.split("\n");
+  assert.equal(lines.filter((l) => l.startsWith("[ERROR] processes/many.dmn: rule r")).length, 140_000);
+  assert.ok(
+    lines.filter((l) => l.startsWith("[ERROR] processes/many.dmn: (many/r")).length >= 140_000,
+    "the gate's findings",
+  );
+  assert.match(text.stdout, /\n\d+ error\(s\), \d+ warning\(s\) .* FAIL \(0 process\(es\), 1 decision\(s\) checked/);
+});

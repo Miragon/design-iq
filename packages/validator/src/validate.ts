@@ -1004,7 +1004,7 @@ export function checkModelBaseline(raw: string, opts: { file?: string; notation:
         err(`not parseable: ${(e as Error).message}`);
         break;
       }
-      findings.push(...dslFindings(raw, opts.notation, file));
+      for (const f of dslFindings(raw, opts.notation, file)) findings.push(f);
       break;
     case "markdown":
       // every text parses; a document's diagrams are its ```mermaid fences,
@@ -1750,12 +1750,13 @@ async function cliRun(meta: { version?: string }): Promise<void> {
       continue;
     }
     const found = checkModel(raw, { path: model.path, modelIds, models, modelsFolder: cfg.models }) ?? [];
-    findings.push(...found);
+    // one at a time: a file's findings as the arguments of one push overflowed the stack past about 125,000
+    for (const f of found) findings.push(f);
     // the decision gate reads a DMN the model checks could read: an ERROR
     // dmn/xml (the file is no XML a reader takes) says all there is to say
     if (withDecisions && model.notation === "dmn" && !found.some((f) => f.ruleId === "dmn/xml")) {
       const gate = await decisionGateOf(ROOT, model.path, raw);
-      findings.push(...gate.findings);
+      for (const f of gate.findings) findings.push(f);
       decisionCases.run += gate.cases;
       decisionCases.failed += gate.failedCases;
     }
