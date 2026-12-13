@@ -286,7 +286,21 @@ export function toDecisionModel(view: DecisionView): EngineDecisionModel {
  * input as its typeRef, and one it does not know as a string.
  */
 export function toDrdModel(view: DerivedDecision, values: Record<string, RawValue> = {}): EngineDrdModel {
-  const variables = decisionVariables(view);
+  return drdModelFor(view)(values);
+}
+
+/**
+ * toDrdModel for many scenarios of one view, a suite's cases: what the view
+ * alone decides (its variables, unless the caller has them, and the engine's
+ * model of each decision) is built once, and each call only types the inputs
+ * by its values. Every model it gives shares the decisions, which the engine
+ * reads and never writes. Built again for each case, the variables evaluated
+ * every expression that is no plain name with feelin twice per case.
+ */
+export function drdModelFor(
+  view: DerivedDecision,
+  variables: DecisionVariable[] = decisionVariables(view),
+): (values?: Record<string, RawValue>) => EngineDrdModel {
   const freeByDecision = new Map<string, string[]>();
   for (const variable of variables) {
     if (variable.source !== "free") continue;
@@ -313,13 +327,14 @@ export function toDrdModel(view: DerivedDecision, values: Record<string, RawValu
           ? { kind: "literalExpression", expression: decision.expression ?? "" }
           : { kind: "none" },
   }));
-  return {
-    inputData: variables.map((v) => ({
+  const labels = variables.map((v) => inputNames.get(v.id) ?? v.name);
+  return (values = {}) => ({
+    inputData: variables.map((v, n) => ({
       id: v.id,
       name: v.name,
-      label: inputNames.get(v.id) ?? v.name,
+      label: labels[n]!,
       typeRef: isUntyped(v.typeRef) ? typeRefOfValue(values[v.id]) : v.typeRef,
     })),
     decisions,
-  };
+  });
 }

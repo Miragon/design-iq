@@ -425,3 +425,11 @@ that read it once each, in the order they read it, collected in a set and listed
 that read one variable took 4 seconds). `toDrdModel()` and `simulateDecision()` look an
 `InputData` and a decision up by its id, the first of an id where two share one, as a search
 of the list did.
+
+`runDecisionTests()` derives what the view alone decides once for the suite: its variables,
+which evaluate every expression that is no plain name with feelin, the engine's model of
+its decisions (`decisionSimulator()`, `drdModelFor()`), and the walk's order and its index of
+the names each decision could read (`drdEvaluator()`). A case only types the inputs by its
+values and evaluates. Each case derived them twice before: 100 cases of a decision that
+returns a literal of 1 MB took 13 to 16 seconds and take 6 to 7, and 20 cases of 2,000
+literal decisions took 42 to 52 seconds and take 15 to 18.

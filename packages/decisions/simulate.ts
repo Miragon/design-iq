@@ -16,8 +16,8 @@
  */
 import type { DerivedDecision } from "@designiq/notations/derive";
 
-import { evaluateDrd, plainValue, type RawValue } from "./engine.ts";
-import { decisionVariables, toDrdModel } from "./model.ts";
+import { drdEvaluator, plainValue, type RawValue } from "./engine.ts";
+import { decisionVariables, drdModelFor } from "./model.ts";
 
 /** input values keyed by variable name (InputData name or a free variable) */
 export type Scenario = Record<string, RawValue>;
@@ -62,61 +62,80 @@ export interface SimulationResult {
  * visible rather than silently behave like an unmatched rule.
  */
 export function simulateDecision(view: DerivedDecision, scenario: Scenario): SimulationResult {
+  return decisionSimulator(view)(scenario);
+}
+
+/**
+ * simulateDecision for many scenarios of one view, a suite's cases: what the
+ * view alone decides (its variables, the engine's model of its decisions, the
+ * walk's order and the names each decision could read (drdEvaluator), each
+ * decision by its id and its rule ids) is derived once, and each scenario only
+ * evaluates. Derived again for each case, the variables evaluated every
+ * expression that is no plain name with feelin twice per case (a literal of
+ * 1 MB took 4.3 of 6.5 seconds for 100 cases).
+ */
+export function decisionSimulator(view: DerivedDecision): (scenario: Scenario) => SimulationResult {
   const variables = decisionVariables(view);
   const byName = new Map(variables.map((v) => [v.name, v]));
-
-  const values: Record<string, RawValue> = {};
-  const unknownInputs: string[] = [];
-  for (const [key, value] of Object.entries(scenario)) {
-    const variable = byName.get(key);
-    if (!variable) {
-      unknownInputs.push(key);
-      continue;
-    }
-    values[variable.id] = value;
-  }
-  const missingInputs = variables.filter((v) => values[v.id] === undefined).map((v) => v.name);
-
-  const result = evaluateDrd(toDrdModel(view, values), values);
-
+  const modelFor = drdModelFor(view, variables);
+  const evaluate = drdEvaluator(modelFor());
   // each decision by its id, the first of an id where two share it, as a search of the list finds it: a search for
   // each result cost the square of the decisions
-  const byId = new Map<string, DerivedDecision["decisions"][number]>();
-  for (const decision of view.decisions) if (!byId.has(decision.id)) byId.set(decision.id, decision);
-  const decisions: DecisionOutcome[] = [];
-  for (const id of result.order) {
-    const evaluation = result.results[id];
-    const source = byId.get(id);
-    if (!evaluation || !source) continue;
-    const ruleIds = source.rules.map((r) => r.id);
-    const table = evaluation.table;
-    // every value as plain data (plainValue): a date as its ISO text, which
-    // is what JSON, a recorded test and its next run all see
-    decisions.push({
-      id,
-      name: source.name,
-      variable: source.variable,
-      value: plainValue(evaluation.value),
-      matchedRules: (table?.matchedRuleIndices ?? []).map((i) => ruleIds[i] ?? `#${i}`),
-      reportedRules: (table?.reportedRuleIndices ?? []).map((i) => ruleIds[i] ?? `#${i}`),
-      outputs: (table?.outputs ?? []).map((output) => plainValue(output) as Record<string, unknown>),
-      ...(table?.aggregation
-        ? { aggregation: { ...table.aggregation, value: plainValue(table.aggregation.value) } }
-        : {}),
-      ...(table?.violation ? { violation: table.violation } : {}),
-      ...(evaluation.inputs
-        ? {
-            inputs: Object.fromEntries(
-              evaluation.inputs.map((value, n) => [
-                source.inputs[n]?.label || source.inputs[n]?.expression || `#${n}`,
-                plainValue(value) as RawValue,
-              ]),
-            ),
-          }
-        : {}),
-      ...(evaluation.skipped ? { skipped: true } : {}),
-    });
+  const byId = new Map<string, { source: DerivedDecision["decisions"][number]; ruleIds: string[] }>();
+  for (const decision of view.decisions) {
+    if (!byId.has(decision.id)) byId.set(decision.id, { source: decision, ruleIds: decision.rules.map((r) => r.id) });
   }
 
-  return { order: [...result.order], decisions, unknownInputs, missingInputs };
+  return (scenario) => {
+    const values: Record<string, RawValue> = {};
+    const unknownInputs: string[] = [];
+    for (const [key, value] of Object.entries(scenario)) {
+      const variable = byName.get(key);
+      if (!variable) {
+        unknownInputs.push(key);
+        continue;
+      }
+      values[variable.id] = value;
+    }
+    const missingInputs = variables.filter((v) => values[v.id] === undefined).map((v) => v.name);
+
+    const result = evaluate(values, modelFor(values));
+
+    const decisions: DecisionOutcome[] = [];
+    for (const id of result.order) {
+      const evaluation = result.results[id];
+      const known = byId.get(id);
+      if (!evaluation || !known) continue;
+      const { source, ruleIds } = known;
+      const table = evaluation.table;
+      // every value as plain data (plainValue): a date as its ISO text, which
+      // is what JSON, a recorded test and its next run all see
+      decisions.push({
+        id,
+        name: source.name,
+        variable: source.variable,
+        value: plainValue(evaluation.value),
+        matchedRules: (table?.matchedRuleIndices ?? []).map((i) => ruleIds[i] ?? `#${i}`),
+        reportedRules: (table?.reportedRuleIndices ?? []).map((i) => ruleIds[i] ?? `#${i}`),
+        outputs: (table?.outputs ?? []).map((output) => plainValue(output) as Record<string, unknown>),
+        ...(table?.aggregation
+          ? { aggregation: { ...table.aggregation, value: plainValue(table.aggregation.value) } }
+          : {}),
+        ...(table?.violation ? { violation: table.violation } : {}),
+        ...(evaluation.inputs
+          ? {
+              inputs: Object.fromEntries(
+                evaluation.inputs.map((value, n) => [
+                  source.inputs[n]?.label || source.inputs[n]?.expression || `#${n}`,
+                  plainValue(value) as RawValue,
+                ]),
+              ),
+            }
+          : {}),
+        ...(evaluation.skipped ? { skipped: true } : {}),
+      });
+    }
+
+    return { order: [...result.order], decisions, unknownInputs, missingInputs };
+  };
 }

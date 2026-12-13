@@ -46,7 +46,7 @@ import {
 } from "yaml";
 
 import { plainValue, type RawValue } from "./engine.ts";
-import { type Scenario, simulateDecision } from "./simulate.ts";
+import { decisionSimulator, type Scenario } from "./simulate.ts";
 
 /** the sidecar's file suffix — `rabatt.dmn` → `rabatt.tests.yaml` */
 export const TESTS_SUFFIX = ".tests.yaml";
@@ -537,14 +537,18 @@ function sameValue(expected: unknown, actual: unknown): boolean {
 
 const show = (value: unknown): string => (typeof value === "string" ? `"${value}"` : (JSON.stringify(value) ?? "null"));
 
-/** Run a suite against a decision view. Pure: no filesystem, no engine state. */
+/**
+ * Run a suite against a decision view. Pure: no filesystem, no engine state.
+ * What the view alone decides is derived once for the suite (decisionSimulator).
+ */
 export function runDecisionTests(view: DerivedDecision, suite: TestSuite): SuiteOutcome {
   const main = suite.decision ?? mainDecisionOf(view) ?? "";
+  const simulate = decisionSimulator(view);
   const matched = new Map<string, string[]>(); // "<decision>/<rule>" → case names
   const decided = new Map<string, string[]>();
 
   const cases: CaseOutcome[] = suite.cases.map((testCase) => {
-    const run = simulateDecision(view, testCase.given as Record<string, RawValue>);
+    const run = simulate(testCase.given as Record<string, RawValue>);
     const byId = new Map(run.decisions.map((d) => [d.id, d]));
     for (const decision of run.decisions) {
       for (const [into, rules] of [
