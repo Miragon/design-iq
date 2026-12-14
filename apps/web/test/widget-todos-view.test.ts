@@ -17,8 +17,9 @@ import {
   EMPTY_HINT,
   filedAgo,
   headCount,
-  implementRefused,
-  implementSent,
+  implementInChat,
+  implementNotTaken,
+  implementUnanswered,
   loadError,
   LOADING_TODOS,
   type TodoListState,
@@ -136,19 +137,41 @@ test("anchor chips: the name snapshot, else the id; retitled once the element is
 test("outcome copy: the callout and the Implement toasts", () => {
   assert.equal(loadError("401: Bad credentials"), "Could not load todos: 401: Bad credentials");
   assert.equal(closeError("38", "502"), "Could not close #38: 502");
-  assert.deepEqual(implementSent("38"), { tone: "info", title: "Sent #38 to the assistant", key: "implement-38" });
+
+  // a result without isError may arrive before the user agreed: the work order
+  // is in the chat, maybe still in the message box, never "sent"
+  assert.deepEqual(implementInChat("38"), {
+    tone: "info",
+    title: "#38 is in your chat",
+    detail: "If the work order waits in the message box, send it from there.",
+    key: "implement-38",
+  });
 
   let opened = 0;
-  const refused = implementRefused("38", () => opened++);
-  assert.equal(refused.tone, "danger");
-  assert.equal(refused.title, "Your client refused the prompt");
-  assert.equal(refused.detail, "Open #38 in the tracker and ask there.");
-  assert.equal(refused.action?.label, "Open #38");
-  refused.action?.run();
+  const notTaken = implementNotTaken("38", () => opened++);
+  assert.equal(notTaken.tone, "danger");
+  assert.equal(notTaken.title, "Your chat client did not take the work order");
+  assert.equal(notTaken.detail, "Open #38 in the tracker and ask there.");
+  assert.equal(notTaken.action?.label, "Open #38");
+  notTaken.action?.run();
   assert.equal(opened, 1, "the action opens the tracker item");
 
-  const threw = implementRefused("38", () => undefined, "bridge closed");
-  assert.equal(threw.title, "Could not hand #38 to the assistant");
-  assert.equal(threw.detail, "bridge closed");
-  assert.equal(threw.key, refused.key, "a second attempt replaces the first toast");
+  // a rejection (the bridge's timeout, a closed connection) says nothing about
+  // the chat: the work order may still land there, so it is never "not sent"
+  const unanswered = implementUnanswered("38", () => opened++);
+  assert.equal(unanswered.tone, "warning");
+  assert.equal(unanswered.title, "Your chat client has not answered");
+  assert.equal(
+    unanswered.detail,
+    "#38 may still reach the chat. If it does not, open #38 in the tracker and ask there.",
+  );
+  assert.equal(unanswered.action?.label, "Open #38");
+  unanswered.action?.run();
+  assert.equal(opened, 2, "the action opens the tracker item");
+
+  for (const t of [implementInChat("38"), notTaken, unanswered]) {
+    assert.equal(t.key, "implement-38", "a second attempt replaces the first toast");
+    const words = `${t.title} ${t.detail ?? ""}`;
+    assert.doesNotMatch(words, /\bsent\b|refused|\bprompt\b|[\u2013\u2014]/i, words);
+  }
 });

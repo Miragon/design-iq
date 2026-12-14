@@ -112,23 +112,37 @@ export const TITLE_REQUIRED = "A title is required.";
 export const LOADING_TYPES = "Loading the todo types, try again in a moment.";
 export const typesNotLoaded = (message: string): string => `Could not load the todo types: ${message}`;
 
-/** Implement went through — the answer lands in the chat (the widget steps back inline) */
-export const implementSent = (id: string): ToastSpec => ({
+// Implement's three answers (Claude's send-messages contract): a result
+// without isError may arrive before the user agreed, from a client that
+// drafted the work order into the message box under a caution; isError means
+// it did not take it; a rejection (the bridge's timeout, a closed connection)
+// says nothing about the chat, so no outcome ever says "sent" or "not sent".
+
+/** no isError: the work order is in the chat, sent or waiting in the message box */
+export const implementInChat = (id: string): ToastSpec => ({
   tone: "info",
-  title: `Sent #${id} to the assistant`,
+  title: `#${id} is in your chat`,
+  detail: "If the work order waits in the message box, send it from there.",
   key: `implement-${id}`,
 });
 
-/** the host refused the prompt (or threw) — the tracker is the way out */
-export function implementRefused(id: string, openTracker: () => void, message?: string): ToastSpec {
-  return {
-    tone: "danger",
-    title: message === undefined ? "Your client refused the prompt" : `Could not hand #${id} to the assistant`,
-    detail: message === undefined ? `Open #${id} in the tracker and ask there.` : message,
-    action: { label: `Open #${id}`, run: openTracker },
-    key: `implement-${id}`,
-  };
-}
+/** isError: the client did not take the work order; the tracker is the way out */
+export const implementNotTaken = (id: string, openTracker: () => void): ToastSpec => ({
+  tone: "danger",
+  title: "Your chat client did not take the work order",
+  detail: `Open #${id} in the tracker and ask there.`,
+  action: { label: `Open #${id}`, run: openTracker },
+  key: `implement-${id}`,
+});
+
+/** a rejection: no answer yet, the work order may still reach the chat */
+export const implementUnanswered = (id: string, openTracker: () => void): ToastSpec => ({
+  tone: "warning",
+  title: "Your chat client has not answered",
+  detail: `#${id} may still reach the chat. If it does not, open #${id} in the tracker and ask there.`,
+  action: { label: `Open #${id}`, run: openTracker },
+  key: `implement-${id}`,
+});
 
 /** a tracker link the host and the browser both refused — the URL stays selectable */
 export const linkBlocked = (url: string): ToastSpec => ({

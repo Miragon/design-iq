@@ -63,8 +63,9 @@ import {
   filedAgo,
   headCount,
   IMPLEMENT_TITLE,
-  implementRefused,
-  implementSent,
+  implementInChat,
+  implementNotTaken,
+  implementUnanswered,
   linkBlocked,
   loadError,
   LOADING_TYPES,
@@ -538,7 +539,9 @@ export function mountTodos(
 
   /** hand the todo to the assistant: inject the work order as a user message
    *  (`ui/message`) and step out of the way — the answer lands in the CHAT, so
-   *  a fullscreen widget would otherwise hide the very thing it just asked for */
+   *  a fullscreen widget would otherwise hide the very thing it just asked for.
+   *  A client may only draft it into the message box for the user to send, so
+   *  the toasts say where the work order is, never that it was sent. */
   async function handOver(todo: TodoWire): Promise<void> {
     if (!ref || sending.has(todo.id) || closing.has(todo.id)) return;
     const prompt = implementPrompt(todo, ref);
@@ -548,14 +551,14 @@ export function mountTodos(
     try {
       const result = await app.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] });
       if (result.isError) {
-        chrome.toast(implementRefused(todo.id, openIt));
+        chrome.toast(implementNotTaken(todo.id, openIt));
         return;
       }
       if (chrome.host().displayMode !== "inline") void chrome.requestDisplayMode("inline").catch(() => undefined);
       panel.close();
-      chrome.toast(implementSent(todo.id));
-    } catch (err) {
-      chrome.toast(implementRefused(todo.id, openIt, (err as Error).message));
+      chrome.toast(implementInChat(todo.id));
+    } catch {
+      chrome.toast(implementUnanswered(todo.id, openIt));
     } finally {
       sending.delete(todo.id);
       render();
