@@ -35,8 +35,11 @@ export interface Modelers {
   lookup(id: string): ModelerRecord | "busy" | undefined;
   /** the record of `id` after its modeler moved to `path`, written; undefined when it is unknown or not written */
   moved(id: string, move: { path: string; via: ModelerVia }): ModelerRecord | undefined;
-  /** the `limit` records changed most recently (by their file's mtime), newest first, the unreadable left out */
-  latest(limit: number): ModelerRecord[];
+  /**
+   * the `limit` records changed most recently (by their file's mtime), newest first, the unreadable left out;
+   * with `keep`, the `limit` most recent of those it keeps, read newest first past the others
+   */
+  latest(limit: number, keep?: (record: ModelerRecord) => boolean): ModelerRecord[];
   /** how many records the folder holds */
   count(): number;
 }

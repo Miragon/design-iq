@@ -13,6 +13,9 @@
  * "/"-separated, of the record's notation), `back` the models its Back returns to and
  * `visits` the models it showed, both newest first and at most twenty.
  *
+ * What Open…'s Recent shows comes from the records too (recentPaths): the visits of
+ * every modeler of one folder, newest first, each model once.
+ *
  * What modeler_state tells Claude of a record (stateRow, stateLine): the id, the
  * notation, what it shows, what it was opened with, since when it shows it, a newer
  * modeler of the same model that shows another one (newerOf) and its folder, never a
@@ -230,6 +233,47 @@ export function recordText(r: ModelerRecord): string {
 /** whether two roots name one folder: by their spelling, without case where the file system compares so (APFS, NTFS) */
 export function sameRoot(a: string, b: string, caseInsensitive: boolean): boolean {
   return caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+/** how many models Open…'s Recent holds at most: the five the modeler shows, and the one it shows now, left out there */
+export const RECENT_MAX = 6;
+/** how many of the folder's records Recent reads its visits from, those changed most recently (never another's) */
+export const RECENT_RECORDS = 50;
+/**
+ * how many of their paths widget_list_folder looks for in its listing: more than RECENT_MAX, so a model that is gone
+ * or no longer in the models folder leaves its place to the next
+ */
+export const RECENT_CANDIDATES = 20;
+
+/**
+ * Open…'s Recent (widget_list_folder): the models the modelers of the folder `root` showed, from the visits of
+ * `records`, newest first by the time of each visit (a tie keeps the order of `records`, the newest record first),
+ * each once, at most `max`, of every notation a modeler opens. A record of another folder never counts.
+ * `caseInsensitive` (APFS, NTFS) compares the roots without case, as sameRoot does; a path keeps each of its
+ * spellings, since a case-sensitive volume on macOS or Windows can hold two files that differ only in case, and the
+ * listing tells which file a spelling is (listWidgetFolder). Derived from the records alone: no list of its own on
+ * disk, so no second file and no second race.
+ */
+export function recentPaths(
+  records: readonly ModelerRecord[],
+  root: string,
+  caseInsensitive: boolean,
+  max: number = RECENT_MAX,
+): string[] {
+  const visits = records
+    .filter((r) => sameRoot(r.root, root, caseInsensitive))
+    .flatMap((r) => r.visits.map((v) => ({ path: v.path, at: Date.parse(v.at) })));
+  // Array.prototype.sort is stable: a tie keeps the records' order
+  visits.sort((a, b) => b.at - a.at);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const { path } of visits) {
+    if (out.length >= max) break;
+    if (seen.has(path)) continue;
+    seen.add(path);
+    out.push(path);
+  }
+  return out;
 }
 
 /** what modeler_state tells Claude of one record, in its text and as a row of its structuredContent */

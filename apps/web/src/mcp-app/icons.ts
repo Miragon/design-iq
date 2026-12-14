@@ -13,8 +13,9 @@
  * for the error notice under a mermaid fence, chevron-right for a <details>
  * summary and corner-up-left for a footnote's link back to its reference.
  * designIQ local's Open… tree draws each notation with the SPA's icon for it
- * (notationIcon) and a folder with folder / folder-open; its origin line
- * draws corner-up-left too, and its menu's Back arrow-left.
+ * (notationIcon), a folder with folder / folder-open and its Recent group
+ * with rotate-ccw-clock (Lucide's history); its origin line draws
+ * corner-up-left too, and its menu's Back arrow-left.
  * Phase 2 adds git-pull-request (Release → PR) and undo-2 / redo-2 (touch).
  */
 export const LUCIDE_ICONS = {
@@ -118,6 +119,9 @@ export const LUCIDE_ICONS = {
     '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>' +
     '<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  // the Open… tree: its Recent group (Lucide's history icon, which lucide-react names rotate-ccw-clock)
+  "rotate-ccw-clock":
+    '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
   save:
     '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>' +
     '<path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',

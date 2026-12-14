@@ -5,7 +5,8 @@
  * of the side panel's size, the models panel mounted on it as core/widget.ts mounts
  * it, and a scenario per test behind the panel's calls (widget_list_folder,
  * widget_list_models). The keys are Playwright's, so focus, the WAI-ARIA tree keys and
- * the scrolling are the browser's own.
+ * the scrolling are the browser's own. Recent, when the models folder's answer has it,
+ * heads the tree.
  */
 import "../../src/mcp-app/chrome.css";
 import "../../src/mcp-app/models.css";
@@ -584,6 +585,72 @@ function shownHint(): string | undefined {
   expect(shown.length, "one line under the tree at most").toBeLessThanOrEqual(1);
   return shown[0]?.textContent ?? undefined;
 }
+
+test("Recent sits above the tree, Home reaches it, the filter hides it, its rows switch or hand off like the tree's", async () => {
+  const host = fakeHost();
+  const tea = "processes/zz-tea.owm";
+  // forty maps before the open model, so the tree scrolls and today's rule would show the open model far below
+  const many = Array.from({ length: 40 }, (_, i) => {
+    const n = String(i).padStart(2, "0");
+    return m(`processes/m-${n}.owm`, "wardley", `Map ${n}`);
+  });
+  const top = folderAnswer("processes", [["processes/maps", 4]], [...many, m(tea, "wardley", "Tea shop")]);
+  // newest first, the model the modeler shows among them
+  const recent = [
+    m(tea, "wardley", "Tea shop"),
+    m("processes/maps/coffee.owm", "wardley", "Coffee"),
+    m("processes/order.bpmn", "bpmn", "Order"),
+  ];
+  now = scenario({
+    current: tea,
+    folder: async (path) => (path === undefined ? { ...top, recent } : (FOLDERS[path] ?? folderAnswer(path, [], []))),
+    handOff: (to) => host.actions.handOff(to),
+  });
+  await showOpen();
+  expect(view().slice(0, 4)).toEqual([
+    "v Recent2",
+    "  Coffee, in maps, Wardley Map",
+    "  Order, processOpens through Claude",
+    "> maps4",
+  ]);
+  expect(active(), "the first Recent row is active").toBe("Coffee");
+  const scroller = $("#models .panel-scroll");
+  expect(scroller.scrollHeight, "fixture: the tree scrolls").toBeGreaterThan(scroller.clientHeight);
+  expect(scroller.scrollTop, "scrolled to the top: Recent in view").toBe(0);
+  const group = items()[0]!;
+  expect(group.getAttribute("aria-label")).toBe("Recent, 2 models");
+  expect(group.title).toBe("Models shown recently in this folder on this computer");
+  const probe = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  probe.innerHTML = LUCIDE_ICONS["rotate-ccw-clock"];
+  expect(group.querySelector(".tree-icon svg")?.innerHTML, "Lucide rotate-ccw-clock (history)").toBe(probe.innerHTML);
+  expect(tree().scrollWidth, "nothing in the tree scrolls sideways").toBeLessThanOrEqual(tree().clientWidth);
+  // the keys: the open model is the last row, Home goes up to Recent, a Recent row of the modeler's notation switches
+  await userEvent.keyboard("{ArrowDown}{End}");
+  expect(active()).toBe("Tea shop");
+  await userEvent.keyboard("{Home}");
+  expect(active(), "Home reaches Recent").toBe("Recent");
+  const inView = scroller.getBoundingClientRect();
+  const row = items()[0]!.getBoundingClientRect();
+  expect(row.top >= inView.top && row.bottom <= inView.bottom, "and scrolls it into view").toBe(true);
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await expect.poll(() => now.calls.at(-1)).toBe(`open ${REPO} processes/maps/coffee.owm ${ROOT_DIR}`);
+  await expect.poll(() => $("#models").hidden, { message: "switched: the panel closes" }).toBe(true);
+  // a Recent row of another notation goes to Claude, as the tree's row does
+  await showOpen();
+  expect(active()).toBe("Coffee");
+  await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+  expect(active()).toBe("Order");
+  expect(shownHint()).toBe(HAND_OFF_HINT);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => $("#models").hidden).toBe(true);
+  expect(host.messages).toEqual([{ role: "user", text: "Open `processes/order.bpmn` in its designIQ modeler." }]);
+  // the filter hides Recent, a cleared filter brings it back
+  await showOpen();
+  await userEvent.keyboard("coffee");
+  await expect.poll(() => view().some((row) => row.includes("Recent"))).toBe(false);
+  await userEvent.clear(filter());
+  await expect.poll(() => view()[0]).toBe("v Recent2");
+});
 
 test("a Markdown document and a board say No modeler yet; choosing one sends nothing and the line under the tree says to ask Claude in the chat", async () => {
   const host = fakeHost();
