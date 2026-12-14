@@ -1286,6 +1286,27 @@ test("a late result restores only a clean canvas the user has not moved; else it
   }
 });
 
+test("a late result whose record shows the model the canvas shows already: nothing loads, and the record learns the modeler shows it via shown, once", async () => {
+  const s = server();
+  s.mint(ID);
+  const w = modeler(s);
+  w.gate.input({ path: A, root: ROOT });
+  w.timers.advance(5000);
+  await until(() => shows(w, A), "the input alone after the grace");
+  const reads = w.names().filter((n) => n.startsWith("get_model_content")).length;
+  w.result({ content: [{ type: "text", text: openText(ID) }] });
+  await until(() => w.moves().length === 1, "the model shown written");
+  await w.memory.settled();
+  assert.deepEqual(w.moves(), [{ modeler: ID, notation: "wardley", repo: REPO, path: A, via: "shown" }]);
+  assert.equal(w.names().filter((n) => n.startsWith("get_model_content")).length, reads, "nothing read again");
+  assert.equal(w.memory.id(), ID);
+  assert.deepEqual(s.records.get(ID)?.back, []);
+  await w.lc.reload();
+  await tick(20);
+  await w.memory.settled();
+  assert.equal(w.moves().length, 1, "a Reload afterwards writes nothing");
+});
+
 test("a late restore whose read fails falls back to the model the canvas showed: the record learns it via shown, once", async () => {
   const s = server();
   await firstModeler(s);

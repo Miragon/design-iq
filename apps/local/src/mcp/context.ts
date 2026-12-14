@@ -110,8 +110,9 @@ export interface ServerDeps {
   readonly widgets?: WidgetDeps;
   /**
    * The modelers' records (ports/modelers.ts), the mcpb kind's only: an open names a modeler
-   * id and writes its record, and the modeler's app-only calls read and move it. Without them
-   * (the plugin kind, a test) no open names a modeler and those calls are not registered.
+   * id and writes its record, the modeler's app-only calls read and move it, and modeler_state
+   * tells Claude what each modeler shows. Without them (the plugin kind, a test) no open names
+   * a modeler and none of those tools is registered.
    */
   readonly modelers?: Modelers;
   /** one line on stderr, prefixed */
@@ -123,6 +124,8 @@ export interface ServerDeps {
   readonly rootsTimeoutMs?: number;
   /** the confirmation form's bounds (tests): FORM_TIMEOUT_MS and FORM_UNSEEN_UNDER_MS by default */
   readonly form?: { readonly timeoutMs?: number; readonly unseenUnderMs?: number };
+  /** the clock modeler_state measures a modeler's age by (tests): the system's by default */
+  readonly now?: () => Date;
 }
 
 /** the repository a model-visible call acts on */

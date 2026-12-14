@@ -3,11 +3,11 @@
  * folder with a space in its path, its server started exactly as the zip's .mcp.json
  * says (`node ${CLAUDE_PLUGIN_ROOT}/server/index.js --kind plugin`, node from the
  * PATH, CLAUDE_PLUGIN_ROOT set) in a temp copy of process-documentation, and driven
- * over stdio: initialize, tools/list (the model-visible tools only, no ui://
- * resource), whereami (the plugin kind, the folder from the working directory, the
- * node on the PATH, the .mcpb's commit, with a note when it is not this checkout's
- * HEAD), list_models and edit_model on a Value Chain (the bundled change
- * worker). Then the zip's guard runs the way its hooks.json says, on a Read of the
+ * over stdio: initialize, tools/list (the model-visible tools only, the .mcpb's but
+ * modeler_state, no ui:// resource), whereami (the plugin kind, the folder from the
+ * working directory, the node on the PATH, the .mcpb's commit, with a note when it is
+ * not this checkout's HEAD), list_models and edit_model on a Value Chain (the bundled
+ * change worker). Then the zip's guard runs the way its hooks.json says, on a Read of the
  * process's .bpmn, and denies it. A canary in that file shows in no model-visible
  * result and in no output of the guard.
  *
@@ -173,7 +173,7 @@ test("initialize and tools/list: the model-visible tools only, no ui:// resource
     assert.ok(names.includes(t), `${t} is listed`);
   }
   for (const t of OPEN_TOOLS) assert.ok(names.includes(t), `${t} is listed`);
-  for (const t of APP_ONLY) assert.ok(!names.includes(t), `${t} is not listed`);
+  for (const t of [...APP_ONLY, "modeler_state"]) assert.ok(!names.includes(t), `${t} is not listed`);
   for (const t of tools) {
     const visibility = (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility ?? [];
     assert.ok(!visibility.includes("app"), `${t.name}: not app-only`);
@@ -182,10 +182,15 @@ test("initialize and tools/list: the model-visible tools only, no ui:// resource
   const manifest = join(APP, "dist/mcpb/manifest.json");
   if (existsSync(manifest)) {
     const listed = (JSON.parse(readFileSync(manifest, "utf8")) as { tools: { name: string }[] }).tools;
+    // modeler_state is the mcpb kind's only: the plugin kind shows no modeler
+    assert.ok(
+      listed.some((t) => t.name === "modeler_state"),
+      "the .mcpb lists modeler_state",
+    );
     assert.deepEqual(
       names,
-      listed.map((t) => t.name),
-      "the model-visible tools the .mcpb lists",
+      listed.map((t) => t.name).filter((n) => n !== "modeler_state"),
+      "the model-visible tools the .mcpb lists, but modeler_state",
     );
   }
   if (s.client.getServerCapabilities()?.resources !== undefined) {
