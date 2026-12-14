@@ -11,6 +11,7 @@ import { test } from "node:test";
 import type { CaseOutcome, SuiteOutcome } from "@designiq/decisions/tests";
 
 import { findingsTally, findingWhere } from "../src/lib/decision-view.ts";
+import { tableModelOf } from "../src/lib/dmn-simulation-guard.ts";
 import {
   annotateRuleIds,
   canUpdateToToday,
@@ -520,5 +521,27 @@ test("Try a scenario on a table the engine does not evaluate: the add-on's model
   assert.match(
     tableRefusal(model("> 18", "q".repeat(2_001))) ?? "",
     /^decision 'd' is not evaluated: the label of input column 'q{40}\.\.\.' has 2,001 characters/,
+  );
+});
+
+test("the guard reads a table's texts trimmed, as the add-on's reader does: an expression laid out over more lines (#576 review 2)", () => {
+  // an input expression of 1,987 characters inside its XML's indentation: 2,011 as dmn-moddle keeps it
+  let expression = "age";
+  while (expression.length + 4 <= 1_990) expression += " + 0";
+  const padded = { text: `\n            ${expression}\n          ` };
+  const table = {
+    $parent: { id: "d", name: "D" },
+    input: [{ id: "Input_age", label: "Age", inputExpression: padded }],
+    output: [{ id: "Output_o", name: "o" }],
+    rule: [{ id: "R1", inputEntry: [{ text: " > 18 " }], outputEntry: [{ text: '\n "adult"\n' }] }],
+  };
+  const model = tableModelOf(table);
+  assert.equal(model.inputs[0]?.expression, expression);
+  assert.deepEqual(model.rules[0], { id: "R1", inputEntries: ["> 18"], outputEntries: ['"adult"'] });
+  assert.equal(tableRefusal(model), undefined);
+  // with no label, the add-on labels a column by its expression, trimmed too
+  assert.equal(
+    tableModelOf({ ...table, input: [{ id: "Input_age", inputExpression: { text: " age " } }] }).inputs[0]?.label,
+    "age",
   );
 });
