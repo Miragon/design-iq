@@ -140,6 +140,9 @@ export const mountLayout: MountLayout = (deps) => {
       palette,
       panelOpen: deps.panelOpen(),
       container: host.container,
+      // chrome.css hides the line with the corners under a state card and a gone file's panel: no room then
+      // (the corners hide too, so the TL cluster's resize observer lays out again on either change)
+      origin: !els.origin.hidden && els.app.dataset.state === undefined && els.app.dataset.gone === undefined,
     });
   }
 
@@ -164,6 +167,9 @@ export const mountLayout: MountLayout = (deps) => {
       ["--inset-b", l.inset.bottom],
       ["--inset-l", l.inset.left],
       ["--under-row", l.underRow],
+      ["--origin-top", l.originTop],
+      ["--origin-max", l.originMax],
+      ["--menu-top", l.menuTop],
       ["--panel-top", l.panelTop],
       ["--lane-bottom", l.laneBottom],
       ["--panel-w", l.panel.width],

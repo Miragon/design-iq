@@ -83,8 +83,12 @@ export interface ModelInput extends Record<string, unknown> {
   id?: string;
   path?: string;
   /** designIQ local: the open call's `root`, passed through on a read that
-   *  names no repo yet */
+   *  names no repo yet; searched upward for its designiq.yml */
   root?: string;
+  /** designIQ local: the record's folder or the one the open result names
+   *  (core/restore.ts planOpen), in its place: read from that folder only,
+   *  never above it */
+  exactRoot?: string;
 }
 /** the document the widget OWNS — the path the load resolved */
 export interface DocRef {
@@ -379,6 +383,10 @@ export interface LifecycleDeps<E extends WidgetEngine> {
   /** designIQ local (ADR 0010): the document is a file on disk — the pill's
    *  autosave note says so (the composition also leaves `live` out) */
   local?: boolean;
+  /** designIQ local: the load landed on `doc` (its import done, `document()` names it), from the tool input
+   *  `input`: every load, the first one, a switch, a create, Reload, Try again, the change probe and a
+   *  bindRepo reload alike (core/modeler-memory.ts writes the ones that moved). A throw never reaches the load */
+  onLanded?: (doc: DocRef, input: ModelInput) => void;
   /** designIQ local: an editable model that lands empty (engine.isEmpty)
    *  shows the empty card until its first edit, its next load or a newer
    *  widget taking it over */
@@ -439,6 +447,11 @@ export interface WidgetLifecycle<E extends WidgetEngine> {
   lastInput(): ModelInput | undefined;
   /** true once tool input arrived (set at load START) — wireApp's no-input guard */
   hasLoaded(): boolean;
+  /** resolves once no load runs: the newest load landed (its live upgrade tried, where there is one) or failed,
+   *  and so did any load started while it waited. Unlike the pill's loading, which a failed load leaves set.
+   *  designIQ local: a late open result waits for a load the user started (Try again, core/restore.ts) before
+   *  it decides whether to read the lone input again */
+  settled(): Promise<void>;
   /** the document a save may PUT against — undefined until the load's import landed */
   document(): DocRef | undefined;
   /** the document the widget shows or is loading — the deep-link target;
@@ -504,6 +517,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   let dirty = false; // authoritative unsaved-changes flag (the pill mirrors it)
   let editSeq = 0; // bumps on every canvas edit — save() detects mid-flight edits
   let liveEpoch = 0; // bumps on every load() — stale async continuations bail out
+  let newest: Promise<void> = Promise.resolve(); // the newest load, settled either way (settled())
   let upgradingLive = false; // single-flight guard for upgradeToLive
   let releaseClaim: (() => void) | undefined; // undo of the current claimDocument
   let bound: string | undefined; // designIQ local: the root id the open result named (bindRepo)
@@ -751,7 +765,25 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     chrome.setEmpty?.(true);
   }
 
-  async function load(delivered: ModelInput): Promise<void> {
+  /** loadNow, kept as the newest load until it settles (settled()) */
+  function load(delivered: ModelInput): Promise<void> {
+    const running = loadNow(delivered);
+    newest = running.then(
+      () => undefined,
+      () => undefined,
+    );
+    return running;
+  }
+
+  /** the newest load settled, and no newer one started while it ran (a superseded load's end counts for nothing) */
+  async function settled(): Promise<void> {
+    for (let seen = newest; ; seen = newest) {
+      await seen;
+      if (seen === newest) return;
+    }
+  }
+
+  async function loadNow(delivered: ModelInput): Promise<void> {
     // defensive against out-of-contract hosts re-delivering tool input: this
     // load owns the widget from here. Bump the epoch (stale async continuations
     // — pending upgrades, decision actions, an OLDER load — bail out on it),
@@ -855,6 +887,11 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     // document — an edit racing the import above found no `ref` and bailed,
     // and its timer must not fire into the freshly landed canvas either
     ref = loaded;
+    try {
+      deps.onLanded?.(loaded, next);
+    } catch {
+      // what a modeler remembers never fails the load it hears of
+    }
     loading = false;
     clearTimeout(autosaveTimer);
     setDirty(false);
@@ -1520,6 +1557,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     refuse,
     lastInput: () => input,
     hasLoaded: () => input !== undefined,
+    settled,
     document: () => ref,
     linkTarget: () => loaded,
     engine: () => engine,

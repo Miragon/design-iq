@@ -5,6 +5,7 @@
  * never file text. Every result names the folder it acted on (folderLine), refusals
  * inside it included (inFolder).
  */
+import { folderLineText } from "@designiq/contracts/modeler";
 import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId, NOTATIONS } from "@designiq/notations";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -41,11 +42,11 @@ export function outsideNote(at: ResolvedRepo): string {
  * folder names it, docs/local-designiq-design.md#folder-detection), with how designIQ
  * chose it when nobody named one: rule e, the only recent folder. A root that holds a
  * control character or a line separator shows as a JSON string (oneLine), so the line
- * stays one line.
+ * stays one line. Its words are @designiq/contracts/modeler's (folderLineText): a modeler
+ * whose open result names no record reads the model from this folder (folderOf).
  */
 export function folderLine(at: ResolvedRepo): string {
-  const chosen = at.via === "e" ? " (the only recent designIQ folder, as none was named; pass `root` for another)" : "";
-  return `\nFolder: ${oneLine(at.ctx.repo.root)}${chosen}`;
+  return `\n${folderLineText(oneLine(at.ctx.repo.root), at.via === "e")}`;
 }
 
 /** the folder line of a result whose first line names its folder already: only for a folder rule e chose */

@@ -42,7 +42,7 @@ runners-up's ideas; the measurements quoted below come from the built widgets in
 | ------------------------- | ------------------- | ----------------------- | --------------------------------------------------------------------------------------------------- |
 | `I` inset                 | 12 + safe area      | 16 + safe area          | per side                                                                                            |
 | corner control height     | 36                  | 36                      | radius md 12, weight 600, shadow-1                                                                  |
-| under-row top `U`         | I + 44 → 56         | 60                      | left palette, panels, Miragon tier-2 palette                                                        |
+| under-row top `U`         | I + 44 → 56         | 60                      | left palette, panels, Miragon tier-2 palette; +32 while designIQ local's origin line shows (§3)     |
 | bottom row height         | 32                  | 32                      | pill, zoom group                                                                                    |
 | lane bottom `L`           | I + 44 → 56         | 60                      | toasts, decision cards, panel bottom edge                                                           |
 | lane max height           | H − L − U → H − 112 | H − 120                 | never up to the corner row; over an open sheet, less its head + 8 (§5.1, §7)                        |
@@ -208,9 +208,11 @@ Attributes: `aria-haspopup="menu"`, `aria-expanded`, `aria-controls="menu"`, `ar
 
 The name is known from the **tool input** (`id`, or the stem of `path`) at load start, so no title ever reads "Loading…".
 
+**Origin line** (designIQ local, 2026-12-11; `chrome/origin.ts`, `core/origin.ts`). While the canvas shows another model than the one Claude opened in this modeler, `#origin`, right after `#tl` in every skeleton, holds one 28px `.pb` button under the trigger: `top: I + 40` (`--origin-top`, 4px under the corner row), `left: I`, at most as wide as the frame between the insets, or up to a tier-1 palette less 16 (`--origin-max`). It shows Lucide `corner-up-left` 14 in `--link` and "Claude opened `<file>` here" in 12px `--muted-foreground` on `--card` with `--border` and shadow-1, truncating with an ellipsis; the file name, or the repo-relative path when the model shown has the same file name; `title="Open <path>"`, and `aria-describedby` names a visually hidden "Opens it in this modeler.". Tab reaches it after the TL cluster, before the TR cluster; it is spoken once through the polite region. Its click moves the focus to the trigger and opens the model Claude opened as Open… does. While it shows, it takes `ORIGIN_H + ORIGIN_GAP` = 32px of room (`core/layout.ts`): `U` and the fit's top grow by 32, so the left palette, a tier-2 palette, the panels and the DMN table start under it. The dropdown keeps its place under the trigger (`--menu-top`, `I + 44`), and the line hides while it is open (`visibility: hidden`, its room kept, 2026-12-12): no strip of it shows above the dropdown and no end of it beside the dropdown takes a click. A state card and a gone file's panel hide it with the corners, and its room goes with it (2026-12-11): the gone file's panel starts at `U` without the 32. The Live Host's widgets never show it.
+
 **Dropdown.**
 
-- Box: `top: U`, `left: I`, 288 wide, popover surface, radius md, shadow-3, 6px inset. Items 32px, radius sm, hover and focus `--accent`, active text `--link`.
+- Box: `top: I + 44` (`--menu-top`, which is `U` unless the origin line shows), `left: I`, 288 wide, popover surface, radius md, shadow-3, 6px inset. Items 32px, radius sm, hover and focus `--accent`, active text `--link`.
 - Pop-in: 150ms `--cd-ease-out`, 4px rise.
 - Empty groups and their separators collapse.
 
@@ -899,6 +901,17 @@ New (all are rendered in the final design):
 | `file-image`               | Export as PNG                       |
 | `file-code-corner`         | Export as SVG                       |
 | `keyboard`                 | Keyboard shortcuts…                 |
+| `folder-open`              | Open…, an open folder in its tree   |
+| `folder`                   | a closed folder in Open…'s tree     |
+| `file-plus`                | `New <noun>…`                       |
+| `corner-up-left`           | the origin line (designIQ local)    |
+| `chevrons-right`           | a Value Chain row in Open…'s tree   |
+| `file-text`                | a Markdown row in Open…'s tree      |
+| `workflow`                 | a process row in Open…'s tree       |
+| `chart-network`            | a Wardley Map row in Open…'s tree   |
+| `users`                    | a Team Topology row in Open…'s tree |
+| `boxes`                    | a Context Map row in Open…'s tree   |
+| `layout-dashboard`         | a board row in Open…'s tree         |
 
 Phase 2: `git-pull-request` (Release → PR…), `undo-2`, `redo-2` (touch).
 
