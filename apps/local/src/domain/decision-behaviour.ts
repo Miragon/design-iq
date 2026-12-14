@@ -14,6 +14,7 @@
  *
  * Pure: no I/O.
  */
+import { feelPlan, planRefusal } from "@designiq/decisions/feel-size";
 import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
 
 import { SERVER_TITLE } from "./names.ts";
@@ -37,20 +38,17 @@ const LISTED = 10;
  */
 const CASE_LINES = 20;
 
-/**
- * What one evaluation of a FEEL text costs besides its characters, in characters: @designiq/decisions'
- * engine parses every text it evaluates, each time, so a run's cost grows with the characters it reads
- */
-const PER_TEXT = 4;
-/** what one stored case's run costs besides its FEEL (the DRD's model and evaluator, the comparison), in characters */
+/** what one stored case's run costs besides its FEEL (the DRD's model and evaluator, the comparison), in steps */
 const PER_CASE = 1_000;
 
 /**
- * The most one change's behaviour diff runs, in caseWeight's units: the stored cases times the weight of
- * the decision before the change plus after it (once when the text did not change). The runs happen on the
- * server's thread, so a change over it is refused `tests-too-large` instead, never saved unchecked. On the
- * development VM (12 cores, a load of 8 to 12) a unit took 0.75 to 1.25 microseconds of FEEL and a case's
- * own share about 0.6 ms, so the runs at the budget take about 1 s there.
+ * The most one change's behaviour diff runs, in caseWeight's units (FEEL steps): the stored cases times the
+ * weight of the decision before the change plus after it (once when the text did not change). The runs happen on
+ * the server's thread, so a change over it is refused `tests-too-large` instead, never saved unchecked. On the
+ * development VM (12 cores, a load of 1 to 2) 7 cases on a table of 1,762 rules of short cells at the budget ran in
+ * 1.7 to 2.0 s, about 2.3 microseconds a step with a case's own share (feelin's cost for each call, which a short
+ * cell is charged too little for), and 3 cases on lists of 500 strings, whose steps the parse's square term counts
+ * high, in 0.25 to 0.3 s.
  */
 export const BEHAVIOUR_BUDGET = 800_000;
 
@@ -58,29 +56,37 @@ export const BEHAVIOUR_BUDGET = 800_000;
 const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 /**
- * What one stored case's run on a decision weighs: PER_CASE, plus the characters of every FEEL text it may
- * evaluate (literal expressions, input expressions, rule cells) and PER_TEXT each; 0 for a text that does
- * not read as a decision, on which no case runs
+ * What one stored case's run on a decision weighs: PER_CASE, plus the FEEL steps of every text the engine may
+ * evaluate for it (@designiq/decisions/feel-size feelPlan: literal expressions, input expressions, the rule cells
+ * that are no "any", each in the names it is evaluated in, and a step for every 50 characters, so a long string,
+ * one token, weighs its length), which grow faster than a text's tokens as feelin's parse does; 0 for a text that
+ * does not read as a decision, on which no case runs. A decision the engine does not evaluate at all (planRefusal: a
+ * text or a name too long for it, or more steps than one scenario may take) weighs PER_CASE alone: the engine refuses
+ * the run before it reads a text (decisionBehaviour says so), so a change that fixes it runs its cases after it. A
+ * decision the engine evaluates weighs its steps: where its cases before the change, or after it, weigh more than
+ * BEHAVIOUR_BUDGET, the change is refused, so one that leaves the decision as costly, a fix of part of it included,
+ * is refused too (#576 review 2)
  */
 export function caseWeight(view: DerivedDecision | undefined): number {
   if (view === undefined) return 0;
-  let weight = PER_CASE;
-  const add = (text: string | undefined): void => {
-    weight += (text?.length ?? 0) + PER_TEXT;
-  };
-  for (const d of view.decisions) {
-    if (d.expression !== undefined) add(d.expression);
-    for (const input of d.inputs) add(input.expression);
-    for (const rule of d.rules) for (const cell of [...rule.when, ...rule.then]) add(cell);
-  }
-  return weight;
+  const plan = feelPlan(view);
+  return planRefusal(plan) === undefined ? PER_CASE + plan.steps : PER_CASE;
 }
 
 /** what a host says when the stored cases' runs exceed BEHAVIOUR_BUDGET: `weight` at least */
 export const overBudget = (cases: number, weight: number): string =>
   `the ${verb(cases, "stored test case", "stored test cases")}, run on the decision before and after the ` +
   `change, weigh at least ${thousands(weight)}, more than ${SERVER_TITLE} runs for one change ` +
-  `(${thousands(BEHAVIOUR_BUDGET)}; a case's run weighs ${thousands(PER_CASE)} and the characters of FEEL it reads)`;
+  `(${thousands(BEHAVIOUR_BUDGET)}; a case's run weighs ${thousands(PER_CASE)} and the FEEL it reads, in steps)`;
+
+/**
+ * What a host says when the engine does not evaluate the decision after the change (`after`), or neither before
+ * nor after it: `why` is the engine's sentence (@designiq/decisions DecisionTooLarge), which names a text by its
+ * ids and says how much it holds, never quoting it
+ */
+export const notRun = (cases: number, when: "after" | "both", why: string): string =>
+  `the ${verb(cases, "stored test case", "stored test cases")} do${cases === 1 ? "es" : ""} not run on the ` +
+  `decision${when === "after" ? " after the change" : ", before or after the change"}: ${why}`;
 
 /** what a test file that does not read says: its rule and line are validate's to name */
 export const UNREADABLE_TESTS =

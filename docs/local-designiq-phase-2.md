@@ -907,13 +907,24 @@ accept   failing*[case names]
   in all, 50 cases 60 s, before the budget below). The review round found the first version read a
   third model graph and ran unbounded, up to `MAX_ATTEMPTS` times. Now it has a budget
   (`BEHAVIOUR_BUDGET`, 800,000): the stored cases times what one case's run weighs (1,000, plus
-  the characters of FEEL it may read and 4 per text), of both texts, or of one when the change
-  left the text as it was. Over it no case runs, and the change is refused
+  the FEEL steps of the texts the engine may evaluate, `feelPlan` of `@designiq/decisions/feel-size`,
+  a long string by its characters and every text in the names it is evaluated in; until #576's
+  section 1 the characters of FEEL it may read and 4 per text), of both texts, or of one when
+  the change left the text as it was. A text the engine does not evaluate at all (a FEEL text
+  or a name too long for it, or more steps than one scenario may take) weighs 1,000: no case
+  reads a text of it, so a change that fixes it is checked against the cases after it. A text the
+  engine evaluates weighs its steps, so where the cases before the change or after it weigh more
+  than the budget, the change is refused, a fix of part of a costly decision included. A text
+  after the change the engine does not evaluate, where the text before it ran the cases, is
+  refused the same way; where neither ran them one line says so. Over it no case runs, and the change is refused
   `dmn-edit/tests-too-large`, its dry run too, never saved unchecked (E10). Near the cap the text
   after the change alone exceeds it, so the text before it is never read. K13 times the step
   (`apps/local/test/decision-behaviour.test.ts`, a bound of 4 s through `kitBoundOn`): near the cap
   1.3 s (refused), 7 cases on 1,188 rules at the budget 1.4 s, 3 cases on 28 rules of 500 strings
-  each at the budget 1.2 s, at a load of 16 on the 12-core VM. Running the step in the worker's
+  each at the budget 1.2 s, at a load of 16 on the 12-core VM; weighed in steps, 0.85 s near the
+  cap, 7 cases on 1,762 rules of short cells 1.7 to 2.0 s (a short cell is charged less than
+  feelin's cost for each call) and 3 cases on 6 rules of 500 strings 0.25 to 0.3 s, at a load of 1
+  to 2. Running the step in the worker's
   task, where its budget could grow, is a later PR's.
 - **Ids** are a new scheme in the example file's style (inferred, not its convention): the file
   itself does not follow one rule. `Rule_key_account`'s annotation starts "Key accounts are

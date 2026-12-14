@@ -13,6 +13,7 @@
 import type { DerivedDecision } from "@designiq/notations/derive";
 
 import {
+  notRunMessage,
   parseTestSuite,
   recordExpectations,
   runDecisionTests,
@@ -50,12 +51,16 @@ export interface DecisionTestsStore<Conflict> {
   ): Promise<{ ok: true; baseVersion: string } | { ok: false; conflict: Conflict }>;
 }
 
-/** a save the use-case refuses: its stable code and its message, which a host
+/** why the use-case refuses: a save of a test file that exists without its baseVersion, or a run, or a save that
+ *  records, of a decision the engine does not evaluate (SuiteOutcome.refused) */
+export type DecisionTestsErrorCode = "decision-tests/base-version-required" | "decision-tests/not-run";
+
+/** a run or a save the use-case refuses: its stable code and its message, which a host
  *  passes on verbatim (the Live Host as an AppError, status 400) */
 export class DecisionTestsError extends Error {
-  readonly code: "decision-tests/base-version-required";
+  readonly code: DecisionTestsErrorCode;
 
-  constructor(code: "decision-tests/base-version-required", message: string) {
+  constructor(code: DecisionTestsErrorCode, message: string) {
     super(message);
     this.name = "DecisionTestsError";
     this.code = code;
@@ -99,7 +104,9 @@ export interface RunTestsResult extends SuiteOutcome {
  * Run a decision's tests. `suite` overrides the sidecar (an agent trying cases
  * before committing to them); without it, a decision that has no sidecar comes
  * back as an empty, passing suite — "no tests" is not an error, it is a fact
- * the caller (and the coverage report) can act on.
+ * the caller (and the coverage report) can act on. Cases the engine does not
+ * run, as it does not evaluate the decision (SuiteOutcome.refused), are a
+ * DecisionTestsError `decision-tests/not-run` that says why.
  */
 export async function runTestsFor(
   store: Pick<DecisionTestsStore<unknown>, "read">,
@@ -108,14 +115,23 @@ export async function runTestsFor(
   suite?: TestSuite,
 ): Promise<RunTestsResult> {
   if (suite) {
-    return { ...runDecisionTests(view, suite), testsPath: null };
+    return { ...ran(view, suite), testsPath: null };
   }
   const stored = await readDecisionTests(store, dmnPath);
   if (!stored) {
-    return { ...runDecisionTests(view, { cases: [] }), testsPath: null };
+    return { ...ran(view, { cases: [] }), testsPath: null };
   }
   const parsed = parseTestSuite(stored.raw, stored.path);
-  return { ...runDecisionTests(view, parsed), testsPath: stored.path, baseVersion: stored.baseVersion };
+  return { ...ran(view, parsed), testsPath: stored.path, baseVersion: stored.baseVersion };
+}
+
+/** runDecisionTests, with a refused run thrown (`decision-tests/not-run`) */
+function ran(view: DerivedDecision, suite: TestSuite): SuiteOutcome {
+  const outcome = runDecisionTests(view, suite);
+  if (outcome.refused) {
+    throw new DecisionTestsError("decision-tests/not-run", notRunMessage(suite.cases.length, outcome.refused));
+  }
+  return outcome;
 }
 
 export interface SaveTestsResult {
@@ -132,7 +148,10 @@ export interface SaveTestsResult {
  * the model does today rather than what it should do.
  *
  * Returns the store's conflict instead of writing when `baseVersion` is
- * stale, exactly like the model saves.
+ * stale, exactly like the model saves. A record on a decision the engine does
+ * not evaluate (SuiteOutcome.refused) writes nothing: a DecisionTestsError
+ * `decision-tests/not-run` that says why. A save that does not record writes,
+ * and its `outcome` carries the refusal.
  */
 export async function saveTestsFor<Conflict>(
   store: DecisionTestsStore<Conflict>,
@@ -149,7 +168,17 @@ export async function saveTestsFor<Conflict>(
   // which is a DIFFERENT decision in a chained DRD.
   const stored = await readDecisionTests(store, dmnPath);
   const kept: TestSuite = suite.decision ? suite : { ...suite, ...storedDecision(stored) };
-  const final = opt.record ? recordExpectations(kept, runDecisionTests(view, kept)) : kept;
+  let final = kept;
+  if (opt.record) {
+    const recorded = runDecisionTests(view, kept);
+    if (recorded.refused) {
+      throw new DecisionTestsError(
+        "decision-tests/not-run",
+        `the test cases are not run, so none is recorded: ${recorded.refused.message}`,
+      );
+    }
+    final = recordExpectations(kept, recorded);
+  }
   // into the stored text, not a fresh dump: its comments and the cases the save leaves
   // alone stay as they are, so the release diff shows what changed (finding 13)
   const yaml = stored ? updateTestSuiteText(stored.raw, final) : serializeTestSuite(final);

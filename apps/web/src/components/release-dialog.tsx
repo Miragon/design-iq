@@ -89,9 +89,29 @@ function problemsBadge(file: ChangedFileWire) {
   );
 }
 
-/** a decision whose test cases fail: how many, said beside the file (acceptance: the dialog said nothing) */
+/**
+ * why the engine does not evaluate a decision (@designiq/decisions/feel-size): a text too long, a name too long, or
+ * texts that together cost one scenario more FEEL than it evaluates. The wire says how many cases do not run, not
+ * which of the three: the PR's Validation section and its Decision impact say which
+ */
+const NOT_RUN_WHY = "a FEEL text or a name in it is too long, or its FEEL costs one scenario too much";
+
+/** a decision whose test cases fail: how many, said beside the file (acceptance: the dialog said nothing); or whose
+ *  cases the engine does not run (NOT_RUN_WHY) */
 function testsBadge(file: ChangedFileWire) {
   const tests = file.decisionTests;
+  if (tests?.notRun) {
+    const cases = tests.notRun === 1 ? "1 test case does" : `${tests.notRun} test cases do`;
+    return (
+      <Badge
+        variant="destructive"
+        title={`The decision's ${cases} not run: the engine does not evaluate the decision, as ${NOT_RUN_WHY}. Edits are saved without this check: you can release anyway.`}
+      >
+        <FlaskConical aria-hidden="true" />
+        tests not run
+      </Badge>
+    );
+  }
   if (!tests || tests.failed === 0) return null;
   return (
     <Badge
@@ -194,6 +214,7 @@ export function ReleaseDialog({
   const withErrors = pool.filter((c) => files.includes(c.path) && (c.problems?.errors ?? 0) > 0);
   // ... the decisions whose test cases fail, and the files an open release ships as they are
   const failingTests = pool.filter((c) => files.includes(c.path) && (c.decisionTests?.failed ?? 0) > 0);
+  const unrunTests = pool.filter((c) => files.includes(c.path) && (c.decisionTests?.notRun ?? 0) > 0);
   const shippedAlready = pool.filter((c) => files.includes(c.path) && c.inReview && !c.inReview.edited);
 
   const toggle = (path: string) =>
@@ -333,6 +354,17 @@ export function ReleaseDialog({
               Decision test cases fail for{" "}
               <span className="font-mono">{failingTests.map((c) => fileName(c.path)).join(", ")}</span>. You can release
               anyway: the {words.noun} names the failing cases for the review.
+            </p>
+          </div>
+        )}
+
+        {unrunTests.length > 0 && (
+          <div className="mt-3 flex items-start gap-2 text-xs" role="status">
+            <FlaskConical className="text-destructive mt-px size-3.5 shrink-0" />
+            <p className="min-w-0 flex-1">
+              Decision test cases do not run for{" "}
+              <span className="font-mono">{unrunTests.map((c) => fileName(c.path)).join(", ")}</span>: the engine does
+              not evaluate a decision where {NOT_RUN_WHY}. You can release anyway: the {words.noun} says which.
             </p>
           </div>
         )}

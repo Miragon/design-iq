@@ -241,6 +241,48 @@ test("the release dialog says a file is in review with its request, and that dec
   );
 });
 
+test("the release dialog says when a decision's test cases do not run: the engine does not evaluate it", async () => {
+  // the engine refuses a text too long, a name too long, or texts that together cost a scenario too much FEEL
+  // (@designiq/decisions/feel-size): the wire carries no reason, so the words fit all three
+  const why = "a FEEL text or a name in it is too long, or its FEEL costs one scenario too much";
+  for (const notRun of [7, 1]) {
+    answers = {
+      "/api/config": config({ releases: true }),
+      "/api/repos/acme/models/changes": {
+        status: 200,
+        body: [
+          {
+            path: "processes/credit.dmn",
+            status: "modified",
+            liveSessions: 0,
+            conflict: false,
+            decisionTests: { cases: 0, failed: 0, notRun },
+          },
+        ],
+      },
+    };
+    const host = await render(
+      createElement(ReleaseDialog, { repo: "acme/models", preselect: ["processes/credit.dmn"], onClose: noop }),
+      gitlabRepo,
+    );
+    const dialog = host.querySelector("dialog")!;
+    assert.match(textOf(dialog), /tests not run/);
+    assert.equal(
+      dialog.querySelector("[title*='do not run'], [title*='does not run']")?.getAttribute("title"),
+      `The decision's ${notRun === 1 ? "1 test case does" : `${notRun} test cases do`} not run: the engine does not ` +
+        `evaluate the decision, as ${why}. Edits are saved without this check: you can release anyway.`,
+    );
+    assert.ok(
+      textOf(dialog).includes(
+        `Decision test cases do not run for credit.dmn: the engine does not evaluate a decision where ${why}. You ` +
+          "can release anyway",
+      ),
+      textOf(dialog),
+    );
+    assert.doesNotMatch(textOf(dialog), /Decision test cases fail|failing/);
+  }
+});
+
 test("a conflict row shows what differs, says who has the file open, and the person's own editor does not hold it back (acceptance)", async () => {
   const conflict = { path: "processes/order.bpmn", status: "modified", liveSessions: 1, conflict: true };
   const versions = (openOnlyByYou: boolean, openBy: string[]) => ({

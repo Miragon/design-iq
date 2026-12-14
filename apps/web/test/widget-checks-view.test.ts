@@ -43,7 +43,7 @@ import {
   updatedTitle,
 } from "../src/mcp-app/core/checks-view.ts";
 import type { ScenarioInput } from "../src/mcp-app/core/engine.ts";
-import { scenarioOutcome } from "../src/mcp-app/engines/dmn-outcome.ts";
+import { scenarioOutcome, tableRefusal } from "../src/mcp-app/engines/dmn-outcome.ts";
 
 const RULES = ["Rule_blocked", "Rule_overdue", "Rule_key_account", "Rule_small", "Rule_review"];
 const coverage: SuiteOutcome["coverage"] = RULES.map((rule) => ({
@@ -496,5 +496,29 @@ test("after the update: the toast names the file, the model hears one short line
   assert.match(
     line,
     /^User set the test case "two lines y+…" in processes\/a\.tests\.yaml to today's result: \{"creditDecision":"y+…\.$/,
+  );
+});
+
+test("Try a scenario on a table the engine does not evaluate: the add-on's model weighed, refused in the engine's words", () => {
+  const words = (n: number): string => Array.from({ length: n }, () => "w").join(" ");
+  const model = (cell: string, label = "Age") => ({
+    decisionId: "d",
+    decisionName: "D",
+    inputs: [{ id: "In_age", label, expression: "age" }],
+    outputs: [{ id: "Out", name: "o", label: "o" }],
+    rules: [
+      { id: "R1", inputEntries: ["-"], outputEntries: ['"a"'] },
+      { id: "R7", inputEntries: [cell], outputEntries: ['"b"'] },
+    ],
+  });
+  assert.equal(tableRefusal(model("> 18")), undefined, "a table it evaluates");
+  assert.equal(tableRefusal(model(words(2_000))), undefined, "a cell at the cap");
+  assert.equal(
+    tableRefusal(model(words(2_001))),
+    "decision 'd' is not evaluated: rule 'R7', column 'Age' holds 2,001 FEEL tokens, over the bound of 2,000",
+  );
+  assert.match(
+    tableRefusal(model("> 18", "q".repeat(2_001))) ?? "",
+    /^decision 'd' is not evaluated: the label of input column 'q{40}\.\.\.' has 2,001 characters/,
   );
 });

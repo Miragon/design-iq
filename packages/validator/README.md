@@ -237,6 +237,10 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
   place (`decision 2`, `rule 3`).
   A test file that is no suite is an ERROR (`decision/tests-invalid`), and so is one that is a
   link: no link leads out of a content repository, so the gate reads no file through one.
+  Cases the engine does not run are one ERROR on the test file (`decision/tests-not-run`): the
+  decision holds a FEEL text it would evaluate of more than 2,000 tokens, a name it would bind
+  of more than 2,000 characters, or texts that cost one scenario more FEEL than it evaluates,
+  which the message says in the engine's words, naming the text by its ids.
 
 The summary counts the cases run (`7 decision test case(s) run`), and `--format json` carries
 them as `decisionCases: { run, failed }`. The gate is the computation the Live Host's decision

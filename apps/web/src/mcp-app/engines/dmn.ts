@@ -72,7 +72,7 @@ import type {
   WidgetEngine,
 } from "../core/engine.ts";
 import { type DiagramView, diagramView, keepWheelZoomDirection } from "./diagram-js.ts";
-import { scenarioOutcome } from "./dmn-outcome.ts";
+import { scenarioOutcome, tableRefusal } from "./dmn-outcome.ts";
 import { type DmnDefinitionsLike, dmnIsEmpty } from "./empty.ts";
 import { menuHostIn } from "./menu-host.ts";
 
@@ -94,7 +94,8 @@ interface SimulationStoreLike {
       min?: string;
       max?: string;
     }>;
-    rules: Array<{ id: string }>;
+    outputs: Array<{ id: string; name: string; label: string }>;
+    rules: Array<{ id: string; inputEntries: string[]; outputEntries: string[] }>;
   } | null;
   getValues(): ScenarioValue[];
   getResult(): EvaluationResult | null;
@@ -305,6 +306,15 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
     notifyScenario();
   };
   instance.on("views.changed", onViews);
+  /** why the engine does not evaluate the active table (tableRefusal): weighed once for each model the add-on
+   *  builds (a view switch, an edit), not on each render of the form */
+  let weighed: { model: object; refusal: string | undefined } | undefined;
+  const refusal = (): string | undefined => {
+    const model = store()?.getModel();
+    if (!model) return undefined;
+    if (weighed?.model !== model) weighed = { model, refusal: tableRefusal(model) };
+    return weighed.refusal;
+  };
   const scenario: ScenarioSurface = {
     ready: () => store()?.getModel() != null,
     decision: () => {
@@ -327,7 +337,8 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
       }),
     values: () => store()?.getValues() ?? [],
     set: (index, value) => store()?.setValue(index, value),
-    run: () => scenarioOutcome(store()?.run()),
+    refusal,
+    run: () => (refusal() === undefined ? scenarioOutcome(store()?.run()) : undefined),
     result: () => scenarioOutcome(store()?.getResult()),
     reset: () => store()?.reset(),
     subscribe(cb) {
@@ -452,7 +463,8 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
         active.setValue(n, scenario[variable] ?? null);
         applied = true;
       });
-      if (applied) active.run();
+      // a table the engine does not evaluate keeps the case's values, unrun: Try a scenario says why
+      if (applied && refusal() === undefined) active.run();
       return applied;
     },
     destroy(): void {

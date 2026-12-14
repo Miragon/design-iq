@@ -12,7 +12,10 @@
  * Everything here degrades quietly: no previous version (a new decision), no
  * test cases, no `fileAtCommit` on the injected workspace manager → the
  * section shrinks or disappears. A release must never fail because its
- * commentary could not be produced.
+ * commentary could not be produced. A version the engine does not evaluate (a
+ * FEEL text or a name too long for it, or FEEL that costs one scenario too
+ * much: @designiq/decisions/feel-size) runs no case: its line says why, and no
+ * case is compared.
  *
  * A test case's name, a path and the analysis' findings (which quote a model's
  * labels and expressions) are a person's text: each is a code span, which
@@ -121,6 +124,11 @@ async function one(
   }
   const suite = parseTestSuite(suiteRaw, testsPathFor(path));
   const after = runDecisionTests(next, suite);
+  if (after.refused) {
+    // the engine's words name the text by its decision, rule and column ids: a person's text
+    lines.push(`- ❌ ${suite.cases.length} test case(s) not run: ${codeSpan(clip(after.refused.message))}`);
+    return lines.join("\n");
+  }
   lines.push(`- ${summary(after)}`);
 
   // …and the actual point: which cases decide differently than on the default branch
@@ -134,6 +142,13 @@ async function one(
   const previous = view(path, previousXml);
   if (!previous) return lines.join("\n");
   const before = runDecisionTests(previous, suite);
+  if (before.refused) {
+    lines.push(
+      `- the version on ${codeSpan(repo.defaultBranch)} is not evaluated, so no case is compared: ` +
+        codeSpan(clip(before.refused.message)),
+    );
+    return lines.join("\n");
+  }
   const beforeByName = new Map(before.cases.map((c) => [c.name, c]));
 
   const changed = after.cases.filter((c) => {

@@ -262,6 +262,9 @@ export interface ScenarioSurface {
   values(): ScenarioValue[];
   /** set one input (index into inputs()); invalidates the last result */
   set(index: number, value: ScenarioValue): void;
+  /** why the engine does not evaluate the active table, in its words (a FEEL text or a name too long for it), or
+   *  undefined where it does; run() then evaluates nothing */
+  refusal(): string | undefined;
   run(): ScenarioOutcome | undefined;
   result(): ScenarioOutcome | undefined;
   reset(): void;

@@ -518,11 +518,15 @@ export function mountChecks(deps: {
     // the save runs (capture() guards on `saving`)
     if (saving) form.nameSubmit.setAttribute("aria-disabled", "true");
     else form.nameSubmit.removeAttribute("aria-disabled");
-    // the test file moved under the capture: reloaded, one more Save (§6.4)
-    const message = captureError ?? (fileConflict ? "The test file changed meanwhile — reloaded it, try again." : "");
+    // the test file moved under the capture: reloaded, one more Save (§6.4). A table the engine does not evaluate
+    // says why first: Simulate runs nothing on it
+    const refused = scenario.refusal();
+    const message =
+      refused ?? captureError ?? (fileConflict ? "The test file changed meanwhile — reloaded it, try again." : "");
     form.error.hidden = !message;
-    form.error.classList.toggle("warning", !captureError && fileConflict);
-    form.error.textContent = message;
+    form.error.classList.toggle("warning", refused === undefined && !captureError && fileConflict);
+    // written when it changes only: the line is an alert, which a screen reader speaks again on each write
+    if (form.error.textContent !== message) form.error.textContent = message;
   }
 
   function startNaming(): void {
@@ -574,6 +578,11 @@ export function mountChecks(deps: {
 
   /** the user's Simulate: run, and say the outcome (edits and replays stay quiet) */
   function simulate(): void {
+    const refused = scenario.refusal();
+    if (refused !== undefined) {
+      chrome.announce(refused);
+      return;
+    }
     const outcome = scenario.run();
     if (!outcome) return;
     const summary = scenarioSummary(outcome);
@@ -1022,6 +1031,18 @@ export function mountChecks(deps: {
         tone: "info",
         title: `Could not replay “${row.testCase.name}”`,
         detail: "None of its values is a column of this table.",
+        key: "checks",
+      });
+      renderCases();
+      return;
+    }
+    // a table the engine does not evaluate keeps the case's values, unrun: no rule to show, so the toast says why
+    const refused = scenario.refusal();
+    if (refused !== undefined) {
+      chrome.toast({
+        tone: "warning",
+        title: `Could not replay “${row.testCase.name}”`,
+        detail: refused,
         key: "checks",
       });
       renderCases();

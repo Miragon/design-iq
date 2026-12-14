@@ -15,12 +15,16 @@
  * difference between a guard rail and a post-mortem.
  *
  * Everything here is one implementation, not three: the same run through MCP,
- * through `pnpm validate` and through this panel cannot disagree.
+ * through `pnpm validate` and through this panel cannot disagree. A decision the
+ * engine does not evaluate (a FEEL text or a name too long for it:
+ * @designiq/decisions/feel-size) runs neither a scenario nor a case: the panel
+ * says why in the engine's words, as the tools do.
  */
 import {
   analyzeDecision,
   type DecisionAnalysis,
   type DecisionFinding,
+  DecisionTooLarge,
   isUntyped,
   type Scenario,
   simulateDecision,
@@ -29,6 +33,7 @@ import {
 } from "@designiq/decisions";
 import {
   type CaseOutcome,
+  notRunMessage,
   parseTestSuite,
   runDecisionTests,
   type SuiteOutcome,
@@ -211,6 +216,10 @@ export function DecisionChecksPanel({
   const decision = useDecision(xml, docPath);
   const [values, setValues] = useState<Record<string, string>>({});
   const [result, setResult] = useState<SimulationResult | null>(null);
+  /** why the last Run evaluated nothing: the engine's words (DecisionTooLarge), for the decision it ran on */
+  const [refusedRun, setRefused] = useState<{ decision: typeof decision; message: string } | undefined>(undefined);
+  // an edit since makes it another decision, which the refusal may not hold for: Run says again
+  const refused = refusedRun?.decision === decision ? refusedRun.message : undefined;
 
   const analysis = decision.unparsable ? undefined : decision.analysis;
   const tally = analysis && findingsTally(analysis.findings);
@@ -249,7 +258,14 @@ export function DecisionChecksPanel({
       const value = scenarioValue(values[variable.name] ?? "", variable.typeRef);
       if (value !== undefined) scenario[variable.name] = value;
     }
-    setResult(simulateDecision(decision.view, scenario));
+    try {
+      setResult(simulateDecision(decision.view, scenario));
+      setRefused(undefined);
+    } catch (e) {
+      if (!(e instanceof DecisionTooLarge)) throw e;
+      setResult(null);
+      setRefused({ decision, message: e.message });
+    }
   };
 
   return (
@@ -312,6 +328,11 @@ export function DecisionChecksPanel({
                   onChange={(next) => setValues((prev) => ({ ...prev, [v.name]: next }))}
                 />
               ))}
+              {refused && (
+                <p role="status" className="text-destructive px-3 py-1.5 text-xs">
+                  {refused}
+                </p>
+              )}
               {result && <Outcome result={result} />}
               {result && result.missingInputs.length > 0 && (
                 <p className="text-muted-foreground px-3 py-1.5 text-xs">
@@ -324,10 +345,12 @@ export function DecisionChecksPanel({
               <div className="flex items-center gap-2 px-3 py-2">
                 <span className="text-sm font-medium">Test cases</span>
                 {suiteRun && (
-                  <Badge variant={suiteRun.failed > 0 ? "destructive" : "success"}>
-                    {suiteRun.failed > 0
-                      ? `${suiteRun.failed} failing`
-                      : `${suiteRun.passed}/${suiteRun.cases.length} pass`}
+                  <Badge variant={suiteRun.failed > 0 || suiteRun.refused ? "destructive" : "success"}>
+                    {suiteRun.refused
+                      ? "not run"
+                      : suiteRun.failed > 0
+                        ? `${suiteRun.failed} failing`
+                        : `${suiteRun.passed}/${suiteRun.cases.length} pass`}
                   </Badge>
                 )}
               </div>
@@ -339,6 +362,11 @@ export function DecisionChecksPanel({
                 <p className="text-muted-foreground px-3 pb-2 text-xs">
                   No <code className="font-mono">{testsPath.split("/").pop()}</code> yet — nothing pins this decision's
                   behaviour.
+                </p>
+              )}
+              {suiteRun?.refused && suiteQuery.data && (
+                <p className="text-destructive px-3 pb-2 text-xs">
+                  {notRunMessage(suiteQuery.data.cases.length, suiteRun.refused)}
                 </p>
               )}
               {suiteRun && (

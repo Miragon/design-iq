@@ -206,3 +206,25 @@ test("a finding that quotes a long cell is cut in the PR's text: GitHub takes a 
   assert.match(lines[0]!, /^- ❌ `rule 'Rule_0', column 'Bestellwert': '"0xxx/, "the line says what it is");
   assert.ok(body.length < 10_000, `the section takes ${body.length} characters`);
 });
+
+test("a decision the engine does not evaluate: its cases are said not to run, once, and nothing is compared", async () => {
+  // a cell of 2,001 FEEL tokens, over the bound the engine evaluates (@designiq/decisions/feel-size)
+  const words = Array.from({ length: 2_001 }, () => "w").join(" ");
+  const over = dmn("100").replace("<text>&gt;= 100</text>", `<text>${words}</text>`);
+  const refused =
+    "`decision 'rabatt' is not evaluated: rule 'Rule_gross', column 'Bestellwert' holds 2,001 FEEL tokens, over " +
+    "the bound of 2,000`";
+  const now = setup(over, dmn("100"));
+  const body = await decisionImpact(now.deps, REPO, now.ws, [DMN_PATH]);
+  assert.ok(body.includes(`\n- ❌ 2 test case(s) not run: ${refused}`), body.slice(0, 2_000));
+  assert.match(body, /- ⚠️ `rule 'Rule_gross', column 'Bestellwert': the cell holds 2,001 FEEL tokens/);
+  assert.doesNotMatch(body, /decide differently|decides exactly as before|pass/, "no comparison of cases not run");
+
+  const before = setup(dmn("100"), over);
+  const fixed = await decisionImpact(before.deps, REPO, before.ws, [DMN_PATH]);
+  assert.match(fixed, /2 test case\(s\): 2 pass/);
+  assert.ok(
+    fixed.includes(`\n- the version on \`main\` is not evaluated, so no case is compared: ${refused}`),
+    fixed.slice(0, 2_000),
+  );
+});

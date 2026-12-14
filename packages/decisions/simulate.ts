@@ -13,10 +13,19 @@
  * is engine.ts's own, which hands each decision only the names its FEEL could
  * read; the widget's DRD panel runs the engine's loop, and
  * test/engine-drd.test.ts holds the two to the same results.
+ *
+ * Bounded (feel-size.ts): feelin's parse of a long FEEL text grows faster than
+ * the text, and the engine parses every text it evaluates, each time. A file
+ * that holds a text the engine would evaluate of more than MAX_FEEL_TOKENS, a
+ * name it would bind of more than MAX_KEY_UNITS characters, or texts that make
+ * one scenario cost more than FEEL_BUDGET steps is not evaluated:
+ * simulateDecision throws DecisionTooLarge, which says why in words, before it
+ * builds an evaluator.
  */
 import type { DerivedDecision } from "@designiq/notations/derive";
 
 import { drdEvaluator, plainValue, type RawValue } from "./engine.ts";
+import { feelPlan, inputRefusal, planRefusal } from "./feel-size.ts";
 import { type DecisionVariable, decisionVariables, drdModelFor } from "./model.ts";
 
 /** input values keyed by variable name (InputData name or a free variable) */
@@ -59,10 +68,11 @@ export interface SimulationResult {
  * Evaluate `scenario` against the decision view. Unknown/missing keys are
  * REPORTED, not rejected: a partially filled scenario is a legitimate probe
  * ("what happens if I only know the customer type?"), and a typo must be
- * visible rather than silently behave like an unmatched rule.
+ * visible rather than silently behave like an unmatched rule. A file the engine
+ * does not evaluate throws DecisionTooLarge (see the header).
  */
 export function simulateDecision(view: DerivedDecision, scenario: Scenario): SimulationResult {
-  return decisionSimulator(view)(scenario);
+  return decisionSimulator(view).simulate(scenario);
 }
 
 /**
@@ -73,11 +83,31 @@ export function simulateDecision(view: DerivedDecision, scenario: Scenario): Sim
  * evaluates. Derived again for each case, the variables evaluated every
  * expression that is no plain name with feelin twice per case (a literal of
  * 1 MB took 4.3 of 6.5 seconds for 100 cases).
+ *
+ * Throws DecisionTooLarge for a file the engine does not evaluate: weighed
+ * (feelPlan) before its variables are read, and a variable no InputData binds,
+ * which the engine binds as one, before an evaluator is built.
  */
-export function decisionSimulator(
-  view: DerivedDecision,
-  variables: DecisionVariable[] = decisionVariables(view),
-): (scenario: Scenario) => SimulationResult {
+export function decisionSimulator(view: DerivedDecision): {
+  variables: DecisionVariable[];
+  simulate: (scenario: Scenario) => SimulationResult;
+} {
+  const refusal = planRefusal(feelPlan(view));
+  if (refusal) throw refusal;
+  const variables = decisionVariables(view);
+  const at = new Map<string, number>();
+  view.decisions.forEach((d, n) => at.has(d.id) || at.set(d.id, n));
+  const free = inputRefusal(
+    variables
+      .filter((v) => v.source === "free")
+      .map((v) => ({ name: v.name, decision: v.usedBy[0] ?? "", decisionAt: at.get(v.usedBy[0] ?? "") ?? 0 })),
+  );
+  if (free) throw free;
+  return { variables, simulate: simulator(view, variables) };
+}
+
+/** decisionSimulator's scenarios, on a file the engine evaluates */
+function simulator(view: DerivedDecision, variables: DecisionVariable[]): (scenario: Scenario) => SimulationResult {
   const byName = new Map(variables.map((v) => [v.name, v]));
   const modelFor = drdModelFor(view, variables);
   const evaluate = drdEvaluator(modelFor());

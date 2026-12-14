@@ -15,7 +15,10 @@
  * And the decision test cases (`<stem>.tests.yaml`), which the validator runs
  * with `--decisions`: the release dialog counts the failing ones per changed
  * decision (decisionTestsOf), and the PR's Validation section names them, so
- * it never says "no problems" above a Decision impact that says FAILING.
+ * it never says "no problems" above a Decision impact that says FAILING; and
+ * so the cases the engine does not run (decision/tests-not-run: a FEEL text or
+ * a name in the decision is too long for it, or its FEEL costs one scenario
+ * more than the engine evaluates).
  *
  * Reads the workspace tree like the reference index does, and degrades
  * quietly: a file that cannot be read has no findings, a PR section that
@@ -106,7 +109,8 @@ const decisionOf = (path: string): string | undefined =>
  * The test cases of each decision among `paths` (a `.dmn`, or its
  * `<stem>.tests.yaml`) run against the decision as the workspace holds it, as the
  * validator's `--decisions` gate runs them (@designiq/decisions/gate): per path,
- * how many cases ran and how many failed. A decision without test cases, one that
+ * how many cases ran and how many failed, or how many the engine did not run
+ * (`notRun`). A decision without test cases, one that
  * is gone, and one the model file guard refuses are left out; a tests file is read
  * only as a regular file (a link would put what it points at into a release's text).
  */
@@ -134,8 +138,13 @@ export async function decisionTestsOf(
     if (xml === undefined || suite === undefined) continue;
     try {
       const gate = checkDecision(dmn, xml, suite);
-      if (gate.cases === 0) continue;
-      for (const row of rows) out.set(row, { cases: gate.cases, failed: gate.failedCases });
+      if (gate.cases === 0 && gate.notRun === undefined) continue;
+      const wire: DecisionTestsWire = {
+        cases: gate.cases,
+        failed: gate.failedCases,
+        ...(gate.notRun !== undefined ? { notRun: gate.notRun } : {}),
+      };
+      for (const row of rows) out.set(row, wire);
     } catch (e) {
       console.log(`decision tests of ${dmn} failed to run: ${(e as Error).message}`);
     }
@@ -145,28 +154,36 @@ export async function decisionTestsOf(
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** the sentence the Validation section adds for the shipped decisions' failing test cases ("" when none fails) */
-async function failingTestsLine(
-  workspace: string,
-  staged: readonly string[],
-): Promise<{ failed: number; line: string }> {
+/**
+ * The sentence the Validation section adds for the shipped decisions' failing test cases, and for those the engine
+ * does not run ("" when every case ran and none fails)
+ */
+async function failingTestsLine(workspace: string, staged: readonly string[]): Promise<{ line: string }> {
   const tests = await decisionTestsOf(workspace, staged);
   const failing = new Map<string, number>();
-  for (const [path, { failed }] of tests) {
+  const notRun = new Map<string, number>();
+  for (const [path, { failed, notRun: unrun }] of tests) {
     const dmn = decisionOf(path);
-    if (dmn !== undefined && failed > 0) failing.set(dmn, failed);
+    if (dmn === undefined) continue;
+    if (failed > 0) failing.set(dmn, failed);
+    if (unrun !== undefined && unrun > 0) notRun.set(dmn, unrun);
   }
-  const failed = [...failing.values()].reduce((n, f) => n + f, 0);
-  if (failed === 0) return { failed, line: "" };
-  return {
-    failed,
-    line:
-      `${plural(failed, "decision test case")} ${failed === 1 ? "fails" : "fail"} in ` +
-      `${[...failing.keys()]
-        .sort()
-        .map((dmn) => codeSpan(dmn))
-        .join(", ")}: see Decision impact below.`,
-  };
+  const sum = (of: Map<string, number>): number => [...of.values()].reduce((n, f) => n + f, 0);
+  const files = (of: Map<string, number>): string =>
+    [...of.keys()]
+      .sort()
+      .map((dmn) => codeSpan(dmn))
+      .join(", ");
+  const [failed, unrun] = [sum(failing), sum(notRun)];
+  const said = [
+    ...(failed > 0
+      ? [`${plural(failed, "decision test case")} ${failed === 1 ? "fails" : "fail"} in ${files(failing)}`]
+      : []),
+    ...(unrun > 0
+      ? [`${plural(unrun, "decision test case")} ${unrun === 1 ? "does" : "do"} not run in ${files(notRun)}`]
+      : []),
+  ];
+  return { line: said.length > 0 ? `${said.join("; ")}: see Decision impact below.` : "" };
 }
 
 /**
@@ -182,10 +199,10 @@ export async function validationSection(workspace: string, staged: readonly stri
     const found = await workspaceFindings(workspace, [...staged].sort());
     const tests = await failingTestsLine(workspace, staged);
     const head = "\n\n### Validation\n\n";
-    if (found.size === 0) return tests.failed > 0 ? head + tests.line : "";
+    if (found.size === 0) return tests.line !== "" ? head + tests.line : "";
     const withFindings = [...found].filter(([, findings]) => findings.length > 0);
     if (withFindings.length === 0) {
-      return tests.failed > 0
+      return tests.line !== ""
         ? `${head}The platform validator finds no problems in the structure of the ${plural(found.size, "model")} ` +
             `this release ships, but ${tests.line.charAt(0).toLowerCase()}${tests.line.slice(1)}`
         : `${head}The platform validator finds no problems in the ${plural(found.size, "model")} this release ships.`;
@@ -214,7 +231,7 @@ export async function validationSection(workspace: string, staged: readonly stri
       left--;
     }
     if (left > 0) parts.push(`… and ${plural(left, "more file")} with findings: run the validator for all of them.`);
-    if (tests.failed > 0) parts.push(tests.line);
+    if (tests.line !== "") parts.push(tests.line);
     return head + parts.join("\n\n");
   } catch {
     return "";

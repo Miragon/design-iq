@@ -321,29 +321,51 @@ how deep its brackets nest. `feelWeight` is its tokens, plus each unit of a run 
 time that grows with its square; a run of spaces, tabs or line feeds costs it nothing); a name
 of more than 65,536 units (feelin throws on one) or brackets nested more than 500 deep make it
 infinite. Names cost feelin more than their tokens: it makes every prefix of every name in scope
-a string of its own for each text it parses and again in each scope the text opens (a filter, a
-path, an iteration), and reads a name of many words again for each word. A key of 128,000
+a string of its own for each text it parses, again for each filter the text opens (which binds
+`item` beside them) and for the keys of the value it opens a path on, copies those prefixes for
+each name the text defines, and reads a name of many words again for each word. A key of 128,000
 characters, five tokens, ran out of memory; a name of 990 words defined and read again took 5.4
 seconds; 400 input labels of 1,999 characters, bound for every output, took 69 seconds a
 scenario. So the pass also counts the names a text defines (a context's keys, wherever a comment
 or a line feed falls in them, a parameter, an iteration's variable), its runs of words, its
-scopes and its units, and `textSteps` is what one parse costs: `feelSteps(w)` = 5 + w + w²/50
-for its weight w, a step per 50 units (a string is one token, read unit by unit), each name it
-defines and each name of the context it is parsed in indexed in each scope (`keySteps(u)` =
-u/6 + u²/400 for a name of u units), a copy of those prefixes for each name it defines, and its
-tokens times the words and the units of the longest name for the names it reads again. A text
-over `MAX_FEEL_TOKENS` (2,000), or one whose parse alone takes more than `FEEL_BUDGET` steps,
-is too large (`isTooLarge`) and never handed to feelin; a file may spend `FEEL_BUDGET`
-(1,500,000) steps. A step took 0.1 to 1.7 µs here, whatever the text holds, so the bound is some
-2.5 seconds, and a text at it some 400 MB. No decision of the corpus the bound was measured on
-(the repository's 11 files and 1,832 of the DMN TCK, dmn-js, dmn-scala, kogito, drools and the
-Camunda platform) holds a text of more than 348 tokens, none is refused, and the costliest file,
-dmn-js's performance test, takes 16% of the budget in one scenario. `feelPlan` is what the engine
-would evaluate of a file for one scenario: the texts too large, the names longer than it binds
-(2,000 units), and the steps of the rest, each in the names the engine parses it in (an output
-cell in every input's expression and label, an input expression and a literal expression in the
-names of the DRD it may read), each decision counted as often as the engine evaluates it (the
-last of its id, once for each decision of that id). Nothing in the module loads feelin.
+filters, its paths and its units, and `textSteps` is what one parse costs: `feelSteps(w)` =
+5 + w + w²/50 for its weight w, a step per 50 units (a string is one token, read unit by unit), each
+name it defines and each name of the context it is parsed in indexed once and again for each
+filter (`keySteps(u)` = u/6 + u²/400 for a name of u units), the names it defines again for each
+path, a copy of the prefixes of the context and of the names defined before it for each name it
+defines, and its tokens times the words and the units of the longest name for the names it reads
+again. A text over `MAX_FEEL_TOKENS` (2,000), or one whose parse alone takes more than
+`FEEL_BUDGET` steps, is too large (`isTooLarge`) and never handed to feelin; a file may spend
+`FEEL_BUDGET` (1,500,000) steps. A step of a long text (words, keys, names of many words, a
+context of long names, filters, paths) took 0.15 to 0.5 µs and 72 to 171 bytes here, so the bound
+is some 0.75 seconds and 260 MB. Two costs are not weighed in full: feelin sets up a parser and
+copies the context for each call, which a text of a few tokens is charged too little for (a short
+cell took 38 to 66 µs for its 9 to 12 steps, so a scenario of short cells at the bound takes some
+6.4 seconds), and the values a scenario binds are not weighed at all. No decision of the corpus the
+bound was measured on (the repository's 11 files and 1,832 of the DMN TCK, dmn-js, dmn-scala,
+kogito, drools and the Camunda platform) holds a text of more than 348 tokens, none is refused,
+and the costliest file, dmn-js's performance test, takes 16% of the budget in one scenario.
+`feelPlan` is what the engine would evaluate of a file for one scenario: the texts too large, the
+names longer than it binds (2,000 units), and the steps of the rest, each in the names the engine
+parses it in (an output cell in every input's expression and label, which the engine binds for
+each output it evaluates, an input expression and a literal expression in the names of the DRD it
+may read), each decision counted as often as the engine evaluates it (the last of its id, once for
+each decision of that id). It weighs every cell of every rule, where the engine stops a rule at its
+first input cell that does not match and evaluates the outputs of the rules that match only.
+Nothing in the module loads feelin.
+
+The engine does not evaluate a file its plan refuses (`planRefusal`): one that holds a text it
+would evaluate that is too large (`isTooLarge`), an input expression or label, or a name of an InputData
+or a decision some text reads, of more than 2,000 characters (each evaluation binds them as keys:
+a key of 4,000 characters cost 6 ms an evaluation), a variable no InputData binds of that length,
+or texts that cost one scenario more than `FEEL_BUDGET` steps. `simulateDecision` throws
+`DecisionTooLarge` (its `reason`: `feel-too-long`, `key-too-long` or `feel-too-costly`) before it
+builds an evaluator, with a sentence that names the text by its ids and says how much it holds,
+never quoting it (`decision 'd' is not evaluated: rule 'R7', column 'Age' holds 2,450 FEEL tokens,
+over the bound of 2,000`). `runDecisionTests` answers one refusal for the suite
+(`refused`, no case and no coverage, `ok` false), never a failed case for each; a suite of no case
+evaluates nothing and is not weighed. Before, one scenario on a cell of 256,000 numbers ran the
+process out of memory, and on a words cell of 96,000 characters took 30 seconds.
 
 ### The analysis on its own
 
@@ -427,7 +449,10 @@ The store owns the path gate, the token and every I/O error. The use-case decide
 rest, once for every host: the stored `decision:` key is kept (callers send cases only),
 `record` freezes the pending cases, a save writes into the stored text (its comments stay),
 a missing file is created, and an existing one needs its `baseVersion`, or the save is
-refused with `DecisionTestsError` (`decision-tests/base-version-required`). The Live Host's
+refused with `DecisionTestsError` (`decision-tests/base-version-required`). A run, and a save
+that records, of a decision the engine does not evaluate is refused with `DecisionTestsError`
+`decision-tests/not-run` in the engine's words; a save that does not record writes, and its
+`outcome` carries the refusal. The Live Host's
 store reads and writes the live document and creates the file on the first save
 (`apps/live-host/src/application/decision-tests.ts`); it merges a stale save line by line,
 where a strict store reports the conflict.
@@ -441,7 +466,10 @@ designiq-validate --root <checkout> --decisions   # the bin of @miragon/design-i
 `checkDecision` (`@designiq/decisions/gate`) turns the analysis and the cases of one `.dmn`
 into findings in the validator's shape; the published validator runs it for every decision
 with `--decisions`, after its own checks (XML, DMNDI coverage, requirement integrity). Exit
-code 1 on an error or a failing case. `pnpm validate` in this repository runs exactly that
+code 1 on an error or a failing case. Cases the engine does not run, as it does not evaluate
+the decision ([above](#how-much-feel-a-text-is)), are one ERROR on the test file,
+`decision/tests-not-run` (`2 test cases not run: decision 'd' is not evaluated: ...`), and the
+result counts them as `notRun`. `pnpm validate` in this repository runs exactly that
 (`node packages/validator/src/cli.ts --root . --decisions`).
 What the gate writes stays in proportion to the files it reads: a failing case names six of
 its failure lines at most, each cut after 300 characters, then how many more, and of those six

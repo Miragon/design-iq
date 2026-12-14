@@ -134,6 +134,13 @@ const FIXED: Table = {
   "decision/test-pending": "a test case has no expectation yet",
   "decision/no-tests": "the decision has no test cases",
   "decision/tests-invalid": "the decision's test file does not read as a test suite",
+  "decision/tests-not-run":
+    "the engine does not evaluate the decision, as a FEEL text or a name in it is too long or its FEEL costs too " +
+    "much, so its test cases do not run",
+  "decision/feel-too-long":
+    "a FEEL text is too large for the analysis (its tokens, its nesting or its names), or an input's name longer " +
+    "than the engine binds",
+  "decision/feel-unchecked": "the FEEL syntax check stopped at its bound: some texts are not checked",
   "decision/uncovered-rule": "a rule that no test case makes decide",
   "decision/rules-overlap": "two rules match one input together, which the table's hit policy does not allow",
   "decision/unreadable": "the decision does not read as DMN",
