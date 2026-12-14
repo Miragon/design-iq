@@ -8,6 +8,13 @@
  *   text is broken when its tree holds one; the parser's message is never read.
  * - No number with an exponent (`5e4`): FEEL has none, and the evaluation reads
  *   one as the digits before the `e` (packages/decisions/analyze.ts).
+ * - No text too large for feelin (isTooLarge of @designiq/decisions/feel-size:
+ *   more than 2,000 tokens, or names that alone take more steps than a file
+ *   may): feelin's parse grows faster than the text, so a text is weighed first,
+ *   in one pass, and one too large is never parsed (`feel-too-long`): neither the
+ *   checks nor the engine read it. The texts one batch parses share the steps of
+ *   FEEL a file may take (FeelChecks): each is parsed once, and past the bound
+ *   the rest are not checked, as the analysis does.
  * - Arity: a rule has one cell per input column and one per output column.
  * - The literal's kind against the column's typeRef as dmn-moddle reads it: an
  *   absent typeRef, `Any` or a type of the file's own is untyped, never the
@@ -27,6 +34,15 @@
  * entry's own id, an annotation, DMNDI or a parser's message. Loaded only
  * through ./engines (pnpm arch: model-engines-index-loads-no-engine).
  */
+import {
+  FEEL_BUDGET,
+  FeelBudget,
+  feelSizeWords,
+  type FeelTokens,
+  feelTokens,
+  feelWeight,
+  isTooLarge,
+} from "@designiq/decisions/feel-size";
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
 import { EngineRefusal } from "../core/contract.ts";
@@ -71,7 +87,7 @@ export interface DecisionTableElement {
 }
 
 /** the refusal codes of the cell checks: `dmn-edit/<code>` */
-export type CellCode = "feel-syntax" | "cell-type" | "value-not-allowed" | "arity" | "hit-policy";
+export type CellCode = "feel-syntax" | "feel-too-long" | "cell-type" | "value-not-allowed" | "arity" | "hit-policy";
 
 export interface CellProblem {
   readonly code: CellCode;
@@ -150,7 +166,16 @@ type FeelNode = FeelTree["topNode"];
 /** "-" and "" mean "any" in an input cell: never FEEL to parse */
 const isAny = (text: string): boolean => text.trim() === "" || text.trim() === "-";
 
-/** `text`'s parse tree, or undefined when it holds an error node (or the parser threw) */
+/** a text's size when it is too large for feelin (isTooLarge): never handed to it */
+function oversized(text: string): FeelTokens | undefined {
+  const size = feelTokens(text);
+  return isTooLarge(size) ? size : undefined;
+}
+
+/** whether a text is too large for feelin (isTooLarge of @designiq/decisions/feel-size): weighed, never parsed */
+export const isFeelTooLarge = (text: string): boolean => oversized(text) !== undefined;
+
+/** `text`'s parse tree, or undefined when it holds an error node (or the parser threw); weigh it first (oversized) */
 function parsed(as: "unary" | "expression", text: string): FeelTree | undefined {
   try {
     const tree = as === "unary" ? parseUnaryTests(text, {}, undefined) : parseExpression(text, {}, undefined);
@@ -166,6 +191,49 @@ function parsed(as: "unary" | "expression", text: string): FeelTree | undefined 
     return undefined;
   }
 }
+
+/** a text the batch does not parse: past the steps of FEEL it may take (FeelChecks) */
+export const UNCHECKED = Symbol("unchecked");
+
+/**
+ * The FEEL one batch parses: the cell checks of each table before the batch and after it, a rename's texts and the
+ * requirement checks' (feel.ts). Each text is parsed once, however many of them read it, and all of them share the
+ * steps of FEEL one analysis may spend (FEEL_BUDGET of @designiq/decisions/feel-size): once a parse would pass it,
+ * no text after it is parsed (UNCHECKED), and `stopped` says so. An op on a column of a table near the size cap
+ * parsed each of its cells twice, before the batch and after it, and none counted: 1,900 cells of 1,999 tokens took
+ * 357 seconds. A text too large for feelin is the caller's to weigh first (oversized).
+ */
+export class FeelChecks {
+  readonly #budget = new FeelBudget();
+  readonly #unary = new Map<string, FeelTree | undefined | typeof UNCHECKED>();
+  readonly #expression = new Map<string, FeelTree | undefined | typeof UNCHECKED>();
+  #stopped = false;
+
+  /** whether a text was past the bound, so not parsed */
+  get stopped(): boolean {
+    return this.#stopped;
+  }
+
+  /** `text`'s parse tree, undefined where it is broken, UNCHECKED past the bound; `size` its pre-scan, if at hand */
+  tree(as: "unary" | "expression", text: string, size?: FeelTokens): FeelTree | undefined | typeof UNCHECKED {
+    const known = as === "unary" ? this.#unary : this.#expression;
+    if (known.has(text)) return known.get(text);
+    const weighed = size ?? feelTokens(text);
+    let tree: FeelTree | undefined | typeof UNCHECKED = UNCHECKED;
+    if (this.#budget.take(weighed)) {
+      tree = parsed(as, text);
+      // feelin's recovery after a syntax error, as the analysis charges it
+      if (tree === undefined) this.#budget.broken(feelWeight(weighed));
+    } else this.#stopped = true;
+    known.set(text, tree);
+    return tree;
+  }
+}
+
+/** what a batch notes where its checks stopped at the bound (FeelChecks) */
+export const CHECKS_STOPPED =
+  `the cell checks stopped at the bound of ${FEEL_BUDGET.toLocaleString("en-US")} steps of FEEL one batch reads, so ` +
+  "some texts the batch touched were not checked; the decision analysis checks them as far as its own bound";
 
 function childrenOf(node: FeelNode): FeelNode[] {
   const children: FeelNode[] = [];
@@ -190,12 +258,17 @@ function exponentIn(tree: FeelTree, text: string): string | undefined {
 
 /**
  * What the decision analysis finds wrong with one FEEL text, by its codes: a
- * text that does not parse (`feel-syntax`), else one that writes a number with
- * an exponent (`feel-exponent`), else nothing. The same parse and the same walk
- * as @designiq/decisions/analyze, so the engine can tell which cell a finding
- * of the analysis is about.
+ * text too large for feelin, which it does not parse (`feel-too-long`), a text that
+ * does not parse (`feel-syntax`), else one that writes a number with an
+ * exponent (`feel-exponent`), else nothing. The same bound, the same parse and
+ * the same walk as @designiq/decisions/analyze, so the engine can tell which
+ * cell a finding of the analysis is about.
  */
-export function feelProblemOf(as: "unary" | "expression", text: string): "feel-syntax" | "feel-exponent" | undefined {
+export function feelProblemOf(
+  as: "unary" | "expression",
+  text: string,
+): "feel-too-long" | "feel-syntax" | "feel-exponent" | undefined {
+  if (isFeelTooLarge(text)) return "feel-too-long";
   const tree = parsed(as, text);
   if (!tree) return "feel-syntax";
   return exponentIn(tree, text) === undefined ? undefined : "feel-exponent";
@@ -299,7 +372,8 @@ const fits = (literal: Kind | "temporal", column: Kind): boolean =>
  * A string literal's value: without a backslash its text between the quotes (all
  * feelin's parseString changes is an escape), else FEEL's escapes read by FEEL
  * itself. An evaluation per literal costs about 10 µs, a table near 8 MB holds
- * tens of thousands of them (K13).
+ * tens of thousands of them (K13). The literal is one token of a text under the
+ * cap, which feelin reads in a time that grows with its length alone.
  */
 function stringValue(literal: string): string | undefined {
   if (!literal.includes("\\")) return literal.slice(1, -1);
@@ -327,11 +401,19 @@ function stringValues(): StringValues {
  * when there are none or they test anything else (a range, a comparison, a
  * number): then they hold no list of strings to check a cell against.
  */
-function allowedValues(values: FeelTextElement | undefined, valueOf: StringValues): AllowedValues | undefined {
+function allowedValues(
+  values: FeelTextElement | undefined,
+  valueOf: StringValues,
+  feel: FeelChecks,
+): AllowedValues | undefined {
   const text = values?.text ?? "";
   if (text.trim() === "") return undefined;
-  const tree = parsed("unary", text);
-  if (!tree) return undefined;
+  // the common list, read without feelin: so a list over the cap or past the batch's steps still holds the cells
+  const plain = plainStrings(text, valueOf);
+  if (plain !== undefined) return plain.size > 0 ? { text, strings: plain } : undefined;
+  if (oversized(text)) return undefined;
+  const tree = feel.tree("unary", text);
+  if (!tree || tree === UNCHECKED) return undefined;
   const parts = childrenOf(tree.topNode);
   if (parts.length !== 1 || parts[0]?.name !== "PositiveUnaryTests") return undefined;
   const strings = new Set<string>();
@@ -344,6 +426,38 @@ function allowedValues(values: FeelTextElement | undefined, valueOf: StringValue
     strings.add(value);
   }
   return strings.size > 0 ? { text, strings } : undefined;
+}
+
+/**
+ * A list of string literals and nulls, `"a", "b", null`, read in one pass without feelin: its strings, or undefined
+ * where the text holds anything else (a comment, another test, a space other than a blank, a tab or a line break).
+ * A literal with an escape is read by FEEL itself (stringValue), in a text under the cap only.
+ */
+function plainStrings(text: string, valueOf: StringValues): Set<string> | undefined {
+  const strings = new Set<string>();
+  const blank = (at: number): boolean => " \t\n\r".includes(text[at] ?? "x");
+  /** whether the text is over the cap, weighed once, at its first escape */
+  let over: boolean | undefined;
+  let at = 0;
+  for (;;) {
+    while (blank(at)) at++;
+    if (text.startsWith("null", at) && !/[\p{L}\p{N}_?$.]/u.test(text[at + 4] ?? "")) at += 4;
+    else if (text[at] === '"') {
+      let end = at + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      if (end >= text.length) return undefined;
+      const literal = text.slice(at, end + 1);
+      if (literal.includes("\\") && (over ??= oversized(text) !== undefined)) return undefined;
+      const value = valueOf(literal);
+      if (value === undefined) return undefined;
+      strings.add(value);
+      at = end + 1;
+    } else return undefined;
+    while (blank(at)) at++;
+    if (at === text.length) return strings;
+    if (text[at] !== ",") return undefined;
+    at++;
+  }
 }
 
 /** a column's words: its id, or its place when it has none */
@@ -367,11 +481,15 @@ const idsOf = (...ids: Array<string | undefined>): string[] => ids.filter((id): 
 /** a FEEL text to check: where it sits, the ids that name it, how it reads */
 interface FeelSlot {
   readonly where: string;
-  readonly ids: string[];
+  readonly ids: readonly string[];
   readonly text: string;
   readonly as: "unary" | "expression";
   /** what a broken text is: "is no FEEL unary test", "are no FEEL unary tests", "is no FEEL expression" */
   readonly broken: string;
+  /** what a text over the cap does, "holds" (a cell, an expression) or "hold" (allowed values) */
+  readonly holds: "holds" | "hold";
+  /** what to do with a text over the cap: "split it into rules", "list fewer values" */
+  readonly instead: string;
 }
 
 /** a cell: an input cell tests, an output cell is; its column's name, type and allowed values */
@@ -389,9 +507,20 @@ interface AllowedValues {
   readonly strings: ReadonlySet<string>;
 }
 
-/** a FEEL text's syntax or exponent problem, else its parse tree */
-function syntaxProblem(slot: FeelSlot): { problem: CellProblem } | { tree: FeelTree } {
-  const tree = parsed(slot.as, slot.text);
+/** a FEEL text's problem when it is too large for feelin: its size in words, never the text itself */
+function sizeProblem(slot: FeelSlot): CellProblem | undefined {
+  const size = oversized(slot.text);
+  if (size === undefined) return undefined;
+  const what = `${slot.where} ${slot.holds} ${feelSizeWords(size)}; ${slot.instead}`;
+  return { code: "feel-too-long", what, ids: slot.ids };
+}
+
+/** a FEEL text's size, syntax or exponent problem, else its parse tree; undefined past the batch's bound */
+function syntaxProblem(slot: FeelSlot, feel: FeelChecks): { problem: CellProblem } | { tree: FeelTree } | undefined {
+  const tooLong = sizeProblem(slot);
+  if (tooLong) return { problem: tooLong };
+  const tree = feel.tree(slot.as, slot.text);
+  if (tree === UNCHECKED) return undefined;
   if (!tree)
     return { problem: { code: "feel-syntax", what: `${slot.where} ${slot.broken}: ${cut(slot.text)}`, ids: slot.ids } };
   const exponent = exponentIn(tree, slot.text);
@@ -400,12 +529,22 @@ function syntaxProblem(slot: FeelSlot): { problem: CellProblem } | { tree: FeelT
   return { problem: { code: "feel-syntax", what, ids: slot.ids } };
 }
 
-const problemOf = (checked: { problem: CellProblem } | { tree: FeelTree }): CellProblem | undefined =>
-  "problem" in checked ? checked.problem : undefined;
+/** the words of an expression's problems: an output cell's, a column's expression's, a literal expression's */
+const EXPRESSION_WORDS = {
+  broken: "is no FEEL expression",
+  holds: "holds",
+  instead: "compute part of it in a decision of its own",
+} as const;
+/** the words of a column's allowed values' problems */
+const ALLOWED_WORDS = { broken: "are no FEEL unary tests", holds: "hold", instead: "list fewer values" } as const;
+
+const problemOf = (checked: { problem: CellProblem } | { tree: FeelTree } | undefined): CellProblem | undefined =>
+  checked !== undefined && "problem" in checked ? checked.problem : undefined;
 
 /** a cell's problem: its syntax, then its literals' kind, then its strings against the allowed values */
-function cellProblem(slot: CellSlot): CellProblem | undefined {
-  const checked = syntaxProblem(slot);
+function cellProblem(slot: CellSlot, feel: FeelChecks): CellProblem | undefined {
+  const checked = syntaxProblem(slot, feel);
+  if (checked === undefined) return undefined;
   if ("problem" in checked) return checked.problem;
   const { tree } = checked;
   const literals =
@@ -477,9 +616,15 @@ const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" :
  * The problems of decision `decision`'s table within `scope` (the whole table
  * without one), in table order: the hit policy, the columns' own texts, then
  * rule by rule its arity and its cells. The engine refuses the first
- * (cellRefusal) before it writes anything.
+ * (cellRefusal) before it writes anything. Its parses are the batch's (`feel`):
+ * a text past their bound is not checked.
  */
-export function tableProblems(decision: string, table: DecisionTableElement, scope?: CellScope): CellProblem[] {
+export function tableProblems(
+  decision: string,
+  table: DecisionTableElement,
+  scope?: CellScope,
+  feel: FeelChecks = new FeelChecks(),
+): CellProblem[] {
   const inputs = table.input ?? [];
   const outputs = table.output ?? [];
   const inScope = (list: readonly string[] | undefined, id: string | undefined): boolean =>
@@ -497,7 +642,7 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
     n: number,
     values: FeelTextElement | undefined,
   ): AllowedValues | undefined => {
-    if (!memo.has(n)) memo.set(n, allowedValues(values, valueOf));
+    if (!memo.has(n)) memo.set(n, allowedValues(values, valueOf, feel));
     return memo.get(n);
   };
 
@@ -520,14 +665,12 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
     // an empty expression reads nothing: the analysis warns, the blank template ships so
     if (expression.trim() !== "") {
       const where = `the expression of ${name}`;
-      push(
-        problemOf(syntaxProblem({ where, ids, text: expression, as: "expression", broken: "is no FEEL expression" })),
-      );
+      push(problemOf(syntaxProblem({ where, ids, text: expression, as: "expression", ...EXPRESSION_WORDS }, feel)));
     }
     const values = column.inputValues?.text ?? "";
     if (values.trim() !== "") {
       const where = `the allowed values of ${name}`;
-      push(problemOf(syntaxProblem({ where, ids, text: values, as: "unary", broken: "are no FEEL unary tests" })));
+      push(problemOf(syntaxProblem({ where, ids, text: values, as: "unary", ...ALLOWED_WORDS }, feel)));
     }
   });
   outputs.forEach((column, n) => {
@@ -535,7 +678,7 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
     if (!inScope(scope?.columns, column.id) || values.trim() === "") return;
     const where = `the allowed values of ${outputNameOf(n)}`;
     const ids = idsOf(decision, column.id);
-    push(problemOf(syntaxProblem({ where, ids, text: values, as: "unary", broken: "are no FEEL unary tests" })));
+    push(problemOf(syntaxProblem({ where, ids, text: values, as: "unary", ...ALLOWED_WORDS }, feel)));
   });
 
   const tableWords = `the table of decision ${decisionWords}`;
@@ -560,18 +703,23 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
       if (!(wholeRule || inScope(scope?.columns, column.id)) || isAny(text)) return;
       const columnName = inputNameOf(c);
       push(
-        cellProblem({
-          where: `the cell of ${name} in ${columnName}`,
-          ids: idsOf(decision, rule.id, column.id),
-          text,
-          as: "unary",
-          broken: "is no FEEL unary test",
-          verb: "tests",
-          columnName,
-          typeRef: column.inputExpression?.typeRef,
-          allowed: allowedOf(inputAllowed, c, column.inputValues),
-          valueOf,
-        }),
+        cellProblem(
+          {
+            where: `the cell of ${name} in ${columnName}`,
+            ids: idsOf(decision, rule.id, column.id),
+            text,
+            as: "unary",
+            broken: "is no FEEL unary test",
+            holds: "holds",
+            instead: "split it into rules",
+            verb: "tests",
+            columnName,
+            typeRef: column.inputExpression?.typeRef,
+            allowed: allowedOf(inputAllowed, c, column.inputValues),
+            valueOf,
+          },
+          feel,
+        ),
       );
     });
     outputs.forEach((column, c) => {
@@ -580,32 +728,46 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
       if (!(wholeRule || inScope(scope?.columns, column.id)) || text.trim() === "") return;
       const columnName = outputNameOf(c);
       push(
-        cellProblem({
-          where: `the cell of ${name} in ${columnName}`,
-          ids: idsOf(decision, rule.id, column.id),
-          text,
-          as: "expression",
-          broken: "is no FEEL expression",
-          verb: "is",
-          columnName,
-          typeRef: column.typeRef,
-          allowed: allowedOf(outputAllowed, c, column.outputValues),
-          valueOf,
-        }),
+        cellProblem(
+          {
+            where: `the cell of ${name} in ${columnName}`,
+            ids: idsOf(decision, rule.id, column.id),
+            text,
+            as: "expression",
+            ...EXPRESSION_WORDS,
+            verb: "is",
+            columnName,
+            typeRef: column.typeRef,
+            allowed: allowedOf(outputAllowed, c, column.outputValues),
+            valueOf,
+          },
+          feel,
+        ),
       );
     });
   });
   return problems;
 }
 
-/** the problems of decision `decision`'s literal expression: it is one FEEL expression, without an exponent */
-export function literalProblems(decision: string, text: string): CellProblem[] {
+/**
+ * the problems of decision `decision`'s literal expression: it is one FEEL expression, without an exponent; its parse
+ * the batch's (`feel`)
+ */
+export function literalProblems(decision: string, text: string, feel: FeelChecks = new FeelChecks()): CellProblem[] {
   const where = `the literal expression of decision ${cut(decision)}`;
   if (text.trim() === "") return [{ code: "feel-syntax", what: `${where} is empty`, ids: [decision] }];
-  const problem = problemOf(
-    syntaxProblem({ where, ids: [decision], text, as: "expression", broken: "is no FEEL expression" }),
-  );
+  const slot = { where, ids: [decision], text, as: "expression", ...EXPRESSION_WORDS } as const;
+  const problem = problemOf(syntaxProblem(slot, feel));
   return problem ? [problem] : [];
+}
+
+/**
+ * The problem of a new decision's literal expression when it is over the cap, else none: the expression is weighed,
+ * not parsed (its syntax is the analysis's to check, as before)
+ */
+export function newLiteralProblem(decision: string, text: string): CellProblem | undefined {
+  const where = `the literal expression of decision ${cut(decision)}`;
+  return sizeProblem({ where, ids: [decision], text, as: "expression", ...EXPRESSION_WORDS });
 }
 
 /**

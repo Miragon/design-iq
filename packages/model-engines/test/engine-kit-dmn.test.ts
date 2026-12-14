@@ -523,6 +523,17 @@ const SUBJECT: KitSubject = {
       on: CREDIT_CANON,
       ops: [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: "<= ((" } } }],
     },
+    // a cell of 2,001 FEEL tokens, one over the cap (@designiq/decisions/feel-size)
+    "feel-too-long": {
+      on: CREDIT_CANON,
+      ops: [
+        {
+          op: "set",
+          id: "Rule_key_account",
+          set: { when: { Input_order_value: Array.from({ length: 1_001 }, (_, i) => String(i)).join(", ") } },
+        },
+      ],
+    },
     "cell-type": {
       on: CREDIT_CANON,
       ops: [{ op: "set", id: "Rule_key_account", set: { when: { Input_order_value: '"abc"' } } }],

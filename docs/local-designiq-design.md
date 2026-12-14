@@ -1087,7 +1087,15 @@ red refuses the edit and its dry run alike (`dmn-edit/tests-would-fail`), naming
 `accept` op to send. Claude sends it only after the user's yes, by the case's name or, for a name
 two cases share, by its number. The case then stays red, and `validate` reports it as
 `decision/test-failed`, until a person updates it in the widget's Checks panel; Claude never
-writes an expected value.
+writes an expected value. An op that writes a cell, a column's expression or allowed values, or a
+literal expression of more than 2,000 FEEL tokens (or whose names alone take more steps of FEEL
+than a file may) is refused (`dmn-edit/feel-too-long`), naming where it is and what makes it too
+large, never quoting it, and so is a variable rename that would have to read such a text:
+neither the checks nor the engine read one (`@designiq/decisions/feel-size`). A text over it the
+file already holds is never parsed, and an edit next to it is applied. The texts one batch
+parses (its cell checks before and after the change, a rename's, a removal's) share the steps of
+FEEL a file may take, each parsed once: past them the checks stop and a note says so, and a
+rename is refused.
 
 The save gate runs the platform validator without the decision gate, which `validate` adds (the
 decision analysis and the test cases), and a decision's `edit_model` and `layout_model` answer

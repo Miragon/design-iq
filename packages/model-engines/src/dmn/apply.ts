@@ -17,6 +17,8 @@
  * caused it. Each op costs time in the size of what it names and of its table,
  * never in the square of it.
  */
+import { FEEL_BUDGET } from "@designiq/decisions/feel-size";
+
 import { EngineRefusal } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { ParsedOp } from "../kit/ops.ts";
@@ -25,8 +27,11 @@ import {
   type CellCode,
   type CellProblem,
   cellRefusal,
+  CHECKS_STOPPED,
   type DecisionTableElement,
+  FeelChecks,
   literalProblems,
+  newLiteralProblem,
   tableProblems,
 } from "./cells.ts";
 import {
@@ -109,6 +114,7 @@ interface Touch {
 /** what of a column causes a cell problem of each code (cells.ts): the cells a new column writes, its type, its allowed values */
 const CELL_CAUSES: Readonly<Record<CellCode, readonly Aspect[]>> = {
   "feel-syntax": ["added"],
+  "feel-too-long": ["added"],
   "cell-type": ["added", "typeRef"],
   "value-not-allowed": ["added", "allowedValues"],
   arity: ["added"],
@@ -120,6 +126,7 @@ const COLUMN_CAUSES: readonly Aspect[] = ["added", "expression", "allowedValues"
 const FINDING_CELL_CAUSES: Readonly<Record<string, readonly Aspect[]>> = {
   "feel-syntax": ["added"],
   "feel-exponent": ["added"],
+  "feel-too-long": ["added"],
   "output-empty": ["added"],
   "output-value-not-allowed": ["added", "allowedValues"],
 };
@@ -503,6 +510,11 @@ export class DmnBatch {
   private readonly before = new Map<string, DecisionTableElement>();
   /** each literal expression as it was before the first op that set it, by decision id */
   private readonly literalsBefore = new Map<string, string>();
+  /**
+   * The FEEL the batch parses, each text once, within the steps of FEEL one batch may take: the cell checks before
+   * the batch and after it, a rename's texts, the reads of a variable a disconnect or a remove looks for
+   */
+  private readonly feel = new FeelChecks();
 
   private readonly root: DefinitionsElement;
   /** every id of the file: a new id takes none of them */
@@ -1076,6 +1088,8 @@ export class DmnBatch {
       if (typeof set.label === "string" && set.label !== column.label) {
         column.label = set.label;
         (entry as { name?: string }).name = set.label;
+        // the engine binds an input's label as a name, so the analysis looks again (a long one is feel-too-long)
+        this.analysed = true;
         this.changed(`input ${c}: label ${quoted(set.label)}`, entry.id);
       }
       if (typeof set.expression === "string" && set.expression !== column.inputExpression?.text) {
@@ -1257,24 +1271,67 @@ export class DmnBatch {
     for (const drg of requirers) {
       const decision = drg as DecisionElement;
       let here = 0;
-      const rename = (holder: FeelElement | undefined, as: "unary" | "expression"): void => {
+      // `where` names the text (`what` it is, then where it sits) and its ids, for a refusal: a text over the cap that
+      // holds the name is not parsed
+      const rename = (
+        holder: FeelElement | undefined,
+        as: "unary" | "expression",
+        where: () => { what: string; words: string; ids: string[] },
+      ): void => {
         if (holder?.text === undefined) return;
-        const outcome = renameVariable(holder.text, as, from, to);
+        const outcome = renameVariable(holder.text, as, from, to, this.feel);
+        if (outcome.kind === "unchecked") {
+          throw new EngineRefusal(
+            "feel-too-long",
+            `${opAt(op.index, op.verb)}: the texts that may read ${variableWords(from)} take more than ${FEEL_BUDGET.toLocaleString("en-US")} steps of FEEL to read, the bound of one batch, so the variable is not renamed; rename it in a file of fewer such texts`,
+            "model",
+            { op: op.index, ids: [cut(entry.id)] },
+          );
+        }
+        if (outcome.kind === "too-long") {
+          const at = where();
+          throw new EngineRefusal(
+            "feel-too-long",
+            `${opAt(op.index, op.verb)}: ${at.what}${at.words} may read ${variableWords(from)} and holds ${outcome.size}, so the variable is not renamed; shorten ${at.what} first`,
+            "model",
+            { op: op.index, ids: at.ids.map((id) => cut(id)) },
+          );
+        }
         if (outcome.kind === "binds") binding++;
         if (outcome.kind !== "renamed") return;
         holder.text = outcome.text;
         here++;
       };
       const logic = decision.decisionLogic;
+      const d = decision.id ?? "";
       if (isTable(logic)) {
         this.settleRules(logic);
-        for (const c of logic.input ?? []) rename(c.inputExpression, "expression");
-        for (const rule of logic.rule ?? []) {
-          for (const e of rule.inputEntry ?? []) rename(e, "unary");
-          for (const e of rule.outputEntry ?? []) rename(e, "expression");
-        }
+        const inputs = logic.input ?? [];
+        const outputs = logic.output ?? [];
+        const column = (c: { id?: string } | undefined, n: number, kind: string): string =>
+          c?.id ? cut(c.id) : `${kind} column ${n + 1}`;
+        inputs.forEach((c, n) =>
+          rename(c.inputExpression, "expression", () => ({
+            what: "the expression",
+            words: ` of ${column(c, n, "input")}`,
+            ids: [d, c.id ?? ""].filter((id) => id !== ""),
+          })),
+        );
+        (logic.rule ?? []).forEach((rule, r) => {
+          const cell = (c: { id?: string } | undefined, n: number, kind: string) => () => ({
+            what: "the cell",
+            words: ` of ${rule.id ? cut(rule.id) : `rule ${r + 1} of decision ${cut(d)}`} in ${column(c, n, kind)}`,
+            ids: [d, rule.id ?? "", c?.id ?? ""].filter((id) => id !== ""),
+          });
+          (rule.inputEntry ?? []).forEach((e, n) => rename(e, "unary", cell(inputs[n], n, "input")));
+          (rule.outputEntry ?? []).forEach((e, n) => rename(e, "expression", cell(outputs[n], n, "output")));
+        });
       } else if (isLiteral(logic)) {
-        rename(logic, "expression");
+        rename(logic, "expression", () => ({
+          what: "the literal expression",
+          words: ` of decision ${cut(d)}`,
+          ids: [d],
+        }));
       }
       if (here > 0) {
         rewritten += here;
@@ -1661,6 +1718,9 @@ export class DmnBatch {
       } else {
         const decision = this.moddle.create<DecisionElement>("dmn:Decision", { id, name, variable });
         if (logic === "literal") {
+          // a text over the cap is never parsed, so the analysis would only warn: refused as a set of it would be
+          const tooLong = typeof v.expression === "string" ? newLiteralProblem(id, v.expression) : undefined;
+          if (tooLong) throw cellRefusal(tooLong, { op: op.index, verb: op.verb });
           decision.decisionLogic = this.moddle.create<FeelElement>("dmn:LiteralExpression", {
             id: this.take(logicId("LiteralExpression_", id, this.isTaken)),
             text: v.expression as string,
@@ -1789,7 +1849,11 @@ export class DmnBatch {
     this.markChanged(target.id);
     const variable = variableOf(source.el);
     if (target.kind === "decision") this.settleRules((target.el as DecisionElement).decisionLogic);
-    if (target.kind === "decision" && variable !== undefined && decisionReads(target.el as DecisionElement, variable)) {
+    if (
+      target.kind === "decision" &&
+      variable !== undefined &&
+      decisionReads(target.el as DecisionElement, variable, this.feel)
+    ) {
       this.out.warnings.push(
         `${opAt(op.index, op.verb)}: decision ${cut(target.id)} still reads ${cut(source.id)} (its variable ${variableWords(variable)}) in its cells; the diagram no longer shows that it does`,
       );
@@ -1891,7 +1955,7 @@ export class DmnBatch {
     if (variable !== undefined) {
       this.readers ??= new ReaderIndex(this.root);
       // a decision's rules the batch removed read nothing: each one looked at leaves its table first
-      const readers = this.readers.readersOf(variable, el, (d) => this.settleRules(d.decisionLogic));
+      const readers = this.readers.readersOf(variable, el, (d) => this.settleRules(d.decisionLogic), this.feel);
       if (readers.length > 0) {
         const ids = readers.map((d) => d.id ?? "");
         throw this.model(
@@ -2088,6 +2152,9 @@ export class DmnBatch {
   /**
    * The cell checks on what the batch touched, each table against itself before
    * the batch: the first new problem, by the op that caused it, is refused.
+   * They parse with the batch's checks (`feel`): a text the batch read already
+   * is not parsed again, and past their bound a text is not checked, which a
+   * note says.
    */
   checkCells(): void {
     const found: { problem: CellProblem; touch: Touch | undefined }[] = [];
@@ -2108,8 +2175,8 @@ export class DmnBatch {
       if (rules.size === 0 && columns.size === 0 && !hitPolicy) continue;
       const scope = { hitPolicy, columns: [...columns], rules: [...rules] };
       const had = new ProblemCount();
-      for (const p of tableProblems(id, before, scope)) had.add(p);
-      for (const p of tableProblems(id, table, scope)) {
+      for (const p of tableProblems(id, before, scope, this.feel)) had.add(p);
+      for (const p of tableProblems(id, table, scope, this.feel)) {
         if (had.take(p)) continue;
         // a cell problem only where an op touched that cell, its rule or its column
         const touch = this.causeOf(p, id);
@@ -2120,12 +2187,15 @@ export class DmnBatch {
       const logic = (this.index.get(id)?.el as DecisionElement | undefined)?.decisionLogic;
       if (!isLiteral(logic)) continue;
       const had = new ProblemCount();
-      for (const p of literalProblems(id, before)) had.add(p);
-      for (const p of literalProblems(id, logic.text ?? "")) {
+      for (const p of literalProblems(id, before, this.feel)) had.add(p);
+      for (const p of literalProblems(id, logic.text ?? "", this.feel)) {
         if (!had.has(p)) found.push({ problem: p, touch: this.causeOf(p, id) });
       }
     }
-    if (found.length === 0) return;
+    if (found.length === 0) {
+      if (this.feel.stopped) this.out.notes.push(CHECKS_STOPPED);
+      return;
+    }
     const first = found.reduce((a, b) => ((b.touch?.op ?? Infinity) < (a.touch?.op ?? Infinity) ? b : a));
     throw cellRefusal(first.problem, first.touch ? { op: first.touch.op, verb: first.touch.verb } : undefined);
   }
@@ -2156,7 +2226,7 @@ export class DmnBatch {
       caused = (t) => DmnBatch.changedRule(t, rule);
     } else if (code === "output-unnamed") {
       caused = (t) => this.changedOutput(t, ["added"]);
-    } else if (code === "feel-syntax" || code === "feel-exponent") {
+    } else if (code === "feel-syntax" || code === "feel-exponent" || code === "feel-too-long") {
       caused = (t) => t.literal;
     } else {
       caused = () => false;

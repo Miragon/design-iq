@@ -26,11 +26,12 @@ import {
   earlierRuleOf,
   numberDigits,
 } from "@designiq/decisions/analyze";
+import { FEEL_BUDGET, feelSizeWords, feelTokens, isTooLarge, MAX_KEY_UNITS } from "@designiq/decisions/feel-size";
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
 import { cut } from "../kit/report.ts";
-import { feelProblemOf } from "./cells.ts";
+import { feelProblemOf, isFeelTooLarge } from "./cells.ts";
 
 export interface Analysis {
   readonly view: DerivedDecision;
@@ -101,6 +102,8 @@ const COLUMN_CODES = new Set([
   "input-expression-missing",
   "feel-syntax",
   "feel-exponent",
+  "feel-too-long",
+  "feel-unchecked",
   "output-empty",
   "output-value-not-allowed",
 ]);
@@ -160,6 +163,21 @@ function candidates(f: DecisionFinding, decision: DecisionView, rule: RuleView |
         inputs(columnName, (n) => expression(n).trim() !== "" && feelProblemOf("expression", expression(n)) === f.code);
       }
       break;
+    case "feel-too-long":
+      // a text too large for feelin, or an input whose expression or label is longer than a name the engine binds
+      // (weighed, never parsed: a text that is not too large has no such finding)
+      if (rule) {
+        inputs(cellName, (n) => isFeelTooLarge(rule.when[n] ?? ""));
+        outputs((n) => isFeelTooLarge(then(n)));
+      } else if (f.column !== undefined) {
+        inputs(columnName, (n) => {
+          const input = decision.inputs[n]!;
+          const long = input.expression.length > MAX_KEY_UNITS || input.label.length > MAX_KEY_UNITS;
+          return long || isFeelTooLarge(input.expression);
+        });
+      }
+      break;
+    // feel-unchecked: where the bound stopped is no text's own problem, so a finding without places has no column
     case "output-empty":
       if (rule) outputs((n) => then(n).trim() === "");
       break;
@@ -486,6 +504,27 @@ export function findingWords(
       break;
     case "feel-exponent":
       line = `${where} writes a number with an exponent, which FEEL does not have${shown}`;
+      break;
+    // the text is too long to quote: its size in words, the analysis's and the engine's (feelSizeWords)
+    case "feel-too-long": {
+      const size = feelTokens(text);
+      const input = !rule && column?.kind === "input" ? decision?.inputs[column.n] : undefined;
+      if (isTooLarge(size) || input === undefined) {
+        line = `${where} holds ${feelSizeWords(size)}, so it is not checked`;
+      } else {
+        // a name the engine binds: the input's expression or its label
+        const [what, length] =
+          input.expression.length > MAX_KEY_UNITS
+            ? ["an expression", input.expression.length]
+            : ["a label", input.label.length];
+        line = `input ${c} of decision ${d} has ${what} of ${length.toLocaleString("en-US")} characters, over the bound of ${MAX_KEY_UNITS.toLocaleString("en-US")} for a name the engine binds, so the engine does not evaluate the decision`;
+      }
+      break;
+    }
+    case "feel-unchecked":
+      line = `the FEEL syntax check stopped at ${where}, at the bound of ${FEEL_BUDGET.toLocaleString("en-US")} steps of FEEL the texts of a file share, so it and the texts after it are not checked`;
+      // one for the file wherever it stops: an edit that moves the place adds no warning the file did not have
+      same = "the FEEL syntax check stopped";
       break;
     case "entry-arity":
       line = `rule ${r} has cells that do not match the columns of decision ${d}`;

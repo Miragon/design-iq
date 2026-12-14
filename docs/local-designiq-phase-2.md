@@ -838,14 +838,28 @@ accept   failing*[case names]
   in the words of the last op whose kind of change can cause it (a cell's set, its rule's add,
   its column's add, its column's type for `cell-type` and allowed values for
   `value-not-allowed`; for the hit policy's needs its set, an output column's add, removal or
-  allowed values; for `output-unnamed` an output column's add).
+  allowed values; for `output-unnamed` an output column's add). Since #576's section 1 the checks
+  weigh a text before feelin parses it (`@designiq/decisions/feel-size`): one of more than 2,000
+  FEEL tokens, or whose names alone take more steps of FEEL than a file may, is `feel-too-long`
+  (a cell: "split it into rules"; an expression or a literal expression: "compute part of it in
+  a decision of its own"; allowed values: "list fewer values"), a new literal decision's
+  expression included, worded by where it is and what makes it too large, never quoting it, and
+  a text too large the file already holds is never parsed. The texts one batch parses (the
+  checks before and after it, a rename's, the reads of a variable a disconnect or a removal
+  looks for) are parsed once each and share the 1,500,000 steps of FEEL a file may take: an op
+  on a column of 1,900 cells of 1,999 tokens parsed each twice, before and after, and took 357
+  seconds. Past the bound the checks stop and a note says so. The analysis's `feel-too-long` and
+  `feel-unchecked` are worded by their place like the others, and quote no text.
 - **A variable rename** (`set variable`) rewrites every FEEL `VariableName` node in input
   expressions, entries and literal expressions, not context keys or path segments, and reports
   the stored cases whose `given` no longer binds. `set name` never touches the variable (unlike
   dmn-js's label edit). As built (PR 9b): a cell that binds the name itself (`for`, `some`,
   `every`, a parameter) stays as it is, counted in a note; a rename onto the variable or name of
   another decision, input data or business knowledge model of the file is `exists`, since the
-  cells that read both would read one.
+  cells that read both would read one. A text too large for feelin that holds the name is not
+  parsed: the rename is refused `feel-too-long`, naming it, and the requirement checks read
+  whether it reads the name from its words. So is one whose readers take more than the batch's
+  steps of FEEL: a partial rename would leave texts that read the old name.
 - **DMNDI:** new elements get a shape in the row below their first reader; an information
   requirement edge is start, a point 20 before the end, end (the example file's shape). A file
   without DMNDI gets no shapes from an edit (partial DI would make every old element a `dmn/di`
