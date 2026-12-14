@@ -38,6 +38,7 @@ export {
   type VariableProfile,
 } from "./analyze.ts";
 export { type EngineMessage, messageText } from "./engine.ts";
+export { DecisionTooLarge, type DecisionTooLargeReason } from "./feel-size.ts";
 export {
   type DecisionVariable,
   decisionVariables,

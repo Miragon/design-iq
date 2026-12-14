@@ -1072,13 +1072,30 @@ person edits, in the widget. The tools have the Live Host's names and shapes wit
 dry-run argument, which would invite the model to send XML. The model sees a test suite only as
 parsed cases in `run_decision_tests` results, never as YAML.
 
+A decision the engine does not evaluate (`@designiq/decisions/feel-size`: a FEEL text it would
+evaluate of more than 2,000 tokens or whose names alone take more steps than a file may, an
+input's expression or label or a name a text reads of more than 2,000 characters, or texts that
+cost one scenario more than 1,500,000 steps of FEEL) is refused by `simulate_decision`
+(`decision/not-evaluated`, its `reason` in the facts) and by `run_decision_tests`
+(`decision-tests/not-run`), both as `Refused: <path>: ` and the engine's words, which name the
+text by its ids and say what makes it too large, never quoting it. `validate` reports its cases as
+`decision/tests-not-run`, an ERROR with a fixed sentence.
+
 In phase 2 Claude also changes a decision with `edit_model` (docs/local-designiq-phase-2.md, 4.5).
 Each edit runs the decision's stored test cases before and after the change; one that would turn
 red refuses the edit and its dry run alike (`dmn-edit/tests-would-fail`), naming the case and the
 `accept` op to send. Claude sends it only after the user's yes, by the case's name or, for a name
 two cases share, by its number. The case then stays red, and `validate` reports it as
 `decision/test-failed`, until a person updates it in the widget's Checks panel; Claude never
-writes an expected value.
+writes an expected value. An op that writes a cell, a column's expression or allowed values, or a
+literal expression of more than 2,000 FEEL tokens (or whose names alone take more steps of FEEL
+than a file may) is refused (`dmn-edit/feel-too-long`), naming where it is and what makes it too
+large, never quoting it, and so is a variable rename that would have to read such a text:
+neither the checks nor the engine read one (`@designiq/decisions/feel-size`). A text over it the
+file already holds is never parsed, and an edit next to it is applied. The texts one batch
+parses (its cell checks before and after the change, a rename's, a removal's) share the steps of
+FEEL a file may take, each parsed once: past them the checks stop and a note says so, and a
+rename is refused.
 
 The save gate runs the platform validator without the decision gate, which `validate` adds (the
 decision analysis and the test cases), and a decision's `edit_model` and `layout_model` answer

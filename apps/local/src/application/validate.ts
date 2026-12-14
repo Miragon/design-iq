@@ -44,8 +44,9 @@ export interface ValidateResult {
   diagnostics: Diagnostic[];
   /** the findings left out of `diagnostics` */
   more: number;
-  /** with the decision gate: the test cases run, and how many failed */
-  decisionCases?: { run: number; failed: number };
+  /** with the decision gate: the test cases run, how many failed, and the cases the engine did not run as it does not
+   *  evaluate their decision (decision/tests-not-run; only where there are any) */
+  decisionCases?: { run: number; failed: number; notRun?: number };
 }
 
 /**
@@ -60,7 +61,7 @@ export async function validateModels(
   const context = { models: listing.models, modelsFolder: ctx.repo.models };
   const shown = new Shown(opts.cap ?? DIAGNOSTICS_CAP);
   let checked = 0;
-  let cases: { run: number; failed: number } | undefined;
+  let cases: { run: number; failed: number; notRun?: number } | undefined;
 
   const repoFindings: RawFinding[] = [];
   let targets: readonly string[];
@@ -105,7 +106,12 @@ export async function validateModels(
       const gate = await decisionGate(ctx, path, text);
       // one at a time: a file's findings as the arguments of one push overflowed the stack past about 125,000
       for (const f of gate.findings) found.push(f);
-      cases = { run: (cases?.run ?? 0) + gate.cases, failed: (cases?.failed ?? 0) + gate.failedCases };
+      const notRun = (cases?.notRun ?? 0) + (gate.notRun ?? 0);
+      cases = {
+        run: (cases?.run ?? 0) + gate.cases,
+        failed: (cases?.failed ?? 0) + gate.failedCases,
+        ...(notRun > 0 ? { notRun } : {}),
+      };
     }
     const file = { path, text };
     for (const f of found) shown.add(f, file);
@@ -180,7 +186,7 @@ async function decisionGate(
   ctx: RepoContext,
   path: string,
   dmn: string,
-): Promise<{ findings: Finding[]; cases: number; failedCases: number }> {
+): Promise<{ findings: Finding[]; cases: number; failedCases: number; notRun?: number }> {
   const { gate, tests: testsModule } = await loadDecisions();
   const testsPath = testsModule.testsPathFor(path);
   let tests: string | undefined;

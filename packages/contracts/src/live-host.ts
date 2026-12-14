@@ -619,6 +619,10 @@ export interface ChangedFileWire {
 export interface DecisionTestsWire {
   cases: number;
   failed: number;
+  /** the cases the engine did not run, as the decision holds a FEEL text or a name too long for it or costs more
+   *  FEEL than it evaluates (the gate's decision/tests-not-run, whose message says which): then `cases` and `failed`
+   *  are 0. Absent when the cases ran, and from older servers */
+  notRun?: number;
 }
 
 /** ChangedFileWire.inReview */

@@ -198,7 +198,8 @@ export function registerModelTools(server: McpServer, tc: ToolContext): void {
       const at = await tc.repoFor("validate", { root });
       const out = await inFolder(at, () => validateModels(at.ctx, path !== undefined ? { path } : {}));
       const cases = out.decisionCases
-        ? `; decision tests: ${out.decisionCases.run} run, ${out.decisionCases.failed} failed`
+        ? `; decision tests: ${out.decisionCases.run} run, ${out.decisionCases.failed} failed` +
+          (out.decisionCases.notRun !== undefined ? `, ${out.decisionCases.notRun} not run` : "")
         : "";
       const head =
         `Validated ${count(out.checked, "model")} in ${out.root}: ${count(out.errors, "error")}, ` +

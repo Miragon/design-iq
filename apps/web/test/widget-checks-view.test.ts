@@ -11,6 +11,7 @@ import { test } from "node:test";
 import type { CaseOutcome, SuiteOutcome } from "@designiq/decisions/tests";
 
 import { findingsTally, findingWhere } from "../src/lib/decision-view.ts";
+import { tableModelOf } from "../src/lib/dmn-simulation-guard.ts";
 import {
   annotateRuleIds,
   canUpdateToToday,
@@ -43,7 +44,7 @@ import {
   updatedTitle,
 } from "../src/mcp-app/core/checks-view.ts";
 import type { ScenarioInput } from "../src/mcp-app/core/engine.ts";
-import { scenarioOutcome } from "../src/mcp-app/engines/dmn-outcome.ts";
+import { scenarioOutcome, tableRefusal } from "../src/mcp-app/engines/dmn-outcome.ts";
 
 const RULES = ["Rule_blocked", "Rule_overdue", "Rule_key_account", "Rule_small", "Rule_review"];
 const coverage: SuiteOutcome["coverage"] = RULES.map((rule) => ({
@@ -496,5 +497,73 @@ test("after the update: the toast names the file, the model hears one short line
   assert.match(
     line,
     /^User set the test case "two lines y+…" in processes\/a\.tests\.yaml to today's result: \{"creditDecision":"y+…\.$/,
+  );
+});
+
+test("Try a scenario on a table the engine does not evaluate: the add-on's model weighed, refused in the engine's words", () => {
+  const words = (n: number): string => Array.from({ length: n }, () => "w").join(" ");
+  const model = (cell: string, label = "Age") => ({
+    decisionId: "d",
+    decisionName: "D",
+    inputs: [{ id: "In_age", label, expression: "age" }],
+    outputs: [{ id: "Out", name: "o", label: "o" }],
+    rules: [
+      { id: "R1", inputEntries: ["-"], outputEntries: ['"a"'] },
+      { id: "R7", inputEntries: [cell], outputEntries: ['"b"'] },
+    ],
+  });
+  assert.equal(tableRefusal(model("> 18")), undefined, "a table it evaluates");
+  assert.equal(tableRefusal(model(words(2_000))), undefined, "a cell at the cap");
+  assert.equal(
+    tableRefusal(model(words(2_001))),
+    "decision 'd' is not evaluated: rule 'R7', column 'Age' holds 2,001 FEEL tokens, over the bound of 2,000",
+  );
+  assert.match(
+    tableRefusal(model("> 18", "q".repeat(2_001))) ?? "",
+    /^decision 'd' is not evaluated: the label of input column 'q{40}\.\.\.' has 2,001 characters/,
+  );
+});
+
+test("the add-on's own run binds every input's expression and label for each output cell: the guard weighs that (#576 review 2)", () => {
+  // 400 labels of 1,999 characters, 100 rules of one output each: the add-on's DecisionTableEvaluator binds them all
+  // for each output cell, 69 seconds a scenario, where the platform's engine binds a cell the names it reads alone
+  const inputs = Array.from({ length: 400 }, (_, i) => ({
+    id: `In_${i}`,
+    label: `L${i}`.padEnd(1_999, "a"),
+    expression: `x${i}`,
+  }));
+  const model = {
+    decisionId: "d",
+    decisionName: "D",
+    inputs,
+    outputs: [{ id: "Out", name: "o", label: "o" }],
+    rules: Array.from({ length: 100 }, (_, r) => ({
+      id: `R${r}`,
+      inputEntries: inputs.map(() => "-"),
+      outputEntries: ["x0"],
+    })),
+  };
+  assert.match(tableRefusal(model) ?? "", /^the decisions are not evaluated: one scenario takes [\d,]+ steps of FEEL/);
+});
+
+test("the guard reads a table's texts trimmed, as the add-on's reader does: an expression laid out over more lines (#576 review 2)", () => {
+  // an input expression of 1,987 characters inside its XML's indentation: 2,011 as dmn-moddle keeps it
+  let expression = "age";
+  while (expression.length + 4 <= 1_990) expression += " + 0";
+  const padded = { text: `\n            ${expression}\n          ` };
+  const table = {
+    $parent: { id: "d", name: "D" },
+    input: [{ id: "Input_age", label: "Age", inputExpression: padded }],
+    output: [{ id: "Output_o", name: "o" }],
+    rule: [{ id: "R1", inputEntry: [{ text: " > 18 " }], outputEntry: [{ text: '\n "adult"\n' }] }],
+  };
+  const model = tableModelOf(table);
+  assert.equal(model.inputs[0]?.expression, expression);
+  assert.deepEqual(model.rules[0], { id: "R1", inputEntries: ["> 18"], outputEntries: ['"adult"'] });
+  assert.equal(tableRefusal(model), undefined);
+  // with no label, the add-on labels a column by its expression, trimmed too
+  assert.equal(
+    tableModelOf({ ...table, input: [{ id: "Input_age", inputExpression: { text: " age " } }] }).inputs[0]?.label,
+    "age",
   );
 });

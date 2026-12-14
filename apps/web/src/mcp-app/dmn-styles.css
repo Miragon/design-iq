@@ -133,6 +133,12 @@
   display: none;
 }
 
+/* the guard's line above the table (lib/dmn-simulation.ts) too: the Checks
+   card's Try a scenario says why the table is not evaluated */
+#canvas .dmn-decision-table-container > .designiq-sim-refused {
+  display: none;
+}
+
 /* DRD: the palette's slot, the left column under the corner row
    (core/layout.ts) */
 #app[data-kind="dmn"] #canvas .djs-palette {

@@ -37,6 +37,7 @@ import {
   behaviourLines,
   type CaseRun,
   caseWeight,
+  notRun,
   overBudget,
   shapeOf,
   type StoredCase,
@@ -162,7 +163,10 @@ async function storedDecision(
 
 /**
  * simulate_decision (model-visible): one scenario through the whole DRD in
- * dependency order; the Live Host's answer without its `xml` dry run.
+ * dependency order; the Live Host's answer without its `xml` dry run. A decision
+ * the engine does not evaluate (a FEEL text or a name too long for it:
+ * @designiq/decisions/feel-size) is refused `decision/not-evaluated` in the
+ * engine's words, which name the text by its ids and never quote it.
  */
 export async function simulateStoredDecision(
   ctx: RepoContext,
@@ -171,7 +175,12 @@ export async function simulateStoredDecision(
 ): Promise<{ path: string; baseVersion: string } & CoreModule.SimulationResult> {
   const { view, path, baseVersion } = await storedDecision(ctx, dmnPath);
   const { core } = await loadDecisions();
-  return { path, baseVersion, ...core.simulateDecision(view, given) };
+  try {
+    return { path, baseVersion, ...core.simulateDecision(view, given) };
+  } catch (e) {
+    if (!(e instanceof core.DecisionTooLarge)) throw e;
+    throw new Refusal("decision/not-evaluated", `Refused: ${dmnPath}: ${e.message}.`, undefined, { reason: e.reason });
+  }
 }
 
 /**
@@ -211,7 +220,8 @@ export async function saveDecisionTests(
   try {
     return await sidecar.saveTestsFor(decisionTestsStore(ctx), dmnPath, view, suite, opts);
   } catch (e) {
-    if (e instanceof sidecar.DecisionTestsError) throw new Refusal(e.code, e.message);
+    // the engine's sentence, in the form of every refusal of a decision tool (simulate_decision's included)
+    if (e instanceof sidecar.DecisionTestsError) throw new Refusal(e.code, `Refused: ${dmnPath}: ${e.message}.`);
     throw e;
   }
 }
@@ -219,7 +229,8 @@ export async function saveDecisionTests(
 /**
  * run_decision_tests (model-visible): the stored suite, or `suite` passed inline,
  * run against the decision; the result holds parsed cases, never the YAML. A test
- * file that does not read is refused with its rule id and line only.
+ * file that does not read is refused with its rule id and line only; cases the
+ * engine does not run (`decision-tests/not-run`) in the engine's words.
  */
 export async function runDecisionTests(
   ctx: RepoContext,
@@ -232,6 +243,8 @@ export async function runDecisionTests(
     return { decisionPath: dmnPath, ...(await sidecar.runTestsFor(decisionTestsStore(ctx), dmnPath, view, suite)) };
   } catch (e) {
     if (e instanceof Refusal) throw e;
+    // the engine's sentence, in the form of every refusal of a decision tool (simulate_decision's included)
+    if (e instanceof sidecar.DecisionTestsError) throw new Refusal(e.code, `Refused: ${dmnPath}: ${e.message}.`);
     // parseTestSuite quotes the YAML in its message: keep the rule id and the line only
     const testsPath = tests.testsPathFor(dmnPath);
     const line = diagnosticLine(
@@ -263,11 +276,18 @@ function viewOf(dmnPath: string, text: string): DerivedDecision | undefined {
  * that does not read as DMN fails every case on it, so a case that passed before
  * turns red.
  *
- * Bounded (BEHAVIOUR_BUDGET): the cases times the FEEL each run reads, of both
- * texts; over it, no case runs and the change is refused (unrun "budget"). Each
- * text is read once, the one after the change first, so near the size cap, where
- * that one alone exceeds the budget, the text before it is never read. A change
- * that leaves the text as it was (an accept alone) runs the cases once.
+ * Bounded (BEHAVIOUR_BUDGET): the cases times the FEEL steps each run reads, of
+ * both texts; over it, no case runs and the change is refused (unrun "budget").
+ * Each text is read once, the one after the change first, so near the size cap,
+ * where that one alone exceeds the budget, the text before it is never read. A
+ * change that leaves the text as it was (an accept alone) runs the cases once.
+ *
+ * A text the engine does not evaluate (DecisionTooLarge: a FEEL text or a name
+ * too long for it) runs no case. After a change, where the text before it ran
+ * them, that is unrun "budget" too: the change is refused, never saved
+ * unchecked. Where the engine evaluated neither text, one line says so and the
+ * change goes on (validate reports decision/tests-not-run); where only the text
+ * before it, its cases count as failing there, as on a text that does not read.
  */
 export async function decisionBehaviour(
   ctx: RepoContext,
@@ -303,12 +323,16 @@ export async function decisionBehaviour(
 
   const runs = (
     view: DerivedDecision | undefined,
-  ): { runs: CaseRun[]; shapes: Map<string, string>; reads: Set<string> } => {
-    if (view === undefined) {
+  ): { runs: CaseRun[]; shapes: Map<string, string>; reads: Set<string>; refused?: string } => {
+    const failing = (): CaseRun[] => {
       const run: CaseRun = { status: "fail", failures: [], unknownInputs: [], missingInputs: [], result: "" };
-      return { runs: suite.cases.map(() => run), shapes: new Map(), reads: new Set() };
-    }
+      return suite.cases.map(() => run);
+    };
+    if (view === undefined) return { runs: failing(), shapes: new Map(), reads: new Set() };
     const outcome = tests.runDecisionTests(view, suite);
+    if (outcome.refused) {
+      return { runs: failing(), shapes: new Map(), reads: new Set(), refused: outcome.refused.message };
+    }
     // what the engine hands a decision: the input data its requirements name, and a variable its cells read that
     // no input data binds (toDrdModel); an input data nothing connects is in the runs, read by none
     const required = new Set(view.decisions.flatMap((d) => d.requires.inputData));
@@ -330,6 +354,15 @@ export async function decisionBehaviour(
   };
   const was = runs(beforeView);
   const is = same ? was : runs(afterView);
+  if (is.refused !== undefined) {
+    const when = was.refused !== undefined ? "both" : "after";
+    return {
+      lines: [notRun(suite.cases.length, when, is.refused)],
+      cases: names,
+      newlyFailing: [],
+      ...(when === "after" ? { unrun: "budget" as const } : {}),
+    };
+  }
   const view = afterView ?? beforeView;
   const main = suite.decision ?? (view ? tests.mainDecisionOf(view) : undefined) ?? "";
   const cases: StoredCase[] = suite.cases.map((c) => ({

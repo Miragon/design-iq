@@ -72,10 +72,17 @@ test("a rule or a column whose id or label is long is named by its place: the fi
   const broken = RABATT.replace("<text>&gt;= 500</text>", "<text>&gt;= </text>")
     .replace('id="Rule_stamm_gross"', `id="${rule}"`)
     .replace('label="Bestellwert"', `label="${label}"`);
-  const [first] = checkDecision("processes/rabatt.dmn", broken, undefined).findings;
-  assert.equal(first?.ruleId, "decision/feel-syntax");
+  const { findings } = checkDecision("processes/rabatt.dmn", broken, undefined);
+  const first = findings.find((f) => f.ruleId === "decision/feel-syntax");
   assert.match(first?.message ?? "", /^\(rabatt\/rule 1\/input 2\) rule 'R{40}\.\.\.', column 'B{40}\.\.\.': /);
   assert.ok((first?.message.length ?? 0) < 300, `a message of ${first?.message.length} characters`);
+  // a label of 5,000 characters is longer than the engine binds as a name (feel-size.ts): it says so, cut as well
+  const bound = findings.find((f) => f.ruleId === "decision/feel-too-long");
+  assert.equal(
+    bound?.message,
+    `(rabatt/input 2) input column '${"B".repeat(40)}...': its label has 5,000 characters, over the bound of 2,000 ` +
+      "for a name the engine binds, so the engine does not evaluate the decision",
+  );
 });
 
 test("no tests, unreadable tests and an unreadable model are each said once", () => {

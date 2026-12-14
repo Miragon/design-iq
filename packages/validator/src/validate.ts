@@ -23,6 +23,7 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 
+import { feelSizeWords, feelTokens, isTooLarge } from "@designiq/decisions/feel-size";
 import { byExtension, byId, movedModelPath } from "@designiq/notations";
 import { kindOf } from "@designiq/notations/bpmn-kinds";
 import { stickyModdle } from "@designiq/notations/bpmn-sticky";
@@ -713,6 +714,64 @@ export function checkBpmnXml(
   return { findings, called, decides: decides.map((d) => d.ref) };
 }
 
+/** a FEEL text as the parse holds it: a tag's value, which the parser may have read as a number, or its #text */
+function feelText(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "object") return feelText((value as Record<string, unknown>)["#text"]);
+  return String(value);
+}
+
+/** a key of a parsed XML element, or undefined where there is no element */
+const childOf = (node: unknown, key: string): unknown =>
+  node !== null && typeof node === "object" ? (node as Record<string, unknown>)[key] : undefined;
+
+/**
+ * dmn/feel-size: each FEEL text of a decision the analysis and the engine hand feelin (an input's expression, a rule's
+ * cell, a literal expression) that is too large for it (isTooLarge of @designiq/decisions/feel-size: more than 2,000
+ * tokens, brackets nested deeper than 500, or names that alone take more steps of FEEL than a file may), weighed in
+ * one pass and never parsed, a WARN that names it by the ids of its decision, rule and column (their place where one
+ * has none) and says what makes it too large, never quoting it. The decision analysis does not check such a text,
+ * and the engine does not evaluate a decision that holds one. A column's allowed values are no such text: the
+ * analysis and the engine read them without feelin, however many they are.
+ */
+function checkFeelSizes(
+  decision: Record<string, unknown>,
+  decisionId: string,
+  warn: (ruleId: string, message: string) => void,
+): void {
+  const weigh = (element: unknown, where: string): void => {
+    const text = feelText(childOf(element, "text"));
+    if (text.trim() === "") return;
+    const size = feelTokens(text);
+    if (!isTooLarge(size)) return;
+    warn(
+      "dmn/feel-size",
+      `${where} holds ${feelSizeWords(size)}: it is not checked, and the engine does not evaluate the decision`,
+    );
+  };
+  const named = (element: unknown, place: number): string => {
+    const id = childOf(element, "@_id");
+    return id === undefined || id === "" ? String(place) : shown(String(id));
+  };
+  const at = `decision ${decisionId}`;
+  const table = decision.decisionTable;
+  if (table) {
+    const inputs = asArray(childOf(table, "input") as unknown[] | undefined);
+    const outputs = asArray(childOf(table, "output") as unknown[] | undefined);
+    inputs.forEach((c, n) => weigh(childOf(c, "inputExpression"), `${at}: the expression of input ${named(c, n + 1)}`));
+    asArray(childOf(table, "rule") as unknown[] | undefined).forEach((rule, r) => {
+      const words = `rule ${named(rule, r + 1)} of ${at}`;
+      asArray(childOf(rule, "inputEntry") as unknown[] | undefined).forEach((e, n) => {
+        weigh(e, `${words}: the cell in input ${named(inputs[n], n + 1)}`);
+      });
+      asArray(childOf(rule, "outputEntry") as unknown[] | undefined).forEach((e, n) => {
+        weigh(e, `${words}: the cell in output ${named(outputs[n], n + 1)}`);
+      });
+    });
+  }
+  if (decision.literalExpression) weigh(decision.literalExpression, `${at}: the literal expression`);
+}
+
 /**
  * Validate one .dmn file's XML string — the MECHANICAL invariants, the same
  * class this module checks for BPMN: well-formed XML, declared namespaces, a
@@ -723,7 +782,10 @@ export function checkBpmnXml(
  * Deliberately NOT here: FEEL semantics, hit-policy reachability, dead wiring.
  * Those need the FEEL engine and live in @designiq/decisions (`analyze_decision`).
  * The CLI runs them with `--decisions` (decisionGateOf), loaded on demand, so
- * neither this library nor a run without the flag loads the engine.
+ * neither this library nor a run without the flag loads the engine. What it
+ * checks of the FEEL is its size alone, from one pass over each text without
+ * the engine (@designiq/decisions/feel-size, checkFeelSizes): a text too large
+ * for the engine is a WARN (`dmn/feel-size`), never a reason to refuse a save.
  */
 export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findings: Finding[] } {
   const file = opts.file ?? "<dmn>";
@@ -769,6 +831,7 @@ export function checkDmnXml(raw: string, opts: { file?: string } = {}): { findin
         `decision ${id} has neither a decisionTable nor a literalExpression — it cannot produce a result`,
       );
     }
+    checkFeelSizes(decision, decisionId, warn);
     if (table) {
       const inputs = asArray(table.input as Record<string, unknown>[]).length;
       const outputs = asArray(table.output as Record<string, unknown>[]).length;
@@ -1410,8 +1473,9 @@ export interface CliReport {
   errors: number;
   warnings: number;
   checked: { processes: number; decisions: number; others: number };
-  /** with --decisions: the decision test cases run, and how many of them failed */
-  decisionCases?: { run: number; failed: number };
+  /** with --decisions: the decision test cases run, how many of them failed, and the cases the engine did not run as
+   *  it does not evaluate their decision (decision/tests-not-run; only where there are any) */
+  decisionCases?: { run: number; failed: number; notRun?: number };
   /** with --sanitize: without their messages */
   findings: (Finding | SanitizedFinding)[];
 }
@@ -1592,7 +1656,7 @@ async function decisionGateOf(
   root: string,
   path: string,
   dmn: string,
-): Promise<{ findings: Finding[]; cases: number; failedCases: number }> {
+): Promise<{ findings: Finding[]; cases: number; failedCases: number; notRun?: number }> {
   const { checkDecision, testsPathFor } = await (gateModules ??= loadDecisionGate());
   const testsPath = testsPathFor(path);
   const invalid = (message: string) => ({
@@ -1701,7 +1765,7 @@ async function cliRun(meta: { version?: string }): Promise<void> {
   const modelIds = new Map<string, Set<string>>();
   for (const m of models) (modelIds.get(m.notation) ?? modelIds.set(m.notation, new Set()).get(m.notation)!).add(m.id);
   const findings: Finding[] = [];
-  const decisionCases = { run: 0, failed: 0 };
+  const decisionCases: { run: number; failed: number; notRun?: number } = { run: 0, failed: 0 };
   // two contract files naming different folders: this run (and the platform)
   // reads one, a tool that predates its name reads the other and sees other
   // models — a repo-level warning, whatever the single-model filter says
@@ -1777,6 +1841,7 @@ async function cliRun(meta: { version?: string }): Promise<void> {
       for (const f of gate.findings) findings.push(f);
       decisionCases.run += gate.cases;
       decisionCases.failed += gate.failedCases;
+      if (gate.notRun !== undefined) decisionCases.notRun = (decisionCases.notRun ?? 0) + gate.notRun;
     }
   }
 
@@ -1830,7 +1895,8 @@ async function cliRun(meta: { version?: string }): Promise<void> {
     ...(others.length > 0 ? [`${others.length} other model(s)`] : []),
   ].join(", ");
   const cases = withDecisions
-    ? `, ${decisionCases.run} decision test case(s) run${decisionCases.failed > 0 ? `, ${decisionCases.failed} failed` : ""}`
+    ? `, ${decisionCases.run} decision test case(s) run${decisionCases.failed > 0 ? `, ${decisionCases.failed} failed` : ""}` +
+      (decisionCases.notRun !== undefined ? `, ${decisionCases.notRun} not run` : "")
     : "";
   await reportLine(`\n${errorCount} error(s), ${warnCount} warning(s) — ${verdict} (${checked} checked${cases})`);
   exitWith(errorCount === 0 ? 0 : 1);

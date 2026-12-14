@@ -197,3 +197,21 @@ test("validationSection: a failing decision test case is named, never under 'no 
     /1 decision test case fails in `processes\/credit-limit-check\.dmn`: see Decision impact below\.$/,
   );
 });
+
+test("decisionTestsOf and validationSection: cases the engine does not run are counted and named, never as passing", async () => {
+  // a cell of 2,001 FEEL tokens, over the bound the engine evaluates (@designiq/decisions/feel-size)
+  const words = Array.from({ length: 2_001 }, () => "w").join(" ");
+  const over = CREDIT.replace("<text>&gt;= 3</text>", `<text>${words}</text>`);
+  assert.notEqual(over, CREDIT, "the fixture holds the cell");
+  const ws = workspace({
+    "processes/credit-limit-check.dmn": over,
+    "processes/credit-limit-check.tests.yaml": CREDIT_TESTS,
+  });
+  assert.deepEqual(Object.fromEntries(await decisionTestsOf(ws, ["processes/credit-limit-check.dmn"])), {
+    "processes/credit-limit-check.dmn": { cases: 0, failed: 0, notRun: 7 },
+  });
+  assert.match(
+    await validationSection(ws, ["processes/credit-limit-check.tests.yaml"]),
+    /^\n\n### Validation\n\n7 decision test cases do not run in `processes\/credit-limit-check\.dmn`: see Decision impact below\.$/,
+  );
+});

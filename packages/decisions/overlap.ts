@@ -90,6 +90,7 @@
 import type { DecisionView } from "@designiq/notations/derive";
 import { parseUnaryTests, unaryTest } from "feelin";
 
+import { MAX_SPACE_RUN, SPACE } from "./feel-size.ts";
 import { type DecisionVariable, freeVariablesOf, isUntyped, outputKeyOf, variableOf } from "./model.ts";
 
 /** at most this many steps in one analysis, for every table of the file (the module comment says what a step is) */
@@ -512,26 +513,20 @@ function readCell(text: string): Cell | undefined {
   return broken ? undefined : cellOf(tree, text);
 }
 
-/**
- * The code units feelin reads as space between two tokens somewhere. U+1680
- * and U+FEFF it reads as space in some places only (after an item that ends
- * in a number, for one), as in others it takes them for the start of a name:
- * the pass lets them through where it lets space through, and feelin's parse
+/*
+ * The space the pass lets through and its runs (SPACE, MAX_SPACE_RUN of
+ * feel-size.ts): at most MAX_SPACE_RUN code units of space in a row in a text
+ * the check hands feelin's parser (mayReadAsCell), which takes a time that
+ * grows with the square of a run of some of them: U+1680 and U+FEFF where it
+ * takes them for a name, U+2028 and U+2029 after `not` (79,000 U+1680 in a
+ * range took 34 seconds, 60,000 U+2028 after not 40). Runs this short keep its
+ * parse within what the text is charged (parseStepsOf). U+1680 and U+FEFF
+ * feelin reads as space in some places only (after an item that ends in a
+ * number, for one), as in others it takes them for the start of a name: the
+ * pass lets them through where it lets space through, and feelin's parse
  * decides.
  */
-const SPACE: ReadonlySet<number> = new Set([
-  0x09, 0x0a, 0x0b, 0x0d, 0x20, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008,
-  0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
-]);
-/**
- * At most this many code units of space in a row in a text the check hands
- * feelin's parser (mayReadAsCell), which takes a time that grows with the
- * square of a run of some of them: U+1680 and U+FEFF where it takes them for
- * a name, U+2028 and U+2029 after `not` (79,000 U+1680 in a range took 34
- * seconds, 60,000 U+2028 after not 40). Runs this short keep its parse within
- * what the text is charged (parseStepsOf).
- */
-export const MAX_SPACE_RUN = 100;
+export { MAX_SPACE_RUN };
 
 /**
  * Whether a text holds no run of more than MAX_SPACE_RUN code units of space

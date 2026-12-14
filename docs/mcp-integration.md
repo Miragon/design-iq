@@ -501,7 +501,14 @@ not their labels); a table written without modelled InputData works exactly the 
 dependency order, so a chain comes back decision by decision, each with its matched and
 reported rules, outputs, aggregation and any hit-policy violation. Keys that match no
 variable, and variables the scenario left unset, are reported rather than quietly
-behaving like a rule that did not match. The variables are read from the FEEL engine's parse
+behaving like a rule that did not match. A decision the engine does not evaluate is an error
+result that says why, naming the text by its ids and what makes it too large without quoting
+it: a FEEL text it would evaluate of more than 2,000 tokens (or whose names alone take more
+steps of FEEL than a file may), an input's expression or label or a name a text reads of more
+than 2,000 characters, or texts that cost one scenario more than 1,500,000 steps of FEEL, the
+names they are evaluated in counted (`@designiq/decisions/feel-size`). `run_decision_tests` and
+`save_decision_tests` with `record` answer the same error (`decision-tests/not-run`), and the
+validator's `--decisions` reports the cases as one ERROR, `decision/tests-not-run`. The variables are read from the FEEL engine's parse
 of each input expression and literal expression, never by evaluating it, so a loop in a
 literal expression costs the analysis nothing; a name that only a branch an empty scenario
 does not take reads (`if a then b else c`) is a variable too (packages/decisions/README.md).
@@ -538,7 +545,14 @@ an example needs, and only of the shapes it reads in a cell, with no run of more
 units of space: a column's allowed values of another shape make no claim and never reach the
 engine's parser, nor does a rule whose cell holds a longer run or a string longer than 16,383
 code units), and says, as an INFO (`rules-overlap-unchecked`), where it stopped, once for the
-file, counting the later tables it does not check (packages/decisions/README.md).
+file, counting the later tables it does not check (packages/decisions/README.md). A FEEL text
+of more than 2,000 tokens, or one whose names alone take more steps of FEEL than a file may, is
+not parsed (feelin's parse grows faster than the text: a cell of 4,000 words took 150 ms, of
+64,000 words 14 seconds; a key of 128,000 characters ran out of memory), nor an input's name of
+more than 2,000 characters bound: each is a WARN, `feel-too-long`, that says what makes it too
+large without quoting it, and the texts of a file share 1,500,000 steps of FEEL, past which one WARN,
+`feel-unchecked`, names where the check stopped and how many texts it left
+(`@designiq/decisions/feel-size`).
 
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.
@@ -644,7 +658,11 @@ model, read from `GET /api/repos/:owner/:repo/problems?path=<model path>` (the f
 of the live document). A shipped decision's test cases (`<stem>.tests.yaml`) run too, as
 `pnpm validate --decisions` runs them: the dialog counts the failing ones per changed
 decision (`decisionTests` on the same rows), and the Validation section names them, so it
-never reads "no problems" above a Decision impact that says FAILING. The Decision impact
+never reads "no problems" above a Decision impact that says FAILING. Cases the engine does
+not run, as a FEEL text or a name in the decision is too long for it or its FEEL costs one
+scenario more than the engine evaluates, are counted as
+`notRun` there and named in both, and the Decision impact says why instead of a run
+summary, comparing no case. The Decision impact
 lists a shipped decision's first five findings, each message cut after 500 characters as
 the Validation section cuts one: a finding quotes a cell whole, and GitHub takes a PR body
 of at most 65,536 characters. A row an open release

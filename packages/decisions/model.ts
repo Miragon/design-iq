@@ -16,8 +16,10 @@
  */
 import type { DecisionView, DerivedDecision } from "@designiq/notations/derive";
 
+import { ContextNames } from "./context-names.ts";
 import type { EngineDecisionModel, EngineDrdDecision, EngineDrdModel, RawValue } from "./engine.ts";
-import { freeVariablesOf } from "./free-variables.ts";
+import type { FeelBudget } from "./feel-size.ts";
+import { type FeelReading, freeVariablesOf } from "./free-variables.ts";
 
 export type { RawValue };
 
@@ -118,7 +120,8 @@ export function variableOf(expression: string): string | undefined {
  * parsed, never evaluated: the engine's evaluation against an empty context,
  * which named them before, ran a loop or a recursion of a literal expression
  * without bound. A plain name is itself; a text with a syntax error reads
- * nothing (analyze.ts reports the syntax itself).
+ * nothing (analyze.ts reports the syntax itself). A text over the cap of FEEL
+ * (feel-size.ts) is not parsed: it reads the stated names it could spell.
  *
  * Where the evaluation read a part of the text only (`if a then b else c`
  * with `a` unset read `a` and `c`), the walk names every name the text reads
@@ -127,11 +130,27 @@ export function variableOf(expression: string): string | undefined {
 export { freeVariablesOf };
 
 /**
+ * How decisionVariables reads its texts where it shares the reads of its caller (the analysis): the steps of FEEL its
+ * parses spend, and the caller's read of the expression at a place (an input, a literal decision), which its syntax
+ * check reads too (FeelReading.read of free-variables.ts)
+ */
+export interface VariablesReading {
+  readonly budget?: FeelBudget;
+  readonly read?: (text: string, place: object) => ReturnType<NonNullable<FeelReading["read"]>>;
+}
+
+/**
  * Every value a caller must supply to evaluate this DMN: the modelled
  * InputData first (declaration order), then the free variables in the order
- * the tables read them.
+ * the tables read them. `shared` is how the analysis reads its texts
+ * (FeelReading of free-variables.ts): the steps of FEEL its parses spend, and
+ * its reads of an expression, which its syntax check shares. A text it does
+ * not parse (over the cap of FEEL, or past the budget) reads every InputData
+ * it could spell, so none is reported unread for it; a free variable only such
+ * a text reads is not found (the engine refuses to evaluate a file with a text
+ * over the cap).
  */
-export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
+export function decisionVariables(view: DerivedDecision, shared: VariablesReading = {}): DecisionVariable[] {
   const bound = new Map<string, DecisionVariable>();
   for (const input of view.inputData) {
     bound.set(input.variable, {
@@ -157,11 +176,22 @@ export function decisionVariables(view: DerivedDecision): DecisionVariable[] {
     if (ids) ids.add(decision);
     else readers.set(variable, new Set([decision]));
   };
+  // the InputData names a text not parsed reads, indexed where the first such text needs them
+  let stated: ContextNames | undefined;
+  const base: FeelReading = {
+    ...(shared.budget !== undefined ? { budget: shared.budget } : {}),
+    stated: () => (stated ??= new ContextNames(bound.keys())),
+  };
+  /** how the text at `place` is read: the caller's read there, where it shares one */
+  const readingAt = (place: object): FeelReading =>
+    shared.read === undefined ? base : { ...base, read: (text) => shared.read!(text, place) };
   for (const decision of view.decisions) {
     const reads = new Set<string>();
-    for (const input of decision.inputs) for (const name of freeVariablesOf(input.expression)) reads.add(name);
+    for (const input of decision.inputs) {
+      for (const name of freeVariablesOf(input.expression, readingAt(input))) reads.add(name);
+    }
     if (decision.kind === "literalExpression") {
-      for (const name of freeVariablesOf(decision.expression ?? "")) reads.add(name);
+      for (const name of freeVariablesOf(decision.expression ?? "", readingAt(decision))) reads.add(name);
     }
     for (const name of reads) {
       const known = bound.get(name);

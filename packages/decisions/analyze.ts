@@ -21,8 +21,18 @@
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
+import {
+  FEEL_BUDGET,
+  FeelBudget,
+  feelSizeWords,
+  type FeelTokens,
+  feelTokens,
+  feelWeight,
+  isTooLarge,
+  MAX_KEY_UNITS,
+} from "./feel-size.ts";
 import { MentionIndex, type NameShape, nameShape } from "./mentions.ts";
-import { type DecisionVariable, decisionVariables, variableOf } from "./model.ts";
+import { type DecisionVariable, decisionVariables, variableOf, type VariablesReading } from "./model.ts";
 import {
   cellOf,
   type ExampleValue,
@@ -213,6 +223,75 @@ function hasSyntaxError(parse: FeelParse) {
 
 const unaryTestOf = (text: string): FeelParse => once(() => parseUnaryTests(text, {}, undefined));
 const expressionOf = (text: string): FeelParse => once(() => parseExpression(text, {}, undefined));
+
+/**
+ * A text the analysis reads with feelin (its parse, run once, and its weight: feel-size.ts), or why it does not: it is
+ * too large to hand feelin (`over`, its pre-scan: more than the cap, or names that alone take more steps than a file
+ * may), or the file's FEEL steps are spent (`unchecked`). feelin's parse grows faster than its text: a cell of 4,000
+ * words took 150 ms, of 64,000 words 14 seconds, and a list of 256,000 numbers ran out of memory; 7.9 MB of cells of
+ * 2,000 characters took a minute or more; a key of 128,000 characters, which feelin indexes by every prefix, ran out
+ * of memory.
+ */
+type FeelRead =
+  { readonly parse: FeelParse; readonly weight: number } | { readonly over: FeelTokens } | { readonly unchecked: true };
+
+function feelRead(text: string, as: "unary" | "expression", feel: FeelBudget): FeelRead {
+  const size = feelTokens(text);
+  if (isTooLarge(size)) return { over: size };
+  if (!feel.take(size)) return { unchecked: true };
+  return { parse: as === "unary" ? unaryTestOf(text) : expressionOf(text), weight: feelWeight(size) };
+}
+
+/** a text the analysis parses (FeelRead): its parse, run once, and its weight */
+type Parsed = { readonly parse: FeelParse; readonly weight: number };
+
+/**
+ * The FEEL one analysis reads, and the steps of FEEL it spends (FeelBudget), which every text of the file shares. An
+ * input expression and a literal expression are read once, however many of its checks read them: the variables of the
+ * file (decisionVariables) and the syntax check both read them, and read apart, such a text was parsed and charged
+ * twice, so one of more than half the bound went unchecked even alone in its file. Its parse, its charge and its
+ * recovery after a syntax error count once. A read is kept by its place (the input, the decision), never by its text:
+ * V8 hashes a string longer than 16,383 units by its length alone, so a map of long texts of one length is a list.
+ */
+class FeelReads {
+  readonly budget = new FeelBudget();
+  readonly #read = new WeakMap<object, { readonly text: string; readonly read: FeelRead }>();
+  readonly #recovered = new WeakSet<Parsed>();
+
+  /** `text` read as `as`; once for its `place` (an input, a literal decision), where it is the same text there */
+  read(text: string, as: "unary" | "expression", place?: object): FeelRead {
+    if (place === undefined) return feelRead(text, as, this.budget);
+    const known = this.#read.get(place);
+    if (known !== undefined && known.text === text) return known.read;
+    const read = feelRead(text, as, this.budget);
+    this.#read.set(place, { text, read });
+    return read;
+  }
+
+  /** whether a text read has a syntax error (hasSyntaxError), its recovery charged to the file's steps once */
+  broken(read: Parsed): boolean {
+    if (!hasSyntaxError(read.parse)) return false;
+    if (!this.#recovered.has(read)) {
+      this.#recovered.add(read);
+      this.budget.broken(read.weight);
+    }
+    return true;
+  }
+
+  /** the variables' reads (decisionVariables): an expression's read at its place, shared with the syntax check */
+  readonly reading: VariablesReading = {
+    read: (text, place) => {
+      const read = this.read(text, "expression", place);
+      if (!("parse" in read)) return undefined;
+      // the parse is feelin's parseExpression's (expressionOf), which FeelParse types as far as the checks read it
+      const parse = read.parse as unknown as () => ReturnType<typeof parseExpression>;
+      return { parse, broken: () => this.broken(read) };
+    },
+  };
+}
+
+/** what a text over the cap says of it, its size in words (feelSizeWords): its syntax is not checked */
+const overWords = (size: FeelTokens): string => `holds ${feelSizeWords(size)}, so its syntax is not checked`;
 
 /**
  * The first number `text` writes with an exponent (`1e2`), which FEEL has no
@@ -556,10 +635,21 @@ interface Inputs {
   readonly produced: ReadonlySet<string>;
 }
 
-/** the steps of the shadow and the overlap check in one analysis, each shared by every table of the file */
+/** the texts the FEEL bound left unparsed in one analysis: how many, and where the first one is */
+interface Unchecked {
+  count: number;
+  first?: { readonly where: string; readonly at: Omit<DecisionFinding, "severity" | "code" | "message"> };
+}
+
+/**
+ * the steps of the shadow and the overlap check in one analysis, each shared by every table of the file, and the
+ * steps of FEEL its parses take (FeelBudget), shared by every text of the file
+ */
 interface Bounds {
   readonly shadow: Steps;
   readonly overlap: Steps;
+  readonly feel: FeelReads;
+  readonly unchecked: Unchecked;
   /** the INFO of each check its bound stopped, how many later tables it leaves, and its message for that many */
   readonly stops: Map<
     Steps,
@@ -688,7 +778,14 @@ function analyzeTable(
     });
   }
 
-  // the input columns whose expression is no valid FEEL: the engine reads null there, so they make no claim
+  /** a text the FEEL bound leaves unparsed (FeelRead `unchecked`): counted, and the first one's place kept */
+  const unchecked = (where: string, place: Omit<DecisionFinding, "severity" | "code" | "message">): void => {
+    if (bounds.unchecked.count++ === 0)
+      bounds.unchecked.first = { where: `${where} of decision '${decisionId}'`, at: place };
+  };
+
+  // the input columns whose expression is no valid FEEL, or is not read: the engine reads null there, so they make no
+  // claim
   const unparsed = new Set<number>();
   view.inputs.forEach((input, n) => {
     const column = input.label || `#${n + 1}`;
@@ -703,8 +800,38 @@ function analyzeTable(
       });
       return;
     }
-    const parse = expressionOf(input.expression);
-    if (hasSyntaxError(parse)) {
+    const read = bounds.feel.read(input.expression, "expression", input);
+    if ("over" in read) {
+      unparsed.add(n);
+      findings.push({
+        severity: "WARN",
+        code: "feel-too-long",
+        message: `input column '${shortId(column)}': the expression ${overWords(read.over)} and the column makes no claim in the overlap check`,
+        ...at({ input: n, column }),
+      });
+      return;
+    }
+    // the engine binds the column's value under its expression and its label for each output it evaluates, and feelin
+    // indexes every prefix of a name it is handed (a key of 16,000 characters took 86 ms and 190 MB an output)
+    const key =
+      input.expression.length > MAX_KEY_UNITS ? "expression" : input.label.length > MAX_KEY_UNITS ? "label" : "";
+    if (key !== "") {
+      findings.push({
+        severity: "WARN",
+        code: "feel-too-long",
+        message:
+          `input column '${shortId(column)}': its ${key} has ${counted(input[key].length)} characters, over the ` +
+          `bound of ${counted(MAX_KEY_UNITS)} for a name the engine binds, so the engine does not evaluate the decision`,
+        ...at({ input: n, column }),
+      });
+    }
+    if ("unchecked" in read) {
+      unparsed.add(n);
+      unchecked(`input column '${shortId(column)}'`, at({ input: n, column }));
+      return;
+    }
+    const parse = read.parse;
+    if (bounds.feel.broken(read)) {
       unparsed.add(n);
       findings.push({
         severity: "ERROR",
@@ -768,8 +895,27 @@ function analyzeTable(
         return;
       }
       const column = view.inputs[n]?.label || `#${n + 1}`;
-      const parse = unaryTestOf(entry);
-      if (hasSyntaxError(parse)) {
+      const read = bounds.feel.read(entry, "unary");
+      if ("over" in read) {
+        when.push(undefined);
+        findings.push({
+          severity: "WARN",
+          code: "feel-too-long",
+          message: `rule '${ruleId}', column '${shortId(column)}': the cell ${overWords(read.over)} and it makes no claim in the overlap check`,
+          ...at({ rule: r, input: n, column: view.inputs[n]?.label }),
+        });
+        return;
+      }
+      if ("unchecked" in read) {
+        when.push(undefined);
+        unchecked(
+          `rule '${ruleId}', column '${shortId(column)}'`,
+          at({ rule: r, input: n, column: view.inputs[n]?.label }),
+        );
+        return;
+      }
+      const parse = read.parse;
+      if (bounds.feel.broken(read)) {
         when.push(undefined);
         findings.push({
           severity: "ERROR",
@@ -808,8 +954,25 @@ function analyzeTable(
         then.push(NULL_RESULT);
         return;
       }
-      const parse = expressionOf(entry);
-      if (hasSyntaxError(parse)) {
+      const read = bounds.feel.read(entry, "expression");
+      if ("over" in read) {
+        // a result the analysis does not read counts as computed: it may be anything
+        then.push(undefined);
+        findings.push({
+          severity: "WARN",
+          code: "feel-too-long",
+          message: `rule '${ruleId}', output '${shortId(output)}': the cell ${overWords(read.over)} and its result counts as computed`,
+          ...at({ rule: r, output: n, column: output }),
+        });
+        return;
+      }
+      if ("unchecked" in read) {
+        then.push(undefined);
+        unchecked(`rule '${ruleId}', output '${shortId(output)}'`, at({ rule: r, output: n, column: output }));
+        return;
+      }
+      const parse = read.parse;
+      if (bounds.feel.broken(read)) {
         then.push(undefined);
         findings.push({
           severity: "ERROR",
@@ -1276,20 +1439,43 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   if (view.decisions.length === 0) {
     findings.push({ severity: "ERROR", code: "no-decisions", message: "the file declares no decision" });
   }
-  // ONCE, not per decision nor per step: every call evaluates FEEL for every
+  // the FEEL the file's texts are read with and the steps they share, its variables' parses first (feel-size.ts)
+  const feel = new FeelReads();
+  // ONCE, not per decision nor per step: every call parses FEEL for every
   // column of every decision, and `usedBy` already carries the per-decision answer
-  const variables = decisionVariables(view);
+  const variables = decisionVariables(view, feel.reading);
   const inputs: Inputs = { variables, produced: new Set(view.decisions.map((d) => d.variable)) };
   // the checks' bounds hold for the file, not for each table: the analysis checks every table of it, and a bound per
   // table let a file of 60 small tables that each reached the overlap check's bound take 12 seconds
-  const bounds: Bounds = { shadow: new Steps(SHADOW_BUDGET), overlap: new Steps(OVERLAP_BUDGET), stops: new Map() };
+  const bounds: Bounds = {
+    shadow: new Steps(SHADOW_BUDGET),
+    overlap: new Steps(OVERLAP_BUDGET),
+    feel,
+    unchecked: { count: 0 },
+    stops: new Map(),
+  };
   for (const [decisionAt, decision] of view.decisions.entries()) {
     const at = { ...field("decision", decision.id), decisionAt };
     if (decision.kind === "decisionTable") analyzeTable(decision, decisionAt, inputs, bounds, findings);
     else if (decision.kind === "literalExpression") {
       const expression = decision.expression ?? "";
-      const parse = expressionOf(expression);
-      if (expression.trim() === "" || hasSyntaxError(parse)) {
+      const read = expression.trim() === "" ? undefined : feel.read(expression, "expression", decision);
+      if (read !== undefined && "over" in read) {
+        findings.push({
+          severity: "WARN",
+          code: "feel-too-long",
+          message: `decision '${shortId(decision.id)}': the literal expression ${overWords(read.over)}`,
+          ...at,
+        });
+        continue;
+      }
+      if (read !== undefined && "unchecked" in read) {
+        if (bounds.unchecked.count++ === 0) {
+          bounds.unchecked.first = { where: `the literal expression of decision '${shortId(decision.id)}'`, at };
+        }
+        continue;
+      }
+      if (read === undefined || feel.broken(read)) {
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
@@ -1297,7 +1483,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
           ...at,
         });
       } else {
-        const literal = exponentIn(parse, expression);
+        const literal = exponentIn(read.parse, expression);
         if (literal) {
           findings.push({
             severity: "ERROR",
@@ -1315,6 +1501,18 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
         ...at,
       });
     }
+  }
+  // one WARN for the texts past the file's steps of FEEL, where the first of them is
+  const { count, first } = bounds.unchecked;
+  if (first !== undefined) {
+    findings.push({
+      severity: "WARN",
+      code: "feel-unchecked",
+      message:
+        `the FEEL syntax check stopped at ${first.where} at its bound of ${counted(FEEL_BUDGET)} steps, which the ` +
+        `texts of the file share: ${counted(count)} text${count === 1 ? " is" : "s are"} not checked`,
+      ...first.at,
+    });
   }
   analyzeWiring(view, variables, findings);
   exponentMessages.clear();

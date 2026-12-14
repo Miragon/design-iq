@@ -1208,7 +1208,9 @@ export function createLiveMcpServer(
         "Evaluates the whole DRD in dependency order, so chained decisions come back one by one with " +
         "their matched rule ids, outputs and any hit-policy violation. Unknown or missing keys are " +
         "reported instead of silently matching nothing. Nothing is written; pass `xml` to try an edit " +
-        "you have not saved yet.",
+        "you have not saved yet. A decision the engine does not evaluate is refused, the error saying why: a " +
+        "FEEL text over 2,000 tokens or nested over 500 deep, a name over 2,000 characters (each named), or " +
+        "texts that cost one scenario over 1,500,000 steps of FEEL.",
       inputSchema: z.object({
         repo: repoArg.optional(),
         id: z.string().optional().describe("decision id = DMN file stem (from list_decisions)"),
@@ -1272,7 +1274,8 @@ export function createLiveMcpServer(
         "Run a decision's test cases — the versioned suite in '<decision>.tests.yaml' next to the model, " +
         "or the `cases` you pass in (a trial run that saves nothing). Reports per case pass/fail/pending " +
         "with the value it actually produced, plus RULE COVERAGE: which rules no case ever made decide " +
-        "the outcome. A decision without a suite comes back empty and passing — check uncoveredRules.",
+        "the outcome. A decision without a suite comes back empty and passing — check uncoveredRules. Cases " +
+        "of a decision the engine does not evaluate are not run: the error says why.",
       inputSchema: z.object({
         ...decisionRef,
         cases: testCasesArg.optional().describe("run THESE cases instead of the stored suite (nothing is saved)"),

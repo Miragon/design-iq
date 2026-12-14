@@ -103,8 +103,10 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
         "designIQ DMN: run one scenario through a decision and report which rules fired. `given` is keyed by " +
         "variable name (get_outline and analyze_decision name them; the input expressions, not the column " +
         "labels). Evaluates the whole DRD in dependency order: each decision with its matched rule ids, output and " +
-        "any hit-policy violation; unknown or missing keys are reported. Nothing is written. edit_model changes " +
-        "the decision, and a person edits it in its modeler (open_decision_modeler).",
+        "any hit-policy violation; unknown or missing keys are reported. Nothing is written. A decision the engine " +
+        "does not evaluate is refused, saying why: a FEEL text over 2,000 tokens or nested over 500 deep, a name " +
+        "over 2,000 characters (each named), or texts that cost one scenario over 1,500,000 steps of FEEL. " +
+        "edit_model changes the decision, and a person edits it in its modeler (open_decision_modeler).",
       inputSchema: z.object({
         path: dmnPathArg,
         given: z
@@ -149,7 +151,8 @@ export function registerDecisionTools(server: McpServer, tc: ToolContext): void 
       description:
         "designIQ DMN: run a decision's test cases, the stored suite next to the model or the `cases` you pass " +
         "(a trial run that saves nothing). Reports per case pass, fail or pending with the value it produced, and " +
-        "the rules no case made decide (uncoveredRules). A decision without a suite comes back empty and passing. " +
+        "the rules no case made decide (uncoveredRules). A decision without a suite comes back empty and passing; " +
+        "cases of a decision the engine does not evaluate are refused, saying why. " +
         "The suite itself is saved by a person in the decision modeler (open_decision_modeler).",
       inputSchema: z.object({
         path: dmnPathArg,

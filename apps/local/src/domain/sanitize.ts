@@ -112,6 +112,9 @@ const FIXED: Table = {
   "dmn/comment": "an XML comment the visual editor drops with its next save",
   "dmn/ids": "an id is used by more than one element",
   "dmn/xml": "the file is not well-formed DMN XML",
+  "dmn/feel-size":
+    "a FEEL text is too large for the decision analysis and the engine (its tokens, its nesting or its names), so " +
+    "it is not checked and the engine does not evaluate the decision",
   "refs/dangling": "a reference names a model this repository does not have",
   "refs/stale-path": "a reference names a model by a path it has moved from",
   "board/parse": "a line of the board does not read as its canvas reads it",
@@ -134,6 +137,13 @@ const FIXED: Table = {
   "decision/test-pending": "a test case has no expectation yet",
   "decision/no-tests": "the decision has no test cases",
   "decision/tests-invalid": "the decision's test file does not read as a test suite",
+  "decision/tests-not-run":
+    "the engine does not evaluate the decision, as a FEEL text or a name in it is too long or its FEEL costs too " +
+    "much, so its test cases do not run",
+  "decision/feel-too-long":
+    "a FEEL text is too large for the analysis (its tokens, its nesting or its names), or an input's name longer " +
+    "than the engine binds",
+  "decision/feel-unchecked": "the FEEL syntax check stopped at its bound: some texts are not checked",
   "decision/uncovered-rule": "a rule that no test case makes decide",
   "decision/rules-overlap": "two rules match one input together, which the table's hit policy does not allow",
   "decision/unreadable": "the decision does not read as DMN",

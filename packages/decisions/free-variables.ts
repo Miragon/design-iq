@@ -75,6 +75,9 @@
  */
 import { parseExpression } from "feelin";
 
+import type { ContextNames } from "./context-names.ts";
+import { type FeelBudget, feelTokens, feelWeight, isTooLarge } from "./feel-size.ts";
+
 /** a FEEL identifier read as a plain variable without a parse */
 const SIMPLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -371,27 +374,66 @@ function settleCalls(frame: Frame): void {
 }
 
 /**
+ * How freeVariablesOf reads a text besides its parse: the steps of FEEL an analysis shares, and the names a text it
+ * does not hand feelin is read for.
+ */
+export interface FeelReading {
+  /** the analysis' steps of FEEL (FeelBudget): a text past them is not parsed, and a broken one is charged its recovery */
+  readonly budget?: FeelBudget;
+  /** the names the file states, which a text not parsed reads wherever it could spell them (ContextNames), built once */
+  readonly stated?: () => ContextNames;
+  /**
+   * The caller's read of an expression, where it reads the same texts (the analysis, whose syntax check reads an input
+   * expression and a literal expression too): its parse, run once, and whether it is broken, its recovery charged once;
+   * undefined where the text is not handed feelin (too large, or past the steps). Without it, a text is weighed against
+   * `budget` and parsed here.
+   */
+  readonly read?: (
+    text: string,
+  ) => { readonly parse: () => ReturnType<typeof parseExpression>; readonly broken: () => boolean } | undefined;
+}
+
+/**
  * The variables `expression` reads (the module's header): a plain name as it is, none where the text does not parse
  * (the analysis reports the syntax itself).
+ *
+ * A text too large for feelin (isTooLarge of feel-size.ts) is never parsed, nor one past the steps of the caller's
+ * budget: it reads each name of `stated` it could spell, as the engine's walk hands a decision the names of its
+ * context (ContextNames), which is never fewer of them than the parse reads (it may read more: a name in a string,
+ * one a text binds itself). A name no InputData states that only such a text reads is not found.
  */
-export function freeVariablesOf(expression: string): string[] {
+export function freeVariablesOf(expression: string, reading: FeelReading = {}): string[] {
   const text = expression.trim();
   if (text === "") return [];
   if (SIMPLE_NAME.test(text)) return [text];
   let tree: ReturnType<typeof parseExpression>;
-  try {
-    tree = parseExpression(text, {}, undefined);
-  } catch {
-    return [];
+  if (reading.read !== undefined) {
+    const read = reading.read(text);
+    if (read === undefined) return reading.stated?.().in(text) ?? [];
+    if (read.broken()) return [];
+    tree = read.parse();
+  } else {
+    const size = feelTokens(text);
+    if (isTooLarge(size) || (reading.budget !== undefined && !reading.budget.take(size))) {
+      return reading.stated?.().in(text) ?? [];
+    }
+    try {
+      tree = parseExpression(text, {}, undefined);
+    } catch {
+      return [];
+    }
+    let broken = false;
+    tree.iterate({
+      enter(node) {
+        if (node.type.isError) broken = true;
+        return !broken;
+      },
+    });
+    if (broken) {
+      reading.budget?.broken(feelWeight(size));
+      return [];
+    }
   }
-  let broken = false;
-  tree.iterate({
-    enter(node) {
-      if (node.type.isError) broken = true;
-      return !broken;
-    },
-  });
-  if (broken) return [];
 
   const source = (node: FeelNode): string => text.slice(node.from, node.to);
   /** a binder's name as the engine keys it: whitespace runs as one space, a string key as its value */

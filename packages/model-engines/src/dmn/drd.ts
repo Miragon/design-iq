@@ -5,6 +5,7 @@
  * (dmn-js-drd 18.1.0, `canConnect`), and which decisions read an element's
  * variable in their FEEL. Pure: no moddle, no diagram.
  */
+import type { FeelChecks } from "./cells.ts";
 import { isVariableName, readsVariable } from "./feel.ts";
 import type {
   DecisionElement,
@@ -144,9 +145,9 @@ export function* feelTextsOf(decision: DecisionElement): Generator<{ text: strin
   }
 }
 
-/** whether a decision's FEEL reads the variable `name` */
-export function decisionReads(decision: DecisionElement, name: string): boolean {
-  for (const { text, as } of feelTextsOf(decision)) if (readsVariable(text, as, name)) return true;
+/** whether a decision's FEEL reads the variable `name`; parsed by the batch's checks (`feel`), whose steps it shares */
+export function decisionReads(decision: DecisionElement, name: string, feel?: FeelChecks): boolean {
+  for (const { text, as } of feelTextsOf(decision)) if (readsVariable(text, as, name, feel)) return true;
   return false;
 }
 
@@ -196,13 +197,18 @@ export class ReaderIndex {
    * The decisions other than `except` whose FEEL reads `name`, in the file's
    * order; `ready` is called on each decision before its FEEL is read.
    */
-  readersOf(name: string, except: ModdleElement, ready?: (d: DecisionElement) => void): DecisionElement[] {
+  readersOf(
+    name: string,
+    except: ModdleElement,
+    ready?: (d: DecisionElement) => void,
+    feel?: FeelChecks,
+  ): DecisionElement[] {
     const first = FIRST_WORD.exec(name.trim())?.[0];
     const candidates = first === undefined ? this.#all : (this.#byWord.get(first) ?? []);
     return candidates.filter((d) => {
       if (d === except || this.#gone.has(d)) return false;
       ready?.(d);
-      return decisionReads(d, name);
+      return decisionReads(d, name, feel);
     });
   }
 }

@@ -14,14 +14,22 @@ import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
 import { analyzeDecision, type DecisionFinding, shortId } from "./analyze.ts";
-import { type CaseOutcome, parseTestSuite, runDecisionTests, testsPathFor, unknownInputLines } from "./tests.ts";
+import {
+  type CaseOutcome,
+  notRunMessage,
+  parseTestSuite,
+  runDecisionTests,
+  testsPathFor,
+  unknownInputLines,
+} from "./tests.ts";
 
 /** one finding of the gate, in the validator's shape */
 export interface DecisionGateFinding {
   severity: "ERROR" | "WARN";
   /** stable rule id: `decision/<analysis code>` (decision/feel-syntax, …) or
    *  one of the test rules (decision/test-failed, decision/test-pending,
-   *  decision/no-tests, decision/tests-invalid, decision/uncovered-rule) */
+   *  decision/no-tests, decision/tests-invalid, decision/tests-not-run,
+   *  decision/uncovered-rule) */
   ruleId: string;
   /** the repo-relative file it is about: the `.dmn` or its tests */
   file: string;
@@ -34,6 +42,9 @@ export interface DecisionGateResult {
   cases: number;
   /** of them, the ones that failed (each an ERROR) */
   failedCases: number;
+  /** the cases of the test file the engine did not run, where it does not evaluate the decision
+   *  (decision/tests-not-run, @designiq/decisions/feel-size); absent where they ran */
+  notRun?: number;
 }
 
 /**
@@ -89,11 +100,14 @@ function failureText(c: CaseOutcome): string {
  * the text of its tests (testsPathFor), undefined when there are none. A
  * failing case and an analysis ERROR are ERRORs; a case without an
  * expectation (it reports what the decision gives today), a rule no case
- * decides and a decision without tests are WARNs.
+ * decides and a decision without tests are WARNs. A test file whose cases the
+ * engine does not run, as the decision holds a FEEL text or a name too long for
+ * it or costs more FEEL than it evaluates, is an ERROR (decision/tests-not-run)
+ * that says why.
  */
 export function checkDecision(dmnPath: string, dmn: string, tests: string | undefined): DecisionGateResult {
   const findings: DecisionGateFinding[] = [];
-  const result = { findings, cases: 0, failedCases: 0 };
+  const result: DecisionGateResult = { findings, cases: 0, failedCases: 0 };
   let view;
   try {
     const graph = extractModelGraph(dmnPath, dmn);
@@ -130,15 +144,28 @@ export function checkDecision(dmnPath: string, dmn: string, tests: string | unde
     });
     return result;
   }
+  let suite;
   let outcome;
   try {
-    outcome = runDecisionTests(view, parseTestSuite(tests, testsPath));
+    suite = parseTestSuite(tests, testsPath);
+    outcome = runDecisionTests(view, suite);
   } catch (e) {
     findings.push({
       severity: "ERROR",
       ruleId: "decision/tests-invalid",
       file: testsPath,
       message: e instanceof Error ? e.message : String(e),
+    });
+    return result;
+  }
+  if (outcome.refused) {
+    const cases = suite.cases.length;
+    result.notRun = cases;
+    findings.push({
+      severity: "ERROR",
+      ruleId: "decision/tests-not-run",
+      file: testsPath,
+      message: notRunMessage(cases, outcome.refused),
     });
     return result;
   }

@@ -47,7 +47,7 @@ import {
 
 import { runId } from "./analyze.ts";
 import { plainValue, type RawValue } from "./engine.ts";
-import { decisionVariables } from "./model.ts";
+import { DecisionTooLarge, type DecisionTooLargeReason } from "./feel-size.ts";
 import { decisionSimulator, type Scenario } from "./simulate.ts";
 
 /** the sidecar's file suffix — `rabatt.dmn` → `rabatt.tests.yaml` */
@@ -119,9 +119,19 @@ export interface SuiteOutcome {
    *  longer than 200 characters is cut and named by its place, `<first 200>... (decision 2)` (runId): whole, it was
    *  written once for each of its rules */
   uncoveredRules: string[];
-  /** true when nothing failed (pending cases do not fail a suite) */
+  /** true when nothing failed (pending cases do not fail a suite) and the cases ran */
   ok: boolean;
+  /**
+   * Set where the engine does not evaluate the decision (DecisionTooLarge, @designiq/decisions/feel-size): why, in
+   * its words. No case ran: `cases`, `coverage` and `uncoveredRules` are empty and `ok` is false (notRunMessage says
+   * it for the cases of the suite). Never set for a suite of no case, which evaluates nothing
+   */
+  refused?: { reason: DecisionTooLargeReason; message: string };
 }
+
+/** what a host says of `cases` test cases a refused run (SuiteOutcome.refused) did not run */
+export const notRunMessage = (cases: number, refused: { message: string }): string =>
+  `${cases.toLocaleString("en-US")} test case${cases === 1 ? "" : "s"} not run: ${refused.message}`;
 
 /** the decision top-level expectations refer to: the one nothing else needs
  *  (the leaf of the DRD), else the last one declared */
@@ -602,11 +612,31 @@ const ruleList = (ids: string[], placeOf: (rule: string) => number | undefined):
 /**
  * Run a suite against a decision view. Pure: no filesystem, no engine state.
  * What the view alone decides is derived once for the suite (decisionSimulator).
+ * A decision the engine does not evaluate (DecisionTooLarge) is one refusal for
+ * the suite (`refused`), never a failed case for each; a suite of no case
+ * evaluates nothing and is not weighed.
  */
 export function runDecisionTests(view: DerivedDecision, suite: TestSuite): SuiteOutcome {
   const main = suite.decision ?? mainDecisionOf(view) ?? "";
-  const variables = decisionVariables(view);
-  const simulate = decisionSimulator(view, variables);
+  if (suite.cases.length === 0) return casesRun(view, main, []);
+  let simulator: ReturnType<typeof decisionSimulator>;
+  try {
+    simulator = decisionSimulator(view);
+  } catch (e) {
+    if (!(e instanceof DecisionTooLarge)) throw e;
+    return {
+      decision: main,
+      cases: [],
+      passed: 0,
+      failed: 0,
+      pending: 0,
+      coverage: [],
+      uncoveredRules: [],
+      ok: false,
+      refused: { reason: e.reason, message: e.message },
+    };
+  }
+  const { variables, simulate } = simulator;
   // the variables a decision reads: one its FEEL reads (usedBy; the engine hands every input data to every decision
   // by name, a requirement or not) or a requirement connects, which designIQ local tells a variable no case gives by.
   // A case's missingInputs keep each of them, and only the first few of the rest. Each case listed every variable it
@@ -633,10 +663,8 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
   // ids was a new string for every lookup, which a decision id near 16,384 units made one V8 hashes by its length
   // alone (the gate of 2,000 rules took 6 to 7 seconds), and copying a rule's list for each case that matched it
   // cost the square of those cases (40,000 cases of one rule took 22 to 24 seconds, now 8 to 10)
-  const matched = new Map<string, Map<string, string[]>>();
-  const decided = new Map<string, Map<string, string[]>>();
-  const casesOf = (of: Map<string, Map<string, string[]>>, decision: string, rule: string): string[] =>
-    of.get(decision)?.get(rule) ?? [];
+  const matched: CasesByRule = new Map();
+  const decided: CasesByRule = new Map();
 
   const cases: CaseOutcome[] = suite.cases.map((testCase) => {
     const run = simulate(testCase.given as Record<string, RawValue>);
@@ -726,6 +754,21 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
     };
   });
 
+  return casesRun(view, main, cases, matched, decided);
+}
+
+/** the case names of each rule, by decision id and then rule id */
+type CasesByRule = Map<string, Map<string, string[]>>;
+
+/** the outcome of a suite whose cases ran: `cases`, and the coverage of the names `matched` and `decided` hold */
+function casesRun(
+  view: DerivedDecision,
+  main: string,
+  cases: CaseOutcome[],
+  matched: CasesByRule = new Map(),
+  decided: CasesByRule = new Map(),
+): SuiteOutcome {
+  const casesOf = (of: CasesByRule, decision: string, rule: string): string[] => of.get(decision)?.get(rule) ?? [];
   const coverage = view.decisions.flatMap((decision, n) => {
     const shown = placed(decision.id, "decision", n);
     return decision.rules.map((rule) => ({

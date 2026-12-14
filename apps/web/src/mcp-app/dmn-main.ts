@@ -76,6 +76,12 @@ async function playScenario(
   for (let attempt = 0; attempt < 20; attempt++) {
     if (!alive()) return;
     if (engine.applyScenario(scenario)) {
+      // a table the engine does not evaluate keeps the values, unrun: the toast says why, not that no rule matches
+      const refused = engine.scenario().refusal();
+      if (refused !== undefined) {
+        chrome.toast({ tone: "warning", title: "Scenario from the assistant not run", detail: refused, key: "checks" });
+        return;
+      }
       const result = engine.scenario().result();
       requestAnimationFrame(() => engine.revealMatch());
       // the rules the hit policy reports — what the decision answers with

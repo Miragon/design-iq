@@ -20,13 +20,20 @@
  * The copy hands each decision the names its FEEL could read (context-names.ts)
  * where the engine hands it every InputData and every result so far, which
  * feelin pays for on every evaluate: 10,000 literal decisions took 142 seconds
- * per scenario, now about one. Everything else is the engine's, step for step:
- * the order (its Kahn order, in linear time), the skips, the results. Those
- * three steps are private in the engine's declarations and read here by name,
- * so a release that renames them fails every simulation test, and
- * test/engine-drd.test.ts compares this loop with the engine's own evaluate on
- * the repository's models and on random DRDs. What a model's decisions and the
- * names of its InputData alone decide (the order, the names each decision could
+ * per scenario, now about one. A decision table's outputs are evaluated by a
+ * copy of the engine's step too (evaluateTable), in the names of the table's
+ * inputs each output cell could read, where the engine binds every input's
+ * expression and label for each: an output cell of a constant in a table of 40
+ * inputs took 0.44 ms, and a table where 3,000 output cells match 3.3 seconds a
+ * scenario. Everything else is the engine's, step for step: the order (its
+ * Kahn order, in linear time), the skips, the input expressions and the rules
+ * that match (the engine evaluates the table without its outputs), the hit
+ * policies (its HitPolicyResolver), the results. The steps it reads are private
+ * in the engine's declarations and read here by name, so a release that
+ * renames them fails every simulation test, and test/engine-drd.test.ts
+ * compares this loop with the engine's own evaluate on the repository's models
+ * and on random DRDs. What a model's decisions and the names of its InputData
+ * alone decide (the order, the names each decision and each output cell could
  * read) is worked out once for all the scenarios of one model (drdEvaluator).
  *
  * The engine reads a string a DRD hands a decision table as the type of the
@@ -38,9 +45,12 @@
  * type, unlike 0.3. The last cases of test/simulate.test.ts pin this.
  */
 import {
+  coerceValue,
   type DecisionEvaluation,
   type DecisionRequirementsDiagramEvaluationResult,
   DecisionRequirementsDiagramEvaluator,
+  evaluateExpression,
+  HitPolicyResolver,
   type Message,
 } from "@emaarco/dmn-js-simulation";
 
@@ -207,13 +217,20 @@ export function drdEvaluator(
 /** a FEEL context: the values a decision reads, by name */
 type FeelContext = Record<string, unknown>;
 
-/** what a model alone decides for its walk: the engine's order, and the names of the context each decision could read */
+/**
+ * what a model alone decides for its walk: the engine's order, the names of the context each decision could read, and
+ * the names of its table's output context each output cell could read
+ */
 interface DrdPlan {
   order: string[];
   cyclic: string[];
   /** the last decision of an id, as the engine's map keeps it */
   byId: Map<string, EngineDrdDecision>;
   readable: (decision: EngineDrdDecision) => string[];
+  /** the names of a table's inputs (expressions, labels) the cell of its rule `rule` in output `output` could read */
+  outputReads: (model: EngineDecisionModel, rule: number, output: number) => ReadonlySet<string>;
+  /** a table decision without its outputs, which the engine evaluates as far as the rules that match (evaluateTable) */
+  inputsOf: (decision: EngineDrdDecision) => EngineDrdDecision;
 }
 
 function planOf(model: EngineDrdModel): DrdPlan {
@@ -227,6 +244,9 @@ function planOf(model: EngineDrdModel): DrdPlan {
   // a name no text of the model is long enough to spell is never read: the index leaves it out
   const index = new ContextNames(names, longest);
   const readable = new Map<EngineDrdDecision, string[]>();
+  // per table: the index of the names its outputs are evaluated in, and per rule and output what its cell could read
+  const outputs = new Map<EngineDecisionModel, { index: ContextNames; cells: ReadonlySet<string>[][] }>();
+  const withoutOutputs = new Map<EngineDrdDecision, EngineDrdDecision>();
   return {
     ...topologicalOrder(model.decisions),
     byId: new Map(model.decisions.map((d) => [d.id, d])),
@@ -234,6 +254,28 @@ function planOf(model: EngineDrdModel): DrdPlan {
       let kept = readable.get(decision);
       if (kept === undefined) readable.set(decision, (kept = index.in(texts.get(decision) ?? textOf(decision))));
       return kept;
+    },
+    outputReads(table, rule, output) {
+      let kept = outputs.get(table);
+      if (kept === undefined) {
+        const names: string[] = [];
+        for (const input of table.inputs) names.push(input.expression, input.label);
+        let longest = 0;
+        for (const cells of table.rules)
+          for (const cell of cells.outputEntries) longest = Math.max(longest, cell.length);
+        kept = { index: new ContextNames(names.filter(Boolean), longest), cells: [] };
+        outputs.set(table, kept);
+      }
+      const row = (kept.cells[rule] ??= []);
+      return (row[output] ??= new Set(kept.index.in((table.rules[rule]?.outputEntries[output] ?? "").trim())));
+    },
+    inputsOf(decision) {
+      let kept = withoutOutputs.get(decision);
+      if (kept === undefined && decision.logic.kind === "decisionTable") {
+        kept = { ...decision, logic: { kind: "decisionTable", model: { ...decision.logic.model, outputs: [] } } };
+        withoutOutputs.set(decision, kept);
+      }
+      return kept ?? decision;
     },
   };
 }
@@ -272,7 +314,17 @@ function evaluateDecisions(
     }
     const keys = plan.readable(decision).filter((name) => Object.hasOwn(context, name));
     keys.sort((a, b) => rank.get(a)! - rank.get(b)!);
-    const evaluation = evaluateDecision(decision, contextOf(context, keys));
+    const seen = contextOf(context, keys);
+    const evaluation =
+      decision.logic.kind === "decisionTable"
+        ? evaluateTable(
+            evaluator,
+            plan,
+            decision,
+            decision.logic.model,
+            evaluateDecision(plan.inputsOf(decision), seen),
+          )
+        : evaluateDecision(decision, seen);
     results[id] = evaluation;
     if (evaluation.skipped) skipped.add(id);
     else {
@@ -303,6 +355,68 @@ function contextOf(context: FeelContext, keys: string[]): FeelContext {
     Object.defineProperty(seen, key, { value: context[key], writable: true, enumerable: true, configurable: true });
   }
   return seen;
+}
+
+/**
+ * The engine's evaluation of a decision table (0.5.1) with one change: an output cell is evaluated in the names of the
+ * table's output context its text could read (DrdPlan.outputReads), where the engine binds every input's expression
+ * and label for each (its outputContext), which feelin indexes on every evaluate. The engine evaluates the table
+ * without its outputs (`inputs`: its input expressions, the values compared as the column's type, the rules that
+ * match, each rule's cells in column order to the first that does not); the outputs of the rules that match are its
+ * ruleOutput's, in the names they read; the hit policy is its HitPolicyResolver's, the decision's value its
+ * decisionTableValue's (private, read by name).
+ */
+function evaluateTable(
+  evaluator: DecisionRequirementsDiagramEvaluator,
+  plan: DrdPlan,
+  decision: EngineDrdDecision,
+  model: EngineDecisionModel,
+  inputs: DecisionEvaluation,
+): DecisionEvaluation {
+  const matchedRuleIndices = inputs.table?.matchedRuleIndices ?? [];
+  // the engine's outputContext: each input's value, a string as the column's type, by its expression and its label
+  const bound: FeelContext = {};
+  model.inputs.forEach((input, i) => {
+    const raw = inputs.inputs?.[i];
+    const value = typeof raw === "string" ? readStringAsType(raw, input.typeRef) : raw;
+    if (value === undefined) return;
+    if (input.expression) bound[input.expression] = value;
+    if (input.label) bound[input.label] = value;
+  });
+  const names = Object.keys(bound);
+  const outputsByRule: Record<number, Record<string, unknown>> = {};
+  for (const ri of matchedRuleIndices) {
+    const rule = model.rules[ri]!;
+    const output: Record<string, unknown> = {};
+    model.outputs.forEach((column, ci) => {
+      const text = (rule.outputEntries[ci] || "").trim();
+      if (text === "") {
+        output[column.name] = null;
+        return;
+      }
+      const reads = plan.outputReads(model, ri, ci);
+      output[column.name] = evaluateExpression(
+        text,
+        contextOf(
+          bound,
+          names.filter((name) => reads.has(name)),
+        ),
+      );
+    });
+    outputsByRule[ri] = output;
+  }
+  const table = { matchedRuleIndices, ...new HitPolicyResolver(model).resolve(matchedRuleIndices, outputsByRule) };
+  const value: unknown = evaluator["decisionTableValue"](model, table);
+  return { ...inputs, decisionId: decision.id, value, table };
+}
+
+/**
+ * A string as the type of the column that compares it, where it reads as one (the engine's readStringAsType, 0.5.1):
+ * a boolean column reads "true" and "false" alone, another a string its coerceValue reads, any other string stays
+ */
+function readStringAsType(value: string, typeRef: string): unknown {
+  if ((typeRef || "").toLowerCase() === "boolean") return value === "true" ? true : value === "false" ? false : value;
+  return coerceValue(value, typeRef) ?? value;
 }
 
 /** the FEEL a decision evaluates against the DRD's context: a table's input expressions, a literal expression */

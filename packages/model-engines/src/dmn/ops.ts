@@ -110,7 +110,7 @@ export const SPECS: readonly OpSpec[] = [
   {
     op: "connect",
     schema: z.strictObject({ op: z.literal("connect"), source: ref, target: ref }),
-    doc: "source* target*  the requirement the decision modeler infers from its ends",
+    doc: "source* target*  the requirement its ends imply",
   },
   {
     op: "disconnect",
@@ -265,6 +265,7 @@ export const CATALOG: OpCatalog = {
     "unsupported",
     "lossy",
     "feel-syntax",
+    "feel-too-long",
     "cell-type",
     "value-not-allowed",
     "arity",

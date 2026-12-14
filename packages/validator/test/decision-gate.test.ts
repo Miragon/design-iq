@@ -122,6 +122,18 @@ test("--format json carries the cases and the decision rule ids, and stays one J
   assert.equal(JSON.parse(run("--root", EXAMPLE, "--format", "json").stdout).decisionCases, undefined);
 });
 
+test("the cases the engine does not run are counted in the text and the JSON (#576 review 2)", () => {
+  // a cell of 2,001 words: the engine does not evaluate credit-limit-check, so its 7 cases do not run
+  const root = example();
+  const dmn = join(root, "processes/credit-limit-check.dmn");
+  const words = Array.from({ length: 2_001 }, () => "w").join(" ");
+  writeFileSync(dmn, readFileSync(dmn, "utf8").replace("&lt;= 50000", words));
+  const report = JSON.parse(run("--root", root, "--decisions", "--format", "json").stdout) as CliReport;
+  assert.equal((report.decisionCases as { notRun?: number } | undefined)?.notRun, 7);
+  assert.match(run("--root", root, "--decisions").stdout, /decision test case\(s\) run, 7 not run\)/);
+  rmSync(root, { recursive: true, force: true });
+});
+
 test("a test file that is a link is not read: no file outside the checkout is printed", () => {
   const root = example();
   const outside = tempDir("designiq-gate-outside-");

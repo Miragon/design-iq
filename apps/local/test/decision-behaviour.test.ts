@@ -538,8 +538,8 @@ test("the behaviour step's budget: stored cases whose runs exceed it refuse the 
       new RegExp(
         `^the change was not checked against the decision's stored test cases, so nothing was written: the ${over} ` +
           "stored test cases, run on the decision before and after the change, weigh at least [\\d,]+, more than " +
-          "Miragon Design runs for one change \\(800,000; a case's run weighs 1,000 and the characters of FEEL it " +
-          "reads\\)\\. A person makes this change in the decision modeler, whose checks run the cases\\.$",
+          "Miragon Design runs for one change \\(800,000; a case's run weighs 1,000 and the FEEL it reads, in " +
+          "steps\\)\\. A person makes this change in the decision modeler, whose checks run the cases\\.$",
       ),
     );
   }
