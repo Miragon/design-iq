@@ -6,25 +6,30 @@
  *               report whether anyone else was inside meanwhile
  *   widget-key  load the widget key of `dir` and report its digest (never the key)
  *   save        save `content` over `path` of the content repository `root`
+ *   modeler-move  move the modeler `id` of the records folder `dir` to `path` (via open)
+ *               and report what it shows then
  */
 import { createHash } from "node:crypto";
 import { closeSync, openSync, unlinkSync } from "node:fs";
 
 import { withFileLock } from "../src/adapters/fs/lock.ts";
+import { fsModelers } from "../src/adapters/fs/modelers.ts";
 import { FileContentStore } from "../src/adapters/fs/store.ts";
 import { loadWidgetKey } from "../src/adapters/fs/widget-key.ts";
 
 export type Task =
   | { kind: "lock"; round: number; file: string; holdMs: number; waitMs: number }
   | { kind: "widget-key"; round: number; dir: string; version: string }
-  | { kind: "save"; round: number; root: string; path: string; content: string; baseVersion: string };
+  | { kind: "save"; round: number; root: string; path: string; content: string; baseVersion: string }
+  | { kind: "modeler-move"; round: number; dir: string; id: string; path: string };
 
 export type Report =
   | { kind: "ready" }
   | { kind: "lock"; round: number; won: true; overlap: boolean }
   | { kind: "lock"; round: number; won: false; code: string; message: string }
   | { kind: "widget-key"; round: number; digest: string; source: string }
-  | { kind: "save"; round: number; ok: boolean; conflict: boolean; baseVersion?: string; error?: string };
+  | { kind: "save"; round: number; ok: boolean; conflict: boolean; baseVersion?: string; error?: string }
+  | { kind: "modeler-move"; round: number; shows?: string };
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -85,6 +90,10 @@ async function run(task: Task): Promise<Report> {
         const err = e as { code?: string };
         return { kind: "save", round: task.round, ok: false, conflict: false, error: err.code ?? "error" };
       }
+    }
+    case "modeler-move": {
+      const moved = fsModelers(task.dir, () => undefined).moved(task.id, { path: task.path, via: "open" });
+      return { kind: "modeler-move", round: task.round, ...(moved ? { shows: moved.shows } : {}) };
     }
   }
 }

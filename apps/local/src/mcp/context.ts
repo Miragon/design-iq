@@ -28,6 +28,7 @@ import { Refusal } from "../domain/refusal.ts";
 import type { ContentStore } from "../ports/content-store.ts";
 import type { DecisionReader } from "../ports/decision-reader.ts";
 import type { ImportSource } from "../ports/import-source.ts";
+import type { Modelers } from "../ports/modelers.ts";
 import type { RepoInit } from "../ports/repo-init.ts";
 import { errorCode, type Log } from "./errors.ts";
 
@@ -107,6 +108,12 @@ export interface ServerDeps {
   readonly decisions?: DecisionReader;
   /** the mcpb kind's widgets and key; absent in the plugin kind, which registers neither */
   readonly widgets?: WidgetDeps;
+  /**
+   * The modelers' records (ports/modelers.ts), the mcpb kind's only: an open names a modeler
+   * id and writes its record, and the modeler's app-only calls read and move it. Without them
+   * (the plugin kind, a test) no open names a modeler and those calls are not registered.
+   */
+  readonly modelers?: Modelers;
   /** one line on stderr, prefixed */
   readonly log: Log;
   /** DESIGNIQ_DEBUG: an unexpected error's stack goes to stderr too */

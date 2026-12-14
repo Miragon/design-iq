@@ -13,6 +13,7 @@ import { z } from "zod";
 import { createModel, listModels, type ListModelsResult } from "../application/models.ts";
 import { validateModels } from "../application/validate.ts";
 import { LIST_MODELS_CAP } from "../domain/model-list.ts";
+import { oneLine } from "../domain/modelers.ts";
 import { isRefusal, Refusal } from "../domain/refusal.ts";
 import { diagnosticLine } from "../domain/sanitize.ts";
 import type { ResolvedRepo, ToolContext } from "./context.ts";
@@ -28,19 +29,23 @@ export const pathArg = z
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
-/** the sentence a read adds when the repository lies outside every root the client offered */
+/** the sentence a read adds when the repository lies outside every root the client offered (the root on one line) */
 export function outsideNote(at: ResolvedRepo): string {
-  return at.outsideRoots ? `\nNote: ${at.ctx.repo.root} lies outside every folder this client offered as a root.` : "";
+  return at.outsideRoots
+    ? `\nNote: ${oneLine(at.ctx.repo.root)} lies outside every folder this client offered as a root.`
+    : "";
 }
 
 /**
  * The line that names the folder a result acted on (every model-visible result of a
  * folder names it, docs/local-designiq-design.md#folder-detection), with how designIQ
- * chose it when nobody named one: rule e, the only recent folder.
+ * chose it when nobody named one: rule e, the only recent folder. A root that holds a
+ * control character or a line separator shows as a JSON string (oneLine), so the line
+ * stays one line.
  */
 export function folderLine(at: ResolvedRepo): string {
   const chosen = at.via === "e" ? " (the only recent designIQ folder, as none was named; pass `root` for another)" : "";
-  return `\nFolder: ${at.ctx.repo.root}${chosen}`;
+  return `\nFolder: ${oneLine(at.ctx.repo.root)}${chosen}`;
 }
 
 /** the folder line of a result whose first line names its folder already: only for a folder rule e chose */

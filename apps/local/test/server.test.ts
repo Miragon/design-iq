@@ -57,6 +57,7 @@ const PLUGIN = fileURLToPath(new URL("../plugin/", import.meta.url));
 const BPMN = "processes/order-to-cash.bpmn";
 const DMN = "processes/credit-limit-check.dmn";
 const STORM = "processes/order-to-cash.storm";
+const SUB = "processes/subprocesses/invoice-handling.bpmn";
 const MODEL_VISIBLE = [
   "whereami",
   "use_folder",
@@ -145,7 +146,7 @@ test("tools/list: the plugin kind has the model-visible tools only, no app-only 
   }
 });
 
-test("tools/list: the mcpb kind adds the eight app-only tools (visibility app) and the seven widget resources", async () => {
+test("tools/list: the mcpb kind adds the ten app-only tools (visibility app) and the seven widget resources", async () => {
   const s = await open("mcpb ui", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
   // one name for what the user sees, as the extension's manifest says it; the server id stays
   assert.equal(s.client.getServerVersion()?.title, "Miragon Design", "mcpb: serverInfo.title");
@@ -225,7 +226,10 @@ test("resources: every ui:// resource asks Claude for its side panel on the read
 /**
  * What each tool does to the user's disk and to the server, for its annotations (a connector
  * directory reads readOnlyHint and destructiveHint): `read` only reads, `write` writes files,
- * `state` writes no file but changes which folder later calls use (use_folder's pin).
+ * `state` writes no file of the user's but changes designIQ's own state: which folder later
+ * calls use (use_folder's pin), or what a modeler's record says it shows (widget_modeler_moved).
+ * The open tools stay `read`: they write designIQ's own state as every folder resolve does
+ * (the recent folders, a modeler's record), never a file of the user's.
  */
 const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
   whereami: "read",
@@ -252,12 +256,14 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
   widget_list_models: "read",
   widget_list_folder: "read",
   widget_create_model: "write",
+  widget_modeler_state: "read",
+  widget_modeler_moved: "state",
 };
 
 test("every tool has a title and annotations that say what it does: reads read only, writes destructive", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const { tools } = await s.client.listTools();
-  assert.equal(tools.length, 30, "22 model-visible tools and 8 app-only ones");
+  assert.equal(tools.length, 32, "22 model-visible tools and 10 app-only ones");
   assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(EFFECT).sort(), "every tool has its effect named here");
   for (const t of tools) {
     const a = t.annotations ?? {};
@@ -270,6 +276,7 @@ test("every tool has a title and annotations that say what it does: reads read o
     assert.equal(a.readOnlyHint, effect === "read", `${t.name}: readOnlyHint for a tool that only reads`);
     assert.equal(a.destructiveHint, effect === "write", `${t.name}: destructiveHint for a tool that writes files`);
     if (effect === "read") assert.equal(a.idempotentHint, true, `${t.name}: a read is idempotent`);
+    if (t.name === "widget_modeler_moved") assert.equal(a.idempotentHint, true, `${t.name}: the same move again`);
   }
   // import_model never writes over a file, and the same file again is "already imported"
   const imported = tools.find((t) => t.name === "import_model");
@@ -435,6 +442,11 @@ test("open_*: the hint is worded by the connection's client name, and structured
 test("app-only calls without the widget key or with another are refused and point to the open tools", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const before = disk(content, BPMN);
+  // a modeler of this session, so a refused move has a record it could have changed
+  const opened = String((await s.call("open_modeler", { path: BPMN })).structured?.modelerId);
+  assert.match(opened, /^mdl-[A-Z2-7]{10}$/, "fixture: the open names its modeler");
+  const shows = (await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened, notation: "bpmn" }))
+    .shows;
   const calls: Array<[string, Record<string, unknown>]> = [
     ["get_model_content", { path: BPMN }],
     ["model_version", { path: BPMN }],
@@ -443,6 +455,9 @@ test("app-only calls without the widget key or with another are refused and poin
     ["save_decision_tests", { repo: contentId, path: DMN, cases: [] }],
     ["widget_list_models", { repo: contentId, notation: "bpmn" }],
     ["widget_create_model", { repo: contentId, notation: "bpmn", path: "processes/keyless.bpmn" }],
+    ["widget_modeler_state", { modeler: opened, notation: "bpmn" }],
+    // to another model than the record shows, so a move that went through would change shows and back
+    ["widget_modeler_moved", { modeler: opened, notation: "bpmn", repo: contentId, path: SUB, via: "open" }],
   ];
   for (const [tool, args] of calls) {
     const none = await s.call(tool, args, { key: false });
@@ -458,6 +473,8 @@ test("app-only calls without the widget key or with another are refused and poin
   }
   assert.equal(disk(content, BPMN), before, "no refused save touched the file");
   assert.ok(!existsSync(join(content, "processes/keyless.bpmn")), "no refused create wrote a file");
+  const after = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened, notation: "bpmn" });
+  assert.deepEqual([after.shows, after.back], [shows, []], "no refused move changed the modeler's record");
 });
 
 test("rotate-key revokes the key of a running server and says that a restart serves the new one", async () => {
@@ -465,6 +482,9 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   const s = await open("mcpb rotate", { kind: "mcpb", ui: true, keyDir, env: { DESIGNIQ_ROOT: content } });
   const fresh = await s.call("model_version", { path: BPMN });
   assert.ok(!fresh.isError, "the served key works");
+  const modeler = String((await s.call("open_modeler", { path: BPMN })).structured?.modelerId);
+  const state = await s.call("widget_modeler_state", { modeler, notation: "bpmn" });
+  assert.ok(!state.isError, "the served key reads a modeler's state");
   const cli = spawnSync(process.execPath, [SERVER, "rotate-key", "--key-dir", keyDir], { encoding: "utf8" });
   assert.equal(cli.status, 0);
   assert.match(cli.stderr, /refuses its modelers from now on/, "the CLI says the running server refuses");
@@ -478,6 +498,15 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   assert.match(refused.text, /restart designIQ/, "and what helps");
   assert.match(refused.text, /quit and reopen Claude Desktop/, "the refusal names the restart that works");
   assert.match(refused.text, /never read or print a model file yourself/);
+  // a modeler's state and its moves too: the record stays as it was
+  for (const [tool, args] of [
+    ["widget_modeler_state", { modeler: modeler, notation: "bpmn" }],
+    ["widget_modeler_moved", { modeler: modeler, notation: "bpmn", repo: contentId, path: BPMN, via: "shown" }],
+  ] as const) {
+    const old = await s.call(tool, args);
+    assert.ok(old.isError, `${tool}: the old key is refused`);
+    assert.match(old.text, /widget key was rotated/, `${tool}: says why`);
+  }
 });
 
 test("the widget's read, save, conflict and version calls answer the Live Host's wire shapes (the read without its xml alias)", async () => {
@@ -1184,6 +1213,8 @@ interface WhereamiStructured {
     recents: string[];
     stateFile: string | null;
   };
+  /** the mcpb kind's modeler records: their folder and how many it holds */
+  modelers: { dir: string; count: number } | null;
 }
 
 /**
@@ -1307,6 +1338,10 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
       (f.recents.length > 0 ? `: ${f.recents.join(", ")}` : ""),
     "recent folders",
   );
+  if (s.modelers !== null) {
+    same(next("modeler records: "), `${s.modelers.dir} (${s.modelers.count})`, "modeler records");
+  }
+  assert.equal(s.modelers === null, s.server.kind === "plugin", `${label}: modeler records in the mcpb kind only`);
   assert.equal(i, lines.length, `${label}: whereami has no line structuredContent leaves out`);
   if (cut >= 0) same(answer.text.slice(cut + 2), c.message ?? "", "refusal");
 }
@@ -2097,6 +2132,30 @@ test(
   },
 );
 
+test("a modeler's state and its move answer paths and ids only, never a file's text or the key", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const opened = await s.call("open_event_storming_modeler", { path: STORM });
+  const modeler = String(opened.structured?.modelerId);
+  const state = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler, notation: "event-storming" });
+  assert.deepEqual(
+    Object.keys(state).sort(),
+    ["back", "known", "modeler", "notation", "opened", "repo", "root", "shows"],
+    "WidgetModelerStateWire",
+  );
+  const moved = await s.app<Record<string, unknown>>("widget_modeler_moved", {
+    modeler,
+    notation: "event-storming",
+    repo: contentId,
+    path: STORM,
+    via: "shown",
+  });
+  assert.deepEqual(
+    moved,
+    { ...state, shows: STORM, back: [] },
+    "the first landing: what it opened, nothing to go back to",
+  );
+});
+
 // ── the sweep ───────────────────────────────────────────────────────────────
 
 test("no model-visible result or stderr line carries file syntax, a canary or the widget key", () => {
@@ -2118,6 +2177,15 @@ test("no model-visible result or stderr line carries file syntax, a canary or th
   assert.deepEqual(leaks(recorded, secrets), [], "a canary or the key in a model-visible result");
   const keyInApp = recorded.filter((r) => !r.visible && [...keys].some((k) => r.text.includes(k))).map((r) => r.where);
   assert.deepEqual(keyInApp, [], "the key in an app-only result");
+  // a modeler's state and its moves are app-only, yet paths and ids only: no canary either
+  const modelerAnswers = recorded.filter((r) => !r.visible && / widget_modeler_(state|moved)\(/.test(r.where));
+  for (const tool of ["widget_modeler_state", "widget_modeler_moved"]) {
+    assert.ok(
+      modelerAnswers.some((r) => r.where.includes(` ${tool}(`)),
+      `the sweep has answers of ${tool}`,
+    );
+  }
+  assert.deepEqual(leaks(modelerAnswers, secrets, true), [], "a canary or the key in a modeler's state or move");
   for (const s of sessions) {
     const bad = s.stderr.filter((line) => secrets.some((x) => line.includes(x)) || /^\s+at /.test(line));
     assert.equal(bad.length, 0, `${s.label}: stderr carries a canary, the key or a stack`);

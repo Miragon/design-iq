@@ -156,7 +156,14 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
   (on 2026-12-03 Claude claimed an open modeler and improvised); it is worded per kind and
   conditional, since Cowork declares the UI capability without rendering.
 - **The app-only tools** keep the Live Host's names and wire shapes, so the real widgets run
-  unchanged. Todo, live, release and git tools are not registered.
+  unchanged. Todo, live, release and git tools are not registered. The modeler's "Open…" and
+  "New …" tools (`widget_list_models`, `widget_list_folder`, `widget_create_model`) have no Live
+  Host implementation yet; their wire types are shared, so a Live Host may implement them later.
+  Two have no Live Host counterpart by design (2026-12-11): `widget_modeler_state` and
+  `widget_modeler_moved` read and move the record designIQ local keeps on this computer of each
+  modeler an open call names (its folder, the model it shows, its Back), so that a modeler mounted
+  again after a chat reload, maybe in the host's other server process, can show what it showed
+  last; the widget does not call them yet. The Live Host keeps no modeler's state.
 
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 
