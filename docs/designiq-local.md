@@ -226,14 +226,19 @@ A modeler stays open while you move on to another model. Its menu starts with tw
   close it; the up and down arrow keys move through the tree, typing a name's first letters jumps
   to it, Enter opens the model and Escape closes the tree. Type into the field above the tree to
   filter by name or path across all folders. A model of the modeler's own kind opens in place.
-  A model of another kind opens in its own modeler: the modeler saves your work, then asks
+  A model of another kind says "Opens through Claude": it opens in its own modeler, and while
+  you are on its row the line under the tree says "Choosing it asks Claude in the chat to open
+  it in its own designIQ modeler." When you choose it, the modeler saves your work, then asks
   Claude in the chat, as a message from you, to open it, such as
   ``Open `processes/order.bpmn` in its designIQ modeler.`` Your chat client may ask you to
-  approve that message first. When your client refuses it, the modeler says so: then ask Claude
-  in the chat yourself. A path with a control or invisible character or a backtick, or one
-  longer than 1,000 characters, is never sent: the modeler says so, and you ask Claude yourself.
-  A joiner inside a word (Persian, Sinhala) and an emoji sequence go as they are.
-  A Markdown document or a board says "No modeler here": no modeler of this extension shows it.
+  approve that message first; the modeler waits up to 10 minutes for your client's answer.
+  When your client refuses the message, or has not answered after 10 minutes, the modeler says
+  so: then ask Claude in the chat yourself. A path with a control or invisible character or a
+  backtick, or one longer than 1,000 characters, is never sent: the modeler says so, and you ask
+  Claude yourself. A joiner inside a word (Persian, Sinhala) and an emoji sequence go as they are.
+  A Markdown document or a board says "No modeler yet": no modeler of this extension shows it.
+  Choosing it sends nothing, and while you are on its row the line under the tree says "No
+  designIQ modeler opens it yet. To work on it, ask Claude in the chat."
   A folder with more than 500 entries shows the first 500 and says how many there are, such as
   "Showing 500 of 812. Type to filter.": what you type then searches all of them. A folder whose
   name the tree cannot open (a tab or a backslash in it, which macOS and Linux allow) is counted

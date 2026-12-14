@@ -213,8 +213,18 @@ async function panelOf(
     [...w.document.querySelectorAll<HTMLElement>('#models-tree [role="treeitem"] .tree-label')].map(
       (s) => s.textContent ?? "",
     );
-  return { ...w, panel, calls, $, aside, key, type, tree, filter, items, labels };
+  /** what a screen reader hears as an element's description: the text of the elements its aria-describedby names */
+  const described = (el: HTMLElement): string =>
+    (el.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => w.document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+  return { ...w, panel, calls, $, aside, key, type, tree, filter, items, labels, described };
 }
+
+/** the description of a row a designIQ modeler of another notation opens: what choosing it does */
+const HAND_OFF_HINT = "Choosing it asks Claude in the chat to open it in its own designIQ modeler.";
 
 /** a few models of every notation in two folders: what the tree is for */
 const MIXED: Model[] = [
@@ -251,7 +261,41 @@ test("Open… shows the models folder as a tree of every notation; a folder is a
   assert.deepEqual(p.labels().slice(0, 2), ["flows", "Loading…"], "a note while the folder is asked for");
   await tick();
   assert.deepEqual(p.labels().slice(0, 3), ["flows", "Notes", "Order"]);
+  // each row says beforehand what choosing it does: a document no modeler opens yet, a process through Claude
+  assert.deepEqual(
+    p.items().map((i) => i.text),
+    [
+      "flows2",
+      "Notes, documentNo modeler yet",
+      "Order, processOpens through Claude",
+      "teams1",
+      "one, Wardley MapOpen now",
+      "Tea shop, Wardley Map",
+    ],
+  );
   assert.deepEqual(p.calls, ["folder", "folder maps/flows"]);
+  p.close();
+});
+
+test("a model of another notation says Opens through Claude while it is not active", async () => {
+  const p = await panelOf({ models: MIXED });
+  p.panel.showOpen();
+  await tick();
+  // open teams: a team topology, which another designIQ modeler opens
+  p.$<HTMLElement>('#models-tree [aria-label="teams, 1 model"]')!.click();
+  await tick();
+  const shop = p.$<HTMLElement>('#models-tree [title="maps/teams/shop.ttm.json"]')!;
+  const active = p.tree().getAttribute("aria-activedescendant");
+  assert.notEqual(active, shop.id, "the row is not the active one");
+  assert.equal(shop.getAttribute("aria-selected"), "false");
+  assert.equal(shop.querySelector(".models-tag")?.textContent, "Opens through Claude");
+  assert.equal(p.described(shop), HAND_OFF_HINT, "a screen reader hears what choosing it does");
+  assert.equal(shop.hasAttribute("aria-disabled"), false, "it can be chosen");
+  // the modeler's own notation: no tag, it opens in place
+  const tea = p.$<HTMLElement>('#models-tree [title="maps/tea.owm"]')!;
+  assert.equal(tea.querySelector(".models-tag"), null);
+  assert.equal(tea.hasAttribute("aria-describedby"), false);
+  assert.equal(p.described(tea), "");
   p.close();
 });
 
@@ -267,13 +311,13 @@ test("the filter is a combobox over the tree: a screen reader hears the row Ente
   assert.equal(filter.getAttribute("aria-controls"), "models-tree");
   const active = () => p.items().find((i) => i.selected)?.id;
   assert.equal(filter.getAttribute("aria-activedescendant"), active(), "the open model, as the tree points to it");
-  // a match of another notation: the field points to it, and its description says it goes to the assistant
+  // a match of another notation: the field points to it, and its description says it goes to Claude
   p.type(filter, "order");
   await tick(20);
   const row = p.$<HTMLElement>(`#${filter.getAttribute("aria-activedescendant")!}`)!;
   assert.match(row.textContent ?? "", /^Order/);
-  assert.equal(row.getAttribute("aria-describedby"), "models-hint");
-  assert.equal(p.$("#models-hint")!.hidden, false);
+  assert.equal(p.described(row), HAND_OFF_HINT);
+  assert.equal(p.$("#models-hint-hand-off")!.hidden, false, "and the line under the tree says it");
   // the keys in the tree move the field's pointer too
   p.key(filter, "ArrowDown");
   p.key(p.tree(), "Home");
@@ -286,7 +330,7 @@ test("the filter is a combobox over the tree: a screen reader hears the row Ente
   p.close();
 });
 
-test("the filter chooses a match this modeler opens in place before one it hands to the assistant", async () => {
+test("the filter chooses a match this modeler opens in place before one it hands to Claude", async () => {
   const p = await panelOf({
     models: [...MIXED, { path: "maps/flows/tea.bpmn", notation: "bpmn", name: "Tea" }],
     debounceMs: 5,
@@ -300,9 +344,9 @@ test("the filter chooses a match this modeler opens in place before one it hands
     p.items().map((i) => [i.text, i.selected]),
     [
       ["flows1", false],
-      ["Tea, process", false],
+      ["Tea, processOpens through Claude", false],
       ["teams1", false],
-      ["Shop, Team Topology", false],
+      ["Shop, Team TopologyOpens through Claude", false],
       ["Tea shop, Wardley Map", true],
     ],
   );

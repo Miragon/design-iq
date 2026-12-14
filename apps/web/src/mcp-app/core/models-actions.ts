@@ -12,10 +12,11 @@
  * title), never the file, never what the user typed into the tree's filter
  * (it goes to the server only, as the list's query) and nothing of the folders
  * the tree opened; nothing when the switch did not happen. A model of another
- * notation is handed to the assistant instead: one ui/message with its
- * repo-relative path in backticks (handOffText), no context line, and a toast
- * says whether the host took it; so is a new model of another notation, once
- * created. A path that cannot be sent as it is (a hidden character, very
+ * notation is handed to Claude instead: one ui/message with its
+ * repo-relative path in backticks (handOffText), which may wait up to ten
+ * minutes for the user's approval (HAND_OFF_TIMEOUT_MS), no context line, and
+ * a toast says whether the host took it; so is a new model of another
+ * notation, once created. A path that cannot be sent as it is (a hidden character, very
  * long) sends nothing, saves nothing and creates nothing: the panel says why.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
@@ -67,13 +68,13 @@ export interface ModelsActions {
   list(query: string): Promise<WidgetListModelsWire>;
   /** open a listed model; the reason when the model stays open, else undefined */
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
-  /** ask the assistant to open a listed model of another notation in its own
+  /** ask Claude to open a listed model of another notation in its own
    *  modeler, after the canvas is saved: only `path` is sent. The reason when
    *  the canvas holds work that does not save, else undefined (a toast says
    *  whether the host took the message) */
   handOff(to: { path: string; name?: string | null }): Promise<string | undefined>;
   /** create `path` of `notation` (default the widget's own) and open it: in place for the widget's notation,
-   *  else through the assistant as handOff does; the reason (the server's refusal among them) when not */
+   *  else through Claude as handOff does; the reason (the server's refusal among them) when not */
   create(path: string, notation?: string): Promise<string | undefined>;
 }
 
@@ -87,7 +88,7 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
   };
   const discard = (): { discard?: true } => (d.gone() ? { discard: true } : {});
 
-  /** ask the assistant to open `path` (ui/message); a toast says whether the host took it */
+  /** ask Claude to open `path` (ui/message); a toast says whether the host took it */
   const send = (path: string, created: boolean): void => {
     const text = handOffText(path);
     // the server named another path than the one checked before the create: said, not sent
@@ -133,7 +134,7 @@ export function modelsActions(d: ModelsActionsDeps): ModelsActions {
       if (repo === undefined) return "This modeler has not opened a model yet.";
       const write = () => widgetCreateModel(d.app, { repo, path, notation });
       if (notation !== d.notation) {
-        // a model the assistant could not be asked to open is not created
+        // a model Claude could not be asked to open is not created
         if (handOffText(path) === undefined) return NEW_UNSENDABLE;
         const v = await createThenHandOff(d.host, write, (made) => send(made, true), discard());
         return v.ok ? undefined : v.reason;
