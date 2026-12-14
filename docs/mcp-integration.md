@@ -549,7 +549,11 @@ live DMN editor (the **Checks** panel: findings and "try a scenario" without a
 round-trip) and in the MCP-App widget. Together with the engine it drives
 (`@emaarco/dmn-js-simulation`, FEEL via `feelin`, the add-on dmn-js mounts), that means a
 scenario an agent simulates, one a human clicks and one CI runs are the same computation
-rather than three implementations that agree until they don't.
+rather than three implementations that agree until they don't. The walk over a requirements
+diagram is the package's own: it hands each decision only the names its FEEL could read, where
+the engine's walk hands it every result so far and costs the square of the decisions (10,000
+decisions: more than two minutes per scenario before, about one second now), and a test holds it to the
+engine's results.
 
 ### Decision tests: the sidecar
 
@@ -583,7 +587,13 @@ removed case held), it writes the file anew. A save without cases writes `cases:
 `run_decision_tests` also reports **rule coverage**: `uncoveredRules` lists every rule
 whose result no case ever observed. Note the distinction it draws: under `FIRST` a
 shadowed rule can match in every case without ever deciding anything, so "matched" would
-overstate coverage; the metric counts rules the hit policy actually _reported_.
+overstate coverage; the metric counts rules the hit policy actually _reported_. `coverage`
+names each rule by its decision and its id, with the cases that matched it (`matchedBy`)
+and the ones it decided (`decidedBy`). A decision id longer than 200 characters is cut there
+and in `uncoveredRules` and named by its place (`(decision 2)`); a case's failure lines name
+its first six unknown inputs and count the rest, and its `missingInputs` keep every variable a
+decision reads (its FEEL reads it, or a requirement connects it) but only six that none reads
+(`missingInputsOmitted` counts the others), so the answer stays in proportion to the files.
 
 The same suites run headless in CI: the published validator's decision gate,
 `designiq-validate --root . --decisions` (`@miragon/design-iq-validator`, see its README),

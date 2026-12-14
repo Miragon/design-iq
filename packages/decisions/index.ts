@@ -21,7 +21,10 @@
  *
  * That is the whole point: a scenario a human clicks, one an agent simulates
  * and one CI runs are the SAME computation, not three implementations that
- * agree until they don't. Nothing here may import a Node builtin: `pnpm arch`
+ * agree until they don't. The one loop of designIQ's own is the walk over a
+ * DRD (engine.ts), which hands each decision the names its FEEL could read
+ * instead of every result so far, and is tested against the engine's own walk
+ * on every run of the suite. Nothing here may import a Node builtin: `pnpm arch`
  * enforces it (rule: decisions-lib-stays-isomorphic); the validator reads the
  * files the gate checks.
  */
@@ -29,6 +32,7 @@ export {
   analyzeDecision,
   type DecisionAnalysis,
   type DecisionFinding,
+  runId,
   type Severity,
   shortId,
   type VariableProfile,

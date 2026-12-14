@@ -13,6 +13,22 @@
  * subexport (which would also drop the inferno import the bundle pulls in) or
  * a fork changes this file and nothing else.
  *
+ * The loop over a DRD's decisions is designIQ's own (evaluateDecisions), a
+ * copy of the engine's DecisionRequirementsDiagramEvaluator.evaluate (0.5.1)
+ * around the engine's own steps: its context of the InputData, its evaluation
+ * of one decision (FEEL by feelin, the hit policies) and its skipped result.
+ * The copy hands each decision the names its FEEL could read (context-names.ts)
+ * where the engine hands it every InputData and every result so far, which
+ * feelin pays for on every evaluate: 10,000 literal decisions took 142 seconds
+ * per scenario, now about one. Everything else is the engine's, step for step:
+ * the order (its Kahn order, in linear time), the skips, the results. Those
+ * three steps are private in the engine's declarations and read here by name,
+ * so a release that renames them fails every simulation test, and
+ * test/engine-drd.test.ts compares this loop with the engine's own evaluate on
+ * the repository's models and on random DRDs. What a model's decisions and the
+ * names of its InputData alone decide (the order, the names each decision could
+ * read) is worked out once for all the scenarios of one model (drdEvaluator).
+ *
  * The engine reads a string a DRD hands a decision table as the type of the
  * column that compares it (0.5.1, emaarco/dmn-js-simulation#95): an InputData
  * without a type, or with dmn-js's default `Any`, still compares as a number,
@@ -23,9 +39,12 @@
  */
 import {
   type DecisionEvaluation,
+  type DecisionRequirementsDiagramEvaluationResult,
   DecisionRequirementsDiagramEvaluator,
   type Message,
 } from "@emaarco/dmn-js-simulation";
+
+import { ContextNames } from "./context-names.ts";
 
 /** a value before the engine coerces it to its DMN type */
 export type RawValue = string | number | boolean | null | undefined;
@@ -160,11 +179,175 @@ export function plainValue(value: unknown): unknown {
 
 /** Evaluate a whole DRD. `values` is keyed by InputData ID (not name). */
 export function evaluateDrd(model: EngineDrdModel, values: Record<string, RawValue>): EngineDrdResult {
-  const { order, results } = new DecisionRequirementsDiagramEvaluator(model).evaluate(values);
-  const withViolationText = Object.entries(results).map(
-    ([id, evaluation]) => [id, violationAsText(evaluation)] as const,
-  );
-  return { order, results: Object.fromEntries(withViolationText) };
+  return drdEvaluator(model)(values);
+}
+
+/**
+ * evaluateDrd for many scenarios of one model, a suite's cases: what the model's
+ * decisions and the names of its InputData alone decide (the engine's order, the names
+ * each decision could read) is worked out once, and each scenario only evaluates.
+ * `typed` is the model a scenario is evaluated against where its InputData are typed by
+ * its values (drdModelFor): the same decisions and the same InputData ids and names.
+ * Worked out for each scenario, the index of the names cost every case the length of
+ * every name (an InputData of 1,000,000 characters that nothing reads took 2 seconds a case).
+ */
+export function drdEvaluator(
+  model: EngineDrdModel,
+): (values: Record<string, RawValue>, typed?: EngineDrdModel) => EngineDrdResult {
+  const plan = planOf(model);
+  return (values, typed = model) => {
+    const { order, results } = evaluateDecisions(plan, typed, values);
+    const withViolationText = Object.entries(results).map(
+      ([id, evaluation]) => [id, violationAsText(evaluation)] as const,
+    );
+    return { order, results: Object.fromEntries(withViolationText) };
+  };
+}
+
+/** a FEEL context: the values a decision reads, by name */
+type FeelContext = Record<string, unknown>;
+
+/** what a model alone decides for its walk: the engine's order, and the names of the context each decision could read */
+interface DrdPlan {
+  order: string[];
+  cyclic: string[];
+  /** the last decision of an id, as the engine's map keeps it */
+  byId: Map<string, EngineDrdDecision>;
+  readable: (decision: EngineDrdDecision) => string[];
+}
+
+function planOf(model: EngineDrdModel): DrdPlan {
+  const names = new Set([
+    ...model.inputData.map((i) => String(i.name)),
+    ...model.decisions.map((d) => String(d.variableName)),
+  ]);
+  const texts = new Map(model.decisions.map((d) => [d, textOf(d)]));
+  let longest = 0;
+  for (const text of texts.values()) longest = Math.max(longest, text.length);
+  // a name no text of the model is long enough to spell is never read: the index leaves it out
+  const index = new ContextNames(names, longest);
+  const readable = new Map<EngineDrdDecision, string[]>();
+  return {
+    ...topologicalOrder(model.decisions),
+    byId: new Map(model.decisions.map((d) => [d.id, d])),
+    readable(decision) {
+      let kept = readable.get(decision);
+      if (kept === undefined) readable.set(decision, (kept = index.in(texts.get(decision) ?? textOf(decision))));
+      return kept;
+    },
+  };
+}
+
+/**
+ * The engine's DecisionRequirementsDiagramEvaluator.evaluate (0.5.1), step for step,
+ * with one change: each decision is evaluated against the names of the context its
+ * FEEL could read (ContextNames), in the order the context holds them, not against the
+ * whole context. The context itself, the skips and the results are the engine's.
+ */
+function evaluateDecisions(
+  plan: DrdPlan,
+  model: EngineDrdModel,
+  values: Record<string, RawValue>,
+): DecisionRequirementsDiagramEvaluationResult {
+  const evaluator = new DecisionRequirementsDiagramEvaluator(model);
+  // the engine's steps, private in its declarations (see the module comment)
+  const context: FeelContext = evaluator["inputDataContext"](values);
+  const evaluateDecision = (decision: EngineDrdDecision, of: FeelContext): DecisionEvaluation =>
+    evaluator["evaluateDecision"](decision, of);
+  const skippedEvaluation = (id: string): DecisionEvaluation => evaluator["skippedEvaluation"](id);
+
+  // where each name stands in the context: a key keeps its place when a decision sets it again
+  const rank = new Map<string, number>();
+  for (const key of Object.keys(context)) rank.set(key, rank.size);
+  const { order, cyclic, byId } = plan;
+  const results: Record<string, DecisionEvaluation> = {};
+  const skipped = new Set<string>();
+  for (const id of order) {
+    const decision = byId.get(id)!;
+    // a decision whose required decision was skipped is skipped, as the engine does
+    if (decision.requiredDecisionIds.some((required) => skipped.has(required))) {
+      results[id] = skippedEvaluation(id);
+      skipped.add(id);
+      continue;
+    }
+    const keys = plan.readable(decision).filter((name) => Object.hasOwn(context, name));
+    keys.sort((a, b) => rank.get(a)! - rank.get(b)!);
+    const evaluation = evaluateDecision(decision, contextOf(context, keys));
+    results[id] = evaluation;
+    if (evaluation.skipped) skipped.add(id);
+    else {
+      const key = String(decision.variableName);
+      if (!rank.has(key)) rank.set(key, rank.size);
+      context[decision.variableName] = evaluation.value;
+    }
+  }
+  for (const id of cyclic) results[id] = skippedEvaluation(id);
+  return { order: [...order], results };
+}
+
+/**
+ * The entries `keys` of `context` in a context of their own, on the same prototype: an
+ * assignment to `__proto__` (an InputData or a decision of that name) sets the engine's
+ * context's prototype where the value is an object, and a decision sees what it holds as
+ * it does there. On another prototype an entry is defined, as a setter there would refuse it.
+ */
+function contextOf(context: FeelContext, keys: string[]): FeelContext {
+  const prototype = Object.getPrototypeOf(context) as object | null;
+  if (prototype === Object.prototype) {
+    const seen: FeelContext = {};
+    for (const key of keys) seen[key] = context[key];
+    return seen;
+  }
+  const seen = Object.create(prototype) as FeelContext;
+  for (const key of keys) {
+    Object.defineProperty(seen, key, { value: context[key], writable: true, enumerable: true, configurable: true });
+  }
+  return seen;
+}
+
+/** the FEEL a decision evaluates against the DRD's context: a table's input expressions, a literal expression */
+function textOf({ logic }: EngineDrdDecision): string {
+  if (logic.kind === "decisionTable") return logic.model.inputs.map((input) => input.expression ?? "").join("\n");
+  if (logic.kind === "literalExpression") return String(logic.expression);
+  return "";
+}
+
+/**
+ * The engine's order of the decisions (its topologicalOrder, 0.5.1): Kahn's algorithm
+ * over the requirements between decisions of the model, the decisions left over (a
+ * cycle) apart. The same order, duplicate ids included, in time linear in the
+ * decisions and requirements: the engine copies a decision's list of dependents for
+ * each requirement, takes the queue's head with shift, and searches the order for
+ * each decision at the end (a hub of 40,000 decisions took 6.3 seconds of CPU).
+ */
+function topologicalOrder(decisions: EngineDrdDecision[]): { order: string[]; cyclic: string[] } {
+  const ids = new Set(decisions.map((d) => d.id));
+  const indegree = new Map<string, number>();
+  const dependents = new Map<string, string[]>();
+  for (const d of decisions) indegree.set(d.id, 0);
+  for (const d of decisions) {
+    for (const required of d.requiredDecisionIds) {
+      // a requirement outside the model is left out, as the engine does
+      if (!ids.has(required)) continue;
+      indegree.set(d.id, (indegree.get(d.id) ?? 0) + 1);
+      const list = dependents.get(required);
+      if (list) list.push(d.id);
+      else dependents.set(required, [d.id]);
+    }
+  }
+  const queue = decisions.filter((d) => (indegree.get(d.id) ?? 0) === 0).map((d) => d.id);
+  const order: string[] = [];
+  for (let head = 0; head < queue.length; head++) {
+    const id = queue[head]!;
+    order.push(id);
+    for (const dependent of dependents.get(id) ?? []) {
+      indegree.set(dependent, (indegree.get(dependent) ?? 0) - 1);
+      if ((indegree.get(dependent) ?? 0) === 0) queue.push(dependent);
+    }
+  }
+  const ordered = new Set(order);
+  const cyclic = decisions.filter((d) => !ordered.has(d.id)).map((d) => d.id);
+  return { order, cyclic };
 }
 
 function violationAsText({ table, ...evaluation }: DecisionEvaluation): EngineDecisionEvaluation {

@@ -23,7 +23,26 @@ Nothing it exports touches a Node builtin.
 | `apps/web` — MCP-App widget (browser)  | maps the dmn-js simulator's columns onto scenario variables      |
 
 So a scenario a human clicks, one an agent simulates through MCP and one CI runs are the
-**same computation**, not three implementations that agree until they don't. No module of
+**same computation**, not three implementations that agree until they don't.
+
+The walk over a DRD is the one step that is designIQ's own (`evaluateDrd` in `engine.ts`).
+It follows the engine's `evaluate` step for step (its order, its skips, its evaluation of each
+decision) and differs in what it hands a decision: the names of the context its FEEL could
+read (`context-names.ts`), not every InputData and every result so far. feelin copies and
+indexes the whole context on every evaluate, so the engine's walk costs the square of the
+decisions: 10,000 literal decisions took 142 seconds per scenario, and take about one. A name
+is kept for a decision when each of its pieces (split at white space and at `. / - ' + * ^`)
+occurs in the decision's input expressions or its literal expression and that text is at least
+as long as the pieces together (feelin reads a name from one token of the text for each piece),
+and `?` and a name that starts with `date and time` are kept wherever they could change how
+feelin reads a text. The order and the names each decision could read are worked out once for
+a model (`drdEvaluator`), and a name no text of the model is long enough to spell is never
+indexed: an InputData of 1,000,000 characters that nothing reads cost each case 2 seconds and
+370 MB, and costs nothing now. An InputData or a decision named `__proto__` sets the context's
+prototype as an assignment does in the engine, and each decision's context keeps it.
+`test/engine-drd.test.ts` holds the walk to the engine's own on the repository's models, on
+targeted names and on random DRDs (`DESIGNIQ_DRD_FUZZ=<count>` runs more of them). The
+dmn-js widget's DRD panel runs the engine's walk, with the same results. No module of
 the package reads a file: the validator reads them for the gate, and a host hands the test
 file's I/O to `./sidecar` ([below](#reading-and-saving-the-test-file)). `pnpm arch` fails the
 build if one ever imports `node:fs` & co. or `node:crypto` (rule
@@ -302,7 +321,29 @@ with the value it currently produces, and `recordExpectations` freezes exactly t
 
 Coverage counts the rules the hit policy actually **reported**, not the ones that merely
 matched: under `FIRST` a shadowed rule can match in every case without ever deciding
-anything.
+anything. `runDecisionTests` keeps the cases of each rule by its decision's id and then the
+rule's id, and adds a case to a rule's list in place. A key joined from both ids
+(`<decision>/<rule>`) was a new string for each lookup, which a decision id near 16,384
+units turns into one V8 hashes by its length alone (the gate of 2,000 rules took 6 to 7
+seconds, now about one), and copying a rule's list for each case cost the square of the
+cases that matched it (40,000 cases of one rule took 22 to 24 seconds, now 8 to 10). So a
+decision `a` with a rule `b/c` and a decision `a/b` with a rule `c` each keep their own
+cases, where both shared one list before (an XML id holds no `/`).
+
+What a run answers stays in proportion to the files where it repeats what they hold once:
+`coverage` and `uncoveredRules` name a decision id longer than 200 characters cut and by its
+place (`runId`: `Dxxx... (decision 2)`), once for each of its rules; a failure line names a
+decision and a rule by its id, one longer than 200 characters so cut and placed (`(rule 3)`),
+a value cut after 200 characters and at most 20 rule ids of a list, then how many more; a
+case writes its first six unknown inputs in a line each and counts the rest in one
+(`unknownInputs` names them all); and its `missingInputs` keep every variable a decision reads
+(its FEEL reads it, or a requirement connects it) but only the first six that no decision
+reads, counting the others in `missingInputsOmitted`. An id up to 200 characters is written
+whole, as the files hold it. The suite's `decision`, a case's
+`actual` and `unknownInputs` stay whole: a reader writes expectations with them, and the
+recorded and compared results are these. Written whole, a decision id of 16,380 characters
+over 2,000 rules made a run of 65.7 million characters of JSON (now 1.04 million), and 2,000
+input data nothing reads 5.2 million for 200 cases (now 55,196).
 
 A result is plain data (`plainValue`): a date, a time, a date and time or a duration is its
 ISO text (`2024-03-01`, `P1DT2H`), a number has no binary noise (`0.1 + 0.2` is `0.3`) but
@@ -342,7 +383,15 @@ designiq-validate --root <checkout> --decisions   # the bin of @miragon/design-i
 into findings in the validator's shape; the published validator runs it for every decision
 with `--decisions`, after its own checks (XML, DMNDI coverage, requirement integrity). Exit
 code 1 on an error or a failing case. `pnpm validate` in this repository runs exactly that
-(`node packages/validator/src/cli.ts --root . --decisions`). The validator's bundle carries
+(`node packages/validator/src/cli.ts --root . --decisions`).
+What the gate writes stays in proportion to the files it reads: a failing case names six of
+its failure lines at most, each cut after 300 characters, then how many more, and of those six
+the lines about its expectations keep at least three where it has as many (the lines about
+unknown inputs come first and take the rest); a pending case its value cut after 200 characters; an uncovered rule
+its decision's id and its own, one longer than 40 characters cut (`shortId`) and named by its
+place (`decision 2`, `rule 3`). Written whole, a
+decision id of 16,380 characters over 2,000 rules made a message of 32.8 million characters,
+and a literal of 1,000,000 letters a report of 100 MB for 100 pending cases. The validator's bundle carries
 this package and its engine, the version this workspace runs.
 
 ## Free variables
@@ -406,3 +455,11 @@ that read it once each, in the order they read it, collected in a set and listed
 that read one variable took 4 seconds). `toDrdModel()` and `simulateDecision()` look an
 `InputData` and a decision up by its id, the first of an id where two share one, as a search
 of the list did.
+
+`runDecisionTests()` derives what the view alone decides once for the suite: its variables,
+which evaluate every expression that is no plain name with feelin, the engine's model of
+its decisions (`decisionSimulator()`, `drdModelFor()`), and the walk's order and its index of
+the names each decision could read (`drdEvaluator()`). A case only types the inputs by its
+values and evaluates. Each case derived them twice before: 100 cases of a decision that
+returns a literal of 1 MB took 13 to 16 seconds and take 6 to 7, and 20 cases of 2,000
+literal decisions took 42 to 52 seconds and take 15 to 18.

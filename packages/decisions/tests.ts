@@ -45,8 +45,10 @@ import {
   type YAMLMap,
 } from "yaml";
 
+import { runId } from "./analyze.ts";
 import { plainValue, type RawValue } from "./engine.ts";
-import { type Scenario, simulateDecision } from "./simulate.ts";
+import { decisionVariables } from "./model.ts";
+import { decisionSimulator, type Scenario } from "./simulate.ts";
 
 /** the sidecar's file suffix — `rabatt.dmn` → `rabatt.tests.yaml` */
 export const TESTS_SUFFIX = ".tests.yaml";
@@ -92,8 +94,11 @@ export interface CaseOutcome {
   failures: string[];
   /** scenario keys that match no variable of the model */
   unknownInputs: string[];
-  /** variables the case left unset */
+  /** variables the case left unset: every one a decision reads (its FEEL reads it, or a requirement connects it), and
+   *  the first six no decision reads */
   missingInputs: string[];
+  /** the variables no decision reads that the case left unset past those six, where there are more */
+  missingInputsOmitted?: number;
 }
 
 export interface SuiteOutcome {
@@ -110,7 +115,9 @@ export interface SuiteOutcome {
    * without its result ever being observed.
    */
   coverage: Array<{ decision: string; rule: string; matchedBy: string[]; decidedBy: string[] }>;
-  /** rules whose result no case ever observed — "<decision>/<rule>" */
+  /** rules whose result no case ever observed — "<decision>/<rule>". Here and in `coverage` a decision id
+   *  longer than 200 characters is cut and named by its place, `<first 200>... (decision 2)` (runId): whole, it was
+   *  written once for each of its rules */
   uncoveredRules: string[];
   /** true when nothing failed (pending cases do not fail a suite) */
   ok: boolean;
@@ -267,9 +274,26 @@ function writeInto(raw: string, suite: TestSuite, mode: "splice" | "document"): 
   // each case of the suite: the stored node it continues (changed or not), or a new one
   const plain = suite.cases.map(plainCase);
   const used = new Set<number>();
+  // the stored cases of each name that are a mapping, in file order, read up to the first one not used yet: a case
+  // takes the one at its place, or else that first unmatched one of its name. Indexed once, where a search of the
+  // stored cases for each case cost the square of the cases that moved (1,000 cases behind a new first one asked
+  // 502,500 times whether a stored case was used)
+  const byName = new Map<string, { next: number; indexes: number[] }>();
+  storedCases.forEach((c, i) => {
+    if (!isMap(items[i])) return;
+    const named = byName.get(c.name);
+    if (named) named.indexes.push(i);
+    else byName.set(c.name, { next: 0, indexes: [i] });
+  });
+  const firstUnused = (name: string): number => {
+    const named = byName.get(name);
+    if (!named) return -1;
+    while (named.next < named.indexes.length && used.has(named.indexes[named.next]!)) named.next++;
+    return named.indexes[named.next] ?? -1;
+  };
   const plan = plain.map((value, n) => {
     const at = n < items.length && !used.has(n) && storedCases[n]?.name === value.name ? n : undefined;
-    const stored = at ?? storedCases.findIndex((c, i) => !used.has(i) && c.name === value.name && isMap(items[i]));
+    const stored = at ?? firstUnused(suite.cases[n]!.name);
     if (stored < 0 || !isMap(items[stored])) return { value, stored: undefined, same: false, keepName: false };
     used.add(stored);
     // a case the file names by its place (`case 2`) reads otherwise at another place
@@ -535,25 +559,100 @@ function sameValue(expected: unknown, actual: unknown): boolean {
   return expected === actual;
 }
 
-const show = (value: unknown): string => (typeof value === "string" ? `"${value}"` : (JSON.stringify(value) ?? "null"));
+/** the characters of a value a failure line writes whole; a longer one it cuts after them */
+const VALUE_CHARACTERS = 200;
+/** the rule ids of a list a failure line writes, then how many more */
+const LISTED_RULES = 20;
+/** the unknown inputs of a case written in a failure line each; the rest are counted in one line */
+const UNKNOWN_LINES = 6;
+/** the unset variables no decision reads that a case's missingInputs name; the rest it counts */
+const UNREAD_MISSING = 6;
 
-/** Run a suite against a decision view. Pure: no filesystem, no engine state. */
+/** how many of a case's failure lines, at their front, are about its `unknown` inputs (a line each, then one line
+ *  that counts the rest) */
+export const unknownInputLines = (unknown: number): number =>
+  Math.min(unknown, UNKNOWN_LINES) + (unknown > UNKNOWN_LINES ? 1 : 0);
+
+/** an id as a run writes it (runId), and where runId cuts it its `place` (0-based) where it has one: `<cut> (rule 3)` */
+const placed = (id: string, what: "decision" | "rule", place: number | undefined): string => {
+  const shown = runId(id);
+  return shown === id || place === undefined ? shown : `${shown} (${what} ${place + 1})`;
+};
+
+/** `text` whole up to `characters` characters, else its first ones and "...", of which no more than twice as many
+ *  code units and one are read */
+function cut(text: string, characters: number): string {
+  const points = Array.from(text.slice(0, 2 * characters + 1));
+  return points.length <= characters ? text : `${points.slice(0, characters).join("")}...`;
+}
+
+/** a value in a failure line: a string in quotes, anything else as JSON, cut after VALUE_CHARACTERS characters */
+const show = (value: unknown): string =>
+  cut(typeof value === "string" ? `"${value}"` : (JSON.stringify(value) ?? "null"), VALUE_CHARACTERS);
+
+/** rule ids in a failure line: the first LISTED_RULES, each as `placed` writes it by its place in the table
+ *  (`placeOf`), then how many more */
+const ruleList = (ids: string[], placeOf: (rule: string) => number | undefined): string =>
+  ids
+    .slice(0, LISTED_RULES)
+    .map((id) => placed(id, "rule", placeOf(id)))
+    .join(", ") +
+    (ids.length > LISTED_RULES ? ` and ${(ids.length - LISTED_RULES).toLocaleString("en-US")} more` : "") || "(none)";
+
+/**
+ * Run a suite against a decision view. Pure: no filesystem, no engine state.
+ * What the view alone decides is derived once for the suite (decisionSimulator).
+ */
 export function runDecisionTests(view: DerivedDecision, suite: TestSuite): SuiteOutcome {
   const main = suite.decision ?? mainDecisionOf(view) ?? "";
-  const matched = new Map<string, string[]>(); // "<decision>/<rule>" → case names
-  const decided = new Map<string, string[]>();
+  const variables = decisionVariables(view);
+  const simulate = decisionSimulator(view, variables);
+  // the variables a decision reads: one its FEEL reads (usedBy; the engine hands every input data to every decision
+  // by name, a requirement or not) or a requirement connects, which designIQ local tells a variable no case gives by.
+  // A case's missingInputs keep each of them, and only the first few of the rest. Each case listed every variable it
+  // left unset, 2,000 input data nothing reads once for every case
+  const required = new Set(view.decisions.flatMap((d) => d.requires.inputData));
+  const read = new Set(variables.filter((v) => v.usedBy.length > 0 || required.has(v.id)).map((v) => v.name));
+  // where a decision and each of its rules stand, by id (the first of an id, as the simulator reports it): a run
+  // names an id runId cuts by its place too, as two ids that share their first 200 characters read the same cut
+  const decisionAt = new Map<string, number>();
+  view.decisions.forEach((d, n) => decisionAt.has(d.id) || decisionAt.set(d.id, n));
+  const rulesAt = new Map<string, Map<string, number>>();
+  const ruleAt = (decision: string, rule: string): number | undefined => {
+    let places = rulesAt.get(decision);
+    if (places === undefined) {
+      places = new Map();
+      view.decisions[decisionAt.get(decision) ?? -1]?.rules.forEach(
+        (r, n) => places!.has(r.id) || places!.set(r.id, n),
+      );
+      rulesAt.set(decision, places);
+    }
+    return places.get(rule);
+  };
+  // the case names of each rule, by decision id and then rule id, each list grown in place. A key joined from both
+  // ids was a new string for every lookup, which a decision id near 16,384 units made one V8 hashes by its length
+  // alone (the gate of 2,000 rules took 6 to 7 seconds), and copying a rule's list for each case that matched it
+  // cost the square of those cases (40,000 cases of one rule took 22 to 24 seconds, now 8 to 10)
+  const matched = new Map<string, Map<string, string[]>>();
+  const decided = new Map<string, Map<string, string[]>>();
+  const casesOf = (of: Map<string, Map<string, string[]>>, decision: string, rule: string): string[] =>
+    of.get(decision)?.get(rule) ?? [];
 
   const cases: CaseOutcome[] = suite.cases.map((testCase) => {
-    const run = simulateDecision(view, testCase.given as Record<string, RawValue>);
+    const run = simulate(testCase.given as Record<string, RawValue>);
     const byId = new Map(run.decisions.map((d) => [d.id, d]));
     for (const decision of run.decisions) {
       for (const [into, rules] of [
         [matched, decision.matchedRules],
         [decided, decision.reportedRules],
       ] as const) {
+        if (rules.length === 0) continue;
+        let byRule = into.get(decision.id);
+        if (!byRule) into.set(decision.id, (byRule = new Map()));
         for (const rule of rules) {
-          const key = `${decision.id}/${rule}`;
-          into.set(key, [...(into.get(key) ?? []), testCase.name]);
+          const names = byRule.get(rule);
+          if (names) names.push(testCase.name);
+          else byRule.set(rule, [testCase.name]);
         }
       }
     }
@@ -564,16 +663,24 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
       decisions: Object.fromEntries(run.decisions.map((d) => [d.id, { value: d.value, rules: d.reportedRules }])),
     };
 
+    // the first unknown inputs a line each, the rest counted in one: unknownInputs names them all
     const failures: string[] = [];
-    for (const key of run.unknownInputs) {
+    for (const key of run.unknownInputs.slice(0, UNKNOWN_LINES)) {
       failures.push(`'${key}' is not an input of this decision (check the spelling and the case)`);
+    }
+    if (run.unknownInputs.length > UNKNOWN_LINES) {
+      const more = run.unknownInputs.length - UNKNOWN_LINES;
+      failures.push(
+        `${more.toLocaleString("en-US")} more ${more === 1 ? "key is not an input" : "keys are not inputs"} of this ` +
+          "decision (check the spelling and the case)",
+      );
     }
     const expectation = testCase.expect;
     if (expectation) {
       const check = (id: string, want: { value?: unknown; rules?: string[] }, label: string): void => {
         const got = byId.get(id);
         if (!got) {
-          failures.push(`${label} did not evaluate (is '${id}' a decision in this file?)`);
+          failures.push(`${label} did not evaluate (is '${runId(id)}' a decision in this file?)`);
           return;
         }
         // both sides as plain data: an expectation is YAML (a date is its
@@ -585,20 +692,28 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
           const expected = [...want.rules].sort();
           const fired = [...got.reportedRules].sort();
           if (expected.length !== fired.length || expected.some((r, i) => r !== fired[i])) {
-            failures.push(
-              `${label}: expected rule(s) ${expected.join(", ") || "(none)"}, got ${fired.join(", ") || "(none)"}`,
-            );
+            const placeOf = (rule: string): number | undefined => ruleAt(id, rule);
+            failures.push(`${label}: expected rule(s) ${ruleList(expected, placeOf)}, got ${ruleList(fired, placeOf)}`);
           }
         }
       };
+      // a decision by its id as a run writes it (runId, its place after a cut id): whole, a decision id of any length
+      // was written in each line of each case
+      const label = (id: string): string => {
+        const shown = runId(id);
+        const at = decisionAt.get(id);
+        return `decision '${shown}'${shown === id || at === undefined ? "" : ` (decision ${at + 1})`}`;
+      };
       if ("value" in expectation || expectation.rules) {
-        check(main, expectation, `decision '${main}'`);
+        check(main, expectation, label(main));
       }
       for (const [id, want] of Object.entries(expectation.decisions ?? {})) {
-        check(id, want, `decision '${id}'`);
+        check(id, want, label(id));
       }
     }
 
+    let unread = 0;
+    const missingInputs = run.missingInputs.filter((name) => read.has(name) || ++unread <= UNREAD_MISSING);
     return {
       name: testCase.name,
       status: failures.length > 0 ? "fail" : expectation ? "pass" : "pending",
@@ -606,18 +721,20 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
       actual,
       failures,
       unknownInputs: run.unknownInputs,
-      missingInputs: run.missingInputs,
+      missingInputs,
+      ...(unread > UNREAD_MISSING ? { missingInputsOmitted: unread - UNREAD_MISSING } : {}),
     };
   });
 
-  const coverage = view.decisions.flatMap((decision) =>
-    decision.rules.map((rule) => ({
-      decision: decision.id,
+  const coverage = view.decisions.flatMap((decision, n) => {
+    const shown = placed(decision.id, "decision", n);
+    return decision.rules.map((rule) => ({
+      decision: shown,
       rule: rule.id,
-      matchedBy: matched.get(`${decision.id}/${rule.id}`) ?? [],
-      decidedBy: decided.get(`${decision.id}/${rule.id}`) ?? [],
-    })),
-  );
+      matchedBy: casesOf(matched, decision.id, rule.id),
+      decidedBy: casesOf(decided, decision.id, rule.id),
+    }));
+  });
 
   return {
     decision: main,

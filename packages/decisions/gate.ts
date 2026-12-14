@@ -13,8 +13,8 @@
 import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
-import { analyzeDecision, type DecisionFinding } from "./analyze.ts";
-import { parseTestSuite, runDecisionTests, testsPathFor } from "./tests.ts";
+import { analyzeDecision, type DecisionFinding, shortId } from "./analyze.ts";
+import { type CaseOutcome, parseTestSuite, runDecisionTests, testsPathFor, unknownInputLines } from "./tests.ts";
 
 /** one finding of the gate, in the validator's shape */
 export interface DecisionGateFinding {
@@ -46,6 +46,42 @@ function whereOf(f: DecisionFinding): string {
   const at = (what: string, place: number | undefined) => (place === undefined ? undefined : `${what} ${place + 1}`);
   const column = f.column ?? at("input", f.inputAt) ?? at("output", f.outputAt);
   return [f.decision ?? at("decision", f.decisionAt), f.rule ?? at("rule", f.ruleAt), column].filter(Boolean).join("/");
+}
+
+/** the characters of a case's value a message writes whole; a longer one it cuts after them */
+const VALUE_CHARACTERS = 200;
+/** the failure lines of a case a message writes, then how many more */
+const FAILURE_LINES = 6;
+/** the characters of a failure line a message writes whole; a longer one it cuts after them */
+const LINE_CHARACTERS = 300;
+
+/** `text` whole up to `characters` characters, else its first ones and "...", of which no more than twice as many
+ *  code units and one are read */
+function cut(text: string, characters: number): string {
+  const points = Array.from(text.slice(0, 2 * characters + 1));
+  return points.length <= characters ? text : `${points.slice(0, characters).join("")}...`;
+}
+
+/** a number as the analysis's messages write it: with thousands separated */
+const counted = (n: number): string => n.toLocaleString("en-US");
+
+/**
+ * A failing case's lines as its message writes them: every line where there are FAILURE_LINES at most, else that many,
+ * each cut, then how many more. Of those, the lines about the expectations (what the decision gave) keep at least half,
+ * after the lines about unknown inputs that come first: six of these hid the value the decision gave.
+ */
+function failureText(c: CaseOutcome): string {
+  const lines = c.failures;
+  const unknown = Math.min(unknownInputLines(c.unknownInputs.length), lines.length);
+  const expectations = lines.length - unknown;
+  const shownExpectations =
+    lines.length <= FAILURE_LINES
+      ? expectations
+      : Math.min(expectations, Math.max(FAILURE_LINES - unknown, FAILURE_LINES / 2));
+  const shownUnknown = lines.length <= FAILURE_LINES ? unknown : Math.min(unknown, FAILURE_LINES - shownExpectations);
+  const shown = [...lines.slice(0, shownUnknown), ...lines.slice(unknown, unknown + shownExpectations)];
+  const more = lines.length - shown.length;
+  return shown.map((line) => cut(line, LINE_CHARACTERS)).join("; ") + (more > 0 ? `; and ${counted(more)} more` : "");
 }
 
 /**
@@ -114,23 +150,40 @@ export function checkDecision(dmnPath: string, dmn: string, tests: string | unde
         severity: "ERROR",
         ruleId: "decision/test-failed",
         file: testsPath,
-        message: `${c.name}: ${c.failures.join("; ")}`,
+        // six lines at most, each cut, then how many more: every line of every case whole wrote a value the
+        // decision computes, and a list of rules, once for each case
+        message: `${c.name}: ${failureText(c)}`,
       });
     } else if (c.status === "pending") {
       findings.push({
         severity: "WARN",
         ruleId: "decision/test-pending",
         file: testsPath,
-        message: `${c.name} has no expectation: it produced ${JSON.stringify(c.actual.value)}`,
+        message: `${c.name} has no expectation: it produced ${cut(String(JSON.stringify(c.actual.value)), VALUE_CHARACTERS)}`,
       });
     }
   }
   if (outcome.uncoveredRules.length > 0) {
+    // each rule by its decision's id and its own, a long one cut (shortId) and also named by its place, as the
+    // analysis names them (two ids that share their first 40 characters read the same cut): whole, a decision id was
+    // written once for each of its rules. The coverage lists the rules of view.decisions in their order
+    const uncovered: string[] = [];
+    const placed = (id: string, what: string, n: number): string => {
+      const shown = shortId(id);
+      return shown === id ? id : `${shown} (${what} ${n + 1})`;
+    };
+    let at = 0;
+    view.decisions.forEach((decision, d) => {
+      decision.rules.forEach((rule, n) => {
+        if (outcome.coverage[at++]?.decidedBy.length !== 0) return;
+        uncovered.push(`${placed(decision.id, "decision", d)}/${placed(rule.id, "rule", n)}`);
+      });
+    });
     findings.push({
       severity: "WARN",
       ruleId: "decision/uncovered-rule",
       file: dmnPath,
-      message: `no case decides ${outcome.uncoveredRules.join(", ")}`,
+      message: `no case decides ${uncovered.join(", ")}`,
     });
   }
   return result;
