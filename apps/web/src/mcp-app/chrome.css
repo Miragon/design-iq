@@ -679,6 +679,31 @@ textarea {
   word-break: break-all;
 }
 
+/* designIQ local: the path's folders open Open… at that folder (chrome/menu.ts),
+   links in the path's own mono 11px; the file name stays muted. A name wraps
+   inside its button only when it is longer than a line */
+.menu-head .path-folder {
+  padding: 0;
+  border: 0;
+  border-radius: var(--cd-radius-sm);
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-align: left;
+  word-break: break-all;
+  cursor: pointer;
+}
+
+.menu-head .path-folder:is(:hover, :focus-visible):not([aria-disabled="true"]) {
+  text-decoration: underline;
+}
+
+/* waiting on a decision card, as Open… does */
+.menu-head .path-folder[aria-disabled="true"] {
+  color: var(--muted-foreground);
+  cursor: default;
+}
+
 .menu hr {
   height: 1px;
   margin: 4px 2px;

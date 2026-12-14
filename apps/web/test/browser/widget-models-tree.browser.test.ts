@@ -6,7 +6,7 @@
  * it, and a scenario per test behind the panel's calls (widget_list_folder,
  * widget_list_models). The keys are Playwright's, so focus, the WAI-ARIA tree keys and
  * the scrolling are the browser's own. Recent, when the models folder's answer has it,
- * heads the tree.
+ * heads the tree. A folder of the menu's path opens the tree at that folder.
  */
 import "../../src/mcp-app/chrome.css";
 import "../../src/mcp-app/models.css";
@@ -147,7 +147,13 @@ const idle: ChromeActions = {
   state: () => ({ dirty: false, live: false, saving: false, paused: false, inactive: false, editable: true }),
   displayName: () => undefined,
   modelerMenu: () => undefined,
-  models: { open: () => panel.showOpen(), create: () => panel.showNew(), back() {}, previous: () => undefined },
+  models: {
+    open: () => panel.showOpen(),
+    openAt: (folder) => panel.showOpen(folder),
+    create: () => panel.showNew(),
+    back() {},
+    previous: () => undefined,
+  },
 };
 
 beforeAll(() => {
@@ -650,6 +656,81 @@ test("Recent sits above the tree, Home reaches it, the filter hides it, its rows
   await expect.poll(() => view().some((row) => row.includes("Recent"))).toBe(false);
   await userEvent.clear(filter());
   await expect.poll(() => view()[0]).toBe("v Recent2");
+});
+
+test("choosing finance in the menu path shows the tree with finance active and in view at 400 px", async () => {
+  // forty folders before finance, so the tree scrolls and finance lies far below its top
+  const areas = Array.from({ length: 40 }, (_, i): [string, number] => [
+    `processes/area-${String(i).padStart(2, "0")}`,
+    1,
+  ]);
+  const invoice = `processes/finance/${"quarterly-invoice-run-".repeat(3)}2026.owm`;
+  const finance = folderAnswer(
+    "processes/finance",
+    [],
+    [m("processes/finance/budget.owm", "wardley", "Budget"), m(invoice, "wardley")],
+  );
+  now = scenario({
+    current: invoice,
+    folder: async (path) =>
+      path === undefined
+        ? folderAnswer("processes", [...areas, ["processes/finance", 2]], [m("processes/order.bpmn", "bpmn", "Order")])
+        : path === "processes/finance"
+          ? finance
+          : folderAnswer(path, [], []),
+  });
+  chrome.setDocument({ repo: REPO, path: invoice });
+  try {
+    await userEvent.click($("#menu-trigger"));
+    const menu = $("#menu");
+    expect(menu.hidden).toBe(false);
+    const path = $(".menu-head .path");
+    const folder = $('#menu [data-key="folder:processes/finance"]');
+    const file = $(".menu-head .path-file");
+    expect(folder.textContent).toBe("finance");
+    expect(folder.getAttribute("aria-label")).toBe("Show the folder processes/finance");
+    // link-styled in the path's mono, the file name muted
+    const probe = document.createElement("span");
+    probe.style.color = "var(--link)";
+    path.append(probe);
+    const link = getComputedStyle(probe).color;
+    probe.remove();
+    expect(getComputedStyle(folder).color, "--link").toBe(link);
+    expect(getComputedStyle(file).color, "the file name muted").toBe(getComputedStyle(path).color);
+    expect(getComputedStyle(file).color).not.toBe(link);
+    expect(getComputedStyle(folder).fontFamily).toBe(getComputedStyle(path).fontFamily);
+    expect(getComputedStyle(folder).fontSize).toBe("11px");
+    // a long name wraps inside the menu; a short folder stays on one line
+    expect(path.scrollWidth, "nothing in the path scrolls sideways").toBeLessThanOrEqual(path.clientWidth);
+    expect(path.getBoundingClientRect().right).toBeLessThanOrEqual(menu.getBoundingClientRect().right);
+    expect(folder.getClientRects()).toHaveLength(1);
+    expect(folder.getBoundingClientRect().height, "one line").toBeLessThan(20);
+
+    // the keys: the menu opened on its first command, ↑ reaches the last folder, Enter chooses it
+    expect(document.activeElement, "the first command").toBe($('#menu [data-key="open-model"]'));
+    await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement, "↑: the last folder").toBe(folder);
+    await userEvent.keyboard("{Enter}");
+    expect(menu.hidden, "the menu closes").toBe(true);
+    await expect.poll(() => active()).toBe("finance");
+    await expect.poll(() => view()).toContain("v finance2");
+    await tick(10);
+    expect(now.calls, "the models folder, then finance alone").toEqual(["folder", "folder processes/finance"]);
+    expect(document.activeElement, "the filter takes the focus").toBe(filter());
+    const scroller = $("#models .panel-scroll");
+    expect(scroller.scrollHeight, "fixture: the tree scrolls").toBeGreaterThan(scroller.clientHeight);
+    const row = items().find((li) => li.title === "processes/finance")!;
+    const box = scroller.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
+    expect(at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5, "finance in view").toBe(true);
+    expect(tree().getAttribute("aria-activedescendant")).toBe(row.id);
+    expect(filter().getAttribute("aria-activedescendant")).toBe(row.id);
+    // Enter in the field folds it, as on any folder
+    await userEvent.keyboard("{Enter}");
+    expect(view()).toContain("> finance2");
+  } finally {
+    chrome.setDocument({ repo: REPO, path: CURRENT });
+  }
 });
 
 test("a Markdown document and a board say No modeler yet; choosing one sends nothing and the line under the tree says to ask Claude in the chat", async () => {

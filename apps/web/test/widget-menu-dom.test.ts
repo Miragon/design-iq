@@ -5,9 +5,10 @@
  * check's room while unchecked, an entry without an icon keeps the icon
  * column, a dialog entry says so, and activating an entry reaches the
  * shell — a toggle with the menu open, a dialog after the menu closed and
- * gave the focus to the trigger. And designIQ local's Back in a whole local
- * chrome (shell.ts mountChrome on the real skeleton): the keys reach it and
- * run it, and the focus goes back to the menu button.
+ * gave the focus to the trigger. And designIQ local's Back and the folders
+ * of the header's path in a whole local chrome (shell.ts mountChrome on the
+ * real skeleton): the keys reach them and run them, and the focus goes back
+ * to the menu button.
  */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -147,8 +148,9 @@ test("a renderer's entries in the open menu: headings, groups, checks, icons and
   assert.deepEqual(selected, ["modeler:level:big-picture", "modeler:type-captions", "modeler:keyboard-shortcuts"]);
 });
 
-/** a local bpmn widget's whole chrome on the real skeleton; `previous`: the model Back goes to */
-async function localChrome(previous: string | undefined, chosen: string[]) {
+/** a local bpmn widget's whole chrome on the real skeleton; `previous`: the model Back goes to, `path`: the model it
+ *  shows */
+async function localChrome(previous: string | undefined, chosen: string[], path = "processes/billing.bpmn") {
   const p = page("bpmn");
   const { mountChrome } = await import("../src/mcp-app/shell.ts");
   const chrome = mountChrome({
@@ -160,13 +162,14 @@ async function localChrome(previous: string | undefined, chosen: string[]) {
     actions: idleActions({
       models: {
         open: () => void chosen.push("open"),
+        openAt: (folder) => void chosen.push(`open at ${folder}`),
         create: () => void chosen.push("create"),
         back: () => void chosen.push("back"),
         previous: () => previous,
       },
     }),
   });
-  chrome.setDocument({ repo: "models@1a2b3c4d", path: "processes/billing.bpmn" });
+  chrome.setDocument({ repo: "models@1a2b3c4d", path });
   chrome.setSync({ kind: "saved", mode: "autosave-local" });
   const item = (key: string) => p.document.querySelector<HTMLElement>(`#menu [data-key="${key}"]`);
   const press = (target: Element, key: string): Event => {
@@ -176,6 +179,7 @@ async function localChrome(previous: string | undefined, chosen: string[]) {
   };
   return {
     ...p,
+    chrome,
     trigger: p.document.getElementById("menu-trigger")!,
     menu: p.document.getElementById("menu")!,
     item,
@@ -223,4 +227,118 @@ test("nothing before: Back shows disabled with its hint, the type-ahead passes o
   assert.deepEqual(chosen, []);
   assert.equal(w.menu.hidden, false, "the menu stays open");
   w.close();
+});
+
+test("each folder is a menu item named Show the folder <path>; the first focus is the first command; ArrowUp from it reaches the last folder; Enter closes the menu and calls openAt", async () => {
+  const chosen: string[] = [];
+  const w = await localChrome("processes/order-to-cash.bpmn", chosen, "processes/finance/invoice.bpmn");
+  w.trigger.click();
+  const path = w.menu.querySelector<HTMLElement>(".menu-head .path")!;
+  assert.deepEqual([path.getAttribute("role"), path.getAttribute("aria-label")], ["group", "Path"]);
+  const folders = [...path.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  assert.deepEqual(
+    folders.map((f) => [f.textContent, f.getAttribute("aria-label"), f.dataset.key, f.tabIndex]),
+    [
+      ["processes", "Show the folder processes", "folder:processes", -1],
+      ["finance", "Show the folder processes/finance", "folder:processes/finance", -1],
+    ],
+    "each folder by its name, its accessible name the whole folder",
+  );
+  assert.ok(
+    folders.every((f) => f.localName === "button" && f.getAttribute("type") === "button"),
+    "buttons: Enter and Space click",
+  );
+  assert.deepEqual(
+    folders.map((f) => f.getAttribute("aria-haspopup")),
+    ["dialog", "dialog"],
+    "each opens the tree, as Open… does",
+  );
+  assert.equal(path.textContent, "processes/finance/invoice.bpmn", "the eye reads the path as before");
+  assert.deepEqual(
+    [...path.querySelectorAll<HTMLElement>(".path-sep")].map((s) => s.getAttribute("aria-hidden")),
+    ["true", "true"],
+    "the separators are not spoken",
+  );
+  const file = path.lastElementChild as HTMLElement;
+  assert.deepEqual([file.localName, file.className, file.textContent], ["span", "path-file", "invoice.bpmn"]);
+  assert.equal(file.getAttribute("role"), null, "the file is no item");
+  // the first focus is the first command, not a folder
+  assert.equal(w.document.activeElement, w.item("open-model"), "the menu opens on Open…");
+  // ↑ from it: the last folder, then the first; ↑ again wraps to the last item
+  w.press(w.document.activeElement!, "ArrowUp");
+  assert.equal(w.document.activeElement, folders[1], "ArrowUp from the first command: the last folder");
+  w.press(w.document.activeElement!, "ArrowUp");
+  assert.equal(w.document.activeElement, folders[0]);
+  w.press(w.document.activeElement!, "Home");
+  assert.equal(w.document.activeElement, folders[0], "Home: the first folder");
+  w.press(w.document.activeElement!, "ArrowDown");
+  w.press(w.document.activeElement!, "ArrowDown");
+  assert.equal(w.document.activeElement, w.item("open-model"), "↓ past the folders: the first command");
+  // a re-render while open keeps the focus on the folder
+  w.press(w.document.activeElement!, "ArrowUp");
+  w.chrome.refresh();
+  assert.equal(w.document.activeElement?.getAttribute("data-key"), "folder:processes/finance");
+  // the menu leaves Enter to the button, whose default action is a click (this DOM makes none, so the test clicks)
+  const finance = w.document.activeElement as HTMLElement;
+  assert.equal(w.press(finance, "Enter").defaultPrevented, false);
+  finance.click();
+  assert.deepEqual(chosen, ["open at processes/finance"]);
+  assert.equal(w.menu.hidden, true, "the menu closed");
+  assert.equal(w.document.activeElement, w.trigger, "the focus on the menu button until the tree takes it");
+  // ↑ on the menu button opens the menu on its last item, never a folder
+  w.press(w.trigger, "ArrowUp");
+  assert.equal(w.menu.hidden, false);
+  assert.equal(w.document.activeElement?.closest(".menu-head"), null, "the last item is a command");
+  w.close();
+});
+
+test("under a decision card the folders wait as Open… does; superseded, the path is text", async () => {
+  const chosen: string[] = [];
+  let paused = true;
+  let inactive = false;
+  const p = page("bpmn");
+  const { mountChrome } = await import("../src/mcp-app/shell.ts");
+  const chrome = mountChrome({
+    app: p.app as never,
+    notation: "bpmn",
+    noun: "model",
+    readonly: false,
+    local: true,
+    actions: idleActions({
+      state: () => ({ dirty: false, live: false, saving: false, paused, inactive, editable: true }),
+      models: {
+        open: () => void chosen.push("open"),
+        openAt: (folder) => void chosen.push(`open at ${folder}`),
+        create() {},
+        back() {},
+        previous: () => undefined,
+      },
+    }),
+  });
+  chrome.setDocument({ repo: "models@1a2b3c4d", path: "processes/finance/invoice.bpmn" });
+  const trigger = p.document.getElementById("menu-trigger")!;
+  const menu = p.document.getElementById("menu")!;
+  trigger.click();
+  const finance = menu.querySelector<HTMLElement>('[data-key="folder:processes/finance"]')!;
+  assert.equal(finance.getAttribute("aria-disabled"), "true");
+  assert.equal(finance.title, "Decide on the open question first");
+  assert.equal(finance.getAttribute("aria-label"), "Show the folder processes/finance", "its name stays");
+  finance.click();
+  assert.deepEqual(chosen, [], "a click runs nothing");
+  assert.equal(menu.hidden, false, "the menu stays open");
+  const press = (key: string): void =>
+    void p.document.activeElement!.dispatchEvent(
+      new p.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+  press("Home");
+  assert.equal(p.document.activeElement?.closest(".menu-head"), null, "the keys pass over a folder that waits");
+  // superseded: Open in designIQ only, the path as one line of text
+  paused = false;
+  inactive = true;
+  chrome.refresh();
+  const path = menu.querySelector<HTMLElement>(".menu-head .path")!;
+  assert.equal(path.localName, "span");
+  assert.equal(path.textContent, "processes/finance/invoice.bpmn");
+  assert.equal(menu.querySelector('[data-key^="folder:"]'), null);
+  p.close();
 });

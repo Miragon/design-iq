@@ -4,7 +4,7 @@
  * core/menu-model.ts decides WHAT is offered in which state (and the key
  * model); this renders it as a WAI-ARIA menu button:
  *
- *   Enter / Space / ↓ open on the first enabled item, ↑ on the last
+ *   Enter / Space / ↓ open on the first enabled command, ↑ on the last item
  *   ↑ ↓ wrap, Home / End jump, a letter jumps to the next item starting with it
  *   Enter / Space activate — a checkbox item (Workshop) toggles and stays open
  *   Escape closes and returns the focus to the trigger (chrome/keys.ts layer),
@@ -14,6 +14,15 @@
  * destructive confirm IN the menu (CI §9): "Discard your unsaved change?"
  * [Cancel] [Discard and reload]; Escape there cancels the confirm only.
  * A re-render while open (the state moved) keeps the focus on the same item.
+ *
+ * designIQ local (menu-model pathFolders): the header's path is a group
+ * "Path" whose folders are menu items above the commands, link-styled
+ * buttons named "Show the folder <path>" that open Open… at that folder
+ * (aria-haspopup="dialog", as Open…);
+ * the separators are hidden from screen readers and the file name is text.
+ * The roving focus walks them first (Home, ↑ from the first command), the
+ * type-ahead by the folder's own name, but the menu opens on its first
+ * command. The Live Host's path stays one line of text.
  */
 import { appIconElement, cometElement } from "@/lib/comet";
 
@@ -22,23 +31,30 @@ import type { DocLabel } from "../core/lifecycle.ts";
 import {
   buildMenu,
   docName,
+  folderName,
+  type MenuContext,
   menuHeader,
   type MenuItem,
   type MenuItemId,
   menuKeyNav,
+  pathFolders,
+  type PathSegment,
   triggerLabels,
 } from "../core/menu-model.ts";
 import { icon } from "../icons.ts";
 import type { MountMenu } from "./contracts.ts";
 import { h } from "./dom.ts";
 
-/** one focusable row in DOM order — the items and, while it is open, the
- *  inline confirm's two buttons (the roving focus walks them all) */
+/** one focusable row in DOM order: the path's folders (designIQ local), the
+ *  items and, while it is open, the inline confirm's two buttons (the roving
+ *  focus walks them all) */
 interface Entry {
   key: string;
   node: HTMLButtonElement;
   label: string;
   disabled?: boolean;
+  /** a folder of the header's path: the menu never opens on one */
+  segment?: true;
 }
 
 export const mountMenu: MountMenu = (deps) => {
@@ -127,6 +143,47 @@ export const mountMenu: MountMenu = (deps) => {
     );
   }
 
+  /** the header's path: one line of text, or (designIQ local) a group whose folders are menu items */
+  function pathLine(segments: readonly PathSegment[], ctx: MenuContext): HTMLElement {
+    const offer = pathFolders(ctx);
+    if (!offer) return h("span", { class: "path" }, segments.map((s) => s.label).join("/"));
+    const line = h("div", { class: "path", role: "group", "aria-label": "Path" });
+    segments.forEach((segment, i) => {
+      if (i > 0) line.append(h("span", { class: "path-sep", "aria-hidden": "true" }, "/"));
+      const { folder } = segment;
+      if (folder === undefined) {
+        line.append(h("span", { class: "path-file" }, segment.label));
+        return;
+      }
+      const key: MenuItemId = `folder:${folder}`;
+      const name = folderName(folder);
+      const node = h(
+        "button",
+        {
+          type: "button",
+          class: "path-folder",
+          role: "menuitem",
+          tabindex: "-1",
+          "data-key": key,
+          "aria-label": name,
+          // it opens the models panel and moves the focus there, as Open… does
+          "aria-haspopup": "dialog",
+          title: offer.hint ?? name,
+        },
+        segment.label,
+      );
+      if (offer.disabled) node.setAttribute("aria-disabled", "true");
+      node.onclick = () => {
+        if (offer.disabled) return;
+        close(true);
+        deps.onSelect(key);
+      };
+      entries.push({ key, node, label: segment.label, segment: true, ...(offer.disabled ? { disabled: true } : {}) });
+      line.append(node);
+    });
+    return line;
+  }
+
   function activate(item: MenuItem): void {
     if (item.disabled) return;
     if (item.confirm && confirming !== item.id) {
@@ -156,6 +213,7 @@ export const mountMenu: MountMenu = (deps) => {
     const keep = focusKey ?? entries.find((e) => e.node === active)?.key;
     menu.replaceChildren();
     entries = [];
+    const ctx = deps.context();
     if (doc) {
       const head = menuHeader(doc, deps.notation, deps.displayName());
       menu.append(
@@ -166,11 +224,11 @@ export const mountMenu: MountMenu = (deps) => {
           h("span", { class: "t" }, head.name),
           h("span", { class: "sub" }, head.sub),
           head.repo !== undefined ? h("span", { class: "sub" }, head.repo) : undefined,
-          head.path ? h("span", { class: "path" }, head.path) : undefined,
+          head.segments ? pathLine(head.segments, ctx) : undefined,
         ),
       );
     }
-    const groups = buildMenu(deps.context());
+    const groups = buildMenu(ctx);
     // the confirm stays only while its item still asks for it (a save landed meanwhile: gone)
     if (confirming && !groups.some((g) => g.items.some((i) => i.id === confirming && i.confirm))) {
       confirming = undefined;
@@ -205,7 +263,8 @@ export const mountMenu: MountMenu = (deps) => {
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     const enabled = entries.filter((e) => !e.disabled);
-    (at === "last" ? enabled[enabled.length - 1] : enabled[0])?.node.focus();
+    // the first command, not a folder of the path above it
+    (at === "last" ? enabled[enabled.length - 1] : (enabled.find((e) => !e.segment) ?? enabled[0]))?.node.focus();
   }
 
   trigger.addEventListener("click", () => (isOpen() ? close(true) : open("first")));
