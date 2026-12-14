@@ -79,7 +79,8 @@ volume too, so every model-visible result has a budget ([outline budget][d-budge
   these two views; whole files leave the server only in app-only results. Parser messages lose their
   quotes; `structuredContent` repeats the text, since Claude Code hands it to the model. A widget
   tells the model only that the user saved a path or, after the user opened or created another
-  model in it, which path and folder it shows now, at most 1 KB ([widgets][d-widgets]).
+  model in it, which path and folder it shows now, at most 1 KB, each in backticks by the one rule
+  of a quoted path (section 7) or left out ([widgets][d-widgets]).
 - **App-only calls need a widget key** in the widget HTML: only the host enforces
   `visibility: ["app"]`, and basic-host forwards every widget call (spike 1). **The app-only tools
   are gated on the kind**, never on the declared UI capability (basic-host renders without it,
@@ -161,7 +162,15 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
 
 The seven `apps/web/dist` widgets (2026-12-03), with six [local-mode changes][d-widgets]. Board and
 Markdown get none in phase 1: the arch rules `widgets-carry-no-board` and `widgets-draw-no-mermaid`
-forbid both, and lifting them is a decision of its own.
+forbid both, and lifting them is a decision of its own. A local modeler's "Open…" lists the models
+of all nine notations as a folder tree, one folder per call of the app-only `widget_list_folder`
+(2026-12-09): a board or a Markdown document is a row there without a modeler, and a model of
+another notation is handed to the assistant as one `ui/message` with its repo-relative path in
+backticks, never its text and never a path with a control or invisible character (one rule and
+backticks for every quoted path, "Ask the assistant" too: a joiner inside a word or an emoji
+sequence goes as it is, and the backtick, which the rule refuses, is the one character that could
+end the quote), so the model opens it with its own `open_*` tool; "New …" makes a model of any of the seven
+notations and hands one of another notation on the same way.
 
 ### 8. Where the code lives
 

@@ -22,10 +22,12 @@
  * app-only call (APP_ONLY_TOOLS) carries; it registers no todo tools and no
  * mint_ws_ticket, and the widget never calls them there (core/local.ts
  * widgetPlan). The model hears of a save in one bounded line (savedReport).
- * Its modeler lists the models of its own notation and creates one there
- * (widget_list_models, widget_create_model: "Open…" and "New …"), two more
- * app-only calls the Live Host does not register yet; after either the model
- * hears which file the widget shows now in one bounded line (switchReport).
+ * Its modeler lists the folder's models of every notation as a tree, one
+ * folder at a time, filters them across notations and creates one there
+ * (widget_list_folder, widget_list_models, widget_create_model: "Open…" and
+ * "New …"), three more app-only calls the Live Host does not register yet;
+ * after a switch or a create in place the model hears which file the widget
+ * shows now in one bounded line (switchReport).
  * Near the size cap it answers a model's text in parts (LocalContentWire.next),
  * which getModelContent joins, a save's conflict without the text, which
  * the ports read in parts (core/ports.ts), and a save with more findings than
@@ -46,6 +48,8 @@ import type {
   WidgetBootWire,
   WidgetCreateModelArgs,
   WidgetCreateModelWire,
+  WidgetFolderWire,
+  WidgetListFolderArgs,
   WidgetListModelsArgs,
   WidgetListModelsWire,
 } from "@designiq/contracts/live-host";
@@ -54,6 +58,8 @@ import type { DecisionAnalysis } from "@designiq/decisions";
 import type { CaseOutcome, SuiteOutcome, TestCase, TestSuite } from "@designiq/decisions/tests";
 import { readInParts, unwrapToolResult } from "@designiq/mcp-kit";
 import { App } from "@modelcontextprotocol/ext-apps";
+
+import { quotablePath } from "./core/local.ts";
 
 export type BootConfig = WidgetBootWire;
 
@@ -141,7 +147,7 @@ export function makeApp(boot?: Pick<BootConfig, "widgetKey">): App {
 /** the tools a designIQ local server registers with `visibility: ["app"]`:
  *  the host hides them from the model, and the server refuses a call without
  *  the widget key, because only they carry file text (ADR 0010), or are the
- *  modeler's own "Open…" and "New …" (the last two), which the model has its
+ *  modeler's own "Open…" and "New …" (the last three), which the model has its
  *  own tools for */
 export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "get_model_content",
@@ -150,6 +156,7 @@ export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "get_decision_tests",
   "save_decision_tests",
   "widget_list_models",
+  "widget_list_folder",
   "widget_create_model",
 ]);
 
@@ -219,88 +226,104 @@ export const saveModelContent = (
 ): Promise<SaveResult> =>
   call(app, "save_model_content", { repo: ref.repo, path: ref.path, content, baseVersion, lint: "warn" });
 
-/** designIQ local: the models of the widget's own notation in its folder,
- *  sorted by path (paths, notations and names; never text), for "Open…": at
- *  most 500, with `more` counting the rest, narrowed by the picker's filter
- *  text as `query`. The root id once a read named it, else the open call's
- *  root, as on a read */
+/** designIQ local: the models of one notation, or of every one, in the
+ *  widget's folder, sorted by path (paths, notations and names; never text),
+ *  for "Open…": at most 500, with `more` counting the rest, narrowed by the
+ *  filter's text as `query`. The root id once a read named it, else the open
+ *  call's root, as on a read */
 export const widgetListModels = (
   app: App,
   ref: Omit<WidgetListModelsArgs, "widgetKey">,
 ): Promise<WidgetListModelsWire> => call(app, "widget_list_models", { ...ref });
 
-/** designIQ local: a new model of the widget's own notation, from the blank
- *  template create_model writes, never over a file, for "New …"; a refusal
- *  throws with the server's words */
+/** designIQ local: ask the assistant, as the user, to open a model of another
+ *  notation in its own modeler (ui/message; the text is core/switch.ts
+ *  handOffText, a path and never a file's text). Sent whether or not the host
+ *  declares the message capability, as Implement on a todo is: a host that
+ *  cannot take it refuses (isError) or fails, and the widget says so */
+export const askAssistant = (app: App, text: string): Promise<{ isError?: boolean }> =>
+  app.sendMessage({ role: "user", content: [{ type: "text", text }] });
+
+/** designIQ local: one folder of the widget's models folder for the "Open…"
+ *  tree, the models folder itself without `folder`: its folders with how many
+ *  models each holds, then its models of every notation (paths, notations and
+ *  names; never text), within the list's caps. Addressed as widgetListModels */
+export const widgetListFolder = (app: App, ref: Omit<WidgetListFolderArgs, "widgetKey">): Promise<WidgetFolderWire> =>
+  call(app, "widget_list_folder", { ...ref });
+
+/** designIQ local: a new model of a notation a designIQ modeler opens (the
+ *  widget's own or another the user chose), from the blank template
+ *  create_model writes, never over a file, for "New …"; a refusal throws with
+ *  the server's words */
 export const widgetCreateModel = (
   app: App,
   ref: Omit<WidgetCreateModelArgs, "widgetKey">,
 ): Promise<WidgetCreateModelWire> => call(app, "widget_create_model", { ...ref });
 
-/** a control character would start a line of its own in the model's context */
-const oneLine = (text: string): string => text.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
-
 /** the most a designIQ local save report may hold, in UTF-8 bytes */
 export const SAVE_REPORT_MAX_BYTES = 1024;
 
+const encoder = new TextEncoder();
+const utf8Bytes = (text: string): number => encoder.encode(text).length;
+
+/** `path` between backticks, when a message may quote it as it is (quotablePath in core/local.ts, which refuses the
+ *  backtick, so nothing in it ends the quote) and it takes at most `room` bytes so; else undefined, never a cleaned
+ *  or a cut path, which would name another file */
+function quoted(path: string | undefined, room: number): string | undefined {
+  if (path === undefined || !quotablePath(path)) return undefined;
+  const quote = `\`${path}\``;
+  return utf8Bytes(quote) <= room ? quote : undefined;
+}
+
+/** what a report says when the path cannot go in it as it is */
+const UNQUOTED = " Its exact path cannot be quoted here.";
+
 /** what the model hears after a landed save (ui/update-model-context): the
- *  Live Host's names the repository too; designIQ local's is the one line
- *  "User saved <path> in the modeler widget.", never longer than
- *  SAVE_REPORT_MAX_BYTES and never more than that line (ADR 0010: no file
- *  text, the model reads the change through get_outline) */
+ *  Live Host's "User saved `<path>` in <repo> in the modeler widget.";
+ *  designIQ local's the one line "User saved `<path>` in the modeler
+ *  widget.", never longer than SAVE_REPORT_MAX_BYTES and never more than that
+ *  line (ADR 0010: no file text, the model reads the change through
+ *  get_outline). Either quotes the path by quotablePath; a path the line may
+ *  not quote as it is, or (local) has no room for, is not written at all */
 export function savedReport(doc: { repo: string; path: string }, local: boolean): string {
-  if (!local) return `User saved ${doc.repo}/${doc.path} in the modeler widget.`;
+  if (!local) {
+    const tail = ` in ${doc.repo} in the modeler widget.`;
+    const path = quoted(doc.path, Number.POSITIVE_INFINITY);
+    return path !== undefined ? `User saved ${path}${tail}` : `User saved a model${tail}${UNQUOTED}`;
+  }
   const head = "User saved ";
   const tail = " in the modeler widget.";
-  const path = oneLine(doc.path);
-  return `${head}${clipUtf8(path, SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail))}${tail}`;
+  const path = quoted(doc.path, SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail));
+  return path !== undefined ? `${head}${path}${tail}` : `${head}a model${tail}${UNQUOTED}`;
 }
 
 /** tell the model a save landed — it re-reads instead of trusting stale text */
 export const reportSaved = (app: App, doc: { repo: string; path: string }, local: boolean): void =>
   void app.updateModelContext({ content: [{ type: "text", text: savedReport(doc, local) }] });
 
-/** the most of the folder a switch report repeats, in UTF-8 bytes: the path gets the rest */
-const SWITCH_ROOT_MAX_BYTES = 300;
-
 /**
  * What the model hears after the user opened another model or created one
  * in designIQ local's modeler (ui/update-model-context, as the save report):
- * one line, "The user opened <path> in the designIQ modeler, in the folder
- * <root>.", never longer than SAVE_REPORT_MAX_BYTES. The path and the folder
- * only: no root id, no model name and no word of the file, so the model
- * reads the model through its own tools (get_outline).
+ * one line, "The user opened `<path>` in the designIQ modeler, in the folder
+ * `<root>`.", never longer than SAVE_REPORT_MAX_BYTES. The path and the
+ * folder only, each between backticks by the one rule of a quoted path, or
+ * not at all: no root id, no model name and no word of the file, so the model
+ * reads the model through its own tools (get_outline). The path comes first;
+ * a folder the rest of the line has no room for is left out.
  */
 export function switchReport(kind: "opened" | "created", doc: { path: string; root?: string }): string {
   const head = `The user ${kind} `;
   const verb = " in the designIQ modeler";
-  const root = doc.root ? clipUtf8(oneLine(doc.root), SWITCH_ROOT_MAX_BYTES) : undefined;
-  const tail = root !== undefined ? `${verb}, in the folder ${root}.` : `${verb}.`;
-  return `${head}${clipUtf8(oneLine(doc.path), SAVE_REPORT_MAX_BYTES - utf8Bytes(head + tail))}${tail}`;
+  const path = quoted(doc.path, SAVE_REPORT_MAX_BYTES - utf8Bytes(`${head}${verb}.`));
+  const line = `${head}${path ?? "a model"}${verb}`;
+  const end = path !== undefined ? "." : `.${UNQUOTED}`;
+  const root = quoted(doc.root, SAVE_REPORT_MAX_BYTES - utf8Bytes(`${line}, in the folder ${end}`));
+  return root !== undefined ? `${line}, in the folder ${root}${end}` : `${line}${end}`;
 }
 
 /** tell the model which model the widget shows now (designIQ local's Open… and New …) */
 export const reportSwitch = (app: App, kind: "opened" | "created", doc: { path: string; root?: string }): void =>
   void app.updateModelContext({ content: [{ type: "text", text: switchReport(kind, doc) }] });
-
-const encoder = new TextEncoder();
-const utf8Bytes = (text: string): number => encoder.encode(text).length;
-
-/** `text` cut to at most `max` UTF-8 bytes on a code point boundary, an
- *  ellipsis marking the cut */
-function clipUtf8(text: string, max: number): string {
-  if (utf8Bytes(text) <= max) return text;
-  const ellipsis = "…";
-  let budget = max - utf8Bytes(ellipsis);
-  let out = "";
-  for (const ch of text) {
-    const size = utf8Bytes(ch);
-    if (size > budget) break;
-    out += ch;
-    budget -= size;
-  }
-  return out + ellipsis;
-}
 
 // ── DMN decision checks (the decision widget's Checks card) ─────────────────
 // The wire shapes below are the LIB's own types (@designiq/decisions, isomorphic —

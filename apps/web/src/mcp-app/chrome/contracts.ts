@@ -334,7 +334,7 @@ export type MountZoom = (deps: {
 // ── chrome/panel.ts ─────────────────────────────────────────────────────────
 
 export interface PanelSpec {
-  /** "models": designIQ local's Open… picker and New … form (models-panel.ts) */
+  /** "models": designIQ local's Open… tree and New … form (models-panel.ts) */
   id: "todos" | "checks" | "legend" | "models";
   /** the aside (#todos / #checks) */
   panel: HTMLElement;
@@ -343,7 +343,7 @@ export interface PanelSpec {
   toggle?: HTMLButtonElement;
   /** the h2 (tabindex=-1) focused on open */
   heading: HTMLElement;
-  /** what takes the focus on open instead of the heading (the picker's filter) */
+  /** what takes the focus on open instead of the heading (the tree's filter) */
   focus?(): HTMLElement;
   /** where the focus goes back when the panel closes while it holds it (the
    *  menu button); default: the toggle, while it shows */
@@ -440,7 +440,9 @@ export interface ChromeActions {
   deepLink(): boolean;
   /** state cards: Try again — lc.load(lc.lastInput()), or the renderer re-load */
   retry(): void;
-  /** import-failed: ui/message with the path and the parser error — only with the message capability */
+  /** import-failed: ui/message with the path (quoted by quotablePath, or none) and the line and column of the
+   *  parser error, never its message (core/local.ts localAskText, liveHostAskText); only with the message
+   *  capability */
   askAssistant(error: string): void;
   /** the lifecycle state the menu, the popover and ⌘S read */
   state(): {
@@ -456,7 +458,7 @@ export interface ChromeActions {
   displayName(): string | undefined;
   /** engine.menu: a Miragon renderer's own Model, Export and Help entries */
   modelerMenu(): ModelerMenu | undefined;
-  /** designIQ local: the menu's "Open…" (the picker) and "New <noun>…" (the
+  /** designIQ local: the menu's "Open…" (the tree) and "New <noun>…" (the
    *  name form); absent on the Live Host, whose menu has neither */
   models?: { open(): void; create(): void };
 }

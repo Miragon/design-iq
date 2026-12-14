@@ -1,7 +1,8 @@
 /**
  * designIQ local's "Open…" and "New <noun>…" (docs/local-designiq-design.md
- * "Widget changes" 9) as DOM-free rules: the switch itself, what the picker
- * lists and how its keys move, and where a new model goes. models-panel.ts
+ * "Widget changes" 9) as DOM-free rules: the switch itself, the hand-off of
+ * a model of another notation to the assistant, and where a new model goes
+ * (the tree's rows and keys are core/tree.ts's). models-panel.ts
  * renders them; core/widget.ts binds them to the lifecycle and the app.
  *
  * A switch never drops unsaved work: it saves the canvas first
@@ -18,13 +19,18 @@
  * writes, and an edit made then is saved first or keeps this model open.
  * The one exception is a file that is gone: its card says that opening
  * another model discards the canvas, which nothing can save any more.
+ * A hand-off saves first by the same rule, then sends the assistant one
+ * line with the repo-relative path in backticks (ui/message), never the
+ * model's name or its text, and nothing when the path holds a hidden
+ * character or is very long; the other modeler opens through the
+ * assistant's own call.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
-import type { WidgetModelWire } from "@designiq/contracts/live-host";
 import { byId } from "@designiq/notations";
 
-import type { DocRef, LifecycleState, ModelInput } from "./lifecycle.ts";
+import type { DocRef, LifecycleState, ModelInput, ToastSpec } from "./lifecycle.ts";
+import { promptPath, quotablePath, QUOTED_PATH_MAX } from "./local.ts";
 
 /** the lifecycle as a switch sees it */
 export interface SwitchHost {
@@ -124,77 +130,124 @@ export async function createThenOpen(
   return { ok: true, doc: opened.doc, ...(made.root !== undefined ? { root: made.root } : {}) };
 }
 
-// ── the picker ──────────────────────────────────────────────────────────────
-
-export interface PickerRow {
-  path: string;
-  /** the model's own name, when it has one */
-  name: string | null;
-  /** the model open in this widget: marked, never chosen */
-  current: boolean;
-}
-
-/** code point order: the same on every platform and locale */
-const byPath = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+// ── a model of another notation ─────────────────────────────────────────────
 
 /**
- * The list answer as the picker shows it: sorted by path, the open model
- * marked, narrowed by the filter: every word of it in the path or the name,
- * in any case.
+ * What the assistant is asked (ui/message, as the user): the repo-relative path
+ * in backticks, never a name or the file. Undefined when the path cannot be
+ * quoted as it is (quotablePath in core/local.ts: a control or invisible
+ * character, a joiner or a selector where it joins or selects nothing, a
+ * backtick, longer than QUOTED_PATH_MAX). A hidden character could make the
+ * approval prompt show another text than the model reads, and a cleaned path
+ * would name another file, so such a path is not sent at all
+ * (HAND_OFF_UNSENDABLE, NEW_UNSENDABLE say why).
  */
-export function pickerRows(models: readonly WidgetModelWire[], open: string | undefined, filter: string): PickerRow[] {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  return [...models]
-    .sort(byPath)
-    .filter((m) => {
-      const hay = `${m.path}\n${m.name ?? ""}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    })
-    .map((m) => ({ path: m.path, name: m.name, current: m.path === open }));
+export function handOffText(path: string): string | undefined {
+  if (!quotablePath(path)) return undefined;
+  return `Open \`${path}\` in its designIQ modeler.`;
 }
 
-/** the first row that can be chosen, -1 when none can */
-export const firstChoice = (rows: readonly PickerRow[]): number => rows.findIndex((r) => !r.current);
+/** why "Open…" does not hand a model off whose path cannot be sent as it is */
+export const HAND_OFF_UNSENDABLE =
+  "The modeler does not send this path to the assistant: it holds a control or invisible character or a backtick, " +
+  `or is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. Ask the assistant in the chat to open it.`;
+
+/** why "New <noun>…" of another notation creates nothing when the new model's path cannot be sent as it is */
+export const NEW_UNSENDABLE =
+  "The modeler could not hand this model to the assistant once created: the name holds a control or invisible " +
+  `character or a backtick, or the path is longer than ${QUOTED_PATH_MAX.toLocaleString("en-US")} characters. ` +
+  "Choose another name.";
+
+const fileOf = (path: string): string => {
+  const line = promptPath(path);
+  return line.slice(line.lastIndexOf("/") + 1);
+};
+
+const APPROVE = "Your chat client may ask you to approve the message first.";
+
+/** the host took the message: where the model opens (`created`: New… made it just now) */
+export function handOffSent(path: string, o: { created?: boolean } = {}): ToastSpec {
+  return o.created
+    ? {
+        tone: "info",
+        title: `Created ${fileOf(path)}`,
+        detail: `Asked the assistant to open it in its own designIQ modeler. ${APPROVE}`,
+        key: "hand-off",
+      }
+    : {
+        tone: "info",
+        title: `Asked the assistant to open ${fileOf(path)}`,
+        detail: `It opens in its own designIQ modeler. ${APPROVE}`,
+        key: "hand-off",
+      };
+}
+
+/** why the host failed, as the first sentence of a toast's words: with its stop, which the SDK's "Request timed out"
+ *  leaves out, and nothing when it says nothing */
+function reasonSentence(message: string): string {
+  const text = message.trim();
+  if (!text) return "";
+  return /[.!?…]$/.test(text) ? `${text} ` : `${text}. `;
+}
+
+/** the host refused the message, or it failed (`message`): the user asks in the chat instead */
+export function handOffFailed(path: string, message?: string, o: { created?: boolean } = {}): ToastSpec {
+  const ask = o.created
+    ? `Created ${promptPath(path)}. Ask the assistant to open it in its designIQ modeler.`
+    : `Ask the assistant to open ${promptPath(path)} in its designIQ modeler.`;
+  return message === undefined
+    ? { tone: "danger", title: "Your client refused the message", detail: ask, key: "hand-off" }
+    : {
+        tone: "danger",
+        title: "Could not ask the assistant",
+        detail: `${reasonSentence(message)}${ask}`,
+        key: "hand-off",
+      };
+}
 
 /**
- * The row the keys move to (WAI-ARIA listbox, the focus in the filter field):
- * ↓/↑ step over the open model and stop at the ends, Home/End jump. `active`
- * -1: nothing chosen yet. Any other key: `active`.
+ * "Open…" on a model of another notation a designIQ modeler opens: after the
+ * canvas is saved, `send` asks the assistant to open it in its own modeler;
+ * this modeler keeps its model. The reason when the canvas holds work that
+ * does not save. `discard`: the open file is gone, nothing to save.
  */
-export function pickerMove(rows: readonly PickerRow[], active: number, key: string): number {
-  const choices = rows.flatMap((r, i) => (r.current ? [] : [i]));
-  if (choices.length === 0) return -1;
-  const at = choices.indexOf(active);
-  switch (key) {
-    case "ArrowDown":
-      return at < 0 ? choices[0]! : choices[Math.min(at + 1, choices.length - 1)]!;
-    case "ArrowUp":
-      return at < 0 ? choices[0]! : choices[Math.max(at - 1, 0)]!;
-    case "Home":
-      return choices[0]!;
-    case "End":
-      return choices[choices.length - 1]!;
-    default:
-      return active;
+export async function handOff(
+  host: SwitchHost,
+  send: () => void,
+  o: { discard?: boolean } = {},
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const held = await settle(host, o.discard === true);
+  if (held !== undefined) return { ok: false, reason: held };
+  send();
+  return { ok: true };
+}
+
+/**
+ * "New <noun>…" of another notation a designIQ modeler opens: gated as
+ * createThenOpen is (saved before the server writes, and again after, since
+ * the canvas stays live meanwhile), then `send` hands the new model to the
+ * assistant instead of loading it here. A refusal comes back with the
+ * server's words (`refused`).
+ */
+export async function createThenHandOff(
+  host: SwitchHost,
+  create: () => Promise<{ repo: string; path: string }>,
+  send: (path: string) => void,
+  o: { discard?: boolean } = {},
+): Promise<{ ok: true; path: string } | { ok: false; reason: string; refused?: true }> {
+  const held = await settle(host, o.discard === true);
+  if (held !== undefined) return { ok: false, reason: held };
+  let made: { repo: string; path: string };
+  try {
+    made = await create();
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err), refused: true };
   }
-}
-
-/** what the picker says when there is nothing to choose; undefined when there is */
-export function pickerNote(o: {
-  /** models of the notation in the folder */
-  total: number;
-  /** rows after the filter */
-  shown: number;
-  /** rows that can be chosen */
-  choices: number;
-  filter: string;
-  /** "Wardley Maps" */
-  plural: string;
-}): string | undefined {
-  if (o.total === 0) return `No ${o.plural} in this folder yet.`;
-  if (o.shown === 0) return `No ${o.plural} match “${o.filter.trim()}”.`;
-  if (o.choices === 0) return `No other ${o.plural} in this folder yet.`;
-  return undefined;
+  const still = await settle(host, o.discard === true);
+  if (still !== undefined)
+    return { ok: false, reason: `Created ${made.path}. ${still} Open it from the menu's Open… afterwards.` };
+  send(made.path);
+  return { ok: true, path: made.path };
 }
 
 // ── a new model ─────────────────────────────────────────────────────────────
@@ -213,16 +266,6 @@ function extensionOf(path: string, notation: string): string | undefined {
     .filter((e) => lower.endsWith(e.toLowerCase()))
     .sort((a, b) => b.length - a.length)[0];
 }
-
-/** what the picker calls a model without a name of its own: its file stem */
-export function modelStem(path: string, notation: string): string {
-  const file = path.slice(path.lastIndexOf("/") + 1);
-  const ext = extensionOf(file, notation);
-  return ext ? file.slice(0, file.length - ext.length) : file;
-}
-
-/** "a Wardley Map", "an Event Storming board" */
-export const withArticle = (noun: string): string => `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
 
 /** where "New <noun>…" proposes the new model: the open model's folder and
  *  extension, else the notation's first extension */

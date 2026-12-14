@@ -3,7 +3,9 @@
  * "Widget changes"): the same seven widgets, served by a stdio server on the
  * folder the user has open instead of the Live Host. The boot payload says
  * which (WidgetBootWire.local); everything the flag changes is decided here or
- * in the modules it names, so the Live Host's path stays as it was.
+ * in the modules it names, so the Live Host's path stays as it was, but for
+ * the one rule of a quoted path (quotablePath), which every text both servers'
+ * widgets hand to the model follows.
  *
  *  - widgetPlan: no live upgrade and no Todos card (the local server has no
  *    mint_ws_ticket and no tracker), the change probe instead
@@ -13,9 +15,12 @@
  *  - acceptToolInput: a local open tool takes {path, root?}; the root id the
  *    widget then names comes from the server (the first read, the open
  *    result's `_meta`: openedRepo), never from the model's arguments.
- *  - localAskText: "Ask the assistant" names the path, a one-line error
- *    without the parser's message and the tools that answer without file
- *    text, because the model must never read the file itself.
+ *  - localAskText: "Ask the assistant" names the path (in backticks, only
+ *    when it can be quoted as it is, quotablePath), a one-line error without
+ *    the parser's message and the tools that answer without file text,
+ *    because the model must never read the file itself. The Live Host's
+ *    twin, liveHostAskText, quotes the path and the error by the same rules
+ *    and asks the model to fix the file.
  *  - the state cards' copy (core/feedback.ts stateCopy, noInputStatus): no
  *    designIQ app and no connector to point to; the assistant opens the
  *    model again.
@@ -34,7 +39,7 @@ export interface WidgetPlan {
   todos: boolean;
   /** poll model_version while visible and reload a clean canvas that changed */
   probe: boolean;
-  /** the menu's Open… and New <noun>…, the picker and the name form (models-panel.ts) */
+  /** the menu's Open… and New <noun>…, the tree and the name form (models-panel.ts) */
   models: boolean;
   /** the empty card (LifecycleDeps.emptyCard) */
   empty: boolean;
@@ -97,13 +102,85 @@ export function acceptToolInput(args: Record<string, unknown>, local: boolean): 
   return { input };
 }
 
-/** the longest path an assistant prompt repeats, in characters */
+// ── a path in a message ─────────────────────────────────────────────────────
+
+/** the longest path a message quotes, in UTF-16 code units: the message stays far below what a chat client takes
+ *  (Claude Desktop: 8,000 characters) */
+export const QUOTED_PATH_MAX = 1000;
+
+/** the longest path a toast shows, in characters (code points) */
 const PATH_MAX = 300;
 
-/** a path as one bounded line of a prompt */
-function promptPath(path: string): string {
-  const line = path.replace(/[\p{Cc}\u2028\u2029]/gu, " ");
-  return line.length > PATH_MAX ? `${line.slice(0, PATH_MAX - 1)}…` : line;
+/** a character a quoted path never holds as it is: a control, format (a bidi override or isolate, a zero-width
+ *  character, a joiner), surrogate, private-use or unassigned one, a line or paragraph separator, one a reader does
+ *  not see (Default_Ignorable_Code_Point: a variation selector, a Hangul filler, the combining grapheme joiner, a
+ *  Mongolian or Khmer one), or a backtick, which would end the quote. Tested on one code point at a time. */
+const UNQUOTABLE = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}`]/u;
+/** what a ZWNJ or a ZWJ joins inside a word (Persian, Sinhala, Malayalam): a letter or a mark */
+const LETTER = /[\p{L}\p{M}]/u;
+const PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
+/** an emoji skin tone, which may stand between a pictograph and the ZWJ after it */
+const SKIN_TONE = /[\u{1F3FB}-\u{1F3FF}]/u;
+/** what a keycap sequence starts with ("1" U+FE0F U+20E3) */
+const KEYCAP_BASE = /[0-9#*]/;
+const ZWNJ = "\u200C";
+const ZWJ = "\u200D";
+const VS15 = "\uFE0E";
+const VS16 = "\uFE0F";
+const KEYCAP = "\u20E3";
+
+/**
+ * For each code point of a path, whether a quoted path may hold it as it is:
+ * any but UNQUOTABLE's, and among those a ZWNJ or a ZWJ alone between two
+ * letters or marks, a ZWJ between two pictographs (a VS16 or a skin tone may
+ * stand before it), and a VS15 or a VS16 right after a pictograph or a keycap
+ * base that U+20E3 follows. A loop over code points, never a backtracking
+ * expression: a path is as long as the disk allows.
+ */
+function quoteMarks(chars: readonly string[]): boolean[] {
+  const plain = (i: number): boolean => i >= 0 && i < chars.length && !UNQUOTABLE.test(chars[i]!);
+  const letter = (i: number): boolean => plain(i) && LETTER.test(chars[i]!);
+  const pictograph = (i: number): boolean => plain(i) && PICTOGRAPHIC.test(chars[i]!);
+  return chars.map((c, i) => {
+    if (!UNQUOTABLE.test(c)) return true;
+    if ((c === ZWNJ || c === ZWJ) && letter(i - 1) && letter(i + 1)) return true;
+    if (c === ZWJ && pictograph(i + 1)) {
+      let at = i - 1;
+      if (chars[at] === VS16) at--;
+      if (SKIN_TONE.test(chars[at] ?? "")) at--;
+      return pictograph(at);
+    }
+    if (c === VS15 || c === VS16)
+      return pictograph(i - 1) || (KEYCAP_BASE.test(chars[i - 1] ?? "") && chars[i + 1] === KEYCAP);
+    return false;
+  });
+}
+
+/**
+ * Whether a message may quote `path` as it is, the one rule of every quoted
+ * path (the hand-off's handOffText, "Ask the assistant"'s localAskText): not
+ * empty, at most QUOTED_PATH_MAX long, and every character one quoteMarks
+ * takes. The user approves exactly the text the model reads, and a quoted path
+ * names the file: a path with a hidden character is not quoted at all, since
+ * a cleaned one would name no file.
+ */
+export function quotablePath(path: string): boolean {
+  if (path === "" || path.length > QUOTED_PATH_MAX) return false;
+  return quoteMarks([...path]).every(Boolean);
+}
+
+/**
+ * A path as one bounded line of a toast, for the eye: each character a quoted
+ * path may not hold as it is a space (a backtick, which the reader sees,
+ * stays), so a hidden character never shows as nothing; a joiner or a selector
+ * where it belongs stays. A longer path is cut between two characters, never
+ * inside one, and ends in "…".
+ */
+export function promptPath(path: string): string {
+  const chars = [...path];
+  const marks = quoteMarks(chars);
+  const shown = chars.map((c, i) => (marks[i] || c === "`" ? c : " "));
+  return shown.length > PATH_MAX ? `${shown.slice(0, PATH_MAX - 1).join("")}…` : shown.join("");
 }
 
 /**
@@ -119,12 +196,49 @@ export function errorSummary(message: string): string {
 }
 
 /** "Ask the assistant" in local mode: the path, the sanitized error, and the
- *  designIQ tools that show what is wrong without the file's text */
-export function localAskText(noun: string, path: string, error: string): string {
-  const where = promptPath(path);
+ *  designIQ tools that show what is wrong without the file's text. The path
+ *  goes between backticks, as the hand-off's does, since quotablePath refuses
+ *  the backtick and so nothing in a name ends the quote (a double quote may
+ *  stand in one). A path a message may not quote as it is, or none, is not
+ *  written at all: the text says so and that list_models finds it. */
+export function localAskText(noun: string, path: string | undefined, error: string): string {
+  const tools = "for its findings and get_outline for its structure. Do not read or print the file itself.";
+  if (path === undefined || !quotablePath(path)) {
+    return (
+      `The ${noun} in the designIQ modeler widget could not be displayed: ${errorSummary(error)}. ` +
+      `Its exact path cannot be quoted here; list_models finds it. Use the designIQ tools validate ${tools}`
+    );
+  }
   return (
-    `The ${noun} ${where} could not be displayed in the designIQ modeler widget: ${errorSummary(error)}. ` +
-    `Use the designIQ tools validate (path "${where}") for its findings and get_outline for its structure. ` +
-    "Do not read or print the file itself."
+    `The ${noun} \`${path}\` could not be displayed in the designIQ modeler widget: ${errorSummary(error)}. ` +
+    `Use the designIQ tools validate (path \`${path}\`) ${tools}`
   );
+}
+
+/** the model a Live Host widget names in "Ask the assistant": the document it read, else its tool input */
+export interface AskTarget {
+  repo?: string;
+  path?: string;
+  id?: string;
+}
+
+/** "Ask the assistant" on the Live Host, by the rules of localAskText: the
+ *  path between backticks by quotablePath, with the repository beside it (an
+ *  input that names the model by its id alone: the id, by the same rule), or
+ *  no path; the error as errorSummary's one line, never the parser's message,
+ *  which quotes the file. The Live Host's model may read and save the file, so
+ *  the text asks it to fix the file and names the tools that read and check
+ *  it. */
+export function liveHostAskText(noun: string, model: AskTarget, error: string): string {
+  const repo = model.repo ?? "this repository";
+  const fix =
+    "Please fix the file so it opens again: get_model_content reads it and validate_model names what is wrong.";
+  const failed = `could not be displayed in the designIQ modeler widget: ${errorSummary(error)}.`;
+  if (model.path !== undefined && quotablePath(model.path)) {
+    return `The ${noun} \`${model.path}\` in ${repo} ${failed} ${fix}`;
+  }
+  if (model.path === undefined && model.id !== undefined && quotablePath(model.id)) {
+    return `The ${noun} with the id \`${model.id}\` in ${repo} ${failed} ${fix}`;
+  }
+  return `The ${noun} in ${repo} ${failed} Its exact path cannot be quoted here; list_models finds it. ${fix}`;
 }

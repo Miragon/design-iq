@@ -1,6 +1,6 @@
 /**
  * designIQ local's app-only wires for the modeler's "Open…" and "New …"
- * (widget_list_models, widget_create_model; ADR 0010): the arguments the
+ * (widget_list_folder, widget_list_models, widget_create_model; ADR 0010): the arguments the
  * widget's bridge sends and the answers the local server pins with `satisfies`,
  * so the Live Host can implement the same two tools later against the same
  * shapes. The satisfies clauses and the @ts-expect-error lines are the
@@ -14,6 +14,9 @@ import type {
   LocalAppCallArgs,
   WidgetCreateModelArgs,
   WidgetCreateModelWire,
+  WidgetFolderEntryWire,
+  WidgetFolderWire,
+  WidgetListFolderArgs,
   WidgetListModelsArgs,
   WidgetListModelsWire,
   WidgetModelWire,
@@ -22,7 +25,7 @@ import type {
 const REPO = "models@1a2b3c4d";
 const ROOT = "/work/models";
 
-test("widget_list_models: the widget names its own notation and may filter; the answer is paths, notations and names, never text, and how many more", () => {
+test("widget_list_models: the widget names a notation or none and may filter; the answer is paths, notations and names, never text, and how many more", () => {
   const loaded = { widgetKey: "k", repo: REPO, notation: "wardley" } satisfies WidgetListModelsArgs;
   // before a read named the root id, a read passes the open call's root, as every app-only read does
   const first = { widgetKey: "k", root: ROOT, notation: "wardley" } satisfies WidgetListModelsArgs;
@@ -35,8 +38,10 @@ test("widget_list_models: the widget names its own notation and may filter; the 
   } satisfies WidgetListModelsArgs;
   // @ts-expect-error the query is the filter's text, nothing else
   const wrongQuery: WidgetListModelsArgs = { widgetKey: "k", repo: REPO, notation: "wardley", query: ["tea"] };
-  // @ts-expect-error notation is required: a widget lists the models of its own notation only
-  const noNotation: WidgetListModelsArgs = { widgetKey: "k", repo: REPO };
+  // without a notation: the models of every notation, as the tree's filter asks across them
+  const every = { widgetKey: "k", repo: REPO, query: "tea" } satisfies WidgetListModelsArgs;
+  // @ts-expect-error a notation is a registry id, one string
+  const twoNotations: WidgetListModelsArgs = { widgetKey: "k", repo: REPO, notation: ["wardley", "bpmn"] };
   // @ts-expect-error the key is required, as on every app-only call
   const noKey: WidgetListModelsArgs = { repo: REPO, notation: "wardley" };
   const answer = {
@@ -65,9 +70,47 @@ test("widget_list_models: the widget names its own notation and may filter; the 
   assert.equal(filtered.query, "tea shop");
   assert.equal(wrongQuery.notation, "wardley");
   assert.equal(loaded.notation, first.notation);
-  assert.equal(noNotation.repo, REPO);
+  assert.equal("notation" in every, false);
+  assert.equal(twoNotations.repo, REPO);
   assert.equal(noKey.notation, "wardley");
   assert.equal(untitled.path, "maps/c.owm");
+});
+
+test("widget_list_folder: one folder per call, the models folder without one; the answer is its folders with their counts and its models, never text", () => {
+  const top = { widgetKey: "k", repo: REPO } satisfies WidgetListFolderArgs;
+  const first = { widgetKey: "k", root: ROOT } satisfies WidgetListFolderArgs;
+  const below = { widgetKey: "k", repo: REPO, folder: "processes/sales" } satisfies WidgetListFolderArgs;
+  // @ts-expect-error the key is required, as on every app-only call
+  const noKey: WidgetListFolderArgs = { repo: REPO, folder: "processes/sales" };
+  // @ts-expect-error one folder per call
+  const twoFolders: WidgetListFolderArgs = { widgetKey: "k", repo: REPO, folder: ["processes/a", "processes/b"] };
+  const answer = {
+    repo: REPO,
+    root: ROOT,
+    folder: "processes",
+    folders: [{ path: "processes/sales", models: 3 }],
+    models: [{ path: "processes/order.bpmn", notation: "bpmn", name: "Order" }],
+    moreFolders: 0,
+    more: 0,
+  } satisfies WidgetFolderWire;
+  const entry: WidgetFolderEntryWire = answer.folders[0]!;
+  // @ts-expect-error a folder says how many models lie below it
+  const uncounted: WidgetFolderEntryWire = { path: "processes/support" };
+  // @ts-expect-error every answer says how many folders it left out, 0 when none
+  const noMoreFolders: WidgetFolderWire = { ...answer, moreFolders: undefined };
+  assert.deepEqual(Object.keys(entry).sort(), ["models", "path"], "a folder: its path and its count");
+  assert.deepEqual(
+    Object.keys(answer).sort(),
+    ["folder", "folders", "models", "more", "moreFolders", "repo", "root"],
+    "the answer: the folder, its folders and models, how many of each it left out, the root and its id",
+  );
+  assert.equal("folder" in top, false, "without a folder: the models folder");
+  assert.equal(first.root, ROOT);
+  assert.equal(below.folder, "processes/sales");
+  assert.equal(noKey.repo, REPO);
+  assert.equal(twoFolders.repo, REPO);
+  assert.equal(uncounted.path, "processes/support");
+  assert.equal(noMoreFolders.folder, "processes");
 });
 
 test("widget_create_model: a write names the root id; the answer is the path, its version, the notation and the root", () => {
@@ -81,7 +124,7 @@ test("widget_create_model: a write names the root id; the answer is the path, it
   const untitled: WidgetCreateModelArgs = { widgetKey: "k", repo: REPO, notation: "bpmn", path: "p/new.bpmn" };
   // @ts-expect-error a write needs the root id the widget loaded from, as save_model_content does
   const noRepo: WidgetCreateModelArgs = { widgetKey: "k", notation: "bpmn", path: "p/new.bpmn" };
-  // @ts-expect-error notation is required: a widget creates the models of its own notation only
+  // @ts-expect-error notation is required: a create names the notation of the model it makes
   const noNotation: WidgetCreateModelArgs = { widgetKey: "k", repo: REPO, path: "p/new.bpmn" };
   // the shared fields mean what they mean on every other app-only call
   const shared: Pick<LocalAppCallArgs, "widgetKey" | "repo" | "root" | "path"> = args;

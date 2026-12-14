@@ -252,7 +252,7 @@ test("the size budget: packed below 6,000,000 bytes, each ui:// resource below 2
 });
 
 test(
-  "initialize and tools/list: the model-visible tools the manifest lists, the seven app-only ones, seven widgets",
+  "initialize and tools/list: the model-visible tools the manifest lists, the eight app-only ones, seven widgets",
   { skip: SKIP },
   async () => {
     assert.equal(s.client.getServerVersion()?.name, "designiq-local");
@@ -263,7 +263,7 @@ test(
     const app = tools.filter((t) =>
       ((t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility ?? []).includes("app"),
     );
-    assert.equal(app.length, 7, "seven app-only tools");
+    assert.equal(app.length, 8, "eight app-only tools");
     assert.deepEqual(app.map((t) => t.name).sort(), [...APP_ONLY].sort(), "the app-only tools");
     assert.deepEqual(
       tools.filter((t) => !app.includes(t)).map((t) => t.name),

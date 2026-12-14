@@ -6,12 +6,12 @@
  * left unsaved, then loads the other model, which releases the claim on the
  * one it leaves; a create is gated the same way and creates nothing when it
  * may not switch. The composition core/widget.ts binds to the panel
- * (core/models-actions.ts) decides what the model hears of it. Plus what the
- * picker lists and how its keys move, and where a new model goes.
+ * (core/models-actions.ts) decides what the model hears of it. Plus where a
+ * new model goes (the tree's rows and keys: widget-tree.test.ts).
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 
 import { roomName } from "@designiq/contracts/live";
 
@@ -21,27 +21,38 @@ import {
   type LifecycleDeps,
   type LifecycleState,
   type ModelInput,
+  type ToastSpec,
 } from "../src/mcp-app/core/lifecycle.ts";
+import { QUOTED_PATH_MAX } from "../src/mcp-app/core/local.ts";
 import { modelsActions } from "../src/mcp-app/core/models-actions.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
 import {
   createThenOpen,
-  firstChoice,
-  modelStem,
+  HAND_OFF_UNSENDABLE,
+  handOffFailed,
+  handOffSent,
+  handOffText,
+  NEW_UNSENDABLE,
   newModelPath,
   newModelPlace,
-  pickerMove,
-  pickerNote,
-  pickerRows,
   switchModel,
   unsavedReason,
-  withArticle,
 } from "../src/mcp-app/core/switch.ts";
 import { fakeApp, fakeChrome, fakeClaim, type FakeEngine, fakeEngine, fakeMounts, tick, TIMING } from "./fakes.ts";
+import { QUOTABLE, UNQUOTABLE } from "./quote-paths.ts";
 
 const ROOT = "models@1a2b3c4d";
 const ONE = "maps/one.owm";
 const TWO = "maps/two.owm";
+
+/**
+ * The lifecycles a test made, stopped after it: a canvas a test leaves unsaved holds its autosave of 10 seconds,
+ * which kept the file's process open as long as its exit guard waits after the last test, and on Node 26 past it
+ */
+const made: Array<{ refuse(): void }> = [];
+afterEach(() => {
+  for (const lc of made.splice(0)) lc.refuse();
+});
 
 function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
   const f = fakeApp();
@@ -67,6 +78,7 @@ function setup(o: { save?: (args: Record<string, unknown>) => unknown } = {}) {
     timing: { ...TIMING, autosaveMs: 10_000 }, // no autosave of its own: the switch's flush saves
   };
   const lc = createWidgetLifecycle(deps);
+  made.push(lc);
   const names = (): string[] => f.calls.map((c) => `${c.name} ${String(c.args.path ?? "")}`.trim());
   return { lc, f, engine, chrome, claim, names };
 }
@@ -90,7 +102,7 @@ test("a switch saves the unsaved edit first, then loads the other model: the cla
   await lc.save();
   await tick(0);
   assert.equal(f.calls.at(-1)?.args.path, TWO);
-  assert.equal(f.contexts.at(-1), `User saved ${TWO} in the modeler widget.`);
+  assert.equal(f.contexts.at(-1), `User saved \`${TWO}\` in the modeler widget.`);
 });
 
 test("a clean canvas switches without a save", async () => {
@@ -297,79 +309,6 @@ test("a create the server refuses: its words come back, nothing loads, the model
   assert.deepEqual(lc.document(), { repo: ROOT, path: ONE });
 });
 
-// ── what the picker lists ───────────────────────────────────────────────────
-
-const MODELS = [
-  { path: "maps/zeta.owm", notation: "wardley", name: "Zeta" },
-  { path: "maps/alpha.owm", notation: "wardley", name: "Tea shop" },
-  { path: "maps/one.owm", notation: "wardley", name: null },
-  { path: "archive/old.wmap", notation: "wardley", name: "Platform strategy" },
-];
-
-test("the picker: sorted by path, the open model marked, a filter on path or name, every word, any case", () => {
-  const rows = pickerRows(MODELS, ONE, "");
-  assert.deepEqual(
-    rows.map((r) => [r.path, r.current]),
-    [
-      ["archive/old.wmap", false],
-      ["maps/alpha.owm", false],
-      ["maps/one.owm", true],
-      ["maps/zeta.owm", false],
-    ],
-  );
-  assert.deepEqual(
-    pickerRows(MODELS, ONE, "TEA").map((r) => r.path),
-    ["maps/alpha.owm"],
-    "by name",
-  );
-  assert.deepEqual(
-    pickerRows(MODELS, ONE, "maps  Z").map((r) => r.path),
-    ["maps/zeta.owm"],
-    "every word must match",
-  );
-  assert.deepEqual(
-    pickerRows(MODELS, ONE, "platform").map((r) => r.path),
-    ["archive/old.wmap"],
-    "a name the path does not carry",
-  );
-  assert.deepEqual(
-    pickerRows(MODELS, ONE, "wmap").map((r) => r.path),
-    ["archive/old.wmap"],
-    "by path",
-  );
-});
-
-test("the picker's keys: ↓/↑ step over the open model and stop at the ends, Home/End jump", () => {
-  const rows = pickerRows(MODELS, ONE, "");
-  assert.equal(firstChoice(rows), 0);
-  assert.equal(pickerMove(rows, 0, "ArrowDown"), 1);
-  assert.equal(pickerMove(rows, 1, "ArrowDown"), 3, "the open model is skipped");
-  assert.equal(pickerMove(rows, 3, "ArrowDown"), 3, "the end");
-  assert.equal(pickerMove(rows, 3, "ArrowUp"), 1);
-  assert.equal(pickerMove(rows, 0, "ArrowUp"), 0, "the start");
-  assert.equal(pickerMove(rows, 1, "End"), 3);
-  assert.equal(pickerMove(rows, 3, "Home"), 0);
-  assert.equal(pickerMove(rows, -1, "ArrowDown"), 0, "from the filter field: the first");
-  assert.equal(pickerMove(rows, 1, "a"), 1, "another key moves nothing");
-  const onlyOpen = pickerRows([{ path: ONE, notation: "wardley", name: null }], ONE, "");
-  assert.equal(firstChoice(onlyOpen), -1);
-  assert.equal(pickerMove(onlyOpen, -1, "ArrowDown"), -1, "nothing to choose");
-});
-
-test("the picker's note: an empty folder, a filter that matches nothing, nothing but the open model", () => {
-  const plural = "Wardley Maps";
-  assert.equal(
-    pickerNote({ total: 0, shown: 0, choices: 0, filter: "", plural }),
-    "No Wardley Maps in this folder yet.",
-  );
-  assert.equal(pickerNote({ total: 4, shown: 0, choices: 0, filter: "tea", plural }), "No Wardley Maps match “tea”.");
-  assert.equal(
-    pickerNote({ total: 1, shown: 1, choices: 0, filter: "", plural }),
-    "No other Wardley Maps in this folder yet.",
-  );
-  assert.equal(pickerNote({ total: 4, shown: 3, choices: 2, filter: "", plural }), undefined);
-});
-
 // ── where a new model goes ──────────────────────────────────────────────────
 
 test("a new model: the open model's folder and extension, else the notation's first extension", () => {
@@ -399,16 +338,6 @@ test("a new model's path: the name in the folder, the extension added unless the
   }
 });
 
-test("a model without a name is its file stem; the heading's article follows the noun", () => {
-  assert.equal(modelStem("maps/one.owm", "wardley"), "one");
-  assert.equal(modelStem("teams/platform.ttm.json", "team-topology"), "platform");
-  assert.equal(modelStem("Order.BPMN", "bpmn"), "Order");
-  assert.equal(modelStem("notes.txt", "bpmn"), "notes.txt");
-  assert.equal(withArticle("Wardley Map"), "a Wardley Map");
-  assert.equal(withArticle("Event Storming board"), "an Event Storming board");
-  assert.equal(withArticle("process"), "a process");
-});
-
 test("the hard rule: what the model hears of a switch and a create is a path and a folder, never the file or its name", async () => {
   const canary = `DIQ-${randomBytes(12).toString("hex")}`;
   const { lc, f, engine } = setup();
@@ -418,10 +347,13 @@ test("the hard rule: what the model hears of a switch and a create is a path and
     content: `title ${canary}\ncomponent ${canary} [0.5, 0.5]\n`,
     baseVersion: "b1",
   }));
-  f.reply("widget_list_models", () => ({
+  f.reply("widget_list_folder", () => ({
     repo: ROOT,
     root: "/work/maps",
+    folder: "maps",
+    folders: [],
     models: [{ path: TWO, notation: "wardley", name: canary }],
+    moreFolders: 0,
     more: 0,
   }));
   f.reply("widget_create_model", (args) => ({
@@ -434,50 +366,68 @@ test("the hard rule: what the model hears of a switch and a create is a path and
   // the open call named another root and a title: neither reaches the line, the server's answers do
   await lc.load({ path: ONE, root: `/elsewhere/${canary}`, title: canary });
   const actions = composed(lc, f);
-  const listed = await actions.list();
+  const listed = await actions.folder();
   assert.equal(await actions.open({ ...listed, path: listed.models[0]!.path }), undefined, "opened");
   assert.equal(await actions.create("maps/three.owm"), undefined, "created");
   engine.fire.dirty();
   await lc.save();
   await tick(0);
   assert.deepEqual(f.contexts, [
-    `The user opened ${TWO} in the designIQ modeler, in the folder /work/maps.`,
-    "The user created maps/three.owm in the designIQ modeler, in the folder /work/maps.",
-    "User saved maps/three.owm in the modeler widget.",
+    `The user opened \`${TWO}\` in the designIQ modeler, in the folder \`/work/maps\`.`,
+    "The user created `maps/three.owm` in the designIQ modeler, in the folder `/work/maps`.",
+    "User saved `maps/three.owm` in the modeler widget.",
   ]);
   assert.ok(!f.contexts.some((line) => line.includes(canary)));
   // the calls name the root id the widget read from, never the open call's root
   const asked = f.calls.filter((c) => c.name.startsWith("widget_")).map((c) => c.args);
-  assert.deepEqual(asked, [
-    { repo: ROOT, notation: "wardley" },
-    { repo: ROOT, path: "maps/three.owm", notation: "wardley" },
-  ]);
+  assert.deepEqual(asked, [{ repo: ROOT }, { repo: ROOT, path: "maps/three.owm", notation: "wardley" }]);
 });
 
-test("the composition: the picker's filter text goes to the server as the query, a blank one not at all, and never to the model", async () => {
+test("the composition: the tree asks one folder at a time, its filter across notations with the text as the query, and the model hears neither", async () => {
   const { lc, f } = setup();
   const canary = `DIQ-${randomBytes(12).toString("hex")}`;
   f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [], more: 0 }));
+  f.reply("widget_list_folder", (args) => ({
+    repo: ROOT,
+    root: "/w",
+    folder: args.folder ?? "maps",
+    folders: [],
+    models: [],
+    moreFolders: 0,
+    more: 0,
+  }));
   await lc.load({ path: ONE });
   const actions = composed(lc, f);
+  await actions.folder();
+  await actions.folder("maps/old");
   await actions.list(`tea ${canary}`);
   await actions.list("   ");
-  await actions.list();
-  const asked = f.calls.filter((c) => c.name === "widget_list_models").map((c) => c.args);
+  const asked = f.calls.filter((c) => c.name.startsWith("widget_list")).map((c) => [c.name, c.args]);
   assert.deepEqual(asked, [
-    { repo: ROOT, notation: "wardley", query: `tea ${canary}` },
-    { repo: ROOT, notation: "wardley" },
-    { repo: ROOT, notation: "wardley" },
+    ["widget_list_folder", { repo: ROOT }],
+    ["widget_list_folder", { repo: ROOT, folder: "maps/old" }],
+    // every notation: no notation named
+    ["widget_list_models", { repo: ROOT, query: `tea ${canary}` }],
+    ["widget_list_models", { repo: ROOT }],
   ]);
   assert.ok(!f.contexts.some((line) => line.includes(canary)), "the model hears nothing of a filter");
+  assert.deepEqual(f.contexts, [], "nor of a folder");
 });
 
-test("the composition: before a read named the root id the list asks by the open call's root, and nothing is created", async () => {
+test("the composition: before a read named the root id the tree asks by the open call's root, and nothing is created", async () => {
   const { lc, f } = setup();
-  f.reply("widget_list_models", () => ({ repo: ROOT, root: "/w", models: [], more: 0 }));
+  f.reply("widget_list_folder", () => ({
+    repo: ROOT,
+    root: "/w",
+    folder: "maps",
+    folders: [],
+    models: [],
+    moreFolders: 0,
+    more: 0,
+  }));
   const actions = composed(lc, f, { lastInput: () => ({ path: ONE, root: "/w" }) });
-  await actions.list();
-  assert.deepEqual(f.calls.at(-1)?.args, { root: "/w", notation: "wardley" });
+  await actions.folder();
+  assert.deepEqual(f.calls.at(-1)?.args, { root: "/w" });
   assert.equal(await actions.create("maps/three.owm"), "This modeler has not opened a model yet.");
   assert.ok(!f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
   assert.deepEqual(f.contexts, []);
@@ -512,7 +462,12 @@ test("the composition: a switch or a create that does not happen tells the model
 function composed(
   lc: ReturnType<typeof setup>["lc"],
   f: ReturnType<typeof setup>["f"],
-  o: { lastInput?: () => ModelInput | undefined; loadFailed?: (err: unknown) => void } = {},
+  o: {
+    lastInput?: () => ModelInput | undefined;
+    loadFailed?: (err: unknown) => void;
+    toasts?: ToastSpec[];
+    gone?: boolean;
+  } = {},
 ) {
   return modelsActions({
     app: f.app,
@@ -520,7 +475,249 @@ function composed(
     host: lc,
     linkTarget: () => (o.lastInput ? undefined : lc.linkTarget()),
     lastInput: o.lastInput ?? (() => lc.lastInput()),
-    gone: () => false,
+    gone: () => o.gone === true,
     loadFailed: o.loadFailed ?? ((err) => assert.fail(`no load fails here: ${String(err)}`)),
+    toast: (t) => void o.toasts?.push(t),
   });
 }
+
+// ── a model of another notation: the assistant opens it in its own modeler ──
+
+test("the hand-off's words: the repo-relative path quoted, or nothing when it cannot go as it is; the toasts name the file and the way on", () => {
+  assert.equal(handOffText("processes/order.bpmn"), "Open `processes/order.bpmn` in its designIQ modeler.");
+  assert.equal(
+    handOffText("Prozesse/Bestellung prüfen.bpmn"),
+    "Open `Prozesse/Bestellung prüfen.bpmn` in its designIQ modeler.",
+    "letters of any script and spaces go as they are",
+  );
+  // a cleaned path would name another file, and a bidi override or a zero-width character could make the approval
+  // prompt show another text than the model reads: such a path is not sent at all
+  for (const [label, path] of [
+    ["a line break", "a\nb.dmn"],
+    ["a control character", "b\u0007c.dmn"],
+    ["a C1 control character", "b\u0085c.dmn"],
+    ["a line separator", "c\u2028d.dmn"],
+    ["a right-to-left override", "processes/Open nothing\u202E.bpmn"],
+    ["a bidi isolate", "processes/\u2066x\u2069.bpmn"],
+    ["a zero-width space", "processes/or\u200Bder.bpmn"],
+    ["a byte order mark", "\uFEFForder.bpmn"],
+    ["a tag character", "order\u{E0041}.bpmn"],
+    ["a lone surrogate", "order\uD800.bpmn"],
+    ["a backtick, which would end the quote", "processes/a` and then b.bpmn"],
+    ["a path over the bound", `${"p/".repeat(500)}x.bpmn`],
+    ["an empty path", ""],
+  ] as const) {
+    assert.equal(handOffText(path), undefined, label);
+  }
+  const longest = `${"a".repeat(QUOTED_PATH_MAX - 5)}.bpmn`;
+  assert.equal(handOffText(longest), `Open \`${longest}\` in its designIQ modeler.`, "the bound itself goes");
+  assert.ok(handOffText(longest)!.length < 8_000, "far below what Claude Desktop takes");
+  // a toast shows such a path with a space for each hidden character
+  assert.equal(
+    handOffFailed("processes/a\u202Eb.bpmn").detail,
+    "Ask the assistant to open processes/a b.bpmn in its designIQ modeler.",
+  );
+  assert.deepEqual(handOffSent("processes/sales/discount.dmn"), {
+    tone: "info",
+    title: "Asked the assistant to open discount.dmn",
+    detail: "It opens in its own designIQ modeler. Your chat client may ask you to approve the message first.",
+    key: "hand-off",
+  });
+  assert.deepEqual(handOffFailed("processes/sales/discount.dmn"), {
+    tone: "danger",
+    title: "Your client refused the message",
+    detail: "Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.",
+    key: "hand-off",
+  });
+  assert.deepEqual(handOffFailed("processes/sales/discount.dmn", "The host bridge is gone."), {
+    tone: "danger",
+    title: "Could not ask the assistant",
+    detail: "The host bridge is gone. Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.",
+    key: "hand-off",
+  });
+  // the SDK's words end without a stop: "Request timed out Ask the assistant" ran two sentences into one
+  for (const [message, first] of [
+    ["Request timed out", "Request timed out."],
+    ["  Request timed out  ", "Request timed out."],
+    ["Is the host gone?", "Is the host gone?"],
+    ["Stopped…", "Stopped…"],
+    ["", undefined],
+    ["   ", undefined],
+  ] as const) {
+    assert.equal(
+      handOffFailed("processes/sales/discount.dmn", message).detail,
+      `${first ? `${first} ` : ""}Ask the assistant to open processes/sales/discount.dmn in its designIQ modeler.`,
+      JSON.stringify(message),
+    );
+  }
+});
+
+test("the hand-off's character rule: a joiner inside a word or an emoji sequence goes as it is, a character the approval prompt would not show never", () => {
+  for (const [label, path] of QUOTABLE) {
+    assert.equal(handOffText(path), `Open \`${path}\` in its designIQ modeler.`, label);
+  }
+  for (const [label, path] of UNQUOTABLE) assert.equal(handOffText(path), undefined, label);
+});
+
+test("the composition: a model of another notation saves the canvas first, then asks the assistant by ui/message with its path, and the model hears nothing else", async () => {
+  const { lc, f, engine, names } = setup();
+  const canary = `DIQ-${randomBytes(12).toString("hex")}`;
+  const toasts: ToastSpec[] = [];
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const actions = composed(lc, f, { toasts });
+  assert.equal(await actions.handOff({ path: "processes/order.bpmn", name: canary }), undefined, "it went ahead");
+  await tick(0);
+  assert.deepEqual(names(), [`get_model_content ${ONE}`, `save_model_content ${ONE}`], "saved first, nothing read");
+  assert.deepEqual(f.messages, [{ role: "user", text: "Open `processes/order.bpmn` in its designIQ modeler." }]);
+  assert.deepEqual(toasts, [handOffSent("processes/order.bpmn")]);
+  assert.deepEqual(
+    f.contexts,
+    [`User saved \`${ONE}\` in the modeler widget.`],
+    "the save's own report and no switch line: the message is the model's word",
+  );
+  assert.ok(!JSON.stringify(f.messages).includes(canary), "never the model's name");
+  assert.ok(!JSON.stringify(f.messages).includes("canvas#1"), "never the file");
+  assert.deepEqual(lc.document(), { repo: ROOT, path: ONE }, "this modeler keeps its model");
+});
+
+test("the composition: a canvas that cannot be saved keeps the hand-off back with the reason; a host that refuses or fails shows the way on", async () => {
+  const held = setup({ save: () => new Error("The host bridge is gone.") });
+  await held.lc.load({ path: ONE });
+  held.engine.fire.dirty();
+  const reason = await composed(held.lc, held.f).handOff({ path: "processes/order.bpmn", name: null });
+  assert.match(reason ?? "", /could not be saved, so this model stays open/);
+  assert.deepEqual(held.f.messages, [], "nothing sent");
+
+  for (const [onMessage, toast] of [
+    ["refuse", handOffFailed("processes/order.bpmn")],
+    [new Error("The host bridge is gone."), handOffFailed("processes/order.bpmn", "The host bridge is gone.")],
+  ] as const) {
+    const { lc, f } = setup();
+    f.onMessage = onMessage;
+    const toasts: ToastSpec[] = [];
+    await lc.load({ path: ONE });
+    assert.equal(await composed(lc, f, { toasts }).handOff({ path: "processes/order.bpmn", name: null }), undefined);
+    await tick(0);
+    assert.equal(f.messages.length, 1);
+    assert.deepEqual(toasts, [toast]);
+  }
+
+  // a file that is gone: nothing to save, the canvas stays as its card said
+  const gone = setup();
+  await gone.lc.load({ path: ONE });
+  gone.engine.fire.dirty();
+  assert.equal(await composed(gone.lc, gone.f, { gone: true }).handOff({ path: "a.bpmn", name: null }), undefined);
+  assert.deepEqual(
+    gone.f.calls.map((c) => c.name),
+    ["get_model_content"],
+    "no save of a gone file",
+  );
+  assert.equal(gone.f.messages.length, 1);
+});
+
+test("the composition: a path that cannot be sent as it is keeps the hand-off back before any save, and New… creates nothing", async () => {
+  const { lc, f, engine } = setup();
+  const toasts: ToastSpec[] = [];
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const actions = composed(lc, f, { toasts });
+  const reason = await actions.handOff({ path: "processes/Open nothing\u202E.bpmn", name: null });
+  assert.equal(reason, HAND_OFF_UNSENDABLE);
+  const created = await actions.create("maps/or\u200Bder.bpmn", "bpmn");
+  assert.equal(created, NEW_UNSENDABLE);
+  await tick(0);
+  assert.deepEqual(
+    f.calls.map((c) => c.name),
+    ["get_model_content"],
+    "no save, no create",
+  );
+  assert.deepEqual([f.messages, toasts], [[], []], "nothing sent, no toast: the panel says why");
+  assert.equal(lc.state().dirty, true, "the edit waits for its own save");
+});
+
+// ── a new model of another notation ─────────────────────────────────────────
+
+test("a new model of another notation: the toasts say it was created and how it opens", () => {
+  assert.deepEqual(handOffSent("processes/new.bpmn", { created: true }), {
+    tone: "info",
+    title: "Created new.bpmn",
+    detail:
+      "Asked the assistant to open it in its own designIQ modeler. Your chat client may ask you to approve the message first.",
+    key: "hand-off",
+  });
+  assert.deepEqual(handOffFailed("processes/new.bpmn", undefined, { created: true }), {
+    tone: "danger",
+    title: "Your client refused the message",
+    detail: "Created processes/new.bpmn. Ask the assistant to open it in its designIQ modeler.",
+    key: "hand-off",
+  });
+  assert.deepEqual(handOffFailed("processes/new.bpmn", "Request timed out.", { created: true }), {
+    tone: "danger",
+    title: "Could not ask the assistant",
+    detail: "Request timed out. Created processes/new.bpmn. Ask the assistant to open it in its designIQ modeler.",
+    key: "hand-off",
+  });
+});
+
+test("the composition: New… of another notation saves first, creates it with that notation, saves again, then hands it to the assistant; this modeler keeps its model", async () => {
+  const { lc, f, engine, names } = setup();
+  const toasts: ToastSpec[] = [];
+  f.reply("widget_create_model", (args) => ({
+    repo: ROOT,
+    path: args.path,
+    version: "n1",
+    notation: args.notation,
+    root: "/w",
+  }));
+  await lc.load({ path: ONE });
+  engine.fire.dirty();
+  const actions = composed(lc, f, { toasts });
+  assert.equal(await actions.create("maps/order.bpmn", "bpmn"), undefined, "it went ahead");
+  await tick(0);
+  assert.deepEqual(names(), [
+    `get_model_content ${ONE}`,
+    `save_model_content ${ONE}`,
+    "widget_create_model maps/order.bpmn",
+  ]);
+  assert.deepEqual(f.calls.at(-1)?.args.notation, "bpmn", "created with the chosen notation");
+  assert.deepEqual(f.messages, [{ role: "user", text: "Open `maps/order.bpmn` in its designIQ modeler." }]);
+  assert.deepEqual(toasts, [handOffSent("maps/order.bpmn", { created: true })]);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: ONE }, "nothing loads here");
+  assert.ok(!f.contexts.some((line) => line.includes("created")), "no switch line: the message is the model's word");
+
+  // the widget's own notation, also named: created and opened in place, as before
+  assert.equal(await actions.create("maps/three.owm", "wardley"), undefined);
+  assert.deepEqual(lc.document(), { repo: ROOT, path: "maps/three.owm" });
+  assert.equal(f.messages.length, 1, "no message for a model opened in place");
+});
+
+test("the composition: New… of another notation creates nothing while the canvas cannot be saved; a refusal comes back in the server's words; an edit that does not save after the create says both", async () => {
+  const held = setup({ save: () => new Error("The host bridge is gone.") });
+  await held.lc.load({ path: ONE });
+  held.engine.fire.dirty();
+  assert.match((await composed(held.lc, held.f).create("maps/a.bpmn", "bpmn")) ?? "", /could not be saved/);
+  assert.ok(!held.f.calls.some((c) => c.name === "widget_create_model"), "nothing created");
+  assert.deepEqual(held.f.messages, []);
+
+  const refused = setup();
+  refused.f.reply("widget_create_model", () => new Error("maps/a.bpmn exists already. Choose another name."));
+  await refused.lc.load({ path: ONE });
+  assert.equal(
+    await composed(refused.lc, refused.f).create("maps/a.bpmn", "bpmn"),
+    "maps/a.bpmn exists already. Choose another name.",
+  );
+  assert.deepEqual(refused.f.messages, []);
+
+  // an edit made while the server writes, whose save fails: the new file exists, nothing is handed off
+  let saves = 0;
+  const late = setup({ save: () => (++saves > 0 ? new Error("The host bridge is gone.") : undefined) });
+  late.f.reply("widget_create_model", (args) => {
+    late.engine.fire.dirty();
+    return { repo: ROOT, path: args.path, version: "n1", notation: args.notation, root: "/w" };
+  });
+  await late.lc.load({ path: ONE });
+  const reason = await composed(late.lc, late.f).create("maps/a.bpmn", "bpmn");
+  assert.match(reason ?? "", /^Created maps\/a\.bpmn\. Your last change could not be saved/);
+  assert.deepEqual(late.f.messages, [], "no hand-off while this model holds unsaved work");
+});

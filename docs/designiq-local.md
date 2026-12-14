@@ -218,28 +218,45 @@ writes an exported image into your designIQ folder.
 
 ## Other models in the modeler
 
-A modeler stays open while you move on to another model of its notation. Its menu starts with two
-entries:
+A modeler stays open while you move on to another model. Its menu starts with two entries:
 
-- **Open…** lists the models of the modeler's notation in your designIQ folder, sorted by path,
-  each with its name. The model you have open is marked "Open now". Type to filter by name or
-  path; the arrow keys move through the list, Enter opens the model and Escape closes the list.
-  A folder with more than 500 models of the notation shows the first 500 and says how many there
-  are, such as "Showing 500 of 812. Type to filter.": what you type then searches all of them.
-- **New process…**, **New Wardley Map…** and so on ask for a name and show the file they create:
-  in the folder of the model you have open, with its extension. designIQ writes the same starter
-  that Claude's `create_model` writes, never over a file that exists and never with the file
-  name of another model of its kind in another folder; when it refuses, the modeler shows why
-  and keeps the name you typed. A modeler that only shows a model offers no New.
+- **Open…** shows every model in your designIQ folder as a folder tree, whatever its kind, each
+  with its icon and its name. The folders down to the model you have open show open, and that
+  model is marked "Open now". Click a folder or press the right and left arrow keys to open and
+  close it; the up and down arrow keys move through the tree, typing a name's first letters jumps
+  to it, Enter opens the model and Escape closes the tree. Type into the field above the tree to
+  filter by name or path across all folders. A model of the modeler's own kind opens in place.
+  A model of another kind opens in its own modeler: the modeler saves your work, then asks
+  Claude in the chat, as a message from you, to open it, such as
+  ``Open `processes/order.bpmn` in its designIQ modeler.`` Your chat client may ask you to
+  approve that message first. When your client refuses it, the modeler says so: then ask Claude
+  in the chat yourself. A path with a control or invisible character or a backtick, or one
+  longer than 1,000 characters, is never sent: the modeler says so, and you ask Claude yourself.
+  A joiner inside a word (Persian, Sinhala) and an emoji sequence go as they are.
+  A Markdown document or a board says "No modeler here": no modeler of this extension shows it.
+  A folder with more than 500 entries shows the first 500 and says how many there are, such as
+  "Showing 500 of 812. Type to filter.": what you type then searches all of them. A folder whose
+  name the tree cannot open (a tab or a backslash in it, which macOS and Linux allow) is counted
+  the same way, and typing finds the models in it.
+- **New process…**, **New Wardley Map…** and so on ask for a name and the kind of model, the
+  modeler's own chosen at first, and show the file they create: in the folder of the model you
+  have open, with the extension of that kind. designIQ writes the same starter that Claude's
+  `create_model` writes, never over a file that exists and never with the file name of another
+  model of its kind in another folder; when it refuses, the modeler shows why and keeps the name
+  you typed. A model of the modeler's own kind opens in place; one of another kind opens in its
+  own modeler through Claude, as with Open…. A modeler that only shows a model offers no New.
 
 Before it opens the other model, the modeler saves the one you worked on. When that save does not
 go through (no connection, a change of Claude's that waits for your decision on its card, a save
 that failed), the model stays open and the modeler says why, so no change is lost. A decision
 also stays open while its Checks card holds a test case you have not saved yet. The modeler
 tells Claude the path of the model you opened or created and the folder it is in, never its
-content, where your client passes such notes on to Claude; Claude Desktop is reported not to
-([claude-ai-mcp#826](https://github.com/anthropics/claude-ai-mcp/issues/826)). So name the model
-when you ask Claude about it: Claude then reads it through its outline.
+content, each between backticks, such as
+``The user opened `processes/order.bpmn` in the designIQ modeler, in the folder `/Users/ana/designIQ`.``
+A path or a folder with a control or invisible character or a backtick is left out, and so is one
+too long for the note's 1 KB. Such a note reaches Claude where your client passes it on; Claude
+Desktop is reported not to ([claude-ai-mcp#826](https://github.com/anthropics/claude-ai-mcp/issues/826)).
+So name the model when you ask Claude about it: Claude then reads it through its outline.
 
 ### An empty model
 
