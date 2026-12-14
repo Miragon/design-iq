@@ -286,6 +286,46 @@ leaves INFOs out. On a table of 20,000 rules the whole analysis takes about as l
 did before the check: every cell is parsed once now, where its syntax and its exponent
 checks parsed it twice, and a list in a cell is read in one pass.
 
+### How much FEEL a text is
+
+```ts
+import { feelPlan, feelTokens, feelWeight, MAX_FEEL_TOKENS } from "@designiq/decisions/feel-size";
+```
+
+feelin's parse of a long text grows faster than the text (a cell of 4,000 words took 150 ms,
+of 64,000 words 14 seconds; a list of 256,000 numbers ran out of memory), and every side that
+reads a decision parses its texts. `./feel-size` weighs a text without feelin, in one pass
+(`feelTokens`): its tokens, never fewer than feelin reads (`test/feel-size.test.ts` holds the
+count to feelin's own tree on generated texts), its longest run of space, its longest name and
+how deep its brackets nest. `feelWeight` is its tokens, plus each unit of a run of more than
+100 units of space that holds U+2028, U+2029, U+1680 or U+FEFF (feelin reads such a run in a
+time that grows with its square; a run of spaces, tabs or line feeds costs it nothing); a name
+of more than 65,536 units (feelin throws on one) or brackets nested more than 500 deep make it
+infinite. Names cost feelin more than their tokens: it makes every prefix of every name in scope
+a string of its own for each text it parses and again in each scope the text opens (a filter, a
+path, an iteration), and reads a name of many words again for each word. A key of 128,000
+characters, five tokens, ran out of memory; a name of 990 words defined and read again took 5.4
+seconds; 400 input labels of 1,999 characters, bound for every output, took 69 seconds a
+scenario. So the pass also counts the names a text defines (a context's keys, wherever a comment
+or a line feed falls in them, a parameter, an iteration's variable), its runs of words, its
+scopes and its units, and `textSteps` is what one parse costs: `feelSteps(w)` = 5 + w + w²/50
+for its weight w, a step per 50 units (a string is one token, read unit by unit), each name it
+defines and each name of the context it is parsed in indexed in each scope (`keySteps(u)` =
+u/6 + u²/400 for a name of u units), a copy of those prefixes for each name it defines, and its
+tokens times the words and the units of the longest name for the names it reads again. A text
+over `MAX_FEEL_TOKENS` (2,000), or one whose parse alone takes more than `FEEL_BUDGET` steps,
+is too large (`isTooLarge`) and never handed to feelin; a file may spend `FEEL_BUDGET`
+(1,500,000) steps. A step took 0.1 to 1.7 µs here, whatever the text holds, so the bound is some
+2.5 seconds, and a text at it some 400 MB. No decision of the corpus the bound was measured on
+(the repository's 11 files and 1,832 of the DMN TCK, dmn-js, dmn-scala, kogito, drools and the
+Camunda platform) holds a text of more than 348 tokens, none is refused, and the costliest file,
+dmn-js's performance test, takes 16% of the budget in one scenario. `feelPlan` is what the engine
+would evaluate of a file for one scenario: the texts too large, the names longer than it binds
+(2,000 units), and the steps of the rest, each in the names the engine parses it in (an output
+cell in every input's expression and label, an input expression and a literal expression in the
+names of the DRD it may read), each decision counted as often as the engine evaluates it (the
+last of its id, once for each decision of that id). Nothing in the module loads feelin.
+
 ### The analysis on its own
 
 ```ts

@@ -7,13 +7,14 @@
   "engines": {
     "node": ">=23.6"
   },
-  "//": "Every entry is browser-safe (CI-enforced: `pnpm arch`, rule decisions-lib-stays-isomorphic): the decision gate of a content repo's CI is ./gate, run by the validator's --decisions, which reads the files; ./sidecar reads, runs and saves a decision's test file through a DecisionTestsStore the host implements (its file I/O injected: the Live Host's live documents, a folder on disk); ./analyze is analyzeDecision without the simulator, so it loads no inferno and prints nothing on stdout (a stdio server's editing engine checks a decision with it).",
+  "//": "Every entry is browser-safe (CI-enforced: `pnpm arch`, rule decisions-lib-stays-isomorphic): the decision gate of a content repo's CI is ./gate, run by the validator's --decisions, which reads the files; ./sidecar reads, runs and saves a decision's test file through a DecisionTestsStore the host implements (its file I/O injected: the Live Host's live documents, a folder on disk); ./analyze is analyzeDecision without the simulator, so it loads no inferno and prints nothing on stdout (a stdio server's editing engine checks a decision with it); ./feel-size weighs a FEEL text without feelin (its tokens, the bounds every caller keeps to, what the engine would evaluate of a file), so the validator, the editing engine and the hosts read it at no cost.",
   "exports": {
     ".": "./index.ts",
     "./analyze": "./analyze.ts",
     "./tests": "./tests.ts",
     "./gate": "./gate.ts",
-    "./sidecar": "./sidecar.ts"
+    "./sidecar": "./sidecar.ts",
+    "./feel-size": "./feel-size.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
