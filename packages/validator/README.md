@@ -65,6 +65,16 @@ canvas writes the file back without it. Each file with comments gets one WARN (`
 `dmn/comment`) that names their lines, so the note can move into a documentation, a description
 or a text annotation first. A `<!--` in a CDATA section is text, no comment.
 
+A FEEL text of a decision (a rule's cell, an input's expression, a literal expression) too large
+for the engine (more than 2,000 FEEL tokens, brackets nested deeper than 500, or names that alone
+take more steps of FEEL than a file may) is a WARN (`dmn/feel-size`) that names it by the ids of
+its decision, rule and column and says what makes it too large, never quoting it: the decision
+analysis does not check such a text (`decision/feel-too-long` with `--decisions`), and the engine
+does not evaluate a decision that holds one. A column's allowed values are no such text: the
+analysis and the engine read them without the engine's parser, however many they are. The text is
+weighed in one pass, without the engine (`@designiq/decisions/feel-size`), so the rule adds no
+parse to a save, and it never refuses one.
+
 A file the XML parser cannot read is an ERROR of that file (`bpmn/xml`, `dmn/xml`), and the run
 goes on with the other files: a comment left open at the end, or a DOCTYPE that declares an
 external entity. No external entity is ever read; a model needs no DOCTYPE.
@@ -242,8 +252,9 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
   of more than 2,000 characters, or texts that cost one scenario more FEEL than it evaluates,
   which the message says in the engine's words, naming the text by its ids.
 
-The summary counts the cases run (`7 decision test case(s) run`), and `--format json` carries
-them as `decisionCases: { run, failed }`. The gate is the computation the Live Host's decision
+The summary counts the cases run (`7 decision test case(s) run`, then `7 not run` where the
+engine does not evaluate a decision), and `--format json` carries them as
+`decisionCases: { run, failed, notRun }`, `notRun` only where there are any. The gate is the computation the Live Host's decision
 tools and the DMN editor's Checks panel run, on the same engine. Without the flag a run checks
 the models alone, as before.
 

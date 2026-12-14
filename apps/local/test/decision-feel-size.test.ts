@@ -13,6 +13,7 @@ import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
 import { decisionBehaviour, runDecisionTests, simulateStoredDecision } from "../src/application/decisions.ts";
+import { validateModels } from "../src/application/validate.ts";
 import { BEHAVIOUR_BUDGET, caseWeight } from "../src/domain/decision-behaviour.ts";
 import { Refusal } from "../src/domain/refusal.ts";
 import { sanitizeFinding } from "../src/domain/sanitize.ts";
@@ -155,4 +156,17 @@ test("validate's words for the bound's findings, which quote no text", () => {
     words("decision/feel-unchecked"),
     "the FEEL syntax check stopped at its bound: some texts are not checked",
   );
+  // the validator's own WARN, which every validate gives without the decision gate
+  assert.equal(
+    words("dmn/feel-size"),
+    "a FEEL text is too large for the decision analysis and the engine (its tokens, its nesting or its names), so " +
+      "it is not checked and the engine does not evaluate the decision",
+  );
+});
+
+test("validate counts the cases the engine does not run beside those it ran (#576 review 2)", async () => {
+  // a cell of 2,001 tokens: the decision is not evaluated, its 3 cases are one ERROR, and the counts say so
+  const checked = await validateModels(repo(table([words(2_001)]), cases(3)), { path: DMN });
+  assert.ok(checked.diagnostics.some((d) => d.ruleId === "decision/tests-not-run"));
+  assert.deepEqual(checked.decisionCases, { run: 0, failed: 0, notRun: 3 });
 });

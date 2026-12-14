@@ -112,6 +112,9 @@ const FIXED: Table = {
   "dmn/comment": "an XML comment the visual editor drops with its next save",
   "dmn/ids": "an id is used by more than one element",
   "dmn/xml": "the file is not well-formed DMN XML",
+  "dmn/feel-size":
+    "a FEEL text is too large for the decision analysis and the engine (its tokens, its nesting or its names), so " +
+    "it is not checked and the engine does not evaluate the decision",
   "refs/dangling": "a reference names a model this repository does not have",
   "refs/stale-path": "a reference names a model by a path it has moved from",
   "board/parse": "a line of the board does not read as its canvas reads it",
