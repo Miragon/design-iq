@@ -30,7 +30,7 @@ import {
   literalProblems,
   tableProblems,
 } from "../src/dmn/cells.ts";
-import { kitBoundOn } from "./engine-kit.ts";
+import { kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
 
 /** the parts of dmn-moddle's definitions these tests read */
 interface DecisionElement {
@@ -654,16 +654,15 @@ test("K13: dmn-moddle reads a synthetic decision near 8 MB with allowed values, 
   const xml = parts.join("");
   assert.ok(xml.length >= 7_900_000 && xml.length <= 8_000_000, String(xml.length));
 
-  let started = performance.now();
-  const decisions = await decisionsOf(xml);
-  const parsed = performance.now() - started;
-  const table = decisions[0]?.decisionLogic;
+  // both steps run on this thread, each the fastest of up to three runs (kitTimed); a read starts from the text and
+  // the checks keep what they work out in the call, never on the table, so a run again does the same work
+  const bound = kitBoundOn(5_000);
+  const parsed = await kitTimed(bound, () => decisionsOf(xml));
+  const table = parsed.out[0]?.decisionLogic;
   assert.ok(table?.rule && table.rule.length > 20_000);
 
-  started = performance.now();
-  const problems = tableProblems("big", table);
-  const checked = performance.now() - started;
-  assert.deepEqual(problems, []);
+  const checked = await kitTimed(bound, () => tableProblems("big", table));
+  assert.deepEqual(checked.out, []);
 
   // Read and check are two steps of one attempt. On CI they took 744 and 865 ms (ubuntu-latest) and 1211 and
   // 1519 ms, on a later run 2294 and 3096 ms (windows-latest); on a loaded machine each passed 2 s. The bound is
@@ -671,9 +670,8 @@ test("K13: dmn-moddle reads a synthetic decision near 8 MB with allowed values, 
   // on windows-latest. A DMN attempt also writes, analyses and validates, so the bound of a whole DMN attempt
   // is PR 9b's, set from these numbers.
   t.diagnostic(
-    `${xml.length} bytes, ${table.rule.length} rules: read in ${Math.round(parsed)} ms, checked in ${Math.round(checked)} ms, ${Math.round(parsed + checked)} ms together`,
+    `${xml.length} bytes, ${table.rule.length} rules: read in ${kitTook(parsed)}, checked in ${kitTook(checked)}, ${parsed.ms + checked.ms} ms together`,
   );
-  const bound = kitBoundOn(5_000);
-  assert.ok(parsed < bound, `dmn-moddle read it in ${Math.round(parsed)} ms, the bound is ${bound} ms`);
-  assert.ok(checked < bound, `the checks took ${Math.round(checked)} ms, the bound is ${bound} ms`);
+  assert.ok(parsed.ms < bound, `dmn-moddle read it in ${kitTook(parsed)}, the bound is ${bound} ms`);
+  assert.ok(checked.ms < bound, `the checks took ${kitTook(checked)}, the bound is ${bound} ms`);
 });

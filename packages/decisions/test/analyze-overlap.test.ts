@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -17,6 +18,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { DecisionView, DerivedDecision, HitPolicy } from "@designiq/notations/derive";
 import { evaluate, parseUnaryTests, unaryTest } from "feelin";
 
+import type * as Analyze from "../analyze.ts";
 import { analyzeDecision, type DecisionFinding, numberText } from "../analyze.ts";
 import { checkDecision } from "../gate.ts";
 import {
@@ -32,6 +34,8 @@ import {
   WRITE_STEPS,
 } from "../overlap.ts";
 import { simulateDecision } from "../simulate.ts";
+import { Fastest, fastestCpuMs, timeWords } from "./cpu-time.ts";
+import type * as FeelinCounted from "./feelin-counted.ts";
 import { view } from "./fixtures.ts";
 
 const EXAMPLE = join(import.meta.dirname, "../../../process-documentation/processes");
@@ -296,10 +300,11 @@ test("a number in a message is written without a formatter of its own: 100,000 n
           : Number((next() * 100).toFixed(2)),
   );
   values.push(0, -0, 5e-324, 1e21, 1e-7, Number.MAX_VALUE, Number.MIN_SAFE_INTEGER, 0.1 + 0.2);
-  const started = performance.now();
-  const written = values.map((v) => numberText(v));
-  const ms = Math.round(performance.now() - started);
-  assert.ok(ms < 1_000, `${ms} ms`);
+  // the CPU time of this thread, which writes the numbers, the fastest of up to three runs: the runner shares its
+  // cores with the other test files, and the process's time would count the garbage collector's threads too
+  let written: string[] = [];
+  const time = fastestCpuMs(() => (written = values.map((v) => numberText(v))), 1_000, { clock: "thread" });
+  assert.ok(time.ms < 1_000, timeWords(time));
   for (let i = 0; i < values.length; i += i < 100_000 ? 10 : 1) {
     const v = values[i]!;
     const text = v.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 100 });
@@ -491,18 +496,24 @@ test("allowed values with a long run of space make no claim and never reach the 
   for (const unit of SPACE_UNITS) {
     for (const [place, spaced] of Object.entries(SPACED)) {
       const what = `U+${unit.toString(16).padStart(4, "0")} ${place}`;
-      const derived = table(
-        "UNIQUE",
-        [
-          { expression: "x", typeRef: "number", inputValues: [spaced(String.fromCharCode(unit).repeat(20_000))] },
-          { expression: "y", typeRef: "number" },
-        ],
-        [{ when: ["[0..2]", "-"] }, { when: ["[1..3]", "-"] }, { when: ["-", "[0..3]"] }, { when: ["-", "[1..5]"] }],
-      );
-      const started = performance.now();
-      const { findings } = analyzeDecision(derived);
-      const ms = Math.round(performance.now() - started);
-      if (ms >= 1_000) slow.push(`${what}: ${ms} ms`);
+      const derived = (): DerivedDecision =>
+        table(
+          "UNIQUE",
+          [
+            { expression: "x", typeRef: "number", inputValues: [spaced(String.fromCharCode(unit).repeat(20_000))] },
+            { expression: "y", typeRef: "number" },
+          ],
+          [{ when: ["[0..2]", "-"] }, { when: ["[1..3]", "-"] }, { when: ["-", "[0..3]"] }, { when: ["-", "[1..5]"] }],
+        );
+      // the CPU time of this thread, which runs the analysis, the fastest of up to three runs, each on a table of its
+      // own: the runner shares its cores with the other test files, and the process's time would count the garbage
+      // collector's threads too
+      let findings: DecisionFinding[] = [];
+      const time = fastestCpuMs((fresh) => ({ findings } = analyzeDecision(fresh)), 1_000, {
+        input: derived,
+        clock: "thread",
+      });
+      if (time.ms >= 1_000) slow.push(`${what}: ${timeWords(time)}`);
       const named = findings.map((f) => [f.severity, f.code, f.rule, f.example]);
       if (!isDeepStrictEqual(named, [["WARN", "rules-overlap", "Rule_3", { y: 1 }]])) {
         claimed.push(`${what}: ${JSON.stringify(named)}`);
@@ -518,22 +529,27 @@ test("a rule cell with a long run of space makes no claim and is never asked of 
   // time that grows with the square of a run of some space (not, 5,000 U+2028 and (0), overlapped by 30 later rules,
   // took 4.6 seconds in a 20 KB file): such a rule makes no claim, and the rules after it are compared among themselves.
   // The analysis without the check (FIRST) parses such a cell too, as main does, in up to 0.7 seconds on a CI runner:
-  // the check is measured against it, right before it
+  // the check is measured against it, right before it, both in the CPU time of this thread, which runs them: the
+  // process's would count the garbage collector's threads too, still busy with what the run before left them. The
+  // runner shares its cores with the other test files, so a pair over the bound is timed again, up to three runs each
+  // on tables of their own, and the fastest of each counts: a busy runner slows one run, a check that parses the cell
+  // again every run
   const [slow, claimed]: [string[], string[]] = [[], []];
-  const timed = (derived: DerivedDecision): { ms: number; findings: DecisionFinding[] } => {
-    const started = performance.now();
-    const { findings } = analyzeDecision(derived);
-    return { ms: performance.now() - started, findings };
-  };
   for (const unit of SPACE_UNITS) {
     for (const [place, spaced] of Object.entries(SPACED)) {
       const what = `U+${unit.toString(16).padStart(4, "0")} ${place}`;
       const later = Array.from({ length: 10 }, (_, k) => ({ when: [`${k}`] }));
       const rules = [{ when: [spaced(String.fromCharCode(unit).repeat(5_000))] }, ...later];
-      const without = timed(table("FIRST", [{ expression: "x", typeRef: "number" }], rules));
-      const { ms, findings } = timed(table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules));
-      if (ms > 1.5 * without.ms + 100)
-        slow.push(`${what}: ${Math.round(ms)} ms, without the check ${Math.round(without.ms)}`);
+      const [without, checked] = [new Fastest("thread"), new Fastest("thread")];
+      let findings: DecisionFinding[];
+      do {
+        const first = table("FIRST", [{ expression: "x", typeRef: "number" }], rules);
+        const unique = table("UNIQUE", [{ expression: "x", typeRef: "number" }], rules);
+        without.time(() => analyzeDecision(first));
+        ({ findings } = checked.time(() => analyzeDecision(unique)));
+      } while (checked.runs < 3 && checked.ms > 1.5 * without.ms + 100);
+      if (checked.ms > 1.5 * without.ms + 100)
+        slow.push(`${what}: ${timeWords(checked)}, without the check ${timeWords(without)}`);
       const named = findings.filter((f) => f.code === "rules-overlap" && f.message.includes("'Rule_0'"));
       if (named.length > 0) claimed.push(`${what}: ${named.map((f) => f.message).join(" | ")}`);
     }
@@ -1223,17 +1239,19 @@ test("strings of escapes are read in one pass over their code units: 478 cells o
   // a callback for each escape took 0.6 seconds for these 2,600,000 escapes, of a file the engine's parse and the
   // rest of the analysis read in 0.8 on main
   const texts = Array.from({ length: 478 }, (_, k) => `"${"a\\t".repeat(5_460)}${k}"`);
-  const trees = texts.map((text) => parseUnaryTests(text, {}, undefined));
-  let best = Infinity;
-  for (let run = 0; run < 3; run++) {
-    const started = performance.now();
-    trees.forEach((tree, n) => {
-      const cell = cellOf(tree, texts[n]!);
-      assert.ok(cell?.kind === "string" && [...cell.values][0] === `${"a\t".repeat(5_460)}${n}`);
-    });
-    best = Math.min(best, performance.now() - started);
-  }
-  assert.ok(best < 250, `${Math.round(best)} ms`);
+  // the CPU time of this thread, which reads the trees, the fastest of up to three runs, each on trees parsed for it:
+  // the runner shares its cores with the other test files, and the process's time would count the garbage collector's
+  // threads too
+  const time = fastestCpuMs(
+    (trees) =>
+      trees.forEach((tree, n) => {
+        const cell = cellOf(tree, texts[n]!);
+        assert.ok(cell?.kind === "string" && [...cell.values][0] === `${"a\t".repeat(5_460)}${n}`);
+      }),
+    250,
+    { input: () => texts.map((text) => parseUnaryTests(text, {}, undefined)), clock: "thread" },
+  );
+  assert.ok(time.ms < 250, timeWords(time));
 });
 
 test("a string with an escape reads as the engine evaluates it: random strings of escapes, quotes and backslashes", () => {
@@ -1344,15 +1362,20 @@ test("a rule cell with a comment is kept from the overlap check: a quote in a co
   // values the later rules asked about (5.2 seconds in all, on main 1.5); the check takes about 0.75 seconds now,
   // a Windows runner 1.03, so the bound lies between that and the 5.2
   const cell = `[1..50 /*"*/], 0${"\u1680".repeat(12_000)}, 99`;
-  const derived = table(
-    "UNIQUE",
-    [{ expression: "x", typeRef: "number" }],
-    [{ when: [cell] }, ...Array.from({ length: 40 }, (_, k) => ({ when: [`${k + 1}`] }))],
-  );
-  const started = performance.now();
-  assert.deepEqual(overlaps(derived), []);
-  const ms = Math.round(performance.now() - started);
-  assert.ok(ms < 2_500, `${ms} ms`);
+  const derived = (): DerivedDecision =>
+    table(
+      "UNIQUE",
+      [{ expression: "x", typeRef: "number" }],
+      [{ when: [cell] }, ...Array.from({ length: 40 }, (_, k) => ({ when: [`${k + 1}`] }))],
+    );
+  // the CPU time of this thread, which runs the analysis, the fastest of up to three runs, each on a table of its own:
+  // the runner shares its cores with the other test files, and the process's time would count the garbage collector's
+  // threads too
+  const time = fastestCpuMs((fresh) => assert.deepEqual(overlaps(fresh), []), 2_500, {
+    input: derived,
+    clock: "thread",
+  });
+  assert.ok(time.ms < 2_500, timeWords(time));
   assert.equal(hasShortSpaceRuns("[1..2 /* c */]"), false);
   assert.equal(hasShortSpaceRuns("[1..2] // c"), false);
   assert.equal(hasShortSpaceRuns('"/* no comment */", "//"'), true);
@@ -1400,18 +1423,23 @@ test("a string longer than 16,383 code units as written is not read: in a cell o
   // lookup compared it with all of them: 2 columns of 200 allowed strings of 17,000 characters and 40 rules took 12
   // seconds (main 0.06)
   const long = (side: string, k: number): string => `"${"p".repeat(17_000)}${side}${String(k).padStart(3, "0")}"`;
-  const derived = table(
-    "UNIQUE",
-    [
-      { expression: "x", typeRef: "string", inputValues: Array.from({ length: 200 }, (_, k) => long("A", k)) },
-      { expression: "x", typeRef: "string", inputValues: Array.from({ length: 200 }, (_, k) => long("B", k)) },
-    ],
-    Array.from({ length: 40 }, (_, j) => ({ when: [`not("v${j}")`, "-"] })),
-  );
-  const started = performance.now();
-  assert.deepEqual(overlaps(derived), []);
-  const ms = Math.round(performance.now() - started);
-  assert.ok(ms < 1_000, `${ms} ms`);
+  const derived = (): DerivedDecision =>
+    table(
+      "UNIQUE",
+      [
+        { expression: "x", typeRef: "string", inputValues: Array.from({ length: 200 }, (_, k) => long("A", k)) },
+        { expression: "x", typeRef: "string", inputValues: Array.from({ length: 200 }, (_, k) => long("B", k)) },
+      ],
+      Array.from({ length: 40 }, (_, j) => ({ when: [`not("v${j}")`, "-"] })),
+    );
+  // the CPU time of this thread, which runs the analysis, the fastest of up to three runs, each on a table of its own:
+  // the runner shares its cores with the other test files, and the process's time would count the garbage collector's
+  // threads too
+  const time = fastestCpuMs((fresh) => assert.deepEqual(overlaps(fresh), []), 1_000, {
+    input: derived,
+    clock: "thread",
+  });
+  assert.ok(time.ms < 1_000, timeWords(time));
   const at = (n: number): string => `"${"a".repeat(n)}"`;
   assert.deepEqual(pair("string", at(16_383), `${at(16_383)},"b"`), { x: "a".repeat(16_383) });
   assert.equal(pair("string", at(16_384), `${at(16_384)},"b"`), undefined);
@@ -1455,15 +1483,20 @@ test("a blank string in a cell is told blank once per table, not once for each p
   // the check picks no blank string for an example, and trimmed a cell's values again for each pair: 1,069 rules of a
   // string of 7,400 spaces and one of their own took 3.4 seconds (main 0.3)
   const blank = `"${" ".repeat(7_400)}"`;
-  const derived = table(
-    "UNIQUE",
-    [{ expression: "x", typeRef: "string" }],
-    Array.from({ length: 1_069 }, (_, k) => ({ when: [`${blank}, "v${k}"`] })),
-  );
-  const started = performance.now();
-  assert.deepEqual(overlaps(derived), []);
-  const ms = Math.round(performance.now() - started);
-  assert.ok(ms < 1_000, `${ms} ms`);
+  const derived = (): DerivedDecision =>
+    table(
+      "UNIQUE",
+      [{ expression: "x", typeRef: "string" }],
+      Array.from({ length: 1_069 }, (_, k) => ({ when: [`${blank}, "v${k}"`] })),
+    );
+  // the CPU time of this thread, which runs the analysis, the fastest of up to three runs, each on a table of its own:
+  // the runner shares its cores with the other test files, and the process's time would count the garbage collector's
+  // threads too
+  const time = fastestCpuMs((fresh) => assert.deepEqual(overlaps(fresh), []), 1_000, {
+    input: derived,
+    clock: "thread",
+  });
+  assert.ok(time.ms < 1_000, timeWords(time));
 });
 
 test("under ANY a result true, false or null is read as computed where an input column's label or expression holds that word: the engine binds both", () => {
@@ -1623,25 +1656,57 @@ test("a variable whose id the engine cannot bind its value under makes no claim:
   }
 });
 
-test("a stated name of any script is read once per analysis, not again for each column that reads it", () => {
+test("a stated name of any script is read once per analysis, not again for each column that reads it", async () => {
   // each column whose expression is a name of non-ASCII words had the engine evaluate it again, which no step counts:
-  // 12 tables of 5,000 such columns took 6.3 seconds under UNIQUE, 4.1 on main; the check over them costs no more
-  // than the analysis without it (FIRST), at its best of three runs each
-  const columns = Array.from({ length: 2_000 }, () => ({ expression: "größe", typeRef: "number" }));
-  const rules = [0, 1].map(() => ({ when: columns.map(() => "-") }));
-  const best = (hitPolicy: HitPolicy): number => {
-    const derived = table(hitPolicy, columns, rules);
-    let fastest = Infinity;
-    for (let k = 0; k < 3; k++) {
-      const start = performance.now();
-      analyzeDecision(derived);
-      fastest = Math.min(fastest, performance.now() - start);
-    }
-    return fastest;
+  // 12 tables of 5,000 such columns took 6.3 seconds under UNIQUE, 4.1 on main. The reads are counted: an instance of
+  // this package of its own reads feelin with each evaluate and parse recorded, and the check reads the name once
+  // more than the analysis without it (FIRST) does, at 1 column and at 2,000
+  const TAG = "?names-counted";
+  const FEELIN = new URL("./feelin-counted.ts", import.meta.url).href;
+  const PACKAGE = new URL("../", import.meta.url).href;
+  registerHooks({
+    resolve(specifier, context, next) {
+      const counted = context.parentURL?.endsWith(TAG) === true;
+      if (counted && specifier === "feelin") return { url: FEELIN, shortCircuit: true };
+      const resolved = next(specifier, context);
+      if (counted && resolved.url.startsWith(PACKAGE) && !resolved.url.includes("/node_modules/")) {
+        return { ...resolved, url: `${resolved.url}${TAG}` };
+      }
+      return resolved;
+    },
+  });
+  const counted = (await import(new URL(`../analyze.ts${TAG}`, import.meta.url).href)) as typeof Analyze;
+  const { evaluated, parsed } = (await import(FEELIN)) as typeof FeelinCounted;
+  const named = (n: number, hitPolicy: HitPolicy): DerivedDecision => {
+    const columns = Array.from({ length: n }, () => ({ expression: "größe", typeRef: "number" }));
+    const rules = [0, 1].map(() => ({ when: columns.map(() => "-") }));
+    return table(hitPolicy, columns, rules);
   };
-  best("UNIQUE");
-  const [first, unique] = [best("FIRST"), best("UNIQUE")];
-  assert.ok(unique < 1.35 * first, `UNIQUE ${unique.toFixed(0)} ms, FIRST ${first.toFixed(0)} ms`);
+  const reads = (n: number, hitPolicy: HitPolicy): number => {
+    const [e, p] = [evaluated.length, parsed.length];
+    counted.analyzeDecision(named(n, hitPolicy));
+    return [...evaluated.slice(e), ...parsed.slice(p)].filter((text) => text === "größe").length;
+  };
+  for (const n of [1, 2_000]) {
+    const [without, checked] = [reads(n, "FIRST"), reads(n, "UNIQUE")];
+    assert.equal(checked - without, 1, `${n} columns: UNIQUE reads the name ${checked} times, FIRST ${without}`);
+  }
+
+  // and the check over them costs no more than the analysis without it: in the CPU time of this thread, which runs
+  // the analysis, the fastest of three runs each, every run on a table of its own. The runner shares its cores with
+  // the other test files, so the runs are taken in turn: a burst of their work slows a run of each, not every run of
+  // one. The process's CPU time counts the garbage collector's threads too, which go on with what one run left them
+  // while the next runs: 60 runs of this test with more busy processes than cores put its ratio between 0.5 and 1.56,
+  // the thread's between 0.6 and 1.22
+  for (let run = 0; run < 3; run++) analyzeDecision(named(2_000, "UNIQUE"));
+  const [first, unique] = [new Fastest("thread"), new Fastest("thread")];
+  for (let run = 0; run < 3; run++) {
+    const without = named(2_000, "FIRST");
+    first.time(() => analyzeDecision(without));
+    const checked = named(2_000, "UNIQUE");
+    unique.time(() => analyzeDecision(checked));
+  }
+  assert.ok(unique.ms < 1.35 * first.ms, `UNIQUE ${timeWords(unique)}, FIRST ${timeWords(first)}`);
 });
 
 test("a column whose expression the analysis reports as no valid FEEL makes no claim: a form feed around a name", () => {

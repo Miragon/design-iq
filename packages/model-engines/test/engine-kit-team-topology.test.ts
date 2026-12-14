@@ -54,6 +54,8 @@ import {
   kitEdit,
   type KitFixture,
   type KitSubject,
+  kitTimed,
+  kitTook,
   type Ops,
 } from "./engine-kit.ts";
 
@@ -1294,14 +1296,13 @@ test("not-found among long ids: the closest ids in bounded time, from what the o
     ["one of them with its last character changed", `${ids[7]!.slice(0, -1)}!`, [cut(ids[7]!)]],
   ];
   for (const [what, ref, candidates] of cases) {
-    const started = performance.now();
-    const e = await refusal(text, [{ op: "set", id: ref, set: { name: "x" } }]);
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`${process.platform}: not-found among 200 ids of 4,005 characters, ${what}: ${ms} ms`);
+    const bound = kitBoundOn(1_000);
+    const timing = await kitTimed(bound, () => refusal(text, [{ op: "set", id: ref, set: { name: "x" } }]));
+    const e = timing.out;
+    t.diagnostic(`${process.platform}: not-found among 200 ids of 4,005 characters, ${what}: ${kitTook(timing)}`);
     assert.equal(e.code, "team-topology-edit/not-found", `${what}: not-found`);
     assert.deepEqual((e.details as { ids?: string[] }).ids ?? [], candidates, `${what}: the candidates`);
-    const bound = kitBoundOn(1_000);
-    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
   }
 });
 
@@ -1911,19 +1912,20 @@ test("K13 timings: one gated attempt on the large topology, by what it runs", as
     ],
   ];
   for (const [what, task, code] of tasks) {
-    const started = performance.now();
-    let answered: Applied | undefined;
-    try {
-      answered = await gate(SUBJECT, text, task, "warn");
-    } catch (e) {
-      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
-      assert.equal(e.code, code, `${what}: the refusal it is`);
-    }
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
-    if (code === undefined) assert.equal(answered?.unchanged, false, `${what}: it changed the text`);
     const bound = kitBoundOn(K13_BOUND_MS);
-    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+    const timing = await kitTimed(bound, async (): Promise<Applied | undefined> => {
+      try {
+        return await gate(SUBJECT, text, task, "warn");
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+        assert.equal(e.code, code, `${what}: the refusal it is`);
+        return undefined;
+      }
+    });
+    const answered = timing.out;
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${kitTook(timing)}`);
+    if (code === undefined) assert.equal(answered?.unchanged, false, `${what}: it changed the text`);
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
   }
 });
 
@@ -1968,15 +1970,13 @@ test("K13: tidy near the cap on teams far larger than the index's cells, none ov
   const text = build(teams);
   const bytes = Buffer.byteLength(text, "utf8");
   assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
-  const started = performance.now();
-  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
-  const ms = Math.round(performance.now() - started);
+  const timing = await kitTimed(bound, () => gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn"));
   t.diagnostic(
-    `K13 ${process.platform}: tidy on ${bytes} bytes of ${teams} teams of 9,000 by 9,000: ${ms} ms ` +
+    `K13 ${process.platform}: tidy on ${bytes} bytes of ${teams} teams of 9,000 by 9,000: ${kitTook(timing)} ` +
       `(G9 here: under ${bound} ms)`,
   );
-  assert.equal(out.unchanged, true, "no team overlaps another: tidy moves none");
-  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+  assert.equal(timing.out.unchanged, true, "no team overlaps another: tidy moves none");
+  assert.ok(timing.ms < bound, `${kitTook(timing)}, the bound is ${bound} ms`);
 });
 
 // ── the browser round trip's inputs ─────────────────────────────────────────

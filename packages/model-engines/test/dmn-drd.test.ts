@@ -59,7 +59,7 @@ import {
   type Lint,
   type ModelLayoutMode,
 } from "../src/index.ts";
-import { KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, memoryIo, type Ops } from "./engine-kit.ts";
+import { KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, kitTimed, kitTook, memoryIo, type Ops } from "./engine-kit.ts";
 
 const PATH = "kit/decision.dmn";
 const REGISTRY = { dmn: dmnEngine };
@@ -987,26 +987,27 @@ test("K13: each costly DRD op and each layout mode on a requirements diagram nea
   ];
   const bound = kitBoundOn(40_000);
   for (const [what, task, refused] of tasks) {
-    const started = performance.now();
-    let code: string | undefined;
-    try {
-      await gatedApply(text, {
-        notation: "dmn",
-        engine: dmnEngine,
-        runner: new InlineRunner(REGISTRY),
-        task,
-        path: PATH,
-        lint: "warn",
-        words: KIT_WORDS,
-      });
-    } catch (e) {
-      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
-      code = e.code;
-    }
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: ${what}: ${ms} ms`);
-    assert.equal(code, refused, `${what}: ${refused ?? "answered"}`);
-    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+    // the inline runner runs the engine on this thread, and each run reads the text anew
+    const timing = await kitTimed(bound, async (): Promise<string | undefined> => {
+      try {
+        await gatedApply(text, {
+          notation: "dmn",
+          engine: dmnEngine,
+          runner: new InlineRunner(REGISTRY),
+          task,
+          path: PATH,
+          lint: "warn",
+          words: KIT_WORDS,
+        });
+        return undefined;
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+        return e.code;
+      }
+    });
+    t.diagnostic(`K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: ${what}: ${kitTook(timing)}`);
+    assert.equal(timing.out, refused, `${what}: ${refused ?? "answered"}`);
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
   }
 });
 
@@ -1020,21 +1021,24 @@ test("K13: repair draws most of a requirements diagram near the cap, the times p
   const bound = kitBoundOn(40_000);
   for (const [what, build] of cases) {
     const { n, text, bytes } = await nearCap(build);
-    const started = performance.now();
-    const out = await gatedApply(text, {
-      notation: "dmn",
-      engine: dmnEngine,
-      runner: new InlineRunner(REGISTRY),
-      task: { kind: "layout", mode: "repair" },
-      path: PATH,
-      lint: "warn",
-      words: KIT_WORDS,
-    });
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: repair, ${what}: ${ms} ms`);
+    const timing = await kitTimed(bound, () =>
+      gatedApply(text, {
+        notation: "dmn",
+        engine: dmnEngine,
+        runner: new InlineRunner(REGISTRY),
+        task: { kind: "layout", mode: "repair" },
+        path: PATH,
+        lint: "warn",
+        words: KIT_WORDS,
+      }),
+    );
+    const out = timing.out;
+    t.diagnostic(
+      `K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: repair, ${what}: ${kitTook(timing)}`,
+    );
     assert.deepEqual(undrawnElements(out.text), [], `${what}: every element drawn`);
     assert.deepEqual(undrawnRequirements(out.text), [], `${what}: every requirement drawn`);
-    assert.ok(ms < bound, `repair, ${what}: ${ms} ms, the bound is ${bound} ms`);
+    assert.ok(timing.ms < bound, `repair, ${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
   }
 });
 
@@ -1043,44 +1047,48 @@ test("K13: one remove takes every input data of a requirements diagram near the 
   // every requirement and every decision's FEEL for each element it took, and the diagram once for each shape
   const { n, text, bytes } = await nearCap((n) => largeDrd(n, { reads: false }));
   const ids = Array.from({ length: n }, (_, i) => `InputData_${i}`);
-  const started = performance.now();
-  const out = await gatedApply(text, {
-    notation: "dmn",
-    engine: dmnEngine,
-    runner: new InlineRunner(REGISTRY),
-    task: { kind: "apply", ops: [{ op: "remove", ids }] },
-    path: PATH,
-    lint: "warn",
-    words: KIT_WORDS,
-  });
-  const ms = Math.round(performance.now() - started);
+  const bound = kitBoundOn(40_000);
+  const timing = await kitTimed(bound, () =>
+    gatedApply(text, {
+      notation: "dmn",
+      engine: dmnEngine,
+      runner: new InlineRunner(REGISTRY),
+      task: { kind: "apply", ops: [{ op: "remove", ids }] },
+      path: PATH,
+      lint: "warn",
+      words: KIT_WORDS,
+    }),
+  );
+  const out = timing.out;
   t.diagnostic(
-    `K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: one remove of ${n} input data: ${ms} ms`,
+    `K13 ${process.platform}: ${n} decisions and input data, ${bytes} bytes: one remove of ${n} input data: ${kitTook(timing)}`,
   );
   assert.equal(out.ids.removed.length, n * 2, "each input data with its requirement");
   assert.ok(!out.text.includes("<inputData"), "every input data gone");
   assert.deepEqual(undrawnRequirements(out.text), []);
-  const bound = kitBoundOn(40_000);
-  assert.ok(ms < bound, `one remove of ${n} input data: ${ms} ms, the bound is ${bound} ms`);
+  assert.ok(timing.ms < bound, `one remove of ${n} input data: ${kitTook(timing)}, the bound is ${bound} ms`);
 });
 
-test("K13: the decision view and the analysis of a requirements diagram of 7,000 decisions stay within their bound", (t) => {
+test("K13: the decision view and the analysis of a requirements diagram of 7,000 decisions stay within their bound", async (t) => {
   // the engine reads both before and after every edit; they once looked, for every decision, at every
   // requirement (the view) and every variable (the wiring), and for every variable at every decision (the profiles)
   const graph = extractModelGraph("dmn", largeDrd(7_000))!;
-  let started = performance.now();
-  const view = deriveDecision(graph);
-  const derived = Math.round(performance.now() - started);
-  started = performance.now();
-  const { findings } = analyzeDecision(view);
-  const analysed = Math.round(performance.now() - started);
+  const bound = kitBoundOn(4_000);
+  // each step on this thread, the fastest of up to three runs (kitTimed), the analysis's bound what the view left
+  // of it; each run but the first gets a copy of the view, so no run reads what an earlier one left on it
+  const derived = await kitTimed(bound, () => deriveDecision(graph));
+  const view = derived.out;
+  const analysed = await kitTimed(bound - derived.ms, (fresh) => analyzeDecision(fresh), {
+    input: view,
+    fresh: structuredClone,
+  });
   t.diagnostic(
-    `K13 ${process.platform}: 7,000 decisions and input data: the decision view ${derived} ms, the analysis ${analysed} ms`,
+    `K13 ${process.platform}: 7,000 decisions and input data: the decision view ${kitTook(derived)}, the analysis ${kitTook(analysed)}`,
   );
   assert.equal(view.decisions.length, 7_000);
-  assert.deepEqual(findings, []);
-  const bound = kitBoundOn(4_000);
-  assert.ok(derived + analysed < bound, `${derived + analysed} ms, the bound is ${bound} ms`);
+  assert.deepEqual(analysed.out.findings, []);
+  const ms = derived.ms + analysed.ms;
+  assert.ok(ms < bound, `${ms} ms (${derived.wall + analysed.wall} ms on the clock), the bound is ${bound} ms`);
 });
 
 // ── the outputs dmn-js opens in the browser ─────────────────────────────────

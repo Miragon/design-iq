@@ -55,6 +55,9 @@ import {
   kitEdit,
   type KitFixture,
   type KitSubject,
+  kitTimed,
+  type KitTiming,
+  kitTook,
   memoryIo,
   type Ops,
 } from "./engine-kit.ts";
@@ -1168,7 +1171,7 @@ test("an overlap's words show a string as the input the example is, to JSON and 
   }
 });
 
-test("an overlap's words read no more of a long string than they show: 200 findings of six columns of a value of 16,382 no-break spaces in well under a second", () => {
+test("an overlap's words read no more of a long string than they show: 200 findings of six columns of a value of 16,382 no-break spaces in well under a second", async () => {
   // the words escaped and cut the whole value, up to 16,383 code units, once for each of up to six columns that read
   // the variable, though they show 40 characters: an edit took 4.4 seconds on Node 20 where main took 1.7
   const view = tableView(
@@ -1190,10 +1193,15 @@ test("an overlap's words read no more of a long string than they show: 200 findi
     earlier: "Rule_0",
     example: { s: value },
   };
-  const started = performance.now();
-  for (let k = 0; k < 200; k++) findingWords(finding, view);
-  const ms = Math.round(performance.now() - started);
-  assert.ok(ms < 1_000, `${ms} ms`);
+  // a copy of the view for each run but the first, so no run reads the index or the words an earlier one made
+  const timing = await kitTimed(
+    1_000,
+    (fresh) => {
+      for (let k = 0; k < 200; k++) findingWords(finding, fresh);
+    },
+    { input: view, fresh: structuredClone },
+  );
+  assert.ok(timing.ms < 1_000, kitTook(timing));
   const { line } = findingWords(finding, view);
   assert.ok(line.includes(`(Input_0 "${"\\u00a0".repeat(6)}`) && line.includes("…"), line.slice(0, 200));
 });
@@ -1974,7 +1982,7 @@ function tableView(
   };
 }
 
-test("K13: the analysis of a table whose first rules are general, of an ANY table whose overlapping rules agree, and of UNIQUE tables the overlap check compares up to its bound (the engine's work included), stays within its bound", (t) => {
+test("K13: the analysis of a table whose first rules are general, of an ANY table whose overlapping rules agree, and of UNIQUE tables the overlap check compares up to its bound (the engine's work included), stays within its bound", async (t) => {
   // the engine analyses a decision before and after each edit; its shadow check once walked every earlier rule
   // that subsumes a later one (FIRST: the first half general, the second half specific; ANY: every overlap agrees)
   let seed = 7;
@@ -2561,65 +2569,30 @@ test("K13: the analysis of a table whose first rules are general, of an ANY tabl
     ["UNIQUE, 50 columns of one variable that carry an exclusion of 10,000 strings, 150 rules", carried, 4_000],
   ] as const) {
     const bound = kitBoundOn(boundMs);
-    const { ms, wall, runs, findings } = analysisTime(view, bound);
-    const of = runs > 1 ? `, the fastest of ${runs} runs` : "";
-    t.diagnostic(
-      `K13 ${process.platform}: the analysis of ${what}: ${ms} ms (${wall} ms on the clock${of}), ${findings} findings`,
-    );
-    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+    const timing = await analysisTime(view, bound);
+    t.diagnostic(`K13 ${process.platform}: the analysis of ${what}: ${kitTook(timing)}, ${timing.out} findings`);
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
   }
 });
 
-/** the time the calling thread ran, in ms, which what other processes on the runner take does not count; none where
- *  the Node (threadCpuUsage came with 22.19) or the system cannot say */
-const threadMs = ((): (() => number) | undefined => {
-  if (typeof process.threadCpuUsage !== "function") return undefined;
-  const read = (): number => {
-    const { user, system } = process.threadCpuUsage();
-    return (user + system) / 1000;
-  };
-  try {
-    read();
-    return read;
-  } catch {
-    return undefined;
-  }
-})();
-
-/** a timer of the time the calling thread ran, of the clock where there is none */
-function startTimer(): () => number {
-  const read = threadMs ?? ((): number => performance.now());
-  const started = read();
-  return () => read() - started;
-}
-
 /**
  * K13's time of one analysis with the engine's words for each finding, as the engine works them out before an edit
- * and after it. A CI runner shares its cores with the other test files, which once doubled this file's times on the
- * clock (2,019 ms, then 4,667, of one table at one commit), so the bound holds the time the analysis's thread ran.
- * A run over it is timed again, up to three runs, each but the first on a copy of the view (no index or words
- * worked out before), and the fastest counts: a busy runner slows one run, a slow analysis every run.
+ * and after it, and how many findings it has. A CI runner shares its cores with the other test files, which once
+ * doubled this file's times on the clock (2,019 ms, then 4,667, of one table at one commit), so the bound holds the
+ * time the analysis's thread ran (kitTimed). A run over it is timed again, up to three runs, each but the first on a
+ * copy of the view (no index or words worked out before), and the fastest counts: a busy runner slows one run, a
+ * slow analysis every run.
  */
-function analysisTime(
-  view: DerivedDecision,
-  bound: number,
-): { ms: number; wall: number; runs: number; findings: number } {
-  let ms = Infinity;
-  let wall = Infinity;
-  let runs = 0;
-  let findings = 0;
-  while (runs < 3 && ms >= bound) {
-    const fresh = runs === 0 ? view : structuredClone(view);
-    runs++;
-    const clock = performance.now();
-    const ran = startTimer();
-    const result = analyzeDecision(fresh);
-    for (const f of result.findings) findingWords(f, fresh);
-    ms = Math.min(ms, Math.round(ran()));
-    wall = Math.min(wall, Math.round(performance.now() - clock));
-    findings = result.findings.length;
-  }
-  return { ms, wall, runs, findings };
+function analysisTime(view: DerivedDecision, bound: number): Promise<KitTiming<number>> {
+  return kitTimed(
+    bound,
+    (fresh) => {
+      const { findings } = analyzeDecision(fresh);
+      for (const f of findings) findingWords(f, fresh);
+      return findings.length;
+    },
+    { input: view, fresh: structuredClone },
+  );
 }
 
 test("K13 timings: one gated attempt on a table near the cap, by step", async (t) => {
@@ -2655,16 +2628,17 @@ test("K13 timings: one gated attempt on a table near the cap, by step", async (t
     ],
   ];
   for (const [what, task] of tasks) {
-    started = performance.now();
-    try {
-      await gate(SUBJECT, LARGE, task, "warn");
-    } catch (e) {
-      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
-    }
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
     const bound = kitBoundOn(SUBJECT.large.boundMs!);
-    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+    // the gate runs the engine inline, on this thread, and LARGE is a text: each run reads it anew
+    const timing = await kitTimed(bound, async () => {
+      try {
+        await gate(SUBJECT, LARGE, task, "warn");
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+      }
+    });
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${kitTook(timing)}`);
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
   }
 });
 

@@ -44,6 +44,8 @@ import {
   kitBoundOn,
   type KitFixture,
   type KitSubject,
+  kitTimed,
+  kitTook,
   type Ops,
 } from "./engine-kit.ts";
 
@@ -1186,13 +1188,11 @@ test("K13: tidy on a pile near the cap, one gated attempt each", async (t) => {
       const text = pileNearCap(at, size);
       const bytes = Buffer.byteLength(text, "utf8");
       assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
-      const started = performance.now();
-      const e = await tidyRefusal(text, "warn");
-      const ms = Math.round(performance.now() - started);
-      t.diagnostic(`K13 ${process.platform}: tidy on a pile of ${bytes} bytes, ${what}: ${ms} ms`);
-      assert.equal(e.code, "context-map-edit/no-room");
-      assert.equal(e.message, message);
-      assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+      const timing = await kitTimed(bound, () => tidyRefusal(text, "warn"));
+      t.diagnostic(`K13 ${process.platform}: tidy on a pile of ${bytes} bytes, ${what}: ${kitTook(timing)}`);
+      assert.equal(timing.out.code, "context-map-edit/no-room");
+      assert.equal(timing.out.message, message);
+      assert.ok(timing.ms < bound, `${kitTook(timing)}, the bound is ${bound} ms`);
     });
   }
 });
@@ -1238,11 +1238,10 @@ test("K13: tidy near the cap where every context of a tight column moves, one ga
       const text = pileNearCap(at);
       const bytes = Buffer.byteLength(text, "utf8");
       assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
-      const started = performance.now();
-      const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
-      const ms = Math.round(performance.now() - started);
+      const timing = await kitTimed(bound, () => gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn"));
+      const out = timing.out;
       t.diagnostic(
-        `K13 ${process.platform}: tidy on ${bytes} bytes of tight ${what}: ${ms} ms (G9 here: under ${g9} ms)`,
+        `K13 ${process.platform}: tidy on ${bytes} bytes of tight ${what}: ${kitTook(timing)} (G9 here: under ${g9} ms)`,
       );
       const doc = parsed(out.text);
       const expected = (i: number): { x: number; y: number } => {
@@ -1259,7 +1258,7 @@ test("K13: tidy near the cap where every context of a tight column moves, one ga
         i % COLUMN === 0 ? [] : [`moved ${pileId(i)} right, off its overlap with ${pileId(i - (i % COLUMN))}`],
       );
       assert.deepEqual([...(out.report.format ?? [])].sort(), moved.sort(), "each named once, off its column's first");
-      assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+      assert.ok(timing.ms < bound, `${kitTook(timing)}, the bound is ${bound} ms`);
     });
   }
 });
@@ -1292,16 +1291,14 @@ test("K13: tidy near the cap on contexts far larger than the index's cells, none
   );
   const bytes = Buffer.byteLength(text, "utf8");
   assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `near the cap: ${bytes} bytes`);
-  const started = performance.now();
-  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
-  const ms = Math.round(performance.now() - started);
+  const timing = await kitTimed(bound, () => gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn"));
   const contexts = parsed(text).contexts.length;
   t.diagnostic(
-    `K13 ${process.platform}: tidy on ${bytes} bytes of ${contexts} contexts of 9,000 by 9,000: ${ms} ms ` +
+    `K13 ${process.platform}: tidy on ${bytes} bytes of ${contexts} contexts of 9,000 by 9,000: ${kitTook(timing)} ` +
       `(G9 here: under ${bound} ms)`,
   );
-  assert.equal(out.unchanged, true, "no context overlaps another: tidy moves none");
-  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+  assert.equal(timing.out.unchanged, true, "no context overlaps another: tidy moves none");
+  assert.ok(timing.ms < bound, `${kitTook(timing)}, the bound is ${bound} ms`);
 });
 
 /**
@@ -1320,15 +1317,13 @@ test("tidy on thin contexts stacked closer than the index's cells: a query costs
   const COUNT = 5_000;
   const text = pileOf(COUNT, (i) => ({ x: -990_000, y: -990_000 + i * 2 }), { width: 990_000, height: 1 });
   const bytes = Buffer.byteLength(text, "utf8");
-  const started = performance.now();
-  const out = await gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn");
-  const ms = Math.round(performance.now() - started);
+  const timing = await kitTimed(bound, () => gate(SUBJECT, text, { kind: "layout", mode: "tidy" }, "warn"));
   t.diagnostic(
-    `${process.platform}: tidy on ${bytes} bytes of ${COUNT} contexts of 990,000 by 1, 2 apart: ${ms} ms ` +
+    `${process.platform}: tidy on ${bytes} bytes of ${COUNT} contexts of 990,000 by 1, 2 apart: ${kitTook(timing)} ` +
       `(under ${bound} ms)`,
   );
-  assert.equal(out.unchanged, true, "no context overlaps another: tidy moves none");
-  assert.ok(ms < bound, `${ms} ms, the bound is ${bound} ms`);
+  assert.equal(timing.out.unchanged, true, "no context overlaps another: tidy moves none");
+  assert.ok(timing.ms < bound, `${kitTook(timing)}, the bound is ${bound} ms`);
 });
 
 test("the engine reads back the text it writes: one the canvas would refuse is an engine bug, never a save", () => {
@@ -1360,16 +1355,16 @@ test("K13 timings: one gated attempt on the large map, by what it runs", async (
     ["redraw", { kind: "layout", mode: "redraw" }],
   ];
   for (const [what, task] of tasks) {
-    const started = performance.now();
-    try {
-      await gate(SUBJECT, text, task, "warn");
-    } catch (e) {
-      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
-    }
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
     const bound = kitBoundOn(SUBJECT.large.boundMs!);
-    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
+    const timing = await kitTimed(bound, async () => {
+      try {
+        await gate(SUBJECT, text, task, "warn");
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+      }
+    });
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${kitTook(timing)}`);
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
   }
 });
 

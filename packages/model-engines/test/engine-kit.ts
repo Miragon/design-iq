@@ -174,6 +174,106 @@ export const KIT_SLOW_RUNNER_FACTOR = 2.5;
 export function kitBoundOn(ms: number, platform: NodeJS.Platform = process.platform): number {
   return platform === "win32" ? ms * KIT_SLOW_RUNNER_FACTOR : ms;
 }
+
+/**
+ * The clock a timing test holds to its bound. A CI runner shares its cores with the other test files, which once
+ * doubled a K13 time on the clock (2,019 ms, then 4,667, of one DMN table at one commit), so a bound holds the time
+ * the work's own thread ran ("thread", process.threadCpuUsage): other processes add nothing to it, though a core or a
+ * cache it shares with them still slows it somewhat.
+ * Work that runs in a worker thread barely shows in the time of the thread that waits for it: it is held to the CPU
+ * time of every thread of the process ("process", process.cpuUsage, the garbage collector's included), or to the
+ * clock where what is bounded is a time that passes, a time limit ("wall").
+ */
+export type KitClock = "thread" | "process" | "wall";
+
+/** what kitTimed measured */
+export interface KitTiming<T> {
+  /** what the first run answered */
+  readonly out: T;
+  /** the shortest time of a run on the bound's clock, in ms */
+  readonly ms: number;
+  /** the shortest time of a run on the clock, in ms */
+  readonly wall: number;
+  /** how many runs it took: more than one only where a run took the bound or longer */
+  readonly runs: number;
+  /** the clock `ms` is of: the wall clock where the Node or the system cannot tell a thread's time */
+  readonly clock: KitClock;
+}
+
+/** the time the calling thread ran, in ms; none where the Node (threadCpuUsage came with 22.19) or the system cannot say */
+const threadMs = ((): (() => number) | undefined => {
+  if (typeof process.threadCpuUsage !== "function") return undefined;
+  const read = (): number => {
+    const { user, system } = process.threadCpuUsage();
+    return (user + system) / 1000;
+  };
+  try {
+    read();
+    return read;
+  } catch {
+    return undefined;
+  }
+})();
+
+/** the time every thread of the process ran, in ms */
+const processMs = (): number => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
+/** what kitTimed runs on and how: the clock (the calling thread's by default) and the input of each run */
+export interface KitTimedOptions<I> {
+  readonly clock?: KitClock;
+  /** what the first run works on */
+  readonly input?: I;
+  /**
+   * a fresh copy of `input` for each run after the first, made before the clock starts: where a run could leave
+   * something on its input that spares the next one work (an index, words worked out, a parsed tree)
+   */
+  readonly fresh?: (input: NoInfer<I>) => NoInfer<I>;
+}
+
+/**
+ * The time `work` takes on the options' clock, held to `bound` as K13 holds it (docs/local-designiq-phase-2.md G9).
+ * A run that takes the bound or longer is timed again, up to three runs, and the fastest counts: a busy runner slows
+ * one run, a slow engine every run. A run again does the same work: on a text, which no run changes, or on a fresh
+ * copy of its input (`fresh`).
+ */
+export async function kitTimed<T, I = undefined>(
+  bound: number,
+  work: (input: I) => T | Promise<T>,
+  options: KitTimedOptions<I> = {},
+): Promise<KitTiming<T>> {
+  const wanted = options.clock ?? "thread";
+  const clock: KitClock = wanted === "thread" && threadMs === undefined ? "wall" : wanted;
+  const read = clock === "thread" ? threadMs! : clock === "process" ? processMs : () => performance.now();
+  const { fresh } = options;
+  const given = options.input as I;
+  let first: { out: T } | undefined;
+  let ms = Infinity;
+  let wall = Infinity;
+  let runs = 0;
+  while (runs < 3 && ms >= bound) {
+    const input = runs > 0 && fresh ? fresh(given) : given;
+    runs++;
+    const clockStarted = performance.now();
+    const started = read();
+    const out = await work(input);
+    ms = Math.min(ms, Math.round(read() - started));
+    wall = Math.min(wall, Math.round(performance.now() - clockStarted));
+    first ??= { out };
+  }
+  return { out: first!.out, ms, wall, runs, clock };
+}
+
+/** a timing in words: its time, the clock's beside it where that is another, and how many runs it took */
+export function kitTook({ ms, wall, runs, clock }: KitTiming<unknown>): string {
+  const of = runs > 1 ? `the fastest of ${runs} runs` : "";
+  if (clock === "wall") return of ? `${ms} ms (${of})` : `${ms} ms`;
+  const cpu = clock === "thread" ? "of the thread's CPU time" : "of CPU time";
+  return `${ms} ms ${cpu} (${wall} ms on the clock${of ? `, ${of}` : ""})`;
+}
+
 /** K9: a host cuts a line longer than this (apps/local/src/domain/answer.ts LINE_CAP) */
 export const KIT_LINE_CAP = 400;
 /** K14: the rendered catalog of a notation stays at most this long */
@@ -773,12 +873,11 @@ const K13: Check = async (s) => {
   const text = s.large.text();
   const bytes = Buffer.byteLength(text, "utf8");
   assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, "K13: the text lies near the cap");
-  const started = performance.now();
-  const out = await gate(s, text, { kind: "apply", ops: s.large.ops }, "warn");
-  const ms = performance.now() - started;
-  assert.equal(out.unchanged, false, "K13: the operation changed the large text");
   const bound = kitBoundOn(s.large.boundMs ?? KIT_BOUND_MS);
-  assert.ok(ms < bound, `K13: one attempt near the cap took ${Math.round(ms)} ms, the bound is ${bound} ms`);
+  // the gate runs the engine inline, on this thread
+  const timing = await kitTimed(bound, () => gate(s, text, { kind: "apply", ops: s.large.ops }, "warn"));
+  assert.equal(timing.out.unchanged, false, "K13: the operation changed the large text");
+  assert.ok(timing.ms < bound, `K13: one attempt near the cap took ${kitTook(timing)}, the bound is ${bound} ms`);
 };
 
 /** K14: the catalog documents exactly the keys its schemas take, and renders within KIT_CATALOG_CAP */

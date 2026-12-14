@@ -39,6 +39,8 @@ import {
   KIT_SLOW_RUNNER_FACTOR,
   kitBoundOn,
   type KitSubject,
+  kitTimed,
+  kitTook,
   type Ops,
 } from "./engine-kit.ts";
 
@@ -547,4 +549,38 @@ test("a timing bound gives windows-latest the slow runner's factor, and holds G9
   assert.equal(kitBoundOn(4_000, "win32"), 10_000);
   // this runner's own platform by default
   assert.equal(kitBoundOn(KIT_BOUND_MS), kitBoundOn(KIT_BOUND_MS, process.platform));
+});
+
+test("a timed run over its bound runs again on a fresh input, three runs at most, the fastest counting", async () => {
+  const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+  const given = { run: 0 };
+  const seen: object[] = [];
+  // on the clock every run waits past the bound: a slow run is slow in every run, and fails
+  const over = await kitTimed(
+    5,
+    async (input) => {
+      seen.push(input);
+      await wait(20);
+      return seen.length;
+    },
+    { clock: "wall", input: given, fresh: structuredClone },
+  );
+  assert.equal(over.runs, 3, "three runs, no more");
+  assert.equal(over.out, 1, "what the first run answered");
+  assert.ok(over.ms >= 5 && over.wall >= 5, kitTook(over));
+  assert.equal(seen[0], given, "the first run on the input given");
+  assert.equal(new Set(seen).size, 3, "each run after it on a fresh copy");
+  assert.deepEqual(seen, [given, given, given], "copies of the input given");
+  assert.match(kitTook(over), /^\d+ ms \(the fastest of 3 runs\)$/);
+
+  const under = await kitTimed(1_000, () => "done");
+  assert.deepEqual([under.out, under.runs], ["done", 1], "a run under the bound runs once");
+
+  // the calling thread's time (where the Node can tell it) counts none of a wait, so work a worker thread does for
+  // it needs the process's clock
+  const waited = await kitTimed(1_000, () => wait(50));
+  assert.ok(waited.clock === "wall" || (waited.clock === "thread" && waited.ms < 25), kitTook(waited));
+  assert.ok(waited.wall >= 40, kitTook(waited));
+  if (waited.clock === "thread")
+    assert.match(kitTook(waited), /^\d+ ms of the thread's CPU time \(\d+ ms on the clock\)$/);
 });

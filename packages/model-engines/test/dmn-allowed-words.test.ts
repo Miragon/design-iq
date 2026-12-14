@@ -6,8 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { fastestCpuMs } from "../../decisions/test/cpu-time.ts";
 import { addedFindings, analysisOf } from "../src/dmn/analysis.ts";
+import { kitTimed, kitTook } from "./engine-kit.ts";
 
 /** a FIRST table of one number column whose output columns allow `allowed`; its rules test 0, 1, 2, … */
 function table(allowed: string[], results: string[][]): string {
@@ -59,7 +59,7 @@ test("an output-value-not-allowed finding names the output column whose cell is 
   );
 });
 
-test("the words of many output-value-not-allowed findings trim each allowed value once, not again for each finding", () => {
+test("the words of many output-value-not-allowed findings trim each allowed value once, not again for each finding", async () => {
   // each of 4,000 findings trimmed and compared the 60,000 allowed values again, before an edit and after it: 480
   // million comparisons, 8.2 seconds of CPU time (the fastest of 3 runs), now about 0.25
   const text = table(
@@ -71,13 +71,17 @@ test("the words of many output-value-not-allowed findings trim each allowed valu
   assert.equal(after.findings.filter((f) => f.code === "output-value-not-allowed").length, 4_000);
   // a copy of each analysis's view for each run, so no run reads what an earlier one worked out, made before the
   // clock starts (K13's analysisTime clones outside it too)
-  const fresh = (a: typeof before) => ({ view: structuredClone(a.view), findings: a.findings });
-  const copies = Array.from({ length: 3 }, () => [fresh(before), fresh(after)] as const);
+  const copy = (a: typeof before) => ({ view: structuredClone(a.view), findings: a.findings });
+  const copies = () => [copy(before), copy(after)] as const;
   const bound = 1_000;
-  let run = 0;
-  const { ms, runs } = fastestCpuMs(() => {
-    const [b, a] = copies[run++]!;
-    assert.deepEqual(addedFindings(b, a), []);
-  }, bound);
-  assert.ok(ms < bound, `${ms} ms of CPU time, the fastest of ${runs} runs; the bound is ${bound} ms`);
+  // the process's CPU time, the garbage collector's threads included, which a runner that shares its cores with the
+  // other test files does not stretch; a run over the bound is timed again, the fastest of up to three counting
+  const timing = await kitTimed(
+    bound,
+    ([b, a]) => {
+      assert.deepEqual(addedFindings(b, a), []);
+    },
+    { clock: "process", input: copies(), fresh: copies },
+  );
+  assert.ok(timing.ms < bound, `CPU time: ${kitTook(timing)}; the bound is ${bound} ms`);
 });

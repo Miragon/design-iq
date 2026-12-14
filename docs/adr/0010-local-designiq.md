@@ -291,8 +291,8 @@ What phase 2 leaves for later:
   validator and the decision analysis.
 - The Live Host answers a model in one piece, so the MCP SDK's 10 MiB limit on one stdio message
   still applies there.
-- K13's timing bounds of other engines fail now and then on a loaded development VM and pass when
-  their test file runs alone.
+- K13's timing bounds hold the time the work's thread ran, the fastest of up to three runs
+  (`kitTimed`), since the clock failed them now and then on a loaded development VM or CI runner.
 - The user's checks N0 to N8, and the open question on `record_decision_tests` below, on which its
   PR 13 waits.
 
