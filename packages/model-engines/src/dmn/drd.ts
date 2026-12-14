@@ -192,10 +192,17 @@ export class ReaderIndex {
     this.#gone.add(el);
   }
 
-  /** the decisions other than `except` whose FEEL reads `name`, in the file's order */
-  readersOf(name: string, except: ModdleElement): DecisionElement[] {
+  /**
+   * The decisions other than `except` whose FEEL reads `name`, in the file's
+   * order; `ready` is called on each decision before its FEEL is read.
+   */
+  readersOf(name: string, except: ModdleElement, ready?: (d: DecisionElement) => void): DecisionElement[] {
     const first = FIRST_WORD.exec(name.trim())?.[0];
     const candidates = first === undefined ? this.#all : (this.#byWord.get(first) ?? []);
-    return candidates.filter((d) => d !== except && !this.#gone.has(d) && decisionReads(d, name));
+    return candidates.filter((d) => {
+      if (d === except || this.#gone.has(d)) return false;
+      ready?.(d);
+      return decisionReads(d, name);
+    });
   }
 }

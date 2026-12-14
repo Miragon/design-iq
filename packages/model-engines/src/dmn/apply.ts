@@ -214,8 +214,232 @@ function requirementCount(root: DefinitionsElement): { count: number; idless: bo
   return { count, idless };
 }
 
-/** a problem's identity: the same problem before and after the batch is the file's, not the batch's */
-const problemKey = (p: CellProblem): string => `${p.code}\u0000${p.what}\u0000${p.ids.join("\u0000")}`;
+/** the problems of one code and words, then of each id in turn: how many end here, and the ones that go on */
+interface ProblemNode {
+  n: number;
+  next?: Map<string, ProblemNode>;
+}
+
+/**
+ * Problems counted by their identity (code, words and ids): the same problem
+ * before and after the batch is the file's, not the batch's. Filed by the code
+ * and the words, then by each id in turn, an id a key of its own: a key that
+ * joined the ids made every problem copy each id whole (4,000 problems of an
+ * output column whose id has 100,000 letters, 4.1 s), and a list of the
+ * problems of the same words compared each with the others (the words cut an
+ * id, so 27,000 rules whose ids share 150 letters, 15 s).
+ */
+class ProblemCount {
+  readonly #byWords = new Map<string, ProblemNode>();
+
+  #node(p: CellProblem, make: boolean): ProblemNode | undefined {
+    const words = `${p.code}\u0000${p.what}`;
+    let node: ProblemNode | undefined = this.#byWords.get(words);
+    if (node === undefined) {
+      if (!make) return undefined;
+      this.#byWords.set(words, (node = { n: 0 }));
+    }
+    for (const id of p.ids) {
+      let next: ProblemNode | undefined = node.next?.get(id);
+      if (next === undefined) {
+        if (!make) return undefined;
+        (node.next ??= new Map()).set(id, (next = { n: 0 }));
+      }
+      node = next;
+    }
+    return node;
+  }
+
+  add(p: CellProblem): void {
+    this.#node(p, true)!.n++;
+  }
+
+  /** whether `p` is one counted, at least once */
+  has(p: CellProblem): boolean {
+    return (this.#node(p, false)?.n ?? 0) > 0;
+  }
+
+  /** whether `p` is one counted and not yet taken, taking it */
+  take(p: CellProblem): boolean {
+    const node = this.#node(p, false);
+    if (node === undefined || node.n === 0) return false;
+    node.n--;
+    return true;
+  }
+}
+
+/**
+ * The DRG elements by the names FEEL reads them by: each element's variable's
+ * name and its own name. Knowledge sources hold neither. A batch makes it the
+ * first time an op looks a name up and keeps it as ops add, rename and remove
+ * elements, so filing an element and looking a name up cost time in the
+ * elements of that name, never in the file (a new element's free variable was
+ * a scan of the file per name tried: one add to a file of 20,000 taken names
+ * took 16 seconds). The elements of a name are a set: filing one costs the
+ * same wherever it stands in the file, and the first of them in the file's
+ * order is looked for only where a refusal names it.
+ */
+class NameIndex {
+  readonly #byName = new Map<string, Set<ModdleElement>>();
+  readonly #place: (el: ModdleElement) => number;
+  /** per base of a new variable, the first name not known to be taken (1: the base itself); a name freed lowers it */
+  readonly #next = new Map<string, number>();
+
+  constructor(elements: readonly ModdleElement[], place: (el: ModdleElement) => number) {
+    this.#place = place;
+    for (const el of elements) this.add(el);
+  }
+
+  /** the names an element is read by: its variable's and its own, once each */
+  static #namesOf(el: ModdleElement): string[] {
+    if (el.$type === "dmn:KnowledgeSource") return [];
+    const variable = (el as DecisionElement).variable?.name;
+    const names = typeof variable === "string" ? [variable] : [];
+    if (typeof el.name === "string" && el.name !== variable) names.push(el.name);
+    return names;
+  }
+
+  /** files `el` under its names */
+  add(el: ModdleElement): void {
+    for (const name of NameIndex.#namesOf(el)) {
+      let holders = this.#byName.get(name);
+      if (holders === undefined) this.#byName.set(name, (holders = new Set()));
+      holders.add(el);
+    }
+  }
+
+  /** takes `el` out under the names it has now: before an op renames it, or as it is removed */
+  drop(el: ModdleElement): void {
+    for (const name of NameIndex.#namesOf(el)) {
+      const holders = this.#byName.get(name);
+      if (holders?.delete(el) !== true) continue;
+      if (holders.size === 0) this.#byName.delete(name);
+      this.#freed(name);
+    }
+  }
+
+  /**
+   * `name` may be free again: each base whose numbered names hold it (the
+   * base itself, or the base and a number from 2 on, written without a
+   * leading zero) starts its next search there, not past it. A number of
+   * more than 15 digits is no number a search reached.
+   */
+  #freed(name: string): void {
+    if (this.#next.size === 0) return;
+    this.#lower(name, 1);
+    let digits = name.length;
+    while (digits > 0 && name.length - digits < 15 && isDigit(name.charCodeAt(digits - 1))) digits--;
+    for (let at = digits; at < name.length; at++) {
+      if (name[at] === "0") continue;
+      const n = Number(name.slice(at));
+      if (n >= 2) this.#lower(name.slice(0, at), n);
+    }
+  }
+
+  #lower(base: string, n: number): void {
+    const next = this.#next.get(base);
+    if (next !== undefined && next > n) this.#next.set(base, n);
+  }
+
+  /** whether an element `accept` takes is read by `name` */
+  #holds(name: string, accept: (el: ModdleElement) => boolean): boolean {
+    for (const el of this.#byName.get(name) ?? []) if (accept(el)) return true;
+    return false;
+  }
+
+  /** the first element of the file read by `name` that `accept` takes */
+  first(name: string, accept: (el: ModdleElement) => boolean): ModdleElement | undefined {
+    let first: ModdleElement | undefined;
+    for (const el of this.#byName.get(name) ?? []) {
+      if (accept(el) && (first === undefined || this.#place(el) < this.#place(first))) first = el;
+    }
+    return first;
+  }
+
+  /**
+   * The first of `base`, `base2`, `base3`, ... that no element `accept` takes
+   * is read by. Each base remembers where its last answer was found, so a
+   * batch of adds of one name tries each name once; a name an op frees
+   * (drop) sends the bases whose names hold it back to that name.
+   */
+  free(base: string, accept: (el: ModdleElement) => boolean): string {
+    for (let n = this.#next.get(base) ?? 1; ; n++) {
+      const name = n === 1 ? base : `${base}${n}`;
+      if (this.#holds(name, accept)) continue;
+      this.#next.set(base, n);
+      return name;
+    }
+  }
+}
+
+/** whether a UTF-16 code is one of the digits 0 to 9 */
+const isDigit = (code: number): boolean => code >= 48 && code <= 57;
+
+/**
+ * The decisions whose information requirements point at an href (by their
+ * requiredInput or requiredDecision), with how many of their requirements do:
+ * the decisions whose cells a rename of the element of that href rewrites. A
+ * batch makes it with the first rename and keeps it as ops connect, disconnect
+ * and remove, so a rename costs time in the decisions that require the
+ * element, never in the file (a scan of every decision and of its
+ * requirements per rename: renaming each of 20,000 decisions took 275 s).
+ */
+class RequirerIndex {
+  readonly #byHref = new Map<string, Map<ModdleElement, number>>();
+
+  constructor(elements: readonly ModdleElement[]) {
+    for (const el of elements) {
+      if (el.$type !== "dmn:Decision") continue;
+      for (const r of (el as DecisionElement).informationRequirement ?? []) this.add(el, r);
+    }
+  }
+
+  /** the hrefs a requirement points at, once each */
+  static #hrefsOf(r: RequirementElement): string[] {
+    const input = r.requiredInput?.href;
+    const decision = r.requiredDecision?.href;
+    if (input === undefined) return decision === undefined ? [] : [decision];
+    return decision === undefined || decision === input ? [input] : [input, decision];
+  }
+
+  /** `decision` holds the information requirement `r` */
+  add(decision: ModdleElement, r: RequirementElement): void {
+    for (const href of RequirerIndex.#hrefsOf(r)) {
+      let holders = this.#byHref.get(href);
+      if (holders === undefined) this.#byHref.set(href, (holders = new Map()));
+      holders.set(decision, (holders.get(decision) ?? 0) + 1);
+    }
+  }
+
+  /** `decision` no longer holds the information requirement `r` */
+  remove(decision: ModdleElement, r: RequirementElement): void {
+    for (const href of RequirerIndex.#hrefsOf(r)) {
+      const holders = this.#byHref.get(href);
+      const n = holders?.get(decision);
+      if (n === undefined) continue;
+      if (n > 1) holders!.set(decision, n - 1);
+      else holders!.delete(decision);
+      if (holders!.size === 0) this.#byHref.delete(href);
+    }
+  }
+
+  /** `decision` left the file: it requires nothing any more */
+  drop(decision: ModdleElement): void {
+    for (const r of (decision as DecisionElement).informationRequirement ?? []) {
+      for (const href of RequirerIndex.#hrefsOf(r)) this.#byHref.get(href)?.delete(decision);
+    }
+  }
+
+  /** the decisions that hold an information requirement on `href`, in no order */
+  holders(href: string): ModdleElement[] {
+    return [...(this.#byHref.get(href)?.keys() ?? [])];
+  }
+}
+
+/** the order of a holder's requirement lists (requirementsHeldBy reads them in it): a kind's place among them */
+const KIND_ORDER = Object.fromEntries(Object.keys(REQUIREMENT_LISTS).map((kind, n) => [kind, n])) as Readonly<
+  Record<RequirementKind, number>
+>;
 
 export class DmnBatch {
   readonly out: BatchResult = {
@@ -244,18 +468,37 @@ export class DmnBatch {
   /** each DRG element's place in the file: the order of the requirements on an element */
   private readonly places = new Map<ModdleElement, number>();
   /**
-   * What a remove reads, made when one first needs it and kept with the batch
-   * (an element removed costs time in its own requirements, never in all of
-   * the file's): the requirements by the element each requires, the
-   * associations by the element each joins, and the decisions that read a
-   * variable (made again after an op that adds or changes FEEL).
+   * What a connect, a disconnect and a remove read, made when one first needs
+   * it and kept with the batch (an op costs time in the requirements of the
+   * elements it names, never in all of the file's or of a holder's): the
+   * requirements by the element each requires and the element that holds it
+   * (each holder's in the file's order), the associations by the element each
+   * joins, and the decisions that read a variable (made again after an op that
+   * adds or changes FEEL).
    */
-  private sources: Map<string, Map<RequirementElement, Requirement>> | undefined;
+  private sources: Map<string, Map<ModdleElement, Requirement[]>> | undefined;
   private associationIndex: Map<string, AssociationElement[]> | undefined;
   /** the associations the batch removed */
   private readonly goneAssociations = new Set<ModdleElement>();
   private readers: ReaderIndex | undefined;
   private services: DecisionServiceElement[] | undefined;
+  /** the DRG elements by the names FEEL reads them by: made when an op first looks a name up, kept with the batch */
+  private nameIndex: NameIndex | undefined;
+  /** the decisions that require each element, by its href (RequirerIndex): made with the first rename */
+  private requirerIndex: RequirerIndex | undefined;
+  /**
+   * The requirements the ops took out, by the element that holds them: its
+   * lists drop them at once when an op reads them or the batch ends, so taking
+   * many out of one holder filters its lists once, not once per requirement.
+   */
+  private readonly unlinked = new Map<ModdleElement, Set<RequirementElement>>();
+  /**
+   * The rules removes took out, by table: the table's list drops them at
+   * once, when an op reads it (settleRules) or the batch ends, so removing
+   * many rules of one table, one op each or mixed with other ids, filters its
+   * list once, not once per rule or op.
+   */
+  private readonly goneRules = new Map<DecisionTable, Set<DecisionRule>>();
   /** each table as it was before the first op that touched it, by decision id */
   private readonly before = new Map<string, DecisionTableElement>();
   /** each literal expression as it was before the first op that set it, by decision id */
@@ -464,6 +707,15 @@ export class DmnBatch {
   // ── the ops ───────────────────────────────────────────────────────────────
 
   apply(ops: readonly ParsedOp[]): void {
+    try {
+      this.applyEach(ops);
+    } finally {
+      this.dropRules();
+      this.dropUnlinked();
+    }
+  }
+
+  private applyEach(ops: readonly ParsedOp[]): void {
     for (const op of ops) {
       // an add or a set may write FEEL: the decisions that read a variable are looked up anew
       if (op.verb === "add" || op.verb === "set") this.readers = undefined;
@@ -593,6 +845,7 @@ export class DmnBatch {
   ): void {
     const v = op.value;
     const d = decision.id ?? "";
+    this.settleRules(table);
     const rules = (table.rule ??= []);
     const inputs = table.input ?? [];
     const outputs = table.output ?? [];
@@ -645,6 +898,7 @@ export class DmnBatch {
   ): void {
     const v = op.value;
     const d = decision.id ?? "";
+    this.settleRules(table);
     this.wholeRules(op, table, kind, decision, "the new column's cells could not be told apart from the others");
     const words = (kind === "input" ? v.label : v.name) as string;
     const id = this.take(typeof v.id === "string" ? this.freeExplicit(op, v.id) : columnId(kind, words, this.isTaken));
@@ -906,7 +1160,9 @@ export class DmnBatch {
     const word = KIND_WORDS[entry.kind];
     const e = cut(entry.id);
     if (typeof set.name === "string" && set.name !== el.name) {
+      this.nameIndex?.drop(el);
       el.name = set.name;
+      this.nameIndex?.add(el);
       (entry as { name?: string }).name = set.name;
       // a decision without a variable is read by its name: the analysis looks again
       this.analysed = true;
@@ -971,12 +1227,7 @@ export class DmnBatch {
     const from = el.variable?.name ?? el.name ?? "";
     if (from === to) return;
     // another element's variable or name: the cells that read both would read one
-    const other = (this.root.drgElement ?? []).find(
-      (drg) =>
-        drg !== el &&
-        drg.$type !== "dmn:KnowledgeSource" &&
-        ((drg as DecisionElement).variable?.name === to || drg.name === to),
-    );
+    const other = this.names().first(to, (drg) => drg !== el);
     if (other !== undefined) {
       throw new EngineRefusal(
         "exists",
@@ -985,6 +1236,7 @@ export class DmnBatch {
         { op: op.index, ids: [cut(entry.id), cut(other.id ?? "")] },
       );
     }
+    this.nameIndex?.drop(el);
     if (el.variable === undefined) {
       el.variable = this.moddle.create<VariableElement>("dmn:InformationItem", {
         id: this.take(columnPartId("Variable_", entry.id, this.isTaken)),
@@ -993,17 +1245,17 @@ export class DmnBatch {
     } else {
       el.variable.name = to;
     }
+    this.nameIndex?.add(el);
     this.analysed = true;
-    const href = `#${entry.id}`;
-    const reads = (r: RequirementElement): boolean =>
-      r.requiredInput?.href === href || r.requiredDecision?.href === href;
     let rewritten = 0;
     let binding = 0;
     const readers: string[] = [];
-    for (const drg of this.root.drgElement ?? []) {
-      if (drg.$type !== "dmn:Decision") continue;
+    // the decisions that require it, in the file's order
+    const requirers = this.requirers()
+      .holders(`#${entry.id}`)
+      .sort((a, b) => this.placeOfDrg(a) - this.placeOfDrg(b));
+    for (const drg of requirers) {
       const decision = drg as DecisionElement;
-      if (!(decision.informationRequirement ?? []).some(reads)) continue;
       let here = 0;
       const rename = (holder: FeelElement | undefined, as: "unary" | "expression"): void => {
         if (holder?.text === undefined) return;
@@ -1015,6 +1267,7 @@ export class DmnBatch {
       };
       const logic = decision.decisionLogic;
       if (isTable(logic)) {
+        this.settleRules(logic);
         for (const c of logic.input ?? []) rename(c.inputExpression, "expression");
         for (const rule of logic.rule ?? []) {
           for (const e of rule.inputEntry ?? []) rename(e, "unary");
@@ -1071,6 +1324,7 @@ export class DmnBatch {
     if (place === undefined) throw this.usage(op, `name one place: ${joinWords([...HINTS], "or")}`);
     const decision = first.decision!;
     const table = this.tableOf(decision, op);
+    this.settleRules(table);
     const d = cut(decision.id ?? "");
     const moving = new Set(entries.map((e) => e.el));
     if (place.hint !== "at") {
@@ -1206,9 +1460,30 @@ export class DmnBatch {
       this.root.artifact = this.root.artifact.filter((a) => !gone.has(a));
   }
 
+  /** the rules removes took out of `logic`, a decision's table, leave its list: filtered once for all of them */
+  private settleRules(logic: unknown): void {
+    if (!isTable(logic)) return;
+    const gone = this.goneRules.get(logic);
+    if (gone === undefined) return;
+    logic.rule = (logic.rule ?? []).filter((r) => !gone.has(r));
+    this.goneRules.delete(logic);
+  }
+
+  /** the rules removes took out leave every table they were in, each table's list filtered once */
+  private dropRules(): void {
+    for (const table of [...this.goneRules.keys()]) this.settleRules(table);
+  }
+
   /** an element's id and the ids of the parts it holds: free again once it is gone */
   private release(...elements: (ModdleElement | undefined)[]): void {
     for (const el of elements) if (el?.id) this.taken.delete(el.id);
+  }
+
+  /** a rule's id and its cells': a loop, not a spread, as a rule may hold more cells than a call takes arguments */
+  private releaseRule(rule: DecisionRule): void {
+    this.release(rule);
+    for (const cell of rule.inputEntry ?? []) this.release(cell);
+    for (const cell of rule.outputEntry ?? []) this.release(cell);
   }
 
   private removeRule(op: ParsedOp, entry: Entry): void {
@@ -1216,9 +1491,11 @@ export class DmnBatch {
     const table = this.tableOf(decision, op);
     this.touch(op, decision);
     const rule = entry.el as DecisionRule;
-    table.rule = (table.rule ?? []).filter((r) => r !== rule);
+    let gone = this.goneRules.get(table);
+    if (gone === undefined) this.goneRules.set(table, (gone = new Set()));
+    gone.add(rule);
     this.index.delete(entry.id);
-    this.release(rule, ...(rule.inputEntry ?? []), ...(rule.outputEntry ?? []));
+    this.releaseRule(rule);
     this.out.removed.push(`rule ${cut(entry.id)} of decision ${cut(decision.id ?? "")}`);
     this.out.ids.removed.push(entry.id);
   }
@@ -1228,6 +1505,7 @@ export class DmnBatch {
     const table = this.tableOf(decision, op);
     const kind = entry.kind as "input" | "output";
     const d = cut(decision.id ?? "");
+    this.settleRules(table);
     this.wholeRules(op, table, kind, decision, "its cells cannot be told apart from the column's");
     const t = this.touch(op, decision);
     let conditions = 0;
@@ -1303,15 +1581,29 @@ export class DmnBatch {
     return entry;
   }
 
-  /** the element of the file other than `except` whose variable or name `name` is, the way the analysis binds them */
-  private variableHolder(name: string, except?: ModdleElement): ModdleElement | undefined {
-    return (this.root.drgElement ?? []).find(
-      (drg) =>
-        drg !== except &&
-        drg.$type !== "dmn:KnowledgeSource" &&
-        drg.$type !== "dmn:DecisionService" &&
-        ((drg as DecisionElement).variable?.name === name || drg.name === name),
-    );
+  /** a DRG element's place in the file: the ones the batch added come after the file's, in the order added */
+  private readonly placeOfDrg = (el: ModdleElement): number => this.places.get(el) ?? Number.MAX_SAFE_INTEGER;
+
+  /** the DRG elements by the names FEEL reads them by, made once a batch (NameIndex) */
+  private names(): NameIndex {
+    return (this.nameIndex ??= new NameIndex(this.root.drgElement ?? [], this.placeOfDrg));
+  }
+
+  /** the decisions that require each element, made once a batch (RequirerIndex) from the lists as they are now */
+  private requirers(): RequirerIndex {
+    if (this.requirerIndex === undefined) {
+      this.dropUnlinked();
+      this.requirerIndex = new RequirerIndex(this.root.drgElement ?? []);
+    }
+    return this.requirerIndex;
+  }
+
+  /** the elements whose names a new variable may not take: every one but a decision service (and a knowledge source) */
+  private static readonly holdsVariable = (el: ModdleElement): boolean => el.$type !== "dmn:DecisionService";
+
+  /** the first element of the file whose variable or name `name` is, the way the analysis binds them */
+  private variableHolder(name: string): ModdleElement | undefined {
+    return this.names().first(name, DmnBatch.holdsVariable);
   }
 
   /** a new element's variable: the one given, checked, or the lowerCamel of its name, numbered where it is taken */
@@ -1331,9 +1623,7 @@ export class DmnBatch {
       }
       return given;
     }
-    const base = lowerCamel(name);
-    if (this.variableHolder(base) === undefined) return base;
-    for (let n = 2; ; n++) if (this.variableHolder(`${base}${n}`) === undefined) return `${base}${n}`;
+    return this.names().free(lowerCamel(name), DmnBatch.holdsVariable);
   }
 
   private addDrg(op: ParsedOp, kind: "decision" | "inputData" | "knowledgeSource"): void {
@@ -1397,6 +1687,7 @@ export class DmnBatch {
     }
     (this.root.drgElement ??= []).push(el);
     this.places.set(el, this.places.size);
+    this.nameIndex?.add(el);
     this.index.set(id, { id, name, kind, el });
     this.alias(v.as, id);
     this.touchDrg(op, el);
@@ -1411,9 +1702,9 @@ export class DmnBatch {
     this.out.ids.created.push(id);
   }
 
-  /** the requirement `target` holds on `source`, of any kind */
+  /** the requirement `target` holds on `source`, of any kind: the first of them in the file's order */
   private requirementBetween(source: Entry, target: Entry): Requirement | undefined {
-    return requirementsHeldBy(target.el).find((r) => r.from === source.id);
+    return this.requirementIndex().get(source.id)?.get(target.el)?.[0];
   }
 
   private connect(op: ParsedOp): void {
@@ -1446,6 +1737,7 @@ export class DmnBatch {
     const holder = target.el as unknown as Record<string, RequirementElement[] | undefined>;
     (holder[REQUIREMENT_LISTS[kind]] ??= []).push(el);
     this.fileRequirement({ el, kind, from: source.id, to: target.id, holder: target.el });
+    if (kind === "information" && target.el.$type === "dmn:Decision") this.requirerIndex?.add(target.el, el);
     this.requirementsChanged = true;
     this.touchDrg(op, target.el);
     this.drd.linked.push({ el, kind, source: source.el, target: target.el });
@@ -1454,12 +1746,23 @@ export class DmnBatch {
     this.markChanged(target.id);
   }
 
-  /** takes a requirement out of the element that holds it, its ids released */
+  /**
+   * Takes a requirement out of the element that holds it, its ids released:
+   * out of the indexes at once, out of the holder's list with the others taken
+   * out of it (dropUnlinked).
+   */
   private unlink(r: Requirement, source: ModdleElement | undefined): void {
-    const holder = r.holder as unknown as Record<string, RequirementElement[] | undefined>;
-    const list = REQUIREMENT_LISTS[r.kind];
-    holder[list] = (holder[list] ?? []).filter((x) => x !== r.el);
-    this.sources?.get(r.from)?.delete(r.el);
+    let taken = this.unlinked.get(r.holder);
+    if (taken === undefined) this.unlinked.set(r.holder, (taken = new Set()));
+    taken.add(r.el);
+    const on = this.sources?.get(r.from);
+    const held = on?.get(r.holder);
+    const at = held?.findIndex((x) => x.el === r.el) ?? -1;
+    if (at !== -1) {
+      held!.splice(at, 1);
+      if (held!.length === 0) on!.delete(r.holder);
+    }
+    if (r.kind === "information") this.requirerIndex?.remove(r.holder, r.el);
     this.release(r.el, r.el.requiredDecision, r.el.requiredInput, r.el.requiredKnowledge, r.el.requiredAuthority);
     this.requirementsChanged = true;
     if (source !== undefined) this.drd.unlinked.push({ el: r.el, kind: r.kind, source, target: r.holder });
@@ -1485,6 +1788,7 @@ export class DmnBatch {
     if (r.el.id) this.out.ids.removed.push(r.el.id);
     this.markChanged(target.id);
     const variable = variableOf(source.el);
+    if (target.kind === "decision") this.settleRules((target.el as DecisionElement).decisionLogic);
     if (target.kind === "decision" && variable !== undefined && decisionReads(target.el as DecisionElement, variable)) {
       this.out.warnings.push(
         `${opAt(op.index, op.verb)}: decision ${cut(target.id)} still reads ${cut(source.id)} (its variable ${variableWords(variable)}) in its cells; the diagram no longer shows that it does`,
@@ -1492,51 +1796,75 @@ export class DmnBatch {
     }
   }
 
+  /**
+   * The requirements unlink took out leave the lists of `holder`, or of every
+   * holder when none is given: each list is filtered once for all of them.
+   */
+  private dropUnlinked(holder?: ModdleElement): void {
+    const holders = holder === undefined ? [...this.unlinked.keys()] : this.unlinked.has(holder) ? [holder] : [];
+    for (const h of holders) {
+      const taken = this.unlinked.get(h)!;
+      const lists = h as unknown as Record<string, RequirementElement[] | undefined>;
+      for (const list of Object.values(REQUIREMENT_LISTS)) {
+        const now = lists[list];
+        if (now?.some((x) => taken.has(x))) lists[list] = now.filter((x) => !taken.has(x));
+      }
+      this.unlinked.delete(h);
+    }
+  }
+
   /** the ids a decision's logic holds: its table's, columns', rules' and cells', or its literal expression's */
   private releaseLogic(decision: DecisionElement): void {
     const logic = decision.decisionLogic;
+    this.settleRules(logic);
     if (isTable(logic)) {
       this.release(logic);
       for (const c of logic.input ?? []) this.release(c, c.inputExpression, c.inputValues);
       for (const c of logic.output ?? []) this.release(c, c.outputValues);
-      for (const rule of logic.rule ?? []) this.release(rule, ...(rule.inputEntry ?? []), ...(rule.outputEntry ?? []));
+      for (const rule of logic.rule ?? []) this.releaseRule(rule);
     } else if (logic !== undefined) {
       this.release(logic);
     }
   }
 
-  /** the requirement `r`, filed by the element it requires once a remove has made the index */
+  /**
+   * The requirement `r`, filed by the element it requires and the element that
+   * holds it once an op has made the index: after the ones of its holder of
+   * its kind or a kind written before it, as the holder's list puts a new one.
+   */
   private fileRequirement(r: Requirement): void {
     if (this.sources === undefined) return;
     let on = this.sources.get(r.from);
     if (on === undefined) this.sources.set(r.from, (on = new Map()));
-    on.set(r.el, r);
+    let held = on.get(r.holder);
+    if (held === undefined) on.set(r.holder, (held = []));
+    let at = held.length;
+    while (at > 0 && KIND_ORDER[held[at - 1]!.kind] > KIND_ORDER[r.kind]) at--;
+    held.splice(at, 0, r);
+  }
+
+  /** the requirements by the element each requires and the element that holds it, made once a batch */
+  private requirementIndex(): Map<string, Map<ModdleElement, Requirement[]>> {
+    if (this.sources === undefined) {
+      this.sources = new Map();
+      for (const r of requirementsOf(this.root)) this.fileRequirement(r);
+    }
+    return this.sources;
   }
 
   /**
    * The requirements elements other than `except` hold on the element `id`, in
    * the file's order (the order of their holders, then of the kinds, then of
-   * the holder's list): the index is made with the first remove of the batch
-   * and kept as requirements come and go.
+   * the holder's list): the index is made with the first op that needs it and
+   * kept as requirements come and go, each holder's requirements in their
+   * order (fileRequirement), so only the holders are put in order.
    */
   private requirementsOn(id: string, except: ModdleElement): Requirement[] {
-    if (this.sources === undefined) {
-      this.sources = new Map();
-      for (const r of requirementsOf(this.root)) this.fileRequirement(r);
-    }
-    const list = [...(this.sources.get(id)?.values() ?? [])].filter((r) => r.holder !== except);
-    if (list.length < 2) return list;
-    const kinds = Object.keys(REQUIREMENT_LISTS) as RequirementKind[];
-    const key = (r: Requirement): [number, number, number] => [
-      this.places.get(r.holder) ?? Number.MAX_SAFE_INTEGER,
-      kinds.indexOf(r.kind),
-      (((r.holder as unknown as Record<string, unknown>)[REQUIREMENT_LISTS[r.kind]] ?? []) as unknown[]).indexOf(r.el),
-    ];
-    const keys = new Map(list.map((r) => [r, key(r)]));
-    return list.sort((a, b) => {
-      const [x, y] = [keys.get(a)!, keys.get(b)!];
-      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
-    });
+    const holders = [...(this.requirementIndex().get(id) ?? [])].filter(([holder]) => holder !== except);
+    if (holders.length > 1) holders.sort(([a], [b]) => this.placeOfDrg(a) - this.placeOfDrg(b));
+    const list: Requirement[] = [];
+    for (const [, held] of holders) for (const r of held) list.push(r);
+    return list;
   }
 
   /** the associations that join the element of `href`, in the file's order; the index is made once a batch */
@@ -1562,7 +1890,8 @@ export class DmnBatch {
     const variable = entry.kind === "knowledgeSource" ? undefined : variableOf(el);
     if (variable !== undefined) {
       this.readers ??= new ReaderIndex(this.root);
-      const readers = this.readers.readersOf(variable, el);
+      // a decision's rules the batch removed read nothing: each one looked at leaves its table first
+      const readers = this.readers.readersOf(variable, el, (d) => this.settleRules(d.decisionLogic));
       if (readers.length > 0) {
         const ids = readers.map((d) => d.id ?? "");
         throw this.model(
@@ -1590,8 +1919,12 @@ export class DmnBatch {
       );
     }
     // its own requirements go with it; those other elements hold on it are taken out of them
+    this.dropUnlinked(el);
     const own = requirementsHeldBy(el);
     const others = this.requirementsOn(entry.id, el);
+    // all of them leave the index at once: the requirements on it, and its own by the element each requires
+    this.sources?.delete(entry.id);
+    for (const r of own) this.sources?.get(r.from)?.delete(el);
     for (const r of own) this.unlink(r, undefined);
     for (const r of others) {
       this.unlink(r, el);
@@ -1608,6 +1941,8 @@ export class DmnBatch {
     }
     gone.add(el);
     this.readers?.drop(el);
+    this.nameIndex?.drop(el);
+    if (el.$type === "dmn:Decision") this.requirerIndex?.drop(el);
     this.drd.erased.push(el);
     // one this batch added is drawn by no one: the drawing pass draws what the file still has
     const added = this.drd.added.findIndex((p) => p.el === el);
@@ -1635,7 +1970,9 @@ export class DmnBatch {
     this.out.removed.push(
       `${KIND_WORDS[entry.kind]} ${cut(entry.id)}${parts.length > 0 ? `, with ${parts.join(" and ")}` : ""}`,
     );
-    this.out.ids.removed.push(entry.id, ...all.flatMap((r) => (r.el.id ? [r.el.id] : [])));
+    // one push each: an element may be required more times than a call takes arguments
+    this.out.ids.removed.push(entry.id);
+    for (const r of all) if (r.el.id) this.out.ids.removed.push(r.el.id);
   }
 
   /** takes a removed DRG element out of the index, with the columns and rules of its table */
@@ -1653,10 +1990,14 @@ export class DmnBatch {
     const el = entry.el as DecisionElement;
     const word = KIND_WORDS[entry.kind];
     if (typeof set.typeRef === "string" && set.typeRef !== el.variable?.typeRef) {
-      el.variable ??= this.moddle.create<VariableElement>("dmn:InformationItem", {
-        id: this.take(columnPartId("Variable_", entry.id, this.isTaken)),
-        name: el.name ?? entry.id,
-      });
+      if (el.variable === undefined) {
+        this.nameIndex?.drop(el);
+        el.variable = this.moddle.create<VariableElement>("dmn:InformationItem", {
+          id: this.take(columnPartId("Variable_", entry.id, this.isTaken)),
+          name: el.name ?? entry.id,
+        });
+        this.nameIndex?.add(el);
+      }
       el.variable.typeRef = set.typeRef;
       this.touchDrg(op, el);
       this.changed(`${word} ${cut(entry.id)}: typeRef ${cut(set.typeRef, 40)}`, entry.id);
@@ -1766,15 +2107,10 @@ export class DmnBatch {
       }
       if (rules.size === 0 && columns.size === 0 && !hitPolicy) continue;
       const scope = { hitPolicy, columns: [...columns], rules: [...rules] };
-      const had = new Map<string, number>();
-      for (const p of tableProblems(id, before, scope)) had.set(problemKey(p), (had.get(problemKey(p)) ?? 0) + 1);
+      const had = new ProblemCount();
+      for (const p of tableProblems(id, before, scope)) had.add(p);
       for (const p of tableProblems(id, table, scope)) {
-        const key = problemKey(p);
-        const left = had.get(key) ?? 0;
-        if (left > 0) {
-          had.set(key, left - 1);
-          continue;
-        }
+        if (had.take(p)) continue;
         // a cell problem only where an op touched that cell, its rule or its column
         const touch = this.causeOf(p, id);
         found.push({ problem: p, touch });
@@ -1783,9 +2119,10 @@ export class DmnBatch {
     for (const [id, before] of this.literalsBefore) {
       const logic = (this.index.get(id)?.el as DecisionElement | undefined)?.decisionLogic;
       if (!isLiteral(logic)) continue;
-      const had = new Set(literalProblems(id, before).map(problemKey));
+      const had = new ProblemCount();
+      for (const p of literalProblems(id, before)) had.add(p);
       for (const p of literalProblems(id, logic.text ?? "")) {
-        if (!had.has(problemKey(p))) found.push({ problem: p, touch: this.causeOf(p, id) });
+        if (!had.has(p)) found.push({ problem: p, touch: this.causeOf(p, id) });
       }
     }
     if (found.length === 0) return;

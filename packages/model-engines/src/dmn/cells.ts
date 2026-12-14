@@ -30,6 +30,7 @@
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
 
 import { EngineRefusal } from "../core/contract.ts";
+import { folded } from "../kit/report.ts";
 
 /** a FEEL text as dmn-moddle reads it: dmn:UnaryTests, dmn:LiteralExpression */
 export interface FeelTextElement {
@@ -103,12 +104,11 @@ export interface CellScope {
 /** the outline's slot for a cell, a name or an id (apps/local ITEM_TEXT_CAP) */
 const TEXT_CAP = 120;
 
-/** whitespace runs as one space; a longer text keeps its first TEXT_CAP - 1 characters and "…" (the outline's cut) */
-function cut(text: string, cap = TEXT_CAP): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  const points = Array.from(flat);
-  return points.length <= cap ? flat : `${points.slice(0, cap - 1).join("")}…`;
-}
+/**
+ * Whitespace runs as one space; a longer text keeps its first TEXT_CAP - 1
+ * characters and "…" (the outline's cut), read no further than those
+ */
+const cut = (text: string): string => folded(text, TEXT_CAP);
 
 const HIT_POLICIES = ["UNIQUE", "FIRST", "PRIORITY", "ANY", "COLLECT", "RULE ORDER", "OUTPUT ORDER"];
 const AGGREGATIONS = ["SUM", "MIN", "MAX", "COUNT"];
@@ -353,11 +353,12 @@ const outputName = (column: OutputClauseElement | undefined, n: number): string 
   column?.id ? cut(column.id) : `output column ${n + 1}`;
 /**
  * A rule's words: its id, or its place in its decision's table when it has none
- * ("rule 2 of decision d"), since the outline numbers its rows through the whole
- * file. `rule` puts the kind word in front of an id ("rule Rule_x").
+ * ("rule 2 of decision d", `decision` the decision's id as cut), since the
+ * outline numbers its rows through the whole file. `rule` puts the kind word in
+ * front of an id ("rule Rule_x").
  */
 const ruleName = (rule: DecisionRuleElement, n: number, decision: string): string =>
-  rule.id ? cut(rule.id) : `rule ${n + 1} of decision ${cut(decision)}`;
+  rule.id ? cut(rule.id) : `rule ${n + 1} of decision ${decision}`;
 const ruleWords = (rule: DecisionRuleElement, n: number, decision: string): string =>
   rule.id ? `rule ${cut(rule.id)}` : ruleName(rule, n, decision);
 
@@ -500,13 +501,20 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
     return memo.get(n);
   };
 
+  // the decision's and each column's words once, not once per rule or cell: a long id is cut once
+  const decisionWords = cut(decision);
+  const inputNames: string[] = [];
+  const outputNames: string[] = [];
+  const inputNameOf = (n: number): string => (inputNames[n] ??= inputName(inputs[n], n));
+  const outputNameOf = (n: number): string => (outputNames[n] ??= outputName(outputs[n], n));
+
   if (scope === undefined || scope.hitPolicy) problems.push(...hitPolicyProblems(decision, table, "all"));
   else if (outputs.some((column) => inScope(scope.columns, column.id)))
     problems.push(...hitPolicyProblems(decision, table, "outputs"));
 
   inputs.forEach((column, n) => {
     if (!inScope(scope?.columns, column.id)) return;
-    const name = inputName(column, n);
+    const name = inputNameOf(n);
     const ids = idsOf(decision, column.id);
     const expression = column.inputExpression?.text ?? "";
     // an empty expression reads nothing: the analysis warns, the blank template ships so
@@ -525,32 +533,32 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
   outputs.forEach((column, n) => {
     const values = column.outputValues?.text ?? "";
     if (!inScope(scope?.columns, column.id) || values.trim() === "") return;
-    const where = `the allowed values of ${outputName(column, n)}`;
+    const where = `the allowed values of ${outputNameOf(n)}`;
     const ids = idsOf(decision, column.id);
     push(problemOf(syntaxProblem({ where, ids, text: values, as: "unary", broken: "are no FEEL unary tests" })));
   });
 
-  const tableWords = `the table of decision ${cut(decision)}`;
+  const tableWords = `the table of decision ${decisionWords}`;
   (table.rule ?? []).forEach((rule, r) => {
     const wholeRule = inScope(scope?.rules, rule.id);
-    const name = ruleName(rule, r, decision);
+    const name = ruleName(rule, r, decisionWords);
     const when = rule.inputEntry ?? [];
     const then = rule.outputEntry ?? [];
     if (wholeRule) {
       const ids = idsOf(decision, rule.id);
       if (when.length !== inputs.length) {
-        const what = `${ruleWords(rule, r, decision)} has ${count(when.length, "input cell")}, but ${tableWords} has ${count(inputs.length, "input column")}`;
+        const what = `${ruleWords(rule, r, decisionWords)} has ${count(when.length, "input cell")}, but ${tableWords} has ${count(inputs.length, "input column")}`;
         push({ code: "arity", what, ids });
       }
       if (then.length !== outputs.length) {
-        const what = `${ruleWords(rule, r, decision)} has ${count(then.length, "output cell")}, but ${tableWords} has ${count(outputs.length, "output column")}`;
+        const what = `${ruleWords(rule, r, decisionWords)} has ${count(then.length, "output cell")}, but ${tableWords} has ${count(outputs.length, "output column")}`;
         push({ code: "arity", what, ids });
       }
     }
     inputs.forEach((column, c) => {
       const text = when[c]?.text ?? "";
       if (!(wholeRule || inScope(scope?.columns, column.id)) || isAny(text)) return;
-      const columnName = inputName(column, c);
+      const columnName = inputNameOf(c);
       push(
         cellProblem({
           where: `the cell of ${name} in ${columnName}`,
@@ -570,7 +578,7 @@ export function tableProblems(decision: string, table: DecisionTableElement, sco
       const text = then[c]?.text ?? "";
       // an empty output cell yields null: the analysis warns, it is no FEEL to check
       if (!(wholeRule || inScope(scope?.columns, column.id)) || text.trim() === "") return;
-      const columnName = outputName(column, c);
+      const columnName = outputNameOf(c);
       push(
         cellProblem({
           where: `the cell of ${name} in ${columnName}`,

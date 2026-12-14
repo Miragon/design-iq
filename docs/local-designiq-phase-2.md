@@ -1686,6 +1686,63 @@ with every second pair drawn 17.1 s, the remove of 7,381 input data 9.8 s; the o
 3.0 and 3.2 s. G9 holds: the `redraw` through the change worker took 21.5 s, the longest ping
 1.1 s.
 
+A sweep after issue #576 (Decision analysis: the seven slow or failing inputs that #547 left open)
+found more batches whose cost grew with the square of the file. An `add` without a `variable`
+tried each numbered name (`country`, `country2`, ...) against every element of the file, and a
+batch of adds of one name tried every name again for each add: one add to a file of 20,000 taken
+names took 58.0 s, 1,000 adds of one name 28.3 s. A batch now keeps the DRG elements by the names
+FEEL reads them by (each one's variable and its name, a set per name), made with the first op that
+looks a name up and kept as ops add, rename and remove elements, and each name remembers its last
+free number, which a name an op frees lowers to that name: 4.2 s and 0.9 s (CPU time of the whole
+batch). The tests count the elements read and the lookups made (`dmn-linear.test.ts`); the old and
+the new engine gave the same output on 7,476 random batches.
+
+The other ops of a batch looked through the file or a holder's requirements for each element they
+named: a rename searched every element for a clash and every decision's requirements for its
+readers, a connect and a disconnect read all requirements of their target, and each requirement
+or rule a disconnect or a remove took out filtered its holder's list or its table's again. A
+batch now also keeps the decisions that require each element (by the href their requirements
+name) and the requirements by both their ends, made with the first op that needs them, and takes
+requirements and rules out of their lists once per holder and table: when an op reads that list
+(a table's rules when an op adds, moves or rewrites them, adds or removes a column, removes the
+decision or looks for the cells that read a variable) or when the batch ends. A remove takes the
+requirements on the element it removes out of that index at once and puts their holders, not
+each requirement, in the file's order. Renaming the variable of each of 10,000 decisions a
+decision requires took 249.7 s, now 8.3 s; disconnecting 20,000 of them 95.5 s, now 14.3 s; one
+remove of 19,999 of them 14.8 s, now 7.8 s; one remove of 19,999 rules 7.2 s, now 4.7 s; 19,999
+removes of one rule each 15.4 s, now 7.4 s; one remove of an input data one decision requires
+100,000 times 79.0 s, now 5.8 s; 4,000 connects into one decision 8.9 s, now 5.9 s (CPU time of
+the whole batch, most of it now the read, the write and the analysis of a file of up to 7.5 MB).
+
+A remove handed a call one argument per cell of a rule it removed (releasing their ids) and per
+requirement of an element it removed (declaring their ids), and Node takes about 125,000: a rule
+of 200,000 cells, removed by itself or with its decision, failed with a stack overflow, which
+`edit_model` reports as an internal error. Both are loops now.
+
+The cell checks and the words of the analysis's findings cut a long id again for every rule, cell
+and finding that names it, and each cut folded and split the whole text: a cell set in a table of
+4,000 rules without ids, in a decision whose id has 100,000 letters, took 5.5 s to check. A cut now
+reads a text only as far as the code points it keeps (`folded`, `kit/report.ts`), the cell checks
+cut the decision's and each column's id once per table, and the words of the findings cut a
+column's id once per analysis and look rules up by id only for a finding that carries no places:
+0.02 s. They then told the table's problems after the batch from those it had by keys that held
+each id whole: 4,000 problems of an output column whose id has 100,000 letters took 4.1 s to
+compare. They now file the problems by their code and words, then by each id in turn, an id a key
+of its own and never joined with others: 0.13 s. Problems of the same words (the words cut each
+id, so rule ids that share their first 150 letters give the same words) are told apart by a
+lookup, not by comparing each with the others: 27,000 of them take 0.9 s, as on origin/main.
+
+designIQ local's DMN outline (`apps/local/src/domain/outline/dmn.ts`) looked through every
+decision for the ones that require each decision it lists, through every requirement for each
+element's links and through every row for each decision's rows; view around walked every
+requirement for each element it reached and every element for each line it wrote. The views now
+make these lookups once per model (the decisions that require each element, the requirements of
+each kind by both ends, the drawn ones, the first element of each id) and group the rows by
+decision once per list: the overview of 20,000 decisions one decision requires took 35.6 s, now
+2.5 s; of 20,000 tables in a chain 21.8 s, now 4.1 s; view around at depth 3 in the first 7.0 s,
+now 2.2 s (CPU time of the whole outline, most of it now the read of the file). The text is the
+same: the old and the new views gave the same result in 249,297 comparisons.
+
 ### PR 12: phase 2 closes
 
 **Changes:** the kit over every fixture with the K13 bound; `docs/local-designiq-design.md`
