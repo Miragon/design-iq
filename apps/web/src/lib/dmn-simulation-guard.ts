@@ -93,6 +93,12 @@ function decisionOf(model: TableModelLike): DecisionView {
   };
 }
 
+/**
+ * the add-on runs the engine's own DecisionTableEvaluator, which binds every input column's expression and label for
+ * each output cell it evaluates (the platform's walk binds a cell the names it reads alone)
+ */
+const ADD_ON = { outputNames: "every" } as const;
+
 const viewOf = (decisions: DecisionView[], inputData: DecisionInputData[] = []): DerivedDecision => ({
   name: null,
   decisions,
@@ -105,7 +111,7 @@ const viewOf = (decisions: DecisionView[], inputData: DecisionInputData[] = []):
  * form runs (its store's run), and what Try a scenario of the widget runs
  */
 export function tableRefusal(model: TableModelLike): string | undefined {
-  return planRefusal(feelPlan(viewOf([decisionOf(model)])))?.message;
+  return planRefusal(feelPlan(viewOf([decisionOf(model)]), ADD_ON))?.message;
 }
 
 /**
@@ -134,5 +140,5 @@ export function drdRefusal(definitions: ModdleDefinitions): string | undefined {
       });
     }
   }
-  return planRefusal(feelPlan(viewOf(decisions, inputData)))?.message;
+  return planRefusal(feelPlan(viewOf(decisions, inputData), ADD_ON))?.message;
 }

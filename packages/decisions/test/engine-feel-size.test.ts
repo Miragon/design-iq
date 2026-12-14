@@ -41,7 +41,7 @@ const { simulateDecision } = await load<typeof Simulate>("simulate.ts");
 const { runDecisionTests } = await load<typeof Tests>("tests.ts");
 const { checkDecision } = await load<typeof Gate>("gate.ts");
 const sidecar = await load<typeof Sidecar>("sidecar.ts");
-const { DecisionTooLarge } = await load<typeof FeelSize>("feel-size.ts");
+const { DecisionTooLarge, feelPlan, planRefusal } = await load<typeof FeelSize>("feel-size.ts");
 const feelin = (await import(FEELIN)) as typeof FeelinCounted;
 const engine = (await import(ENGINE)) as typeof EngineCounted;
 
@@ -54,6 +54,13 @@ function work<T>(run: () => T): { result: T; evaluators: number; parses: number 
     evaluators: engine.constructed.count - evaluators,
     parses: feelin.parsed.length + feelin.parsedUnary.length - parses,
   };
+}
+
+/** the texts the engine evaluated as expressions in `run`, each with the names of the context it was handed */
+function evaluations<T>(run: () => T): { result: T; contexts: { text: string; names: string[] }[] } {
+  const from = engine.expressions.length;
+  const result = run();
+  return { result, contexts: engine.expressions.slice(from) };
 }
 
 /** `run`'s DecisionTooLarge, with the work done before it */
@@ -293,7 +300,8 @@ test("the test-file use-case: a run and a record are refused with the sentence, 
   assert.deepEqual(written, ["p/d.tests.yaml"]);
 });
 
-test("the names the engine binds for each output count: 400 labels of 1,999 characters are refused unevaluated", () => {
+test("an output cell is bound the names it reads: 400 labels it does not read cost nothing, 200 it reads are refused", () => {
+  // 400 labels of 1,999 characters, bound for every output cell, took 69 seconds and 2 GB a scenario (#576 review)
   const view = table(["-"]);
   const [decision] = view.decisions;
   const inputs = Array.from({ length: 400 }, (_, i) => ({
@@ -303,12 +311,97 @@ test("the names the engine binds for each output count: 400 labels of 1,999 char
     typeRef: "number",
     inputValues: [],
   }));
-  const many: DerivedDecision = {
+  const many = (then: (i: number) => string, rules: number): DerivedDecision => ({
     ...view,
-    decisions: [{ ...decision!, inputs, rules: [{ id: "Rule_0", when: inputs.map(() => "-"), then: ["x0"] }] }],
-  };
-  const scenario = Object.fromEntries(inputs.map((_, i) => [`x${i}`, 1]));
-  const costly = refusal(() => simulateDecision(many, scenario));
+    decisions: [
+      {
+        ...decision!,
+        inputs,
+        rules: Array.from({ length: rules }, (_, r) => ({
+          id: `Rule_${r}`,
+          when: inputs.map(() => "-"),
+          then: [then(r)],
+        })),
+      },
+    ],
+  });
+  const scenario = Object.fromEntries(inputs.map((_, i) => [`x${i}`, i]));
+  const { result, contexts } = evaluations(() =>
+    simulateDecision(
+      many(() => "x0 + 1", 100),
+      scenario,
+    ),
+  );
+  assert.equal(result.decisions[0]?.matchedRules.length, 100);
+  assert.deepEqual(new Set(contexts.filter((c) => c.text === "x0 + 1").map((c) => c.names.join())), new Set(["x0"]));
+  const costly = refusal(() =>
+    simulateDecision(
+      many((r) => inputs[r]!.label, 200),
+      scenario,
+    ),
+  );
   assert.equal(costly.error.reason, "feel-too-costly");
   assert.equal(costly.evaluators, 0);
+});
+
+/**
+ * a wide table `d` of `columns` number inputs, labels of some 32 characters of words and camelCase expressions, and
+ * `rules` UNIQUE rules: the first column tells the rules apart (rule r tests `r`), the others test `-`, `< 512` or
+ * `[12..85]`; `outputs` outputs of constants, but rule 7's last, which reads the first input by its expression
+ */
+function wide(columns: number, rules: number, outputs: number): DerivedDecision {
+  const words = ["applicant", "monthly", "net", "income", "credit", "score", "region", "segment", "contract"];
+  const inputs = Array.from({ length: columns }, (_, c) => {
+    let label = "";
+    for (let k = c; label.length < 30; k = Math.floor(k / 2) + 3)
+      label += `${label ? " " : ""}${words[k % words.length]}`;
+    label = `${label.slice(0, 30).trim()} ${c}`;
+    const expression = label.split(" ").map((w, k) => (k === 0 ? w : `${w[0]!.toUpperCase()}${w.slice(1)}`));
+    return { id: `Input_${c}`, label, expression: expression.join(""), typeRef: "number", inputValues: [] };
+  });
+  const cells = ["-", "-", "< 512", "[12..85]"];
+  const view = table([]);
+  return {
+    ...view,
+    decisions: [
+      {
+        ...view.decisions[0]!,
+        hitPolicy: "UNIQUE",
+        inputs,
+        outputs: Array.from({ length: outputs }, (_, o) => ({
+          id: `Output_${o}`,
+          name: `result${o}`,
+          label: `result${o}`,
+          typeRef: o === 0 ? "string" : "number",
+          outputValues: [],
+        })),
+        rules: Array.from({ length: rules }, (_, r) => ({
+          id: `Rule_${r}`,
+          when: inputs.map((_, c) => (c === 0 ? `${r}` : cells[(r * 7 + c * 3) % cells.length]!)),
+          then: Array.from({ length: outputs }, (_, o) =>
+            r === 7 && o === outputs - 1 ? `${inputs[0]!.expression} + 1` : o === 0 ? `"approve"` : `${r % 100}`,
+          ),
+        })),
+      },
+    ],
+  };
+}
+
+test("a wide table whose rules match one at a time is evaluated: each output cell in the names it reads (#576 review 2)", () => {
+  // 40 inputs, 1,000 rules and 3 outputs: main ran a scenario in some 100 ms, and the plan weighed every output cell
+  // in the 80 names of every input's expression and label (1,648,649 steps), which the engine handed feelin for each
+  const view = wide(40, 1_000, 3);
+  const plan = feelPlan(view);
+  assert.equal(planRefusal(plan), undefined, `${plan.steps} steps`);
+  const scenario = Object.fromEntries(
+    view.decisions[0]!.inputs.map((input, c) => [input.expression, c === 0 ? 7 : 25]),
+  );
+  const { result, contexts } = evaluations(() => simulateDecision(view, scenario));
+  assert.deepEqual(result.decisions[0]?.matchedRules, ["Rule_7"]);
+  assert.deepEqual(result.decisions[0]?.outputs, [{ result0: "approve", result1: 7, result2: 8 }]);
+  // the output cells of the rule that matched, each in the names its text reads: none, or the input it reads
+  assert.deepEqual(
+    contexts.filter((c) => c.text.startsWith('"') || /^\d|\+ 1$/.test(c.text)).map((c) => c.names),
+    [[], [], [view.decisions[0]!.inputs[0]!.expression]],
+  );
 });

@@ -168,8 +168,17 @@ export function randomDrds(seed: number, { tricky = false } = {}): () => RandomD
       const rules = Array.from({ length: int(5) }, (_, r) => ({
         id: `${id}_r${r}`,
         when: inputs.map(() => pick(tests)),
+        // an output reads the first input, or any input's expression or label (the names the engine binds it,
+        // evaluateTable of engine.ts), or none
         then: outputs.map(() =>
-          chance(0.3) ? spelled(inputs[0]!.expression || "x") : pick(["1", "2", '"hi"', '"lo"', "null", "10 * 2", ""]),
+          chance(0.3)
+            ? spelled(inputs[0]!.expression || "x")
+            : chance(0.25)
+              ? expression(
+                  inputs.flatMap((input) => [input.expression, input.label]).filter((name) => name !== ""),
+                  variables,
+                )
+              : pick(["1", "2", '"hi"', '"lo"', "null", "10 * 2", ""]),
         ),
       }));
       const hitPolicy = pick(POLICIES) as DecisionView["hitPolicy"];

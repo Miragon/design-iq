@@ -413,8 +413,8 @@ test('feelPlan: the steps of each text the engine evaluates once, an "any" cell 
   );
   assert.deepEqual(plan.over, []);
   assert.deepEqual(plan.longKeys, []);
-  // the output of 1,000 tokens: 39 steps for its 1,999 units, 2 for reading `x`, the name its context binds
-  assert.equal(plan.steps, feelSteps(1) + 2 * feelSteps(1) + feelSteps(1_000) + 39 + 2);
+  // the output of 1,000 tokens: 39 steps for its 1,999 units, none for the input's names, which it does not spell
+  assert.equal(plan.steps, feelSteps(1) + 2 * feelSteps(1) + feelSteps(1_000) + 39);
   assert.equal(planRefusal(plan), undefined);
 });
 
@@ -552,13 +552,38 @@ test("feelPlan charges a name a text defines and reads again: feelin joins its w
   assert.ok(plan.over.length + (plan.steps > FEEL_BUDGET ? 1 : 0) > 0, `${plan.steps} steps`);
 });
 
-test("feelPlan charges the names the engine binds for each output it evaluates: an input's expression and label", () => {
-  // 400 labels of 1,999 characters, 100 rules of one output each: 69 seconds and 2 GB a scenario (#576 review)
+test("feelPlan charges an output cell the names of the inputs it reads, which the engine binds for it", () => {
+  // 400 labels of 1,999 characters, 100 rules of one output each, bound for every output: 69 seconds and 2 GB a
+  // scenario (#576 review). The engine binds an output cell the names it could read alone (#576 review 2)
   const inputs = Array.from({ length: 400 }, (_, i) => ({ expression: `x${i}`, label: `L${i}`.padEnd(1_999, "a") }));
-  const rules = Array.from({ length: 100 }, (_, i) => ({ id: `r${i}`, when: inputs.map(() => "-"), then: ["x0"] }));
-  const plan = feelPlan(table(rules, inputs));
-  assert.deepEqual([plan.over, plan.longKeys], [[], []]);
-  assert.equal(planRefusal(plan)?.reason, "feel-too-costly");
+  const rules = (then: (i: number) => string, n = 100) =>
+    Array.from({ length: n }, (_, i) => ({ id: `r${i}`, when: inputs.map(() => "-"), then: [then(i)] }));
+  const unread = feelPlan(
+    table(
+      rules(() => "x0"),
+      inputs,
+    ),
+  );
+  assert.deepEqual([unread.over, unread.longKeys], [[], []]);
+  assert.equal(planRefusal(unread), undefined, `${unread.steps} steps`);
+  // the engine's own evaluator, which the browser's add-on runs, binds them all for each output cell
+  const every = feelPlan(
+    table(
+      rules(() => "x0"),
+      inputs,
+    ),
+    { outputNames: "every" },
+  );
+  assert.equal(planRefusal(every)?.reason, "feel-too-costly");
+  // a cell that reads a label of 1,999 characters is charged its prefixes: 200 of them pass the bound
+  const read = feelPlan(
+    table(
+      rules((i) => inputs[i]!.label, 200),
+      inputs,
+    ),
+  );
+  assert.ok(read.steps >= 200 * keySteps(1_999), `${read.steps} steps`);
+  assert.equal(planRefusal(read)?.reason, "feel-too-costly");
 });
 
 test("feelPlan charges a long string by its characters: a string is one token, which feelin reads unit by unit", () => {

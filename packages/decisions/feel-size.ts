@@ -92,8 +92,8 @@ export const FEEL_ERROR_STEPS = 40;
  * short cell took 38 to 66 µs for its 9 to 12 steps), so a scenario of short cells at the bound takes some 6.4
  * seconds, and the values a scenario binds are not weighed at all. No file under the save cap of 8 MB reaches it with
  * texts of one token (a text the engine reads takes at least 40 bytes of XML, so 200,000 texts of 7 steps: 1.4
- * million); the costliest decision of the corpus the bound was measured on (1,832 files of the DMN TCK, dmn-js,
- * dmn-scala, kogito, drools and the Camunda platform), dmn-js's performance test, takes 16% of it in one scenario
+ * million); the costliest decision of the corpus the bound was measured on (1,845 files of the DMN TCK, dmn-js,
+ * dmn-scala, kogito, drools and the Camunda platform), dmn-js's performance test, takes 9.3% of it in one scenario
  */
 export const FEEL_BUDGET = 1_500_000;
 /**
@@ -735,6 +735,16 @@ export interface FeelPlace {
 }
 
 /** what the engine would evaluate of a file for one scenario (feelPlan) */
+/** what evaluates the decisions a plan weighs */
+export interface FeelPlanOptions {
+  /**
+   * the names an output cell is evaluated in: "read" (the default), the input columns' expressions and labels it could
+   * read, as the walk of engine.ts binds them; "every", all of them for each output cell, as the engine's own
+   * DecisionTableEvaluator binds them, which dmn-js-simulation's add-on runs in the browser
+   */
+  readonly outputNames?: "read" | "every";
+}
+
 export interface FeelPlan {
   /** the texts too large to hand feelin (isTooLarge), in the order of the file */
   readonly over: readonly FeelPlace[];
@@ -756,13 +766,13 @@ const isAny = (entry: string): boolean => {
  * expression, each weighed once (a scenario evaluates each at most once) in the context the engine parses it in
  * (textSteps): an input expression and a literal expression in the names of the DRD it could read (ContextNames, as
  * the engine's walk hands them) and the inputs it reads that no InputData states, which are runs of its words; an
- * output cell in each input column's expression and label, which the engine binds for every output it evaluates; an
- * input cell in `?` alone. The engine evaluates a decision for each decision of its id, the last of the id each time,
- * so a decision's steps are those of the last of its id. And the names it would bind that are longer than a key may
+ * output cell in the input columns' expressions and labels it could read (ContextNames, as the engine's evaluateTable
+ * hands them); an input cell in `?` alone. The engine evaluates a decision for each decision of its id, the last of
+ * the id each time, so a decision's steps are those of the last of its id. And the names it would bind that are longer than a key may
  * be: each input column's expression and label, and each InputData's and decision's name some text of the file could
  * read. One pass over the texts.
  */
-export function feelPlan(view: DerivedDecision): FeelPlan {
+export function feelPlan(view: DerivedDecision, options: FeelPlanOptions = {}): FeelPlan {
   const over: FeelPlace[] = [];
   const longKeys: FeelPlace[] = [];
   /** the texts each decision reads the DRD's names with: its input expressions, or its literal expression */
@@ -819,7 +829,13 @@ export function feelPlan(view: DerivedDecision): FeelPlan {
           longKeys.push({ ...at, kind: "input label", ...column, units: input.label.length });
         }
       });
-      const outputContext = keyStats(bound);
+      // the names of them each output cell could read, which the walk evaluates it in (engine.ts evaluateTable), or
+      // all of them, which the engine's own evaluator binds for every output cell
+      let longestOutput = 0;
+      for (const rule of decision.rules)
+        for (const entry of rule.then) longestOutput = Math.max(longestOutput, entry.length);
+      const every = options.outputNames === "every" ? keyStats(bound) : undefined;
+      const outputNames = every ? undefined : new ContextNames(bound, longestOutput);
       decision.rules.forEach((rule, ruleAt) => {
         rule.when.forEach((entry, n) => {
           if (isAny(entry)) return;
@@ -829,7 +845,8 @@ export function feelPlan(view: DerivedDecision): FeelPlan {
           const text = entry.trim();
           const column = decision.outputs[n]?.name || `#${n + 1}`;
           if (text === "") return;
-          weigh(text, { ...at, kind: "output cell", rule: rule.id, ruleAt, column, outputAt: n }, () => outputContext);
+          const place = { ...at, kind: "output cell", rule: rule.id, ruleAt, column, outputAt: n } as const;
+          weigh(text, place, () => every ?? keyStats(outputNames!.in(text)));
         });
       });
     }

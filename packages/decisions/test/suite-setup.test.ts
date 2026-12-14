@@ -127,17 +127,18 @@ test("the engine's model of a view, built once, is read and never written by an 
   }
 });
 
-test("a suite indexes the names of its model once, not for each case: two indexes for 20 cases", () => {
+test("a suite indexes the names of its model once, not for each case: four indexes for 20 cases", () => {
   // the names each decision could read (context-names.ts) were indexed for every case, which cost each case the length
   // of every name: an InputData of 1,000,000 characters that nothing reads took 2 seconds a case. The suite indexes
-  // them twice: for the weight of a scenario (feelPlan of feel-size.ts) and for the engine's walk
+  // the DRD's names and the names the outputs of its one table are evaluated in twice each: for the weight of a
+  // scenario (feelPlan of feel-size.ts) and for the engine's walk
   const view = decision();
   const suite = {
     cases: Array.from({ length: 20 }, (_, i) => ({ name: `case ${i}`, given: { amount: i * 7, kind: "gold" } })),
   };
   counted.indexed.length = 0;
   const outcome = counted.tests.runDecisionTests(view, suite);
-  assert.equal(counted.indexed.length, 2, `${counted.indexed.length} indexes of the names for 20 cases`);
+  assert.equal(counted.indexed.length, 4, `${counted.indexed.length} indexes of the names for 20 cases`);
   assert.equal(outcome.cases.length, 20);
   assert.deepEqual(outcome, runDecisionTests(view, suite), "the instance that counts gives the same outcome");
 });

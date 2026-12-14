@@ -524,6 +524,28 @@ test("Try a scenario on a table the engine does not evaluate: the add-on's model
   );
 });
 
+test("the add-on's own run binds every input's expression and label for each output cell: the guard weighs that (#576 review 2)", () => {
+  // 400 labels of 1,999 characters, 100 rules of one output each: the add-on's DecisionTableEvaluator binds them all
+  // for each output cell, 69 seconds a scenario, where the platform's engine binds a cell the names it reads alone
+  const inputs = Array.from({ length: 400 }, (_, i) => ({
+    id: `In_${i}`,
+    label: `L${i}`.padEnd(1_999, "a"),
+    expression: `x${i}`,
+  }));
+  const model = {
+    decisionId: "d",
+    decisionName: "D",
+    inputs,
+    outputs: [{ id: "Out", name: "o", label: "o" }],
+    rules: Array.from({ length: 100 }, (_, r) => ({
+      id: `R${r}`,
+      inputEntries: inputs.map(() => "-"),
+      outputEntries: ["x0"],
+    })),
+  };
+  assert.match(tableRefusal(model) ?? "", /^the decisions are not evaluated: one scenario takes [\d,]+ steps of FEEL/);
+});
+
 test("the guard reads a table's texts trimmed, as the add-on's reader does: an expression laid out over more lines (#576 review 2)", () => {
   // an input expression of 1,987 characters inside its XML's indentation: 2,011 as dmn-moddle keeps it
   let expression = "age";

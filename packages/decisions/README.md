@@ -40,6 +40,11 @@ a model (`drdEvaluator`), and a name no text of the model is long enough to spel
 indexed: an InputData of 1,000,000 characters that nothing reads cost each case 2 seconds and
 370 MB, and costs nothing now. An InputData or a decision named `__proto__` sets the context's
 prototype as an assignment does in the engine, and each decision's context keeps it.
+A decision table's output cells are the walk's too (`evaluateTable`): the engine evaluates the
+input expressions and matches the rules, and binds every input column's expression and label for
+each output cell it evaluates, so a table of 40 columns and 770 rules that all match took 16
+seconds for 5 cases; the walk hands each output cell the names of those it could read, and
+takes 8. The hit policy and the result are the engine's own (`HitPolicyResolver`).
 `test/engine-drd.test.ts` holds the walk to the engine's own on the repository's models, on
 targeted names and on random DRDs (`DESIGNIQ_DRD_FUZZ=<count>` runs more of them). The
 dmn-js widget's DRD panel runs the engine's walk, with the same results. No module of
@@ -342,17 +347,19 @@ is some 0.75 seconds and 260 MB. Two costs are not weighed in full: feelin sets 
 copies the context for each call, which a text of a few tokens is charged too little for (a short
 cell took 38 to 66 µs for its 9 to 12 steps, so a scenario of short cells at the bound takes some
 6.4 seconds), and the values a scenario binds are not weighed at all. No decision of the corpus the
-bound was measured on (the repository's 11 files and 1,832 of the DMN TCK, dmn-js, dmn-scala,
+bound was measured on (the repository's 11 files and 1,845 of the DMN TCK, dmn-js, dmn-scala,
 kogito, drools and the Camunda platform) holds a text of more than 348 tokens, none is refused,
-and the costliest file, dmn-js's performance test, takes 16% of the budget in one scenario.
+and the costliest file, dmn-js's performance test, takes 9.3% of the budget in one scenario.
 `feelPlan` is what the engine would evaluate of a file for one scenario: the texts too large, the
 names longer than it binds (2,000 units), and the steps of the rest, each in the names the engine
-parses it in (an output cell in every input's expression and label, which the engine binds for
-each output it evaluates, an input expression and a literal expression in the names of the DRD it
-may read), each decision counted as often as the engine evaluates it (the last of its id, once for
+parses it in (an output cell in the input columns' expressions and labels it could read, as the
+walk binds them, an input expression and a literal expression in the names of the DRD it may
+read), each decision counted as often as the engine evaluates it (the last of its id, once for
 each decision of that id). It weighs every cell of every rule, where the engine stops a rule at its
 first input cell that does not match and evaluates the outputs of the rules that match only.
-Nothing in the module loads feelin.
+`feelPlan(view, { outputNames: "every" })` weighs an output cell in every input's expression and
+label, as the engine's own `DecisionTableEvaluator` binds them, which the dmn-js add-on runs in
+the browser (`apps/web`'s guards). Nothing in the module loads feelin.
 
 The engine does not evaluate a file its plan refuses (`planRefusal`): one that holds a text it
 would evaluate that is too large (`isTooLarge`), an input expression or label, or a name of an InputData
