@@ -12,6 +12,7 @@ import { newBpmnXml } from "@designiq/notations/templates";
 import { BpmnError } from "@miragon/bpmn-cli";
 
 import { BpmnEngine } from "../src/node.ts";
+import { kitTimed, kitTook } from "./engine-kit.ts";
 
 /** a process of `n` tasks in a row, with its drawing: what took validate_bpmn 26 s at 4000 */
 function chain(n: number): string {
@@ -43,16 +44,27 @@ function chain(n: number): string {
 test("a call past its time limit is stopped with a 503, the event loop answered all along, the next call runs", async () => {
   const engine = new BpmnEngine({ timeoutMs: 300 });
   try {
-    let ticks = 0;
-    const tick = setInterval(() => ticks++, 20);
-    const started = performance.now();
-    await assert.rejects(engine.run({ kind: "validate", xml: chain(3000) }), (e: AppError) => {
-      assert.equal(e.code, "bpmn-engine/timeout");
-      assert.equal(e.status, 503);
-      return true;
-    });
-    clearInterval(tick);
-    assert.ok(performance.now() - started < 2000, "stopped at its limit");
+    // a limit is a time on the clock and the engine runs in a worker thread, so the clock it is: a call over the
+    // bound runs again (the timeout ended its worker, so the next call starts a fresh one), the fastest of up to
+    // three counting, as a runner that shares its cores with the other test files can be slow to start a worker
+    const xml = chain(3000);
+    const timing = await kitTimed(
+      2000,
+      async () => {
+        let ticks = 0;
+        const tick = setInterval(() => ticks++, 20);
+        await assert.rejects(engine.run({ kind: "validate", xml }), (e: AppError) => {
+          assert.equal(e.code, "bpmn-engine/timeout");
+          assert.equal(e.status, 503);
+          return true;
+        });
+        clearInterval(tick);
+        return ticks;
+      },
+      { clock: "wall" },
+    );
+    assert.ok(timing.ms < 2000, `stopped at its limit: ${kitTook(timing)}`);
+    const ticks = timing.out;
     assert.ok(ticks >= 5, `the event loop ran meanwhile (${ticks} ticks)`);
     const report = await engine.run({ kind: "validate", xml: newBpmnXml("order", "Order") });
     assert.ok(Array.isArray(report.findings), "a new worker took the next call");

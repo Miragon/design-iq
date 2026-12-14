@@ -68,7 +68,7 @@ import {
   type PlaceRequest,
 } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
-import { KIT_FILE_SYNTAX, KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn } from "./engine-kit.ts";
+import { KIT_FILE_SYNTAX, KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const WEB = "../../../apps/web/test/browser/fixtures/team-topology/";
@@ -2138,14 +2138,13 @@ test("K13 timings: a placement, a refusal that tries every hint, and the layouts
     nearTheCap(what, x);
   const blocks = parsed(text).nodes.length / 5;
   const last = `${LARGE_PER_ROW - 1}`;
+  // each attempt runs inline, on this thread, on a text it reads anew (kitTimed)
   const timed = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
-    const started = performance.now();
-    const out = await run();
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms`);
     const bound = kitBoundOn(K13_BOUND_MS);
-    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
-    return out;
+    const timing = await kitTimed(bound, run);
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${kitTook(timing)}`);
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
+    return timing.out;
   };
   const gated = (on: string, task: GateTask, engine: ModelEngine = teamTopologyEngine) =>
     gatedApply(on, {

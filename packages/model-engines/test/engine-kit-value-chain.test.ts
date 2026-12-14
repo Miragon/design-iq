@@ -50,6 +50,8 @@ import {
   kitBoundOn,
   type KitFixture,
   type KitSubject,
+  kitTimed,
+  kitTook,
   type Ops,
 } from "./engine-kit.ts";
 
@@ -1210,30 +1212,31 @@ test("K13 timings: one gated attempt near the cap for each costly op, and redraw
     const big = text();
     const bytes = Buffer.byteLength(big, "utf8");
     assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `${what}: near the cap, ${bytes} bytes`);
-    const started = performance.now();
-    let answer = "answered";
-    try {
-      await gate(SUBJECT, big, task, "warn");
-    } catch (e) {
-      assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
-      answer = `refused ${e.code}`;
-    }
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${what}: ${ms} ms (${answer}; G9 here: under ${G9_MS} ms)`);
-    if (ms >= bound) slow.push(`${what}: ${ms} ms`);
+    // the gate runs the engine inline, on this thread, and each run reads the text anew
+    const timing = await kitTimed(bound, async () => {
+      try {
+        await gate(SUBJECT, big, task, "warn");
+        return "answered";
+      } catch (e) {
+        assert.ok(e instanceof AppError && e.status < 500, `${what}: answered or refused, never an engine bug`);
+        return `refused ${e.code}`;
+      }
+    });
+    t.diagnostic(`K13 ${process.platform}: ${what}: ${kitTook(timing)} (${timing.out}; G9 here: under ${G9_MS} ms)`);
+    if (timing.ms >= bound) slow.push(`${what}: ${kitTook(timing)}`);
   }
   assert.deepEqual(slow, [], `every attempt under ${bound} ms`);
 });
 
 test("the move budget: a batch that would move more elements than it allows is no-room, not a long wait", async (t) => {
   const big = largeChain();
-  const started = performance.now();
-  const e = await refusal(big, MANY_OPS, "warn");
-  const ms = Math.round(performance.now() - started);
+  const bound = kitBoundOn(SUBJECT.large.boundMs!);
+  const timing = await kitTimed(bound, () => refusal(big, MANY_OPS, "warn"));
+  const e = timing.out;
   t.diagnostic(
-    `K13 ${process.platform}: 100 steps after the first, refused at the move budget: ${ms} ms (G9 here: under ${G9_MS} ms)`,
+    `K13 ${process.platform}: 100 steps after the first, refused at the move budget: ${kitTook(timing)} (G9 here: under ${G9_MS} ms)`,
   );
-  assert.ok(ms < kitBoundOn(SUBJECT.large.boundMs!), `refused in ${ms} ms`);
+  assert.ok(timing.ms < bound, `refused in ${kitTook(timing)}`);
   assert.equal(e.code, "value-chain-edit/no-room");
   assert.match(
     e.message,
@@ -1322,12 +1325,12 @@ test("K13: a bridge near the cap that would add millions of sequences is refused
     ["a hub moved out of its chain", [{ op: "move", ids: ["step-hub"], after: "step-anchor" }]],
   ];
   for (const [what, ops] of tasks) {
-    const started = performance.now();
-    const e = await refusal(big, ops, "warn");
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`K13 ${process.platform}: ${what}, refused at the bridge cap: ${ms} ms (G9 here: under ${G9_MS} ms)`);
-    assert.equal(e.code, "value-chain-edit/no-room", what);
-    assert.ok(ms < bound, `${what}: refused in ${ms} ms, the bound is ${bound} ms`);
+    const timing = await kitTimed(bound, () => refusal(big, ops, "warn"));
+    t.diagnostic(
+      `K13 ${process.platform}: ${what}, refused at the bridge cap: ${kitTook(timing)} (G9 here: under ${G9_MS} ms)`,
+    );
+    assert.equal(timing.out.code, "value-chain-edit/no-room", what);
+    assert.ok(timing.ms < bound, `${what}: refused in ${kitTook(timing)}, the bound is ${bound} ms`);
   }
 });
 

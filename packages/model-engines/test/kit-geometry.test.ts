@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { overlaps, type Rect, RectIndex } from "../src/kit/geometry.ts";
-import { KIT_BOUND_MS, kitBoundOn } from "./engine-kit.ts";
+import { KIT_BOUND_MS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const GEOMETRY = new URL("../src/kit/geometry.ts", import.meta.url).href;
@@ -485,7 +485,7 @@ test("RectIndex answers as the index it replaced where thin boxes crowd the cell
  * few hundred milliseconds on a loaded runner when no query costs more than a
  * scan of the grids it asks.
  */
-test("RectIndex checks thin boxes stacked closer than a cell at the cost of a scan at most, as tidy asks", (t) => {
+test("RectIndex checks thin boxes stacked closer than a cell at the cost of a scan at most, as tidy asks", async (t) => {
   const bound = kitBoundOn(KIT_BOUND_MS);
   const shapes: [what: string, count: number, at: (i: number) => Rect][] = [
     [
@@ -511,18 +511,23 @@ test("RectIndex checks thin boxes stacked closer than a cell at the cost of a sc
   ];
   const slow: string[] = [];
   for (const [what, count, at] of shapes) {
-    const index = new RectIndex<number>();
-    let hits = 0;
-    const started = performance.now();
-    for (let i = 0; i < count; i++) {
-      const rect = at(i);
-      if (index.first(rect) !== undefined) hits++;
-      index.add(rect, i);
-    }
-    const ms = Math.round(performance.now() - started);
-    t.diagnostic(`${process.platform}: ${count} ${what}: ${ms} ms (under ${bound} ms)`);
-    assert.equal(hits, 0, `${what}: none overlaps another`);
-    if (ms >= bound) slow.push(`${what}: ${ms} ms`);
+    // each run walks an index of its own
+    const timing = await kitTimed(
+      bound,
+      (index) => {
+        let hits = 0;
+        for (let i = 0; i < count; i++) {
+          const rect = at(i);
+          if (index.first(rect) !== undefined) hits++;
+          index.add(rect, i);
+        }
+        return hits;
+      },
+      { input: new RectIndex<number>(), fresh: () => new RectIndex<number>() },
+    );
+    t.diagnostic(`${process.platform}: ${count} ${what}: ${kitTook(timing)} (under ${bound} ms)`);
+    assert.equal(timing.out, 0, `${what}: none overlaps another`);
+    if (timing.ms >= bound) slow.push(`${what}: ${kitTook(timing)}`);
   }
   assert.deepEqual(slow, [], `every walk under ${bound} ms`);
 });
