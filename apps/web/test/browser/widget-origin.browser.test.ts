@@ -47,7 +47,7 @@ const idle: ChromeActions = {
   state: () => ({ dirty: false, live: false, saving: false, paused: false, inactive: false, editable: true }),
   displayName: () => undefined,
   modelerMenu: () => undefined,
-  models: { open() {}, create() {} },
+  models: { open() {}, create() {}, back() {}, previous: () => undefined },
 };
 
 const frames: HTMLElement[] = [];

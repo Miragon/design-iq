@@ -35,6 +35,7 @@ import {
   savedReport,
   saveModelContent,
   switchReport,
+  ToolRefusal,
   widgetCreateModel,
   widgetListFolder,
   widgetListModels,
@@ -206,6 +207,22 @@ test("the modeler's lists and create send the wire's arguments and hand back the
     /exists already/,
     "a refusal reaches the widget with the server's words",
   );
+});
+
+test("a refusal is a ToolRefusal with the server's words; a call that got no answer throws its own error", async () => {
+  const f = fakeApp();
+  f.reply("model_version", () => new Error("Refused: processes/Order.bpmn differs from the name on disk."));
+  const refused = await modelVersion(f.app, DOC).then(
+    () => assert.fail("refused"),
+    (err: unknown) => err,
+  );
+  assert.ok(refused instanceof ToolRefusal, "the server answered");
+  assert.equal(refused.message, "Refused: processes/Order.bpmn differs from the name on disk.");
+  const timeout = new Error("Request timed out");
+  f.reply("model_version", () => {
+    throw timeout;
+  });
+  await assert.rejects(modelVersion(f.app, DOC), (err) => err === timeout && !(err instanceof ToolRefusal));
 });
 
 test("makeApp binds the boot's key; without one (the Live Host) no call carries a key field at all", async () => {

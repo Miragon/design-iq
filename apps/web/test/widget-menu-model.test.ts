@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  backEntry,
   buildMenu,
   DISCARD_CONFIRM,
   docName,
@@ -149,6 +150,67 @@ test("designIQ local: Open… and New <noun>… lead the document group; the Liv
     const off = item({ ...local, paused: true }, id);
     assert.deepEqual([off?.disabled, off?.hint], [true, "Decide on the open question first"], id);
   }
+});
+
+test("local: Back follows Open… and New…, Back to <stem> with arrow-left, disabled Back with its hint while empty, waits on a decision; the Live Host menu has none", () => {
+  const to = { stem: "order-to-cash", path: "processes/order-to-cash.bpmn" };
+  const local: MenuContext = {
+    ...base,
+    workshop: undefined,
+    todos: undefined,
+    deepLink: false,
+    models: { noun: "process", create: true, back: to },
+  };
+  assert.deepEqual(ids(local)[0], ["open-model", "new-model", "back", "save", "reload"]);
+  assert.deepEqual(item(local, "back"), {
+    id: "back",
+    label: "Back to order-to-cash",
+    icon: "arrow-left",
+    role: "menuitem",
+    title: "processes/order-to-cash.bpmn",
+  });
+  // a canvas that cannot write: after Open…, before Reload
+  assert.deepEqual(
+    ids({ ...local, editable: false, dirty: false, models: { noun: "process", create: false, back: to } })[0],
+    ["open-model", "back", "reload"],
+  );
+  // nothing before: the entry stays, disabled with its hint, also under a decision card
+  for (const paused of [false, true]) {
+    assert.deepEqual(item({ ...local, paused, models: { noun: "process", create: true, back: null } }, "back"), {
+      id: "back",
+      label: "Back",
+      icon: "arrow-left",
+      role: "menuitem",
+      disabled: true,
+      hint: "No earlier model in this modeler",
+    });
+  }
+  // a decision card owns the next step: Back saves first, so it waits as Open… does
+  const waiting = item({ ...local, paused: true }, "back");
+  assert.deepEqual(
+    [waiting?.label, waiting?.disabled, waiting?.hint],
+    ["Back to order-to-cash", true, "Decide on the open question first"],
+  );
+  // superseded: none; a composition without the memory's answer: none
+  assert.equal(item({ ...local, inactive: true }, "back"), undefined);
+  assert.equal(item({ ...local, models: { noun: "process", create: true } }, "back"), undefined);
+  // the Live Host's composition passes no `models`
+  for (const ctx of [base, { ...base, editable: false }, { ...base, live: true }])
+    assert.equal(item(ctx, "back"), undefined);
+  // the type-ahead reaches it by its first letter, past Open… and New…
+  const items = buildMenu(local).flatMap((g) => g.items);
+  assert.equal(items[menuKeyNav(items, 0, "b")]?.id, "back");
+});
+
+test("backEntry: the newest model before as the menu names it, its stem and its path for the eye; none without one", () => {
+  assert.deepEqual(backEntry("processes/order-to-cash.bpmn"), {
+    stem: "order-to-cash",
+    path: "processes/order-to-cash.bpmn",
+  });
+  assert.deepEqual(backEntry("maps/tea.ttm.json"), { stem: "tea", path: "maps/tea.ttm.json" });
+  // a hidden character shows as a space, as in the origin line and the toasts (promptPath)
+  assert.deepEqual(backEntry("maps/te​a.owm"), { stem: "te a", path: "maps/te a.owm" });
+  assert.equal(backEntry(undefined), null);
 });
 
 test("empty groups collapse; Fullscreen only when offered, labelled by the actual mode", () => {
