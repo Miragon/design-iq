@@ -82,6 +82,25 @@ notation, and the engine reads `1e5` as 1. Its message says what the engine read
 the engine once per distinct literal in an analysis: asked again for each cell, a table of
 15,000 rules whose 180,000 cells write `1e5` took 3.9 seconds, 1.7 of them in the engine.
 
+A text the analysis does not hand feelin is a WARN ([below](#how-much-feel-a-text-is)):
+`feel-too-long` for a cell, an input expression or a literal expression that weighs more than
+2,000 FEEL tokens (or nests brackets more than 500 deep, or holds a name of more than 65,536
+characters, or whose names alone take more steps of FEEL than a file may), and for an input
+whose expression or label has more than 2,000 characters, which the engine binds as a name and
+does not evaluate. Its message says what makes the text too large and never quotes it (`rule
+'R7', column 'Age': the cell holds 2,450 FEEL tokens, over the bound of 2,000, so its syntax is
+not checked and it makes no claim in the overlap check`). The texts of a file share 1,500,000
+steps of FEEL (the variables' parses first, a parse of a text that met a syntax error 40 steps
+per token more): past them no text is parsed, and
+one WARN, `feel-unchecked`, names the first and counts them (`the FEEL syntax check stopped at
+rule 'R412', column 'Age' of decision 'd' at its bound of 1,500,000 steps, which the texts of
+the file share: 3,291 texts are not checked`). A text not read makes no claim: a cell none in
+the overlap check, an output counts as computed, an input column's expression is read as one
+that does not parse, and the variables of an input expression or a literal expression are the
+InputData whose names it could spell (it may name more, never fewer, so no requirement reads as
+unused for it). Before, 7.9 MB of cells of 2,000 characters took 48 to 180 seconds of CPU, and
+a cell of 256,000 numbers ran the process out of memory.
+
 Findings are conservative by design. Rule shadowing, for instance, is only reported when
 one entry literally subsumes another (`-`, or an identical test) — never for ranges that
 would need interval arithmetic, because a false "unreachable" is worse than a missed one.

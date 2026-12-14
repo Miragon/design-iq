@@ -538,7 +538,14 @@ an example needs, and only of the shapes it reads in a cell, with no run of more
 units of space: a column's allowed values of another shape make no claim and never reach the
 engine's parser, nor does a rule whose cell holds a longer run or a string longer than 16,383
 code units), and says, as an INFO (`rules-overlap-unchecked`), where it stopped, once for the
-file, counting the later tables it does not check (packages/decisions/README.md).
+file, counting the later tables it does not check (packages/decisions/README.md). A FEEL text
+of more than 2,000 tokens, or one whose names alone take more steps of FEEL than a file may, is
+not parsed (feelin's parse grows faster than the text: a cell of 4,000 words took 150 ms, of
+64,000 words 14 seconds; a key of 128,000 characters ran out of memory), nor an input's name of
+more than 2,000 characters bound: each is a WARN, `feel-too-long`, that says what makes it too
+large without quoting it, and the texts of a file share 1,500,000 steps of FEEL, past which one WARN,
+`feel-unchecked`, names where the check stopped and how many texts it left
+(`@designiq/decisions/feel-size`).
 
 Both take either a stored decision (`repo` + `id`/`path`) or an explicit `xml`, the
 same dry-run shape as `validate_bpmn`, so an edit can be checked before it is saved.

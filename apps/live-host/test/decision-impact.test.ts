@@ -188,8 +188,9 @@ test("an answer a person wrote (an output entry's string) is a code span of its 
 test("a finding that quotes a long cell is cut in the PR's text: GitHub takes a body of 65,536 characters", async () => {
   // a finding quotes a cell whole: five cells of 100,000 characters wrote 500 KB into the section, and GitHub
   // refuses a PR body past 65,536 characters (issue #576, 6)
-  // an unterminated string: no valid FEEL unary test, a feel-syntax ERROR that quotes it whole
-  const long = (i: number): string => `"${i}${"x".repeat(100_000)}`;
+  // a string, then one that never closes: two FEEL tokens (a cell over 2,000 the analysis does not read), no valid
+  // FEEL unary test, a feel-syntax ERROR that quotes it whole
+  const long = (i: number): string => `"${i}${"x".repeat(100_000)}" "`;
   const rules = Array.from(
     { length: 6 },
     (_, i) =>

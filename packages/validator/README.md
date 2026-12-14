@@ -219,7 +219,9 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
   the engine reads `1e2` as 1), a rule an earlier one shadows, two rules of a UNIQUE table (or
   of an ANY table, with results that differ) that one input matches together, a WARN that
   names that input (`decision/rules-overlap`: no save is refused for it), a requirement whose
-  result nothing reads, a cycle. Where the overlap check stops at its bound, `analyze_decision`
+  result nothing reads, a cycle, a FEEL text too long to check (`decision/feel-too-long`, a WARN:
+  more than 2,000 tokens, or an input's name of more than 2,000 characters) and the texts left
+  past the file's bound of FEEL (`decision/feel-unchecked`, a WARN). Where the overlap check stops at its bound, `analyze_decision`
   says so; the gate leaves that note out. A finding's line starts with where it sits,
   `(credit-limit-check/Rule_small_order/Order value)`: the decision, the rule and the column
   by their ids, one longer than 40 characters by its place (`rule 3`, `input 2`), since its

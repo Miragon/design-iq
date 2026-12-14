@@ -1181,8 +1181,11 @@ test("what an overlap's finding holds counts against the bound, a step per chara
 
 test("asking the engine about a list costs what its parser takes, the square of its commas too: a long list every later rule overlaps is not parsed again for each of them", () => {
   // the engine parses a cell again for each value it is asked about, in a time that grows with the square of a
-  // list's values (4,400 numbers each followed by U+1680, asked about by 6 later rules, took 5.6 seconds)
-  const list = Array.from({ length: 1_500 }, (_, i) => `${i}`).join(",");
+  // list's values (4,400 numbers each followed by U+1680, asked about by 6 later rules, took 5.6 seconds). A list of
+  // 1,000 numbers is 1,999 FEEL tokens, under the cap (feel-size.ts): asked about once for each of 20 later rules, its
+  // characters alone would take 3.9 million of the 4 million steps, and the square of its commas passes the bound at
+  // the second
+  const list = Array.from({ length: 1_000 }, (_, i) => `${i}`).join(",");
   const derived = table(
     "UNIQUE",
     [{ expression: "x", typeRef: "number" }],
@@ -1191,7 +1194,10 @@ test("asking the engine about a list costs what its parser takes, the square of 
   const { findings } = analyzeDecision(derived);
   assert.deepEqual(
     findings.map((f) => [f.code, f.rule]),
-    [["rules-overlap-unchecked", "Rule_1"]],
+    [
+      ["rules-overlap", "Rule_1"],
+      ["rules-overlap-unchecked", "Rule_2"],
+    ],
   );
 });
 
@@ -1357,12 +1363,13 @@ test("the INFO of the table the check stopped in names the rule cut short in its
   // 18,000 later tables whose INFOs each named a rule id of 1,000,000 characters ran out of heap when the analysis
   // was written out as JSON, as every host writes it
   const long = "r".repeat(100_000);
+  // a list of 1,000 strings, under the cap of FEEL (feel-size.ts): the bound passes at the second rule that overlaps it
   const first = table(
     "UNIQUE",
     [{ expression: "x", typeRef: "string" }],
-    [{ when: [Array.from({ length: 3_000 }, (_, i) => `"a${i}"`).join(",")] }, { when: ['"a1"'] }],
+    [{ when: [Array.from({ length: 1_000 }, (_, i) => `"a${i}"`).join(",")] }, { when: ['"a1"'] }, { when: ['"a2"'] }],
   ).decisions[0]!;
-  const stopper: DecisionView = { ...first, rules: first.rules.map((r, n) => (n === 1 ? { ...r, id: long } : r)) };
+  const stopper: DecisionView = { ...first, rules: first.rules.map((r, n) => (n === 2 ? { ...r, id: long } : r)) };
   const later = Array.from({ length: 1_000 }, (_, k): DecisionView => ({
     ...table("UNIQUE", [{ expression: "y", typeRef: "string" }], [{ when: ['"a"'] }, { when: ['"b"'] }]).decisions[0]!,
     id: `t${k}`,
@@ -1373,7 +1380,7 @@ test("the INFO of the table the check stopped in names the rule cut short in its
     name: null,
     decisions,
     inputData: [],
-    stats: { decisions: decisions.length, inputData: 0, rules: 2 + 2 * later.length },
+    stats: { decisions: decisions.length, inputData: 0, rules: 3 + 2 * later.length },
   });
   const infos = findings.filter((f) => f.code === "rules-overlap-unchecked");
   assert.equal(infos.length, 1, "one INFO for the file");

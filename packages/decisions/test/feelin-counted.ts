@@ -1,9 +1,14 @@
 /**
- * feelin with each `evaluate` it is asked recorded (`evaluated`), and each `parseExpression` (`parsed`): what a test
+ * feelin with each `evaluate` it is asked recorded (`evaluated`), each `parseExpression` (`parsed`) and each
+ * `parseUnaryTests` (`parsedUnary`): what a test
  * loads in its place for one instance of the package's modules, through a resolve hook, to count the engine's work
  * instead of timing it.
  */
-import { evaluate as evaluateFeel, parseExpression as parseFeelExpression } from "feelin";
+import {
+  evaluate as evaluateFeel,
+  parseExpression as parseFeelExpression,
+  parseUnaryTests as parseFeelUnaryTests,
+} from "feelin";
 
 export * from "feelin";
 
@@ -21,4 +26,12 @@ export const evaluate: typeof evaluateFeel = (...args) => {
 export const parseExpression: typeof parseFeelExpression = (...args) => {
   parsed.push(args[0]);
   return parseFeelExpression(...args);
+};
+
+/** the text of each parseUnaryTests call, in order */
+export const parsedUnary: string[] = [];
+
+export const parseUnaryTests: typeof parseFeelUnaryTests = (...args) => {
+  parsedUnary.push(args[0]);
+  return parseFeelUnaryTests(...args);
 };

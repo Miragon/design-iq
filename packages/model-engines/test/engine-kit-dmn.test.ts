@@ -976,7 +976,8 @@ test("a finding's words name its decision, rule, column and earlier rule by the 
   // finding, a rule id of 1,000,000 letters shadowing 300 rules made its JSON 301 MB
   const longRule = `R${"x".repeat(5_000)}`;
   const longDecision = `D${"y".repeat(5_000)}`;
-  const longLabel = `L${"z".repeat(5_000)}`;
+  // a label of 2,000 characters: a longer one is over the bound for a name the engine binds, a feel-too-long of its own
+  const longLabel = `L${"z".repeat(1_999)}`;
   const base = tableView(
     "FIRST",
     [{ expression: "x", typeRef: "number" }],

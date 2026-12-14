@@ -264,7 +264,8 @@ function replacesOf(work: () => void): number {
 test("calls of a function that leave parameters out cost the call and the parameters once, not each per call", () => {
   // p parameters left out by each of c calls, and c reads of a parameter left out by each of c calls: each call read
   // every parameter again, and every read of a parameter once per call (a function of 1,000 parameters called 5,000
-  // times took 7 seconds, its evaluation 1.4)
+  // times took 7 seconds, its evaluation 1.4). Such a text is over the cap of FEEL now (feel-size.ts) and not parsed:
+  // the walk is held to linear time on texts under it, of at most 1,700 tokens
   const work = (parameters: number, calls: number): number => {
     const call = Array.from({ length: calls }, () => "f(1)").join(", ");
     const names = Array.from({ length: parameters }, (_, i) => `p${i}`).join(", ");
@@ -275,11 +276,11 @@ test("calls of a function that leave parameters out cost the call and the parame
     assert.deepEqual(found, [[], ["b"]]);
     return replaces;
   };
-  const once = work(150, 500);
-  const twice = work(300, 1_000);
+  const once = work(40, 120);
+  const twice = work(80, 240);
   // linear: twice the parameters, calls and reads, twice the names normalized (the square was four times)
   assert.ok(twice <= 2.5 * once, `${once} names normalized, then ${twice}`);
-  assert.ok(twice <= 10 * (300 + 3 * 1_000), `${twice} names normalized`);
+  assert.ok(twice <= 10 * (80 + 3 * 240), `${twice} names normalized`);
 });
 
 test("random texts: every name the evaluation names is named, and a text of no binder, branch or function the same", () => {
