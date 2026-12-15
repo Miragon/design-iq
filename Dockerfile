@@ -18,7 +18,7 @@
 
 # Both base stages by digest: a tag can be moved under us. Dependabot (docker) raises
 # the digest with the tag, in both FROM lines at once.
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS base
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS base
 # pnpm at exactly the version of the root package.json's "packageManager": Node 26
 # no longer bundles Corepack, and an unpinned install would run whatever version
 # was published last (apps/live-host/test/dockerfile.test.ts holds the two together)
@@ -52,7 +52,7 @@ RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter "@miragon/de
   && ln -s ../../../notations packages/mcp/node_modules/@designiq/notations \
   && rm -r pnpm-workspace.yaml pnpm-lock.yaml .npmrc patches
 
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 # every interface: Docker publishes the port from outside the container's loopback
 ENV NODE_ENV=production PORT=8080 MCP_HOST=0.0.0.0
 WORKDIR /app
