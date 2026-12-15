@@ -60,7 +60,7 @@
     "bpmn-moddle": "10.4.0",
     "dmn-moddle": "12.3.0",
     "fast-xml-parser": "5.12.1",
-    "feelin": "8.3.1",
+    "feelin": "8.2.2",
     "moddle-xml": "12.3.2",
     "yaml": "2.9.1",
     "zod": "4.6.7"

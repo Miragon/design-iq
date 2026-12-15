@@ -53,6 +53,16 @@ updates:
       # moving to inferno 6+ — then this bump follows theirs.
       - dependency-name: "inferno"
         versions: [">=6"]
+      # feelin is the FEEL engine @designiq/decisions reads a decision's names
+      # and unary tests with (free-variables.ts, overlap.ts, analyze.ts), and
+      # it has to read them as the engine that evaluates them does: the copy
+      # @emaarco/dmn-js-simulation bundles (0.8.0 bundles one before 8.3).
+      # 8.3.0 binds `__proto__` like any other name (nikku/feelin#188), the
+      # bundled copy binds nothing by it, and test/free-variables.test.ts
+      # fails. Unblock: a simulation release that bundles feelin >=8.3; take
+      # both in one PR and drop free-variables.ts's `__proto__` case.
+      - dependency-name: "feelin"
+        versions: [">=8.3"]
       # @xyflow/react is not ours to pick either: it is the canvas
       # @miragon/board-renderer draws with, and the renderer peers on
       # "~12.12.1" and reads React Flow's internal store as 12.12 has it. A

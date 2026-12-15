@@ -6,7 +6,7 @@ settings:
 
 overrides:
   vitepress>vite: 6.4.5
-  monaco-editor>dompurify: 3.5.0
+  monaco-editor>dompurify: 3.5.1
   minimatch@>=7.0.0 <11.0.1: 11.0.10
 
 patchedDependencies:
@@ -580,8 +580,8 @@ importers:
         specifier: 0.8.0
         version: 0.8.0(diagram-js@15.30.1)(dmn-js@18.1.0)(inferno@5.6.3)
       feelin:
-        specifier: 8.3.1
-        version: 8.3.1
+        specifier: 8.2.2
+        version: 8.2.2
       inferno:
         specifier: 5.6.3
         version: 5.6.3
@@ -745,8 +745,8 @@ importers:
         specifier: 12.3.0
         version: 12.3.0
       feelin:
-        specifier: 8.3.1
-        version: 8.3.1
+        specifier: 8.2.2
+        version: 8.2.2
       path-intersection:
         specifier: 4.2.1
         version: 4.2.1
@@ -883,8 +883,8 @@ importers:
         specifier: 5.12.1
         version: 5.12.1
       feelin:
-        specifier: 8.3.1
-        version: 8.3.1
+        specifier: 8.2.2
+        version: 8.2.2
       moddle-xml:
         specifier: 12.3.2
         version: 12.3.2(moddle@8.2.1)
@@ -4239,9 +4239,6 @@ packages:
     resolution: {integrity: sha512-bs2yO68JDFOm6rKv8f0EnrM2cENduhRkpqOtt/s5l5JBA/eqGBZCzLPmdYoHtJ6utgLGgcBajFsEQbl12pT0lQ==}
     engines: {node: '>=20'}
 
-  dompurify@3.5.0:
-    resolution: {integrity: sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==}
-
   dompurify@3.5.1:
     resolution: {integrity: sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==}
 
@@ -4499,8 +4496,8 @@ packages:
       picomatch:
         optional: true
 
-  feelin@8.3.1:
-    resolution: {integrity: sha512-KMH96KXlfdo8zF9zdI9AhbO8HIukPop7FtbC5zF66JuDgFYIXE+L+w/jwkwMr/cAm5nJxr1EbVU2HgyjxpZiWg==}
+  feelin@8.2.2:
+    resolution: {integrity: sha512-uS79zlp1gaLletll7UyS5myfaVtjiCSi6KCOxqfl2ZXqov4xbb0U6juWbWHOnm8FRVdVaobhptfVcVg1JNYTdw==}
     engines: {node: '>= 20.12.0'}
 
   fflate@0.8.4:
@@ -10274,10 +10271,6 @@ snapshots:
 
   domify@3.0.0: {}
 
-  dompurify@3.5.0:
-    optionalDependencies:
-      '@types/trusted-types': 2.0.7
-
   dompurify@3.5.1:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
@@ -10621,7 +10614,7 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
-  feelin@8.3.1:
+  feelin@8.2.2:
     dependencies:
       '@lezer/common': 1.5.7
       lezer-feel: 3.1.0
@@ -11478,7 +11471,7 @@ snapshots:
 
   monaco-editor@0.55.1(patch_hash=8bc4bc6640a527a9e0c9a0d42fb30a8e8ddaf55fc984b31da377298c1d0b1092):
     dependencies:
-      dompurify: 3.5.0
+      dompurify: 3.5.1
       marked: 14.0.0
 
   mri@1.2.0: {}
