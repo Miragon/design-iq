@@ -99,6 +99,6 @@ test("the bpmn.io theme reaches the widget through its engine host #bpmn-io-canv
   assert.doesNotMatch(sheet, /#canvas(?![\w-])/);
   const hosts = [...sheet.matchAll(/:is\(([^)]*)\)/g)].map((m) => m[1]!.split(",").map((s) => s.trim()));
   const engineHosts = hosts.filter((list) => list.some((s) => s === ".bpmn-canvas" || s === ".dmn-canvas"));
-  assert.equal(engineHosts.length, 34, "the 16 shared, 3 bpmn-only and 15 dmn-only host lists");
+  assert.equal(engineHosts.length, 36, "the 16 shared, 3 bpmn-only and 17 dmn-only host lists");
   for (const list of engineHosts) assert.ok(list.includes("#bpmn-io-canvas"), list.join(", "));
 });

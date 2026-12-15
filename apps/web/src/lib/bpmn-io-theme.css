@@ -331,7 +331,7 @@
 
 /* the simulation guard's line (lib/dmn-simulation.ts): above a table's form,
    or in the DRD's card, why its Simulate evaluates nothing */
-:is(.dmn-canvas, #canvas) .designiq-sim-refused {
+:is(.dmn-canvas, #bpmn-io-canvas) .designiq-sim-refused {
   margin: 0;
   padding: var(--dmn-sim-space-2) var(--dmn-sim-space-3);
   font-family: var(--dmn-sim-font);
@@ -339,6 +339,6 @@
   color: var(--destructive);
 }
 
-:is(.dmn-canvas, #canvas) .dmn-sim-decision-requirements-diagram-panel .designiq-sim-refused {
+:is(.dmn-canvas, #bpmn-io-canvas) .dmn-sim-decision-requirements-diagram-panel .designiq-sim-refused {
   padding: 0;
 }
