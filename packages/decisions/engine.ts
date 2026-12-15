@@ -14,7 +14,7 @@
  * a fork changes this file and nothing else.
  *
  * The loop over a DRD's decisions is designIQ's own (evaluateDecisions), a
- * copy of the engine's DecisionRequirementsDiagramEvaluator.evaluate (0.5.1)
+ * copy of the engine's DecisionRequirementsDiagramEvaluator.evaluate (0.8.0)
  * around the engine's own steps: its context of the InputData, its evaluation
  * of one decision (FEEL by feelin, the hit policies) and its skipped result.
  * The copy hands each decision the names its FEEL could read (context-names.ts)
@@ -39,10 +39,12 @@
  * The engine reads a string a DRD hands a decision table as the type of the
  * column that compares it (0.5.1, emaarco/dmn-js-simulation#95): an InputData
  * without a type, or with dmn-js's default `Any`, still compares as a number,
- * boolean or date there, and an unresolved column is reported as null. Only a
- * string that parses as the column's type is read so ("abc" stays text, a
- * boolean column reads only "true"/"false"); a non-string value keeps its own
- * type, unlike 0.3. The last cases of test/simulate.test.ts pin this.
+ * boolean or date there, and an unresolved column is reported as null. A
+ * string column keeps any string; in another, a string that does not read as
+ * its type ("abc" in a number column, a boolean column reads only
+ * "true"/"false") is missing since 0.8.0, as in the table's form; a non-string
+ * value keeps its own type, unlike 0.3. The last cases of
+ * test/simulate.test.ts pin this.
  */
 import {
   coerceValue,
@@ -281,7 +283,7 @@ function planOf(model: EngineDrdModel): DrdPlan {
 }
 
 /**
- * The engine's DecisionRequirementsDiagramEvaluator.evaluate (0.5.1), step for step,
+ * The engine's DecisionRequirementsDiagramEvaluator.evaluate (0.8.0), step for step,
  * with one change: each decision is evaluated against the names of the context its
  * FEEL could read (ContextNames), in the order the context holds them, not against the
  * whole context. The context itself, the skips and the results are the engine's.
@@ -358,7 +360,7 @@ function contextOf(context: FeelContext, keys: string[]): FeelContext {
 }
 
 /**
- * The engine's evaluation of a decision table (0.5.1) with one change: an output cell is evaluated in the names of the
+ * The engine's evaluation of a decision table (0.8.0) with one change: an output cell is evaluated in the names of the
  * table's output context its text could read (DrdPlan.outputReads), where the engine binds every input's expression
  * and label for each (its outputContext), which feelin indexes on every evaluate. The engine evaluates the table
  * without its outputs (`inputs`: its input expressions, the values compared as the column's type, the rules that
@@ -410,13 +412,35 @@ function evaluateTable(
   return { ...inputs, decisionId: decision.id, value, table };
 }
 
+/** the typeRefs the engine reads as another type than a string (its KIND_BY_TYPE_REF, 0.8.0); any other is a string */
+const TYPED_REFS: ReadonlySet<string> = new Set([
+  "integer",
+  "long",
+  "int",
+  "number",
+  "double",
+  "decimal",
+  "float",
+  "boolean",
+  "date",
+  "time",
+  "datetime",
+  "date and time",
+  "duration",
+  "daytimeduration",
+  "yearmonthduration",
+]);
+
 /**
- * A string as the type of the column that compares it, where it reads as one (the engine's readStringAsType, 0.5.1):
- * a boolean column reads "true" and "false" alone, another a string its coerceValue reads, any other string stays
+ * A string as the type of the column that compares it (the engine's readStringAsType, 0.8.0): a string column keeps
+ * it as it is, a boolean column reads "true" and "false" alone, another what its coerceValue reads; a string that does
+ * not read as the column's type is missing (undefined), where 0.5.1 kept it as it was
  */
 function readStringAsType(value: string, typeRef: string): unknown {
-  if ((typeRef || "").toLowerCase() === "boolean") return value === "true" ? true : value === "false" ? false : value;
-  return coerceValue(value, typeRef) ?? value;
+  const kind = (typeRef || "").toLowerCase();
+  if (!TYPED_REFS.has(kind)) return value;
+  if (kind === "boolean") return value === "true" ? true : value === "false" ? false : undefined;
+  return coerceValue(value, typeRef);
 }
 
 /** the FEEL a decision evaluates against the DRD's context: a table's input expressions, a literal expression */
@@ -427,7 +451,7 @@ function textOf({ logic }: EngineDrdDecision): string {
 }
 
 /**
- * The engine's order of the decisions (its topologicalOrder, 0.5.1): Kahn's algorithm
+ * The engine's order of the decisions (its topologicalOrder, 0.8.0): Kahn's algorithm
  * over the requirements between decisions of the model, the decisions left over (a
  * cycle) apart. The same order, duplicate ids included, in time linear in the
  * decisions and requirements: the engine copies a decision's list of dependents for
