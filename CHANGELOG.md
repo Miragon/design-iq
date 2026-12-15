@@ -1,5 +1,39 @@
 # Changelog
 
+## [5.22.0](https://github.com/Miragon/design-iq/compare/v5.21.0...v5.22.0) (2026-12-15)
+
+
+### Features
+
+* **decisions:** long FEEL texts no longer stall checks, runs or edits ([#582](https://github.com/Miragon/design-iq/issues/582)) ([160b91c](https://github.com/Miragon/design-iq/commit/160b91c61c94c61fc4cd7c2d47779b9e8616452e))
+* **local, web:** one modeler widget opens a model of any notation in place ([#572](https://github.com/Miragon/design-iq/issues/572)) ([7f79ed1](https://github.com/Miragon/design-iq/commit/7f79ed1500da6e0d51a33b1d5d43fecdcca3d3b0))
+* **local, web:** the models shown recently head Open… ([#566](https://github.com/Miragon/design-iq/issues/566)) ([f20ab38](https://github.com/Miragon/design-iq/commit/f20ab386059264196911152d1e50510e195a776a))
+* **local:** each open names its modeler, and designIQ keeps on disk what that modeler shows ([#562](https://github.com/Miragon/design-iq/issues/562)) ([7391221](https://github.com/Miragon/design-iq/commit/7391221be1f5cebdc2bb9945d383607d9173d0b0))
+* **local:** modeler_state tells Claude which model each modeler shows ([#564](https://github.com/Miragon/design-iq/issues/564)) ([0986c11](https://github.com/Miragon/design-iq/commit/0986c11fba11517b155ef0d0e0266c809e97a9b8))
+* **local:** Open… lists the models of every notation as a folder tree ([#546](https://github.com/Miragon/design-iq/issues/546)) ([885573f](https://github.com/Miragon/design-iq/commit/885573fabe7f8b7bb78794df288577202eb18d88))
+* **web:** after a chat reload a modeler shows the model it showed last ([#563](https://github.com/Miragon/design-iq/issues/563)) ([3c55d95](https://github.com/Miragon/design-iq/commit/3c55d9500d3d8d02fa413d7953e6ca9d85518dd5))
+* **web:** Back in the modeler's menu returns to the model it showed before ([#565](https://github.com/Miragon/design-iq/issues/565)) ([bed5b39](https://github.com/Miragon/design-iq/commit/bed5b394ae07bfacaef96a300127f3866ce7049a))
+* **web:** Open… says beforehand which models open through Claude and which have no modeler yet ([#561](https://github.com/Miragon/design-iq/issues/561)) ([0962ac4](https://github.com/Miragon/design-iq/commit/0962ac4bc8ebf2f363d3d170eecc0dfada733ff9))
+* **web:** the folders of the menu's model path open Open… at that folder ([#567](https://github.com/Miragon/design-iq/issues/567)) ([1559f5e](https://github.com/Miragon/design-iq/commit/1559f5ea0e9d7cdc8827a913fd5a7f6509dc4fce))
+
+
+### Bug Fixes
+
+* **decisions:** long allowed lists, exponent tables and wide requirement graphs stay linear ([#578](https://github.com/Miragon/design-iq/issues/578)) ([47a6b70](https://github.com/Miragon/design-iq/commit/47a6b7027a94556b8cf6bf4caa37406de31536b8))
+* **decisions:** the analysis stays linear and runs no loop of a model ([#579](https://github.com/Miragon/design-iq/issues/579)) ([cf56bc2](https://github.com/Miragon/design-iq/commit/cf56bc271d170909d78eeaf83969c7475bf0135c))
+* **decisions:** the analysis stays linear, and no answer of it ends a process ([#577](https://github.com/Miragon/design-iq/issues/577)) ([c037d40](https://github.com/Miragon/design-iq/commit/c037d40e1bbaeb9ff0a436b1ded086d05e8c1947))
+* **deps:** drop the board-renderer DOMPurify override now that @miragon/board-renderer 0.2.2 ships 3.5.1 ([#568](https://github.com/Miragon/design-iq/issues/568)) ([266944d](https://github.com/Miragon/design-iq/commit/266944de924402f975737bd2e2a11b8bddb3520b))
+* **local, web:** a modeler never reads or saves outside its own folder ([#574](https://github.com/Miragon/design-iq/issues/574)) ([e156f0c](https://github.com/Miragon/design-iq/commit/e156f0c267d59a266118ecc5de6edb61e3fd317e))
+* **model-engines, local, validator:** large DMN files stay linear ([#581](https://github.com/Miragon/design-iq/issues/581)) ([85209ef](https://github.com/Miragon/design-iq/commit/85209ef194dd59c6a35d615871d33db46c107e03))
+* **vscode:** keep a bound document's mtime and report its size in bytes, so saves pass ([#532](https://github.com/Miragon/design-iq/issues/532)) ([fc9597e](https://github.com/Miragon/design-iq/commit/fc9597e72897f4fcc567298bf93121322d002132)), closes [#522](https://github.com/Miragon/design-iq/issues/522)
+* **vscode:** merge a refused remote edit and a save instead of reverting a peer's change ([#531](https://github.com/Miragon/design-iq/issues/531)) ([992af1d](https://github.com/Miragon/design-iq/commit/992af1de991c95f0ec41983c6464b7dafc8ba42f)), closes [#521](https://github.com/Miragon/design-iq/issues/521)
+* **web:** a todo's Implement says where the work order is, not that it was sent ([#573](https://github.com/Miragon/design-iq/issues/573)) ([6fe4832](https://github.com/Miragon/design-iq/commit/6fe483296cb80dadaeec1f77e8e5fd3a4f1cb623))
+
+
+### Performance Improvements
+
+* **decisions:** large decisions simulate, test and report quickly ([#580](https://github.com/Miragon/design-iq/issues/580)) ([31949e0](https://github.com/Miragon/design-iq/commit/31949e06a7b7007bcc0fe341b7904164c0e2b77d))
+
 ## [5.21.0](https://github.com/Miragon/design-iq/compare/v5.20.0...v5.21.0) (2026-12-10)
 
 
