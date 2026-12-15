@@ -30,7 +30,7 @@ import { ENGINES } from "@designiq/model-engines/engines";
 import { deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
 
-import { KIT_MAX_DOC_BYTES, kitBoundOn } from "../../../packages/model-engines/test/engine-kit.ts";
+import { KIT_MAX_DOC_BYTES, kitBoundOn, kitTimed, kitTook } from "../../../packages/model-engines/test/engine-kit.ts";
 import { decisionBehaviour } from "../src/application/decisions.ts";
 import type { EditEngines } from "../src/application/edit-model.ts";
 import { editModel, layoutModel } from "../src/application/edit-model.ts";
@@ -611,18 +611,22 @@ const deepCases = (cases: number, amount: number): string =>
 
 test("K13 timings: the behaviour step near the size cap is refused by its budget, and a decision at its budget runs, within their bounds", async (t) => {
   const path = "processes/large.dmn";
+  // held to the CPU time of this thread, which runs the step, the fastest of up to three runs, each on a repository of
+  // its own (kitTimed): on the clock the step at the budget took 1.5 to 4.2 seconds in the Linux job, whose other test
+  // files share its cores, and 0.6 to 2.4 in the macOS and Windows jobs, which run this package alone
   const timed = async (what: string, before: string, after: string, tests: string, boundMs: number) => {
-    const root = makeRepo({ [path]: before, "processes/large.tests.yaml": tests });
-    const started = performance.now();
-    const diff = await decisionBehaviour(contextFor(root), path, before, after);
-    const ms = Math.round(performance.now() - started);
+    const repo = () => contextFor(makeRepo({ [path]: before, "processes/large.tests.yaml": tests }));
     const bound = kitBoundOn(boundMs);
+    const timing = await kitTimed(bound, (ctx) => decisionBehaviour(ctx, path, before, after), {
+      input: repo(),
+      fresh: repo,
+    });
     t.diagnostic(
-      `K13 ${process.platform}: the behaviour step, ${what} (${Buffer.byteLength(before)} bytes): ${ms} ms, the ` +
-        `bound ${bound} ms`,
+      `K13 ${process.platform}: the behaviour step, ${what} (${Buffer.byteLength(before)} bytes): ` +
+        `${kitTook(timing)}, the bound ${bound} ms`,
     );
-    assert.ok(ms < bound, `${what}: ${ms} ms, the bound is ${bound} ms`);
-    return diff;
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
+    return timing.out;
   };
 
   // near the cap: the text after the change alone exceeds the budget, so the text before it is never read
