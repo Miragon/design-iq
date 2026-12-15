@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "sherpa-onnx-node": "2.0.3"
+    "sherpa-onnx-node": "2.0.4"
   },
   "devDependencies": {
     "@designiq/mcp-kit": "workspace:*",
