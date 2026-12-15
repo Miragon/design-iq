@@ -79,8 +79,8 @@
     "@designiq/contracts": "workspace:*",
     "@designiq/live-client": "workspace:*",
     "@designiq/notations": "workspace:*",
-    "@hocuspocus/provider": "4.9.0",
-    "ws": "8.23.1",
+    "@hocuspocus/provider": "4.10.0",
+    "ws": "8.23.2",
     "yjs": "13.6.33"
   },
   "devDependencies": {
