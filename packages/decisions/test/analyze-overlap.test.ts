@@ -1691,22 +1691,10 @@ test("a stated name of any script is read once per analysis, not again for each 
     const [without, checked] = [reads(n, "FIRST"), reads(n, "UNIQUE")];
     assert.equal(checked - without, 1, `${n} columns: UNIQUE reads the name ${checked} times, FIRST ${without}`);
   }
-
-  // and the check over them costs no more than the analysis without it: in the CPU time of this thread, which runs
-  // the analysis, the fastest of three runs each, every run on a table of its own. The runner shares its cores with
-  // the other test files, so the runs are taken in turn: a burst of their work slows a run of each, not every run of
-  // one. The process's CPU time counts the garbage collector's threads too, which go on with what one run left them
-  // while the next runs: 60 runs of this test with more busy processes than cores put its ratio between 0.5 and 1.56,
-  // the thread's between 0.6 and 1.22
-  for (let run = 0; run < 3; run++) analyzeDecision(named(2_000, "UNIQUE"));
-  const [first, unique] = [new Fastest("thread"), new Fastest("thread")];
-  for (let run = 0; run < 3; run++) {
-    const without = named(2_000, "FIRST");
-    first.time(() => analyzeDecision(without));
-    const checked = named(2_000, "UNIQUE");
-    unique.time(() => analyzeDecision(checked));
-  }
-  assert.ok(unique.ms < 1.35 * first.ms, `UNIQUE ${timeWords(unique)}, FIRST ${timeWords(first)}`);
+  // the count is the guard, not a time: the analysis of 2,000 such columns takes some 30 ms, less than a runner's clock
+  // tells apart. Windows counts a thread's CPU time in ticks of 15.6 ms, so two ticks against three read as a ratio of
+  // 1.5, and a Linux runner timed the check at 1.36 times the analysis without it, nothing changed; the reads this
+  // count catches made it 1.54 times
 });
 
 test("a column whose expression the analysis reports as no valid FEEL makes no claim: a form feed around a name", () => {
