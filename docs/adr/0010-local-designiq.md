@@ -119,7 +119,11 @@ Claude asks the user ([folder detection][d-folder]).
 
 - **An explicit `root` argument wins**, then the `use_folder` pin, then detection. Roots are a hint,
   not proof: Desktop lends one session's roots to others, Cowork passes none (reported).
-- **The upward search stops below `$HOME`**, and a root at or above `$HOME` is refused.
+- **The upward search stops below `$HOME`**, and a root at or above `$HOME` is refused. It stops
+  at a `designiq.yml` a stat cannot check just now too (a denial, a disk error, a file another
+  program holds), and the call is refused, never answered from a parent folder's repository
+  (2026-12-13). Detection stops there as well: a rule that meets such a file uses no folder, and
+  no later rule's folder or other root takes its place (2026-12-13).
 - **Without a folder** (Desktop's chat names none), the start answer offers the recent designIQ
   folders and the designIQ workspace `~/designIQ`, which `init_content_repo` makes after the
   user's yes, with `models: .` (2026-12-05). The recent folders live in a state file outside
@@ -176,7 +180,9 @@ modeler widget since 2026-12-13 ([tools][d-tools], [per notation][d-notation]).
   on the model the user has open, and the `plugin` kind's instructions stay as they were: that
   kind shows no modeler, and a twin there would read Claude Desktop's records as its own. Since a
   modeler opens every notation (2026-12-13), its line names the notation of the model it shows and,
-  when the user opened a model of another notation, the one it was opened with.
+  when the user opened a model of another notation, the one it was opened with. A modeler whose
+  folder holds no content repository any more is named as such, never as a folder to pass as
+  `root`, from which `get_outline` would search upward to a parent folder's model (2026-12-13).
 
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 
@@ -204,7 +210,10 @@ asks for its record and opens the model it showed last from the record's folder,
 model it lands on, and says in a line under its menu button which model Claude opened, with a
 button back to it. Without a record it opens what Claude opened,
 from the folder the open result names, exactly (2026-12-12): never searched upward, so a folder
-renamed or without its `designiq.yml` shows a card, not a parent folder's model of the same name; a
+renamed or without its `designiq.yml` shows a card, not a parent folder's model of the same name,
+and no root id is bound beside that folder, so Try again reads it exactly again (2026-12-13). Only a
+folder or `designiq.yml` a stat finds missing is gone; a stat that fails otherwise (a denial, a disk
+error) is refused as a folder designIQ could not read just now, never answered as gone (2026-12-13); a
 result that comes after the tool input opened alone, and loaded nothing or landed from another
 folder, reads that input again from its folder, once the user's own load settled (2026-12-12).
 The eleventh (2026-12-11): the menu's Back, after Open… and New…, returns to the model the

@@ -340,10 +340,13 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     `use_folder pin: ${report.pin ?? "none"}`,
     report.detected
       ? `detection: rule ${report.detected.rule} chose ${report.detected.root}`
-      : report.candidates.length > 1
-        ? `detection: none chosen, ${report.candidates.length} candidates: ${report.candidates.join(", ")}`
-        : "detection: no content repository found",
-    "rules (the first that finds one decides):",
+      : report.unreadable !== undefined
+        ? `detection: none chosen, rule ${report.unreadable.rule} could not read designiq.yml at ` +
+          `${report.unreadable.dir} (${report.unreadable.code})`
+        : report.candidates.length > 1
+          ? `detection: none chosen, ${report.candidates.length} candidates: ${report.candidates.join(", ")}`
+          : "detection: no content repository found",
+    "rules (the first that finds one, or a designiq.yml it cannot read, decides):",
     ...report.rules.map((rule) => `  ${ruleLine(rule)}`),
     `roots history (last ${report.rootsHistory.length}; ${report.listChanged} list_changed notifications):`,
     ...(report.rootsHistory.length > 0

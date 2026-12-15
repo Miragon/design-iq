@@ -458,8 +458,8 @@ test("widget_create_model needs the root id, and refuses a folder that lost its 
   rmSync(join(lone, "designiq.yml"));
   const gone = await s.call(CREATE, { repo: id, notation: "wardley", path: "processes/after.owm" });
   assert.ok(gone.isError, "a folder without designiq.yml: refused");
-  // the root id names only a folder that still holds a designiq.yml (FolderState.rootForId)
-  assert.match(gone.text, /not one this designIQ server has open now; open the model again/, "says why");
+  // the root id names only a folder that still holds a designiq.yml (FolderState.rootForId), and says it is gone
+  assert.match(gone.text, /this model was opened in holds no designiq\.yml any more; open the model again\.$/, "why");
   assert.deepEqual(filesOf(lone), ["processes/tea.owm"], "nothing was written");
   assert.ok(statSync(join(lone, "processes")).isDirectory());
 });

@@ -579,6 +579,86 @@ test("widget_modeler_state: a record whose folder holds no designiq.yml any more
   );
 });
 
+/** the codes of a stat that fails while the file may well be there: a denial (a chmod, a macOS privacy prompt), a
+ *  disk error, too many files open, a file another program holds (Windows antivirus, a sync client) */
+const TRANSIENT = ["EACCES", "EPERM", "EIO", "EMFILE", "EBUSY"];
+
+/** what a read or a save says of `root` when a stat of its designiq.yml failed with `code`: a denial needs access */
+const unreadableOf = (root: string, code: string): string =>
+  code === "EACCES" || code === "EPERM"
+    ? `designIQ is not allowed to read the folder ${root} (${code}); once the user allows it (on a Mac: System ` +
+      "Settings, Privacy & Security, Files and Folders), try again."
+    : `designIQ could not read the folder ${root} just now (${code}); try again.`;
+
+test("a stat of a record's folder that fails for another reason than a missing file or folder is no gone folder: widget_modeler_state is refused as a check that failed just now, a read by exactRoot and a save by root id say designIQ could not read the folder and what helps, and nothing is written or recorded", async (t) => {
+  const { modelers, call } = await inProcess(t);
+  const root = realpathSync.native(makeRepo({ [X]: bpmnProcess("order", "Order") }));
+  const id = modelers.mint({ root, notation: "bpmn", path: X })!;
+  const first = JSON.parse((await call("get_model_content", { path: X, exactRoot: root, notation: "bpmn" })).text) as {
+    repo: string;
+    baseVersion: string;
+  };
+  const before = readFileSync(join(root, X), "utf8");
+  const contract = join(root, "designiq.yml");
+  const unchecked = { isError: true, text: `${STATE}: designIQ could not check this modeler's folder just now.` };
+  for (const code of TRANSIENT) {
+    const f = fault(fs, "statSync", (_n, args) => (args[0] === contract ? code : undefined));
+    try {
+      const state = await call(STATE, { modeler: id });
+      const read = await call("get_model_content", { path: X, exactRoot: root, notation: "bpmn" });
+      const save = await call("save_model_content", {
+        repo: first.repo,
+        path: X,
+        content: bpmnProcess("order", "Edited"),
+        baseVersion: first.baseVersion,
+      });
+      assert.ok(f.calls() > 0, `${code}: fixture: the stat failed`);
+      // not known false, which the modeler takes for a record whose folder is gone
+      assert.deepEqual(state, unchecked, `${code}: the state`);
+      const words = unreadableOf(root, code);
+      assert.deepEqual(read, { isError: true, text: words }, `${code}: the read, not "holds no designiq.yml"`);
+      assert.deepEqual(save, { isError: true, text: words }, `${code}: the save, not "not one this server has open"`);
+    } finally {
+      f.restore();
+    }
+  }
+  assert.equal(readFileSync(join(root, X), "utf8"), before, "nothing written");
+  assert.equal(modelers.get(id)?.root, root, "the record stays as it is");
+  assert.equal(modelers.get(id)?.shows, X);
+  const state = async (): Promise<Record<string, unknown>> =>
+    JSON.parse((await call(STATE, { modeler: id })).text) as Record<string, unknown>;
+  assert.equal((await state()).known, true, "the next call finds it");
+  // a real denial: the folder made unsearchable for a moment
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    chmodSync(root, 0o000);
+    try {
+      assert.deepEqual(await call(STATE, { modeler: id }), unchecked, "chmod 000: the state");
+      const read = await call("get_model_content", { path: X, exactRoot: root, notation: "bpmn" });
+      assert.deepEqual(read, { isError: true, text: unreadableOf(root, "EACCES") }, "chmod 000: the read");
+    } finally {
+      chmodSync(root, 0o755);
+    }
+    assert.equal((await state()).known, true, "chmod back: found again");
+  }
+  // a missing file or folder is gone, as before: ENOENT and ENOTDIR
+  for (const code of ["ENOENT", "ENOTDIR"]) {
+    const f = fault(fs, "statSync", (_n, args) => (args[0] === contract ? code : undefined));
+    try {
+      assert.deepEqual(await state(), { modeler: id, known: false }, `${code}: gone`);
+      const read = await call("get_model_content", { path: X, exactRoot: root, notation: "bpmn" });
+      assert.match(read.text, /holds no designiq\.yml any more; open the model again\.$/, `${code}: the read`);
+    } finally {
+      f.restore();
+    }
+  }
+  // the folder replaced by a file
+  rmSync(root, { recursive: true, force: true });
+  writeFileSync(root, "not a folder\n");
+  assert.deepEqual(await state(), { modeler: id, known: false }, "a file in its place: gone");
+  const read = await call("get_model_content", { path: X, exactRoot: root, notation: "bpmn" });
+  assert.match(read.text, /does not exist any more \(renamed, moved or unmounted\)/, "a file in its place: the read");
+});
+
 test("the view's process reads the folder the open result names exactly (exactRoot), and Open… lists and shows it as a tree: while it holds its designiq.yml, past a folder of its own; once it lost it or was renamed each is refused, never a parent repository's model of the same name", async () => {
   const parent = repoAt(tempDir("designiq-parent-"));
   const models = repoAt(join(parent, "models"));
@@ -589,6 +669,9 @@ test("the view's process reads the folder the open result names exactly (exactRo
   assert.equal(folder, models, "fixture: the result names the folder");
   const read = await b.app<{ repo: string }>("get_model_content", { path: X, exactRoot: folder, notation: "bpmn" });
   assert.equal(read.repo, rootIdOf(models), "B reads from that very folder");
+  // a late open result's check (the widget's core/restore.ts): the root id B names that folder by
+  const version = await b.app<{ repo: string; path: string }>("model_version", { path: X, exactRoot: folder });
+  assert.deepEqual([version.repo, version.path], [rootIdOf(models), X], "model_version names that folder's root id");
   const listed = await b.app<{ repo: string }>("widget_list_models", { exactRoot: folder, notation: "bpmn" });
   assert.equal(listed.repo, rootIdOf(models), "Open… lists it too");
   // the tree is Open…'s first call, and B has a folder of its own now (another chat's use_folder pinned it): the
@@ -616,6 +699,9 @@ test("the view's process reads the folder the open result names exactly (exactRo
   assert.ok(lost.text.includes(models), "it names the folder");
   const list = await b.call("widget_list_models", { exactRoot: folder, notation: "bpmn" });
   assert.equal(list.isError, true, "Open… is refused as the read is");
+  const lostVersion = await b.call("model_version", { path: X, exactRoot: folder });
+  assert.equal(lostVersion.isError, true, "the late result's check is refused as the read is");
+  assert.match(lostVersion.text, /^The folder .* this model was opened in holds no designiq\.yml any more; /);
   const lostTree = await b.call("widget_list_folder", { exactRoot: folder });
   assert.equal(lostTree.isError, true, "Open…'s tree is refused too");
   assert.match(lostTree.text, /^The folder .* this model was opened in holds no designiq\.yml any more; /);
@@ -630,6 +716,62 @@ test("the view's process reads the folder the open result names exactly (exactRo
   const renamedTree = await b.call("widget_list_folder", { exactRoot: folder });
   assert.equal(renamedTree.isError, true, "Open…'s tree is refused too");
   assert.match(renamedTree.text, /does not exist any more \(renamed, moved or unmounted\); open the model again\.$/);
+});
+
+test("a modeler's writes by root id once its folder lost its designiq.yml or was renamed: each is refused in the words of a gone folder, never redirected to a parent repository, and an id the process never used is still unknown", async () => {
+  const parent = repoAt(tempDir("designiq-parent-"));
+  const models = repoAt(join(parent, "models"));
+  const { a, b } = await twoProcesses("gone by id");
+  const opened = await a.call("open_modeler", { path: X, root: models });
+  const modeler = String(opened.structured?.modelerId);
+  assert.ok(isModelerId(modeler), "fixture: a modeler");
+  const read = await b.app<{ repo: string; baseVersion: string }>("get_model_content", {
+    path: X,
+    exactRoot: models,
+    notation: "bpmn",
+  });
+  assert.equal(read.repo, rootIdOf(models), "fixture: B adopted the folder's root id");
+  const parentText = readFileSync(join(parent, X), "utf8");
+  const modelsText = readFileSync(join(models, X), "utf8");
+  const writes: Array<[string, Record<string, unknown>]> = [
+    [
+      "save_model_content",
+      { repo: read.repo, path: X, content: bpmnProcess("order", "Edited"), baseVersion: read.baseVersion },
+    ],
+    ["save_decision_tests", { repo: read.repo, path: DMN, cases: [{ name: "c", given: {} }] }],
+    ["widget_create_model", { repo: read.repo, notation: "bpmn", path: "processes/new.bpmn" }],
+    [MOVED, { modeler, notation: "bpmn", repo: read.repo, path: X, via: "open" }],
+    ["model_version", { repo: read.repo, path: X }],
+  ];
+  const refusedAll = async (why: string, label: string): Promise<void> => {
+    for (const [tool, args] of writes) {
+      const r = await b.call(tool, args);
+      assert.deepEqual(
+        [r.isError, r.text],
+        [true, `The folder ${models} this model was opened in ${why}; open the model again.`],
+        `${label}: ${tool}`,
+      );
+    }
+  };
+  rmSync(join(models, "designiq.yml"));
+  await refusedAll("holds no designiq.yml any more", "its designiq.yml removed");
+  // a root id this process never used names no folder of its: unknown, as before
+  const stranger = await b.call("model_version", { repo: rootIdOf(parent), path: X });
+  assert.deepEqual(
+    [stranger.isError, stranger.text],
+    [
+      true,
+      `The modeler's folder ${rootIdOf(parent)} is not one this designIQ server has open now; open the model again.`,
+    ],
+    "an id B never used",
+  );
+  writeFileSync(join(models, "designiq.yml"), "models: processes\n");
+  renameSync(models, `${models}-2024`);
+  await refusedAll("does not exist any more (renamed, moved or unmounted)", "renamed");
+  assert.equal(readFileSync(join(parent, X), "utf8"), parentText, "the parent repository's model is untouched");
+  assert.equal(readFileSync(join(`${models}-2024`, X), "utf8"), modelsText, "the folder's own is untouched");
+  assert.ok(!existsSync(join(parent, "processes/new.bpmn")), "no new model in the parent repository");
+  assert.ok(!existsSync(join(`${models}-2024`, "processes/new.bpmn")), "none in the folder either");
 });
 
 test("whereami names the modeler records folder and count in the mcpb kind, not in the plugin kind", async () => {

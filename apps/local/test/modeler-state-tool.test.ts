@@ -12,7 +12,7 @@
  * A failing assertion names the case, never a canary or the key.
  */
 import assert from "node:assert/strict";
-import { readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -46,6 +46,14 @@ const MAP = "processes/maps/tea.owm";
 const END =
   "Read a model with get_outline, passing its path and, as root, the folder its line names; never read or print a " +
   "model file yourself.";
+/** the closing note when a line says its folder is gone */
+const END_GONE =
+  "Read a model with get_outline, passing its path and, as root, the folder its line names, unless the line says " +
+  "that folder is gone; never read or print a model file yourself.";
+/** what a line says of a folder that holds no designIQ content repository any more, in place of its Folder line */
+const GONE = (root: string): string =>
+  `Its folder ${root} no longer holds a designIQ content repository (renamed, moved or its designiq.yml removed), ` +
+  "so do not pass it as root; ask the user where the model is now.";
 const HEADER =
   "The designIQ modelers whose model changed most recently on this computer, newest first, from any conversation " +
   "(ask about this conversation's own by their ids):";
@@ -96,6 +104,13 @@ before(() => {
 after(async () => {
   for (const s of sessions) await s.close().catch(() => undefined);
 });
+
+/** a folder that is a content repository (its designiq.yml), as the open call resolves one: a record's root */
+function contentRoot(prefix: string): string {
+  const root = realpathSync.native(tempDir(prefix));
+  writeFileSync(join(root, "designiq.yml"), "models: processes\n");
+  return root;
+}
 
 /** a line's age, which a run's own clock decides, as AGE */
 const aged = (text: string): string => text.replace(/just now|\d+ min ago/g, "AGE");
@@ -252,6 +267,45 @@ test("a modeler of another folder: its line names that folder, and the closing n
   assert.doesNotMatch((await s.call("get_outline", { path: X })).text, /Order of the other folder/);
 });
 
+test("a modeler whose folder lost its designiq.yml or was renamed: its line says the folder holds no content repository any more and not to pass it as root, its row says gone, the closing note says unless; by ids and without; back in place, the plain line and note again", async () => {
+  const parent = realpathSync.native(makeRepo({ [X]: bpmnProcess("order", "Order of the parent") }));
+  const models = join(parent, "models");
+  mkdirSync(join(models, "processes"), { recursive: true });
+  writeFileSync(join(models, "designiq.yml"), "models: processes\n");
+  writeFileSync(join(models, X), bpmnProcess("order", "Order of the nested folder"));
+  const s = await open("gone folder", {
+    kind: "mcpb",
+    ui: true,
+    env: { DESIGNIQ_ROOT: repo, DESIGNIQ_STATE_DIR: tempDir("designiq-state-") },
+  });
+  const id = String((await s.call("open_modeler", { path: X, root: models })).structured?.modelerId);
+  assert.ok(isModelerId(id), "fixture: the open names a modeler");
+  const head = `${id} (BPMN 2.0) shows ${X}, the model it was opened with AGE; it may still be loading it.`;
+  const answered = async (args: Record<string, unknown>, label: string, lines: string[]): Promise<void> => {
+    const r = await s.call(TOOL, args);
+    assert.equal(r.isError, false, `${label}: answered`);
+    assert.equal(aged(r.text), lines.join("\n"), label);
+    assert.equal(r.structured?.text, r.text, `${label}: structuredContent repeats the text`);
+  };
+  const rowOf = async (): Promise<Record<string, unknown>> =>
+    ((await s.call(TOOL, { ids: [id] })).structured?.modelers as Array<Record<string, unknown>>)[0]!;
+  // its designiq.yml removed: get_outline with that root would climb to the parent repository's model
+  rmSync(join(models, "designiq.yml"));
+  await answered({ ids: [id] }, "removed, by ids", [`${head} ${GONE(models)}`, END_GONE]);
+  await answered({}, "removed, without ids", [HEADER, `${head} ${GONE(models)}`, END_GONE]);
+  const row = await rowOf();
+  assert.deepEqual([row.root, row.folder], [models, "gone"], "removed: the row");
+  // renamed
+  writeFileSync(join(models, "designiq.yml"), "models: processes\n");
+  renameSync(models, `${models}-2024`);
+  await answered({ ids: [id] }, "renamed", [`${head} ${GONE(models)}`, END_GONE]);
+  assert.equal((await rowOf()).folder, "gone", "renamed: the row");
+  // back in its place
+  renameSync(`${models}-2024`, models);
+  await answered({ ids: [id] }, "back", [`${head} Folder: ${models}`, END]);
+  assert.equal((await rowOf()).folder, undefined, "back: no state in the row");
+});
+
 test("mcpb only, read-only annotations, description starts designIQ modelers:", async () => {
   const desk = await open("mcpb", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: repo } });
   const { tools } = await desk.client.listTools();
@@ -396,8 +450,8 @@ test("without ids: at most five, newest first, across folders, each naming its f
     // an empty list of ids asks for the recent ones too
     assert.equal((await desk.call({ ids: [] })).text, `${NONE}\n${END}`, "ids: [] lists the recent ones");
 
-    const rootA = realpathSync.native(tempDir("designiq-a-"));
-    const rootB = realpathSync.native(tempDir("designiq-b-"));
+    const rootA = contentRoot("designiq-a-");
+    const rootB = contentRoot("designiq-b-");
     /** a modeler opened at `opened` ms before NOW, its moves at their times, its file's mtime its last write */
     const made: string[] = [];
     const modeler = (
@@ -516,8 +570,8 @@ test("by ids: a newer modeler of the same model, opened after this one's last mo
     assert.ok(modelers.moved(id, { path, via }), "fixture: moved");
   };
   try {
-    const root = realpathSync.native(tempDir("designiq-a-"));
-    const other = realpathSync.native(tempDir("designiq-b-"));
+    const root = contentRoot("designiq-a-");
+    const other = contentRoot("designiq-b-");
     const first = mint(root, X, 0);
     move(first, X, "shown", 10_000);
     // opened before the first one's last move: the first one moved after it, so no reload replaced it
@@ -578,7 +632,7 @@ test("a record designIQ keeps but cannot read: the unknown line and the empty wo
   const modelers = fsModelers(dir, () => undefined);
   const desk = await inProcess({ modelers });
   try {
-    const id = modelers.mint({ root: realpathSync.native(tempDir("designiq-a-")), notation: "bpmn", path: X });
+    const id = modelers.mint({ root: contentRoot("designiq-a-"), notation: "bpmn", path: X });
     assert.ok(id !== undefined, "fixture: minted");
     // a newer designIQ's record: kept, never written over, not read
     const file = join(dir, `${id}.json`);
@@ -601,7 +655,7 @@ test("never reported: still loading below two minutes after the open, may not sh
   const modelers = fsModelers(dir, () => undefined, { now });
   const desk = await inProcess({ modelers, now });
   try {
-    const root = realpathSync.native(tempDir("designiq-a-"));
+    const root = contentRoot("designiq-a-");
     const id = modelers.mint({ root, notation: "bpmn", path: X });
     assert.ok(id !== undefined, "fixture: minted");
     const loading = (age: string): string =>
@@ -639,7 +693,7 @@ test("an id as the open result printed it: a stray space, quotes or backticks ar
   const modelers = fsModelers(join(tempDir("designiq-state-"), "modelers"), () => undefined);
   const desk = await inProcess({ modelers });
   try {
-    const root = realpathSync.native(tempDir("designiq-a-"));
+    const root = contentRoot("designiq-a-");
     const id = modelers.mint({ root, notation: "bpmn", path: X });
     assert.ok(id !== undefined, "fixture: minted");
     const given = [` ${id}`, `${id}.`, `\`${id}\``, `"${id}."`, `'${id}' `, `\t${id}\n`];

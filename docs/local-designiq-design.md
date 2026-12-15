@@ -570,6 +570,31 @@ the only recent folder.
   refused, so a stray `designiq.yml` there cannot turn a whole tree into the repository. The
   2026-12-04 run showed a transient root `…/Application Support/Claude/claude-code-spare`, whose
   upward search would otherwise pass through `$HOME`.
+- **A `designiq.yml` it cannot check stops the search** (2026-12-13). A stat that fails otherwise
+  than with `ENOENT` or `ENOTDIR` (`EACCES`, `EPERM`, `EIO`, `EMFILE`, `EBUSY`: a denial, a disk
+  error, too many files open, a file another program holds) says nothing about whether the
+  folder holds one, so the search stops there instead of climbing past it to a parent folder's.
+  A `root` or `use_folder` path is refused as `folder/unreadable` ("`root`: designIQ could not
+  read `<folder>/designiq.yml` just now (EIO); try again."; a denial says designIQ "is not
+  allowed to read" it, as for a modeler's folder), rules a, b and d note "could not
+  read designiq.yml at `<folder>` (EIO)" and find nothing, and a pinned or detected folder is
+  refused in the same words and kept, never dropped for another. A detected folder is detected
+  anew only when detection is due anyway (after `list_changed`, and on every call for a client
+  without `listChanged`), so a root such a client offers in its place is used. Before, a content repository
+  nested in another read as without one for that moment: reads came from the parent repository,
+  and `create_model` wrote into it.
+- **Detection stops there too** (2026-12-13). A rule that meets a `designiq.yml` it cannot check
+  decides as one that found a repository would, but no folder is used: a call without `root` is
+  refused as `folder/unreadable` ("designIQ could not read `<folder>/designiq.yml` just now
+  (EIO); try again. Rule c (MCP roots) found that folder, so designIQ uses no other folder in its
+  place."), and `whereami` says "detection: none chosen, rule c could not read designiq.yml at
+  `<folder>` (EIO)". Rule c stops at such a root even when another root holds a repository, and
+  rule e counts such a recent folder as one more recent folder: beside another one the user
+  picks, alone it stops there. Each call detects again, so the folder is used once it reads.
+  Before, such a folder read as without a `designiq.yml`: `DESIGNIQ_ROOT` that could not be read
+  fell through to the working directory's repository, a client root to the other root, a recent
+  folder to the only other one, and a write without `root` landed there for the life of the
+  process.
 - **A path may start with `~`.** `root`, `use_folder` and `init_content_repo` read `~`, `$HOME`,
   `${HOME}` and `%USERPROFILE%` (in any case), alone or before a separator, as the server's home
   folder (2026-12-05; before, `~` was refused although the server knows `$HOME`); a backslash
@@ -967,7 +992,7 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 | `simulate_decision`, `analyze_decision`, `run_decision_tests`                                                                                                                        | DMN, read and try a decision (`edit_model` changes it from phase 2); [DMN in phase 1](#dmn-in-phase-1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `use_folder(path)`, `whereami()`, `init_content_repo(…)`                                                                                                                             | the folder ([Content contract](#content-contract), [Folder detection](#folder-detection))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `open_modeler`, `open_decision_modeler`, `open_wardley_modeler`, `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`, `open_value_chain_modeler` | one per notation a modeler opens, named by `mcpAppToolName`; all seven name the one modeler widget, which opens the model in its notation's engine (2026-12-13, [Widget changes](#widget-changes) 12); the result is one header line and a hint, never the text ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `modeler_state(ids?)`                                                                                                                                                                | the `mcpb` kind's only (2026-12-11): which model each modeler shows now, by the modeler ids the open results name, or without ids the five whose model changed most recently on this computer; paths, ids, times and folders only ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `modeler_state(ids?)`                                                                                                                                                                | the `mcpb` kind's only (2026-12-11): which model each modeler shows now, by the modeler ids the open results name, or without ids the five whose model changed most recently on this computer; paths, ids, times and folders only ([Open hint](#open-hint)); a folder that is gone is named as gone (2026-12-13)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 There is no `view: "source"` on any tool.
 
@@ -1487,6 +1512,18 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   `get_outline` finds by itself (an open with `root`, another conversation's modeler), and a path
   alone would read the model of that name there.
 
+- A modeler whose folder holds no content repository any more (2026-12-13): its line names the
+  folder in place of its "Folder:" part as "Its folder /Users/ana/designIQ/models no longer holds
+  a designIQ content repository (renamed, moved or its designiq.yml removed), so do not pass it as
+  root; ask the user where the model is now.", and the closing note becomes "Read a model with
+  get_outline, passing its path and, as root, the folder its line names, unless the line says
+  that folder is gone; never read or print a model file yourself." A stat of the record's folder
+  decides, as for `widget_modeler_state`: one that failed otherwise than with `ENOENT` or
+  `ENOTDIR` says "designIQ could not check its folder `<folder>` just now." instead. Until then
+  the line named such a folder as any other and the note said to pass it as root; `get_outline`
+  with it searched upward and, for a content repository nested in another, read the parent's
+  model of the same path. The record is kept as it is.
+
 - An id's line names a newer modeler of the same model (2026-12-11): the newest one opened with
   the same model of the same folder after this one last moved, when it shows another model
   (`newerOf`, among the 50 records changed most recently). A host that calls the open again on a
@@ -1500,16 +1537,18 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   each modeler on its own line.
 - `structuredContent` repeats the text and each row:
   `{text, listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
-  `{id, known: true, notation, label, openedNotation?, openedLabel?, root, opened, shows, reported, shownSince, newer?}`,
+  `{id, known: true, notation, label, openedNotation?, openedLabel?, root, folder?, opened, shows, reported, shownSince, newer?}`,
   with `notation` and `label` those of the model it shows, `openedNotation` and `openedLabel`
-  those of the model it was opened with when they differ (2026-12-13),
+  those of the model it was opened with when they differ (2026-12-13), `folder` `"gone"` or
+  `"unreadable"` when the line says so (2026-12-13),
   `shownSince` an ISO time, `reported` whether the modeler has said what it shows since the open and
   `newer` the newer modeler the line names, `{id, shows, openedAt}`. `text` (2026-12-11) is the
   answer's text whole, as `get_outline`'s: a client that hands the model `structuredContent`
   instead of the text ([Structured content](#structured-content)) keeps the header, each line's
   caveat and advice and the closing note.
-- It reads the records and nothing else (`ports/modelers.ts`): no folder is resolved, no model
-  file read and no `FolderState` changed. Annotations of a read.
+- It reads the records (`ports/modelers.ts`) and stats each listed record's folder for its
+  `designiq.yml` (2026-12-13; before, nothing else): no folder is resolved, no model file read and
+  no `FolderState` changed. Annotations of a read.
 - It is registered only in the `mcpb` kind with its records and a widget file found
   (`ServerDeps.modelers`; that kind always has its records and its widget, but with no widget
   file found every open says no modeler can show and names no id, 2026-12-12), after the
@@ -1692,7 +1731,13 @@ move after each landing on another model.
   `WidgetModelerStateWire`: `{modeler, known: false}` when this computer keeps no readable record
   of that id or one whose folder holds no `designiq.yml` any more
   (renamed, moved, unmounted; a stat, 2026-12-12), whose read of the folder the open result names
-  the server then refuses ([Widget changes](#widget-changes) 2 and 10), else
+  the server then refuses ([Widget changes](#widget-changes) 2 and 10). Since 2026-12-13 only a
+  stat that finds nothing (`ENOENT`, `ENOTDIR`, a file where the folder was) counts as that: one
+  that fails otherwise (`EACCES`, `EPERM`, `EIO`, `EMFILE`, `EBUSY`: a denial, a disk error, too
+  many files open, a file another program holds) is refused as "widget_modeler_state: designIQ
+  could not check this modeler's folder just now." (`modeler/folder-unreadable`), which the
+  widget takes for no answer, as `modeler/busy` below; before, such a folder read as gone, and
+  every read and save there said so. Else
   `{modeler, known: true, root, repo, notation, opened, shows, back}`: the folder's absolute path
   as the open call resolved it, its root id (`rootIdOf`, so a late open result can compare it with
   the canvas's `ContentWire.repo`), the notation of the model the open named, that model, the
@@ -1725,7 +1770,8 @@ move after each landing on another model.
      never given a new one. A record that cannot be read just now is `modeler/not-kept` (below)
      instead, so the widget keeps the id;
   7. the root id the widget loaded from, as for every write (`folder/repo-required`,
-     `folder/unknown-repo`);
+     `folder/unknown-repo`; since 2026-12-13 `folder/gone` for a folder the id names that is gone
+     since, `folder/unreadable` for one that could not be checked just now, item 2);
   8. that folder is the record's, compared without case on macOS and Windows: "widget_modeler_moved:
      this modeler shows models of another folder." (`modeler/other-folder`); a modeler never
      changes folder;
@@ -1839,7 +1885,8 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
    found its `designiq.yml`, and a folder that lost it in between (a checkout, say) is refused
    rather than searched upward to a parent folder's model of the same path, for the record's
    model and for the fallback to the tool input alike. Without a record the order is the one
-   above: the load, then the root id of the result's `_meta`. Since 2026-12-12 that load names
+   above: the load, then the root id of the result's `_meta`, since 2026-12-13 only for a result
+   that names no folder (below). Since 2026-12-12 that load names
    the folder the open result names: `structuredContent.root`, else the root of the text's last
    `Folder:` line (`folderOf`, `@designiq/contracts/modeler`), which a replay of the text alone
    keeps. Before, it named none, and the view's process, which had never used a folder the model's
@@ -1849,12 +1896,36 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
    while it holds a `designiq.yml` and refuses it otherwise (`folder/gone`, "The folder `<folder>`
    this model was opened in does not exist any more (renamed, moved or unmounted)" or "holds no
    designiq.yml any more; open the model again."), never searching upward as it does for `root`.
+   A stat of that folder or its `designiq.yml` that fails otherwise than with `ENOENT` or `ENOTDIR`
+   is no gone folder: a read by `exactRoot` or by a root id is refused as `folder/unreadable`
+   ("designIQ could not read the folder `<folder>` just now (`<code>`); try again.", 2026-12-13),
+   and Try again reads it again. The words say what helps: a denial (`EACCES`, `EPERM`, a macOS
+   privacy setting say) says designIQ "is not allowed to read" the folder and names where the user
+   allows it on a Mac, an error that passes (`EIO`, `EMFILE`, `ENFILE`, `EBUSY`, `EAGAIN`) asks for
+   a retry as above, and any other (`ELOOP`, `ENAMETOOLONG`, `ESTALE`) asks to check that folder
+   first (`unreadableWords`). Every later call names the root id, which maps back only to the
+   folder this process read from, never searched upward, so no save, test suite, new model or
+   move lands in a parent repository. Since 2026-12-13 one whose folder is gone since is refused
+   in the words above (`folder/gone`, with the folder's path); before, it said "The modeler's
+   folder `<id>` is not one this designIQ server has open now" (`folder/unknown-repo`), and an
+   autosave retried that on its backoff without saying the folder was gone. An id of a root the
+   process never used keeps that refusal.
    A folder renamed, moved, unmounted or without its `designiq.yml` since the open so opens a card,
    never a parent folder's model of the same name or one of the view process's own folder, which
    autosave would write over (2026-12-12). Open… asks by it too until a read named the root id. A
    tool input that opened alone before its result came (item 10, 5 s) names no folder unless the
    model passed `root`; when that read failed or landed from another folder, the result that comes
-   later reads the input again from its folder.
+   later reads the input again from its folder, since 2026-12-13 with the model's `root` too: the
+   folder the result names is the one the open resolved that root to, and a lone read by it climbs
+   to a parent folder's `designiq.yml` once that folder lost its own, where the parent's model of
+   the same path would stay and autosave there. Since 2026-12-13 a result that names a folder binds
+   no `_meta` root id beside it: the exact read's landing adopts the root id its own process names
+   that folder by. The bound id named a folder the view's process had never used, so after a read
+   refused as `folder/gone` Try again asked by it and got `folder/unknown-repo` ("is not one this
+   designIQ server has open now"), a card of another kind, and kept getting it once the folder was
+   back. Try again now reads the folder exactly again: the same card while the folder is gone, the
+   model once it is back. A result whose `Folder:` line a host cut keeps the bind, its only word on
+   the folder.
 3. **No live attempt, no todo card.** The `local` flag skips `tryLive` and the todo card outright,
    instead of relying on `isMissingTool` recognising the host's error for an unregistered tool
    (untested through Desktop's bridge). The sync line reads as autosave by design; today's copy
@@ -2065,7 +2136,8 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
       whose folder holds no `designiq.yml` any more (renamed, moved, unmounted) is unknown
       (2026-12-12). An unknown id, ids that disagree, a state call refused, failed or out of
       time, or no id: the tool input, read from the folder the open result names, exactly, in
-      place of Claude's `root` (`exactRoot`, item 2, 2026-12-12), then the `_meta` root id. That
+      place of Claude's `root` (`exactRoot`, item 2, 2026-12-12), and the `_meta` root id only for
+      a result that names no folder (2026-12-13; before, after the load in any case). That
       folder is never searched upward: one renamed or without its `designiq.yml` is refused, and
       the card says the folder is gone, at the open, for an input that joins it and on a late
       result, whatever the state call answered. No read opens, and autosaves over, a parent
@@ -2086,19 +2158,30 @@ then it served the seven single-notation widgets the Live Host serves (`mcp-app.
       mount's steps ahead of its own and Back walks them as it would without a record
       (2026-12-11). A load still in
       flight then (the user's own switch) decides once it lands, so the user's move reaches the
-      record (2026-12-11). Such a late result binds no `_meta` root id, unlike one without a
-      record, which binds it as before: the record names the folder, and a bind would read the
+      record (2026-12-11). Since 2026-12-13 a late result with a record waits until no load runs
+      (the lifecycle's `settled`), as one without a record does, before it decides: before, it read
+      the record's model over a Try again still reading, whose outcome was dropped without a word.
+      A Try again that failed gets the restore; one that landed on the record's model from its
+      folder is written as `shown` and not read again. Such a late result binds no `_meta` root id,
+      as one without a record that names a folder binds none: the record names the folder, and a bind would read the
       user's model again from a root id the view's process may never have used (item 2), while
       a canvas that holds work stays as it is (decided 2026-12-11). A late result without a
       record (no id, ids that disagree, a state call refused, failed or out of time, unknown)
       first waits until no load runs (the user's Try again; the lifecycle's `settled`), then
       reads a lone input that loaded nothing (its read failed: several recent folders in the
       view's process, say) or landed from another folder (the view's process detected one of its
-      own: a root id other than the result's `_meta` one, or a result without one) again from the
-      folder it names, exactly, then binds the root id, as the open plans it without a record
-      (2026-12-12). Only over a canvas that holds no work, that the user has not moved, and for
-      an input without Claude's `root`; otherwise it binds the root id alone, as before, and
-      never into the input of a Try again still reading. Once the user moved in this mount, or
+      own: a root id other than the result's `_meta` one; for a result without one, since
+      2026-12-13, other than the root id the view's process names that folder by, which the
+      app-only `model_version` answers for `exactRoot`, so a canvas already read from it is not
+      read and imported a second time, and a folder it refuses counts as another; a load that
+      starts while that check runs, a Reload say, is waited for, and the check holds for the
+      same model or none it landed on) again from the
+      folder it names, exactly, as the open plans it without a record (2026-12-12; until
+      2026-12-13 it bound the root id after it). Only over a canvas that holds no work and that
+      the user has not moved; until 2026-12-13 also only for an input without Claude's `root`,
+      which kept a lone read that climbed to a parent folder's model (item 2). Otherwise it binds
+      the root id of a result that names no folder alone, and never into the input of a Try again
+      still reading. A result that names a folder binds none (2026-12-13, item 2). Once the user moved in this mount, or
       with a draft beside the model shown, it binds nothing either, as a late result with a
       record: the bind would read the model shown again by a root id the view's process may never
       have used, which puts a card in place of the user's choice, and its load would drop the

@@ -1281,7 +1281,15 @@ interface WhereamiStructured {
     pin: string | null;
     detected: { root: string; rule: string } | null;
     candidates: string[];
-    rules: Array<{ id: string; name: string; input: string; roots: string[]; note: string }>;
+    unreadable?: { rule: string; dir: string; code: string };
+    rules: Array<{
+      id: string;
+      name: string;
+      input: string;
+      roots: string[];
+      unreadable?: { dir: string; code: string };
+      note: string;
+    }>;
     rootsHistory: Array<{ at: string; trigger: string; result: string }>;
     listChanged: number;
     otherRoots: string[] | number;
@@ -1376,14 +1384,18 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
     next("detection: "),
     f.detected
       ? `rule ${f.detected.rule} chose ${f.detected.root}`
-      : f.candidates.length > 1
-        ? `none chosen, ${f.candidates.length} candidates: ${f.candidates.join(", ")}`
-        : "no content repository found",
+      : f.unreadable
+        ? `none chosen, rule ${f.unreadable.rule} could not read designiq.yml at ${f.unreadable.dir} (${f.unreadable.code})`
+        : f.candidates.length > 1
+          ? `none chosen, ${f.candidates.length} candidates: ${f.candidates.join(", ")}`
+          : "no content repository found",
     "detection",
   );
-  same(next("rules (the first that finds one decides):"), "", "rules header");
+  same(next("rules (the first that finds one, or a designiq.yml it cannot read, decides):"), "", "rules header");
   for (const r of f.rules) {
-    same(next("  "), `${r.id} ${r.name}: ${r.input} -> ${r.roots.length > 0 ? r.roots.join(", ") : r.note}`, "rule");
+    const found = r.roots.length > 0 ? r.roots.join(", ") : undefined;
+    const outcome = found === undefined ? r.note : r.unreadable ? `${found}; ${r.note}` : found;
+    same(next("  "), `${r.id} ${r.name}: ${r.input} -> ${outcome}`, "rule");
   }
   same(
     next("roots history (last "),

@@ -12,8 +12,10 @@
  * same model that shows another one (domain/modelers.ts newerOf, among the NEWER_SCAN
  * records changed most recently): a host that calls the open again on a chat reload
  * mounts it in that modeler's place while the conversation keeps the first id. It reads the records fresh (ports/modelers.ts),
- * since the modeler's own calls move them in the host's other server process, and reads
- * nothing else: no folder is resolved and no model file is read. An argument is taken
+ * since the modeler's own calls move them in the host's other server process, and stats each
+ * record's folder for its designiq.yml: a line whose folder is gone says so instead of naming it
+ * as a root, since get_outline would search upward from there to a parent folder's designiq.yml.
+ * No folder is resolved and no model file is read. An argument is taken
  * as the open result printed it, a stray space, quotes or the Modeler line's period
  * let go (modelerIdArg); one that is no modeler id then is counted, never echoed. Paths, ids, times (relative in the text, ISO in
  * structuredContent) and folders only. structuredContent repeats the text whole, its
@@ -28,6 +30,7 @@ import { isModelerId } from "@designiq/contracts/modeler";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
+import { contentStateOf } from "../domain/folder.ts";
 import {
   type ModelerRecord,
   type ModelerStateRow,
@@ -69,6 +72,10 @@ const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 const OUTLINE_NOTE =
   "Read a model with get_outline, passing its path and, as root, the folder its line names; never read or print a " +
   "model file yourself.";
+/** the same when a line says its folder is gone: that folder is no root to pass */
+const OUTLINE_NOTE_GONE =
+  "Read a model with get_outline, passing its path and, as root, the folder its line names, unless the line says " +
+  "that folder is gone; never read or print a model file yourself.";
 
 export function registerModelerTools(server: McpServer, tc: ToolContext): void {
   const { deps } = tc;
@@ -76,6 +83,11 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
   if (modelers === undefined) return;
   const now = deps.now ?? (() => new Date());
   const caseInsensitive = deps.places?.caseInsensitive ?? false;
+  /** a record's folder now, when it is no content repository (ModelerStateRow.folder): a stat, nothing resolved */
+  const folderOf = (record: ModelerRecord): ModelerStateRow["folder"] => {
+    const state = contentStateOf(deps.probe, record.root);
+    return state === "present" ? undefined : state === "absent" ? "gone" : "unreadable";
+  };
 
   server.registerTool(
     "modeler_state",
@@ -110,7 +122,9 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
         let invalid = 0;
         const listed = ids === undefined || ids.length === 0 ? "recent" : "ids";
         if (listed === "recent") {
-          const recent = modelers.latest(RECENT_MODELERS).map((record) => stateRow(record));
+          const recent = modelers
+            .latest(RECENT_MODELERS)
+            .map((record) => stateRow(record, undefined, folderOf(record)));
           if (recent.length === 0) {
             lines.push(noModelerLine(modelers.count() > 0));
           } else {
@@ -142,7 +156,7 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
               unknown.push(id);
               lines.push(unknownLine(id));
             } else {
-              const row = stateRow(record, newerOf(record, others(), caseInsensitive));
+              const row = stateRow(record, newerOf(record, others(), caseInsensitive), folderOf(record));
               rows.push(row);
               lines.push(stateLine(row, at));
             }
@@ -155,7 +169,7 @@ export function registerModelerTools(server: McpServer, tc: ToolContext): void {
             );
           }
         }
-        lines.push(OUTLINE_NOTE);
+        lines.push(rows.some((row) => row.folder === "gone") ? OUTLINE_NOTE_GONE : OUTLINE_NOTE);
         const text = lines.join("\n");
         // the text too, as get_outline's: a client that hands the model structuredContent alone keeps every hint
         return modelResult(text, { text, listed, modelers: rows, unknown, invalid });

@@ -323,8 +323,9 @@ see [Uninstall](#uninstall)), or when the model it showed last cannot be opened 
 the model Claude opened, and a message says why when it could not reopen the other one. When the
 folder was renamed or moved, no longer holds its `designiq.yml`, or is not at that place on the
 other computer, the modeler opens no model of another folder: a card says the folder is gone and
-asks you to open the model again (since 2026-12-12). Your saved changes are in the files either
-way. A change you had not saved yet when you reloaded is gone, as before.
+asks you to open the model again (since 2026-12-12). **Try again** on that card shows the same card
+while the folder is gone and opens the model once it is back (since 2026-12-13). Your saved changes
+are in the files either way. A change you had not saved yet when you reloaded is gone, as before.
 
 ### A large model
 
@@ -449,7 +450,9 @@ online is downloaded when designIQ reads it.
   modeler ids, notations, models' paths, folders and since when they show them, never a model's
   content. Without an id it answers up to five modelers whose model changed most recently on this
   computer, from any of your chats; with an id it may also name a newer modeler of the same
-  model, which can be one of another chat.
+  model, which can be one of another chat. When a modeler's folder was renamed or moved, or no
+  longer holds its `designiq.yml`, the answer says so (since 2026-12-13), and Claude asks you
+  where the model is now instead of reading a model of the same name in a folder above it.
 - Open…'s Recent (since 2026-12-11) lists the models of that folder that the modelers of any of
   your chats on this computer showed, paths and names only. It goes to the modeler, as the rest of
   Open…'s tree does, never into a message to Claude.
