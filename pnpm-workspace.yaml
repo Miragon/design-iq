@@ -35,7 +35,7 @@ overrides:
   # Monaco run: the override alone would change nothing in the browser, Monaco bundles
   # a copy of its own. Unblock: a Monaco release on a DOMPurify without advisories
   # that y-monaco works with drops this entry and the patch.
-  monaco-editor>dompurify: 3.5.0
+  monaco-editor>dompurify: 3.5.1
   # minimatch before 11.0.1 can take exponential time on a crafted pattern (GHSA:
   # "potential denial of service via globparts amplification", moderate). Only the
   # build tools of the desktop apps bring it: electron-builder 26.18.0 (app-builder-lib

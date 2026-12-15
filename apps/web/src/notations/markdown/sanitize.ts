@@ -85,7 +85,10 @@ const SANITIZE: Config & { RETURN_DOM_FRAGMENT: true } = {
   RETURN_DOM_FRAGMENT: true,
 };
 
-/** HTML in, a sanitized fragment of the window's document out */
+/**
+ * HTML in, a sanitized fragment of the window's document out; a text
+ * DOMPurify cannot parse at all comes out as an empty fragment, never as null
+ */
 export type Sanitize = (html: string) => DocumentFragment;
 
 /** the window the view renders in: DOMPurify's, and the page's address */
@@ -131,7 +134,7 @@ export function createSanitizer(win: SanitizeWindow, options: SanitizeOptions = 
     const id = node.getAttribute("id");
     if (id !== null && !id.startsWith(ANCHOR_PREFIX)) node.removeAttribute("id");
   });
-  return (html) => purify.sanitize(html, SANITIZE);
+  return (html) => purify.sanitize(html, SANITIZE) ?? new win.DocumentFragment();
 }
 
 /**
@@ -200,7 +203,7 @@ export function createDiagramSanitizer(win: WindowLike): Sanitize {
     if (node.nodeName.toLowerCase() === "style" && CSS_RESOURCE.test(node.textContent ?? "")) node.remove();
   });
   return (svg) => {
-    const fragment = purify.sanitize(svg, DIAGRAM);
+    const fragment = purify.sanitize(svg, DIAGRAM) ?? new win.DocumentFragment();
     for (const drawing of fragment.children) scopeIds(drawing);
     return fragment;
   };

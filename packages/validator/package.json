@@ -57,8 +57,8 @@
     "@miragon/value-chain-schema-model": "0.7.3",
     "@miragon/wardley-dsl": "0.10.0",
     "@miragon/wardley-schema-model": "0.6.1",
-    "bpmn-moddle": "10.3.1",
-    "dmn-moddle": "12.2.1",
+    "bpmn-moddle": "10.4.0",
+    "dmn-moddle": "12.3.0",
     "fast-xml-parser": "5.12.1",
     "feelin": "8.2.2",
     "moddle-xml": "12.3.2",
@@ -68,6 +68,6 @@
   "devDependencies": {
     "@designiq/decisions": "workspace:*",
     "@designiq/notations": "workspace:*",
-    "tsdown": "0.23.7"
+    "tsdown": "0.23.10"
   }
 }
