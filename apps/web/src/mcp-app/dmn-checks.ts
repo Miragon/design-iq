@@ -29,6 +29,12 @@
  * import, so the toggle is capability-gated up front and carries its verdict
  * from boot; after a landed save both checks run again (at most every 5 s).
  * The wording is core/checks-view.ts (tested); this file only draws.
+ *
+ * The aside is the page's (mcp-app-dmn.html), the card a DMN modeler's: its
+ * destroy leaves the aside as the skeleton has it (the sections empty and
+ * hidden, no verdict, no read-only foot, no handler, the panel disposed), so
+ * a DMN modeler mounted again on the same page (designIQ local's one widget,
+ * after a model of another notation) starts on a clean card.
  */
 import type { Scenario } from "@designiq/decisions";
 import type { TestCase } from "@designiq/decisions/tests";
@@ -102,7 +108,7 @@ export interface ChecksHandle {
   saved(ref: ProcessRef): void;
   /** why a test case the card holds unsaved keeps the decision open (designIQ local's switch) */
   unsaved(): string | undefined;
-  /** superseded: the toggle and the card go for good */
+  /** its modeler goes (superseded, or another model in its place): the toggle and the card go, the aside clean */
   destroy(): void;
 }
 
@@ -210,18 +216,19 @@ export function mountChecks(deps: {
   }
   for (const id of Object.keys(sections) as SectionId[]) setExpanded(id, expanded[id]);
   sections.scenario.root.hidden = false;
+  // the last card's destroy hid it (a DMN modeler mounted again on the same page)
+  sections.cases.root.hidden = false;
 
   // read-only: no Save as test case — say so once, at the foot (§7)
-  if (readonly) {
-    panel.append(
-      h(
+  const foot = readonly
+    ? h(
         "div",
         { class: "panel-foot" },
         icon("eye", 14),
         h("span", {}, "Read-only here: saving test cases is disabled."),
-      ),
-    );
-  }
+      )
+    : undefined;
+  if (foot) panel.append(foot);
 
   // ── the panel shell ──
   const handle: PanelHandle = chrome.registerPanel({
@@ -1217,7 +1224,17 @@ export function mountChecks(deps: {
       generation++;
       for (const t of Object.values(timers)) clearTimeout(t);
       offStore();
+      // the aside as the skeleton has it, for the card a DMN modeler mounted later brings
+      handle.setBadge(undefined);
       handle.setAvailable(false);
+      handle.dispose();
+      for (const s of Object.values(sections)) {
+        s.root.replaceChildren();
+        s.root.hidden = true;
+      }
+      foot?.remove();
+      runBtn.onclick = null;
+      hideBtn.onclick = null;
     },
   };
 }

@@ -17,6 +17,7 @@ import {
   inlineHeightFor,
   inView,
   isCompact,
+  kindOf,
   LANE_GAP,
   LANE_MIN,
   laneHold,
@@ -641,4 +642,32 @@ test("inline height: declared once — 480 from 600 wide, else 420, capped by ma
   assert.equal(inlineHeightFor(720, "inline", { height: 500 }), null, "the host fixes it");
   assert.equal(inlineHeightFor(1280, "fullscreen"), null);
   assert.equal(bpmn(480, 480).inlineHeight, 420);
+});
+
+test("kindOf: bpmn-js and dmn-js have a layout kind each, every Miragon renderer shares one, and so does no engine yet", () => {
+  // designIQ local's one widget sets #app[data-kind] per engine it mounts (WidgetChrome.setNotation)
+  assert.equal(kindOf("bpmn"), "bpmn");
+  assert.equal(kindOf("dmn"), "dmn");
+  for (const notation of ["wardley", "team-topology", "event-storming", "context-map", "value-chain"]) {
+    assert.equal(kindOf(notation), "miragon", notation);
+  }
+  assert.equal(kindOf(undefined), "miragon", "the neutral layout, as the chrome defaults to it");
+});
+
+test("a kind change lays the palette out anew: the left column for bpmn-js, the top centre for a renderer", () => {
+  const at = (kind: LayoutInput["kind"]) =>
+    computeLayout({
+      W: 1000,
+      H: 700,
+      displayMode: "inline",
+      kind,
+      view: "diagram",
+      readonly: false,
+      steps: { tl: [200], tr: [120] },
+      palette: { w: 48, h: 320 },
+      panelOpen: false,
+    }).paletteMode;
+  assert.equal(at("bpmn"), "column");
+  assert.match(at(kindOf("wardley")), /^tier[12]$/);
+  assert.equal(at(kindOf("bpmn")), "column", "and back");
 });

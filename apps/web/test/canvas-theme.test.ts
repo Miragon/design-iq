@@ -3,9 +3,12 @@
  * (src/notations/bpmn-sticky/sticky-model.ts): what an exported diagram
  * carries must be literal CI colours, a user's element colours must keep
  * winning over the defaults, the DRD theme must not cost the simulation
- * add-on its modules, and every sticky kind must stay legible and distinct.
+ * add-on its modules, every sticky kind must stay legible and distinct, and
+ * the bpmn.io theme (src/lib/bpmn-io-theme.css) reaches the widget through the
+ * engine host of bpmn-js and dmn-js alone.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { ALIASES, FONT_SANS, parseColor } from "@designiq/ui-kit/lib/tokens";
@@ -86,4 +89,16 @@ test("every sticky kind is legible and distinct on the CI palette", () => {
     assert.ok(contrast(stroke, fill) >= 3, `${kind}: stroke on fill`);
   }
   assert.equal(fills.size, STICKY_KINDS.length, "four kinds, four fills");
+});
+
+test("the bpmn.io theme reaches the widget through its engine host #bpmn-io-canvas, never through #canvas", () => {
+  // every engine mounts into a host of its own inside #canvas (mcp-app/engines/host.ts); bpmn-js' and dmn-js'
+  // is #bpmn-io-canvas, so a Miragon renderer in the same #canvas never gets these tokens. An id, as #canvas
+  // was: the :is() keeps its specificity (1,0,0) over the vendor sheets
+  const sheet = readFileSync(new URL("../src/lib/bpmn-io-theme.css", import.meta.url), "utf8");
+  assert.doesNotMatch(sheet, /#canvas(?![\w-])/);
+  const hosts = [...sheet.matchAll(/:is\(([^)]*)\)/g)].map((m) => m[1]!.split(",").map((s) => s.trim()));
+  const engineHosts = hosts.filter((list) => list.some((s) => s === ".bpmn-canvas" || s === ".dmn-canvas"));
+  assert.equal(engineHosts.length, 36, "the 16 shared, 3 bpmn-only and 17 dmn-only host lists");
+  for (const list of engineHosts) assert.ok(list.includes("#bpmn-io-canvas"), list.join(", "));
 });

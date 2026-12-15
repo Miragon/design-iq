@@ -314,6 +314,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@codemirror/view':
+        specifier: 6.44.2
+        version: 6.44.2
       '@designiq/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client

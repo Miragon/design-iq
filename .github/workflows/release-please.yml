@@ -175,7 +175,7 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
-      - name: Build the seven widgets (apps/web)
+      - name: Build the widgets (apps/web)
         run: pnpm --filter @designiq/web build
       - name: Build miragon-design.mcpb twice at the tag commit's time; the two must be one sha256
         run: |

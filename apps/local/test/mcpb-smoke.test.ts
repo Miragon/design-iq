@@ -37,7 +37,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { baseVersionOf } from "@designiq/content-core";
-import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import { templateFor } from "@designiq/notations/templates";
 
 import { ICON_DIR, ICON_FILES } from "../scripts/icon.ts";
@@ -55,9 +55,8 @@ const MISSING = existsSync(BUNDLE)
 /** CI and the release: a missing bundle fails the first test instead of skipping it */
 const REQUIRED = process.env.DESIGNIQ_SMOKE_REQUIRED?.trim() === "1";
 const SKIP = MISSING ?? false;
-/** the size budget (the release's goal G5): the packed file, and each widget as a host reads it */
+/** the size budget (the release's goal G5): the packed file; the modeler widget's is LOCAL_WIDGET.budget, as a host reads it */
 const PACKED_BUDGET = 6_000_000;
-const RESOURCE_BUDGET = 2_500_000;
 const DOCS = "https://miragon.github.io/design-iq/designiq-local";
 const NODE = process.env.DESIGNIQ_SMOKE_NODE?.trim() || process.execPath;
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
@@ -181,9 +180,9 @@ test(
         "server/engine-worker.js",
         "server/index.js",
         "server/package.json",
-        ...WIDGET_FILES.map((f) => `server/widgets/${f}`),
+        `server/widgets/${LOCAL_WIDGET.file}`,
       ].sort(),
-      "the bundle holds the icon, the server, its two workers and the seven widgets, nothing else",
+      "the bundle holds the icon, the server, its two workers and the modeler widget, nothing else",
     );
     t.diagnostic(`packed ${statSync(BUNDLE).size} bytes, unpacked ${sizeOf(install)} bytes`);
   },
@@ -239,20 +238,20 @@ test(
   },
 );
 
-test("the size budget: packed below 6,000,000 bytes, each ui:// resource below 2,500,000", { skip: SKIP }, (t) => {
+test("the size budget: packed below 6,000,000 bytes, the one ui:// resource below 4,000,000", { skip: SKIP }, (t) => {
   const packed = statSync(BUNDLE).size;
   assert.ok(packed < PACKED_BUDGET, `the .mcpb is ${packed} bytes, over its budget of ${PACKED_BUDGET}`);
-  assert.equal(s.resources.size, WIDGET_FILES.length, "every widget resource was read");
+  assert.equal(s.resources.size, 1, "the modeler widget's resource was read");
   for (const [uri, html] of s.resources) {
     const bytes = Buffer.byteLength(html);
-    assert.ok(bytes < RESOURCE_BUDGET, `${uri} is ${bytes} bytes, over its budget of ${RESOURCE_BUDGET}`);
+    assert.ok(bytes < LOCAL_WIDGET.budget, `${uri} is ${bytes} bytes, over its budget of ${LOCAL_WIDGET.budget}`);
     t.diagnostic(`${uri}: ${bytes} bytes`);
   }
   t.diagnostic(`packed ${packed} bytes of ${PACKED_BUDGET}`);
 });
 
 test(
-  "initialize and tools/list: the model-visible tools the manifest lists (modeler_state too), the ten app-only ones, seven widgets",
+  "initialize and tools/list: the model-visible tools the manifest lists (modeler_state too), the ten app-only ones, one widget",
   { skip: SKIP },
   async () => {
     assert.equal(s.client.getServerVersion()?.name, "designiq-local");
@@ -281,11 +280,11 @@ test(
         "without ids the modelers whose model changed most recently on this computer",
       "the install dialog lists modeler_state",
     );
-    assert.equal(s.resources.size, 7, "seven widget resources");
-    assert.match(s.key ?? "", /^[0-9a-f]{64}$/, "the widget key from the resources");
+    assert.equal(s.resources.size, 1, "one widget resource");
+    assert.match(s.key ?? "", /^[0-9a-f]{64}$/, "the widget key from the resource");
     assert.ok(
-      s.stderr.some((l) => /modeler widgets: 7 of 7 from .*server[/\\]widgets/.test(l)),
-      "the widgets come from the bundle",
+      s.stderr.some((l) => /\] modeler widget: mcp-app-local\.html, \d+ bytes, from .*server[/\\]widgets$/.test(l)),
+      "the widget comes from the bundle",
     );
     const node = spawnSync(NODE, ["--version"], { encoding: "utf8" }).stdout.trim();
     const ready = `ready: kind mcpb (--kind mcpb), version ${manifest.version}, node ${node};`;
@@ -368,7 +367,7 @@ test(
     const { tools } = await s.client.listTools();
     const uri = (tools.find((t) => t.name === "open_modeler")?._meta as { ui?: { resourceUri?: string } } | undefined)
       ?.ui?.resourceUri;
-    assert.match(uri ?? "", /^ui:\/\/designiq-local\/[a-z-]+-[0-9a-f]{8}\.html$/, "open_modeler names its resource");
+    assert.match(uri ?? "", /^ui:\/\/designiq-local\/modeler-[0-9a-f]{8}\.html$/, "open_modeler names the resource");
     const read = await s.client.readResource({ uri: uri! });
     const first = read.contents[0] as { mimeType?: string; text?: string; _meta?: unknown };
     assert.equal(first.mimeType, "text/html;profile=mcp-app");

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  askToast,
   decisionAnnouncement,
   elsewhereDetail,
   isUrlDetail,
@@ -332,6 +333,43 @@ test("state card actions: at most two, exactly one primary, Open only with a lin
   }
 });
 
+test("designIQ local: a failed load over a landed canvas offers Open another model, the way to any other model", () => {
+  const plan = (kind: StateCardKind, message: boolean, landed: boolean): string[] =>
+    stateActionPlan(kind, { deepLink: false, message, models: { noun: "Wardley Map", create: true, landed } }).map(
+      (a) => `${a.primary ? "*" : ""}${a.label} (${a.icon})`,
+    );
+  assert.deepEqual(plan("read-failed", true, true), ["*Try again (rotate-ccw)", "Open another model (folder-open)"]);
+  assert.deepEqual(plan("import-failed", true, true), [
+    "*Ask the assistant to fix it (send)",
+    "Open another model (folder-open)",
+  ]);
+  assert.deepEqual(plan("import-failed", false, true), ["*Try again (rotate-ccw)", "Open another model (folder-open)"]);
+  assert.deepEqual(plan("renderer-failed", true, true), [
+    "*Try again (rotate-ccw)",
+    "Open another model (folder-open)",
+  ]);
+  // nothing landed yet: the card is the widget's first answer, as before
+  assert.deepEqual(plan("read-failed", true, false), ["*Try again (rotate-ccw)"]);
+  assert.deepEqual(plan("import-failed", true, false), ["*Ask the assistant to fix it (send)"]);
+  assert.deepEqual(plan("renderer-failed", true, false), ["*Try again (rotate-ccw)"]);
+  // the other cards keep their actions
+  assert.deepEqual(plan("frozen-failed", true, true), []);
+  assert.deepEqual(plan("open-refused", true, true), []);
+  assert.deepEqual(plan("file-gone", true, true), [
+    "*Open another model (folder-open)",
+    "New Wardley Map… (file-plus)",
+  ]);
+  // with a link too, at most two: the card's own first, Open another model second
+  assert.deepEqual(
+    stateActionPlan("read-failed", {
+      deepLink: true,
+      message: true,
+      models: { noun: "process", create: true, landed: true },
+    }).map((a) => a.label),
+    ["Try again", "Open another model"],
+  );
+});
+
 test("designIQ local's gone file: its card says what happened and what happens to an unsaved change", () => {
   const clean = stateCopy({ kind: "file-gone", name: "tea-shop" }, "Wardley Map", true);
   assert.deepEqual(clean, {
@@ -359,4 +397,59 @@ test("designIQ local's gone file: its card says what happened and what happens t
   ]);
   assert.deepEqual(plan({ noun: "process", create: false }), ["*Open another model (folder-open)"], "a viewer");
   assert.deepEqual(plan(), [], "no Open… without the models panel");
+});
+
+test('"Ask the assistant to fix it": where the request is, on each server, never that it was sent', () => {
+  // a result without isError may come before the user agreed: the request is in the chat, maybe in the message box
+  assert.deepEqual(askToast("in-chat", true), {
+    tone: "info",
+    title: "Your request is in the chat",
+    detail:
+      "If it waits in the message box, send it from there. A caution above it comes from your chat client: the " +
+      "request names the file and what went wrong, never what the file holds.",
+    key: "ask",
+  });
+  assert.deepEqual(askToast("in-chat", false), {
+    tone: "info",
+    title: "Your request is in the chat",
+    detail: "If it waits in the message box, send it from there.",
+    key: "ask",
+  });
+  // isError: the client did not take it, the way on is the user's own
+  for (const local of [true, false]) {
+    assert.deepEqual(
+      askToast("not-taken", local),
+      {
+        tone: "danger",
+        title: "Your chat client did not take the request",
+        detail: elsewhereDetail("fix", local),
+        key: "ask",
+      },
+      `isError, local ${local}`,
+    );
+  }
+  // a rejection (the SDK's timeout, the connection) says nothing of the request: it may still arrive
+  assert.deepEqual(askToast("no-answer", true), {
+    tone: "warning",
+    title: "Your chat client has not answered",
+    detail:
+      "The request may still reach the chat. If it does not, open the file in an editor on your computer and fix it " +
+      "there.",
+    key: "ask",
+  });
+  assert.deepEqual(askToast("no-answer", false), {
+    tone: "warning",
+    title: "Your chat client has not answered",
+    detail: "The request may still reach the chat. If it does not, open the model in designIQ and fix it there.",
+    key: "ask",
+  });
+  for (const outcome of ["in-chat", "not-taken", "no-answer"] as const) {
+    for (const local of [true, false]) {
+      const t = askToast(outcome, local);
+      const text = `${t.title} ${t.detail ?? ""}`;
+      assert.doesNotMatch(text, /\bAsked\b|\bSent\b|\bsent\b|refused the prompt/, `${outcome} ${local}: ${text}`);
+      assert.doesNotMatch(text, /[\u2013\u2014]/, `${outcome} ${local}: no en or em dash`);
+      assert.equal(t.key, "ask", "one toast for Ask: a later one replaces it");
+    }
+  }
 });

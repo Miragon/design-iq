@@ -232,18 +232,12 @@ A modeler stays open while you move on to another model. Its menu starts with th
   time. Click a folder or press the right and left arrow keys to open and close it; the up and
   down arrow keys move through the tree, typing a name's first letters jumps to it, Enter opens
   the model and Escape closes the tree. Type into the field above the tree to filter by name or
-  path across all folders; Recent hides while you filter. A model of the modeler's own kind opens
-  in place, from Recent as from the tree.
-  A model of another kind says "Opens through Claude": it opens in its own modeler, and while
-  you are on its row the line under the tree says "Choosing it asks Claude in the chat to open
-  it in its own designIQ modeler." When you choose it, the modeler saves your work, then asks
-  Claude in the chat, as a message from you, to open it, such as
-  ``Open `processes/order.bpmn` in its designIQ modeler.`` Your chat client may ask you to
-  approve that message first; the modeler waits up to 10 minutes for your client's answer.
-  When your client refuses the message, or has not answered after 10 minutes, the modeler says
-  so: then ask Claude in the chat yourself. A path with a control or invisible character or a
-  backtick, or one longer than 1,000 characters, is never sent: the modeler says so, and you ask
-  Claude yourself. A joiner inside a word (Persian, Sinhala) and an emoji sequence go as they are.
+  path across all folders; Recent hides while you filter. Every model of a kind a designIQ
+  modeler opens (a process, a decision, a Wardley Map, a Team Topology, an Event Storming board, a
+  Context Map, a Value Chain) opens in place, from Recent as from the tree: the modeler changes to
+  the editor of that kind, and its menu, its title and its tools change with it. No message goes
+  into the chat. Until 2026-12-13 a model of another kind said "Opens through Claude" and went to Claude
+  as a message from you, for Claude to open it in a modeler of its own.
   A Markdown document or a board says "No modeler yet": no modeler of this extension shows it.
   Choosing it sends nothing, and while you are on its row the line under the tree says "No
   designIQ modeler opens it yet. To work on it, ask Claude in the chat."
@@ -251,15 +245,16 @@ A modeler stays open while you move on to another model. Its menu starts with th
   "Showing 500 of 812. Type to filter.": what you type then searches all of them. A folder whose
   name the tree cannot open (a tab or a backslash in it, which macOS and Linux allow) is counted
   the same way, and typing finds the models in it.
-- **New process…**, **New Wardley Map…** and so on ask for a name and the kind of model, the
-  modeler's own chosen at first, and show the file they create: in the folder of the model you
-  have open, with the extension of that kind. designIQ writes the same starter that Claude's
-  `create_model` writes, never over a file that exists and never with the file name of another
-  model of its kind in another folder; when it refuses, the modeler shows why and keeps the name
-  you typed. A model of the modeler's own kind opens in place; one of another kind opens in its
-  own modeler through Claude, as with Open…. A modeler that only shows a model offers no New.
+- **New process…**, **New Wardley Map…** and so on, named after the kind of model on screen, ask
+  for a name and the kind of model, the one on screen chosen at first, and show the file they
+  create: in the folder of the model you have open, with the extension of that kind. designIQ
+  writes the same starter that Claude's `create_model` writes, never over a file that exists and
+  never with the file name of another model of its kind in another folder; when it refuses, the
+  modeler shows why and keeps the name you typed. The new model opens in place, whatever its kind.
+  A modeler that only shows a model offers no New.
 - **Back** (since 2026-12-11), named after the model it returns to, such as "Back to
-  order-to-cash", returns to the model the modeler showed before, as a browser's Back does. Each
+  order-to-cash", returns to the model the modeler showed before, of whatever kind, as a
+  browser's Back does. Each
   time you open another model in the modeler, with Open…, New… or the line under the menu button,
   the model you leave goes on top of its list, and Back opens the newest one there. The list holds
   up to 20 models and has no Forward. A model that was moved, renamed or deleted since is passed
@@ -304,7 +299,7 @@ add the first element. It does not block the canvas and goes away with your firs
 
 While you can see it, the modeler checks every few seconds that its file is still there. When the
 file was moved, renamed or deleted outside the modeler, a card says so and offers **Open another
-model** and **New process…** (or the modeler's own kind of model). Nothing is saved meanwhile. A
+model** and **New process…** (or the kind of model on screen). Nothing is saved meanwhile. A
 change you had not saved yet stays on the canvas behind the card, and the card says that opening
 another model discards it. When the file comes back under its name, the card goes away and the
 modeler saves that change.
@@ -312,7 +307,9 @@ modeler saves that change.
 ### After a reload of the chat
 
 Since 2026-12-11 a modeler remembers which model it shows. When you reload the chat, it is meant
-to show the model it showed last, from the same folder, not only the one Claude opened in it. This
+to show the model it showed last, from the same folder, not only the one Claude opened in it, and
+since 2026-12-13 also when that model is of another kind: a modeler Claude opened on a process may
+come back on a decision you opened in it. This
 is not checked in Claude Desktop yet: should Claude open the model again on a reload, the modeler
 shows the model Claude opened, as before. Whenever it shows another model than the one Claude
 opened, a line under the menu button says so: "Claude opened `order-to-cash.bpmn` here". Its
@@ -456,6 +453,12 @@ online is downloaded when designIQ reads it.
 - Open…'s Recent (since 2026-12-11) lists the models of that folder that the modelers of any of
   your chats on this computer showed, paths and names only. It goes to the modeler, as the rest of
   Open…'s tree does, never into a message to Claude.
+- A modeler writes into the chat only when you choose **Ask the assistant to fix it** on a model
+  it cannot open: the file's path and what went wrong, never what the file holds. Your chat client
+  may leave that request in the message box for you to send, with a caution of its own above it;
+  the modeler then says "Your request is in the chat". Opening, creating and going back to models
+  in the modeler sends no message (since 2026-12-13); what the modeler notes for Claude about the
+  model you opened is in [Other models in the modeler](#other-models-in-the-modeler).
 
 ## For admins
 

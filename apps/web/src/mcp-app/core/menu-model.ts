@@ -537,9 +537,10 @@ function pathSegments(path: string): PathSegment[] {
   );
 }
 
-/** the one place the full identity shows (the trigger carries name + title) */
-export function menuHeader(doc: DocLabel, notationId: string, displayName?: string): MenuHeader {
-  const label = byId(notationId)?.label ?? notationId;
+/** the one place the full identity shows (the trigger carries name + title);
+ *  the notation of the model on screen, "designIQ" before an engine named one */
+export function menuHeader(doc: DocLabel, notationId: string | undefined, displayName?: string): MenuHeader {
+  const label = notationId === undefined ? "designIQ" : (byId(notationId)?.label ?? notationId);
   const shown = displayName?.trim();
   return {
     name: docName(doc),

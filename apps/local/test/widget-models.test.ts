@@ -133,18 +133,18 @@ test("tools/list: the mcpb kind registers both app-only (visibility app, a widge
   assert.ok(!existsSync(join(repo, "processes/p.owm")), "plugin: nothing was created");
 });
 
-test("tools/list: a modeler's state and its move are app-only, bound to the first widget, a read and a state change", async () => {
+test("tools/list: a modeler's state and its move are app-only, bound to the one widget, a read and a state change", async () => {
   const { tools } = await desk.client.listTools();
   const ui = (name: string) =>
     (tools.find((x) => x.name === name)?._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)
       ?.ui;
-  // the first served widget is the BPMN modeler's, as for every app-only tool but the decision tests
+  // designIQ local serves one widget, and every open tool and app-only tool names it
   const first = ui("open_modeler")?.resourceUri;
-  assert.ok(first !== undefined, "fixture: the BPMN modeler's resource");
+  assert.ok(first !== undefined, "fixture: the modeler widget's resource");
   for (const name of ["widget_modeler_state", "widget_modeler_moved"]) {
     const t = tools.find((x) => x.name === name);
     assert.ok(t, `mcpb: ${name} is registered`);
-    assert.deepEqual(ui(name), { resourceUri: first, visibility: ["app"] }, `${name}: app-only, the first widget's`);
+    assert.deepEqual(ui(name), { resourceUri: first, visibility: ["app"] }, `${name}: app-only, the one widget's`);
     assert.match(t.title ?? "", /\(designIQ modeler widget only\)$/, `${name}: its title says whose it is`);
     assert.match(
       t.description ?? "",
@@ -174,6 +174,12 @@ test("tools/list: a modeler's state and its move are app-only, bound to the firs
     idempotentHint: true,
     openWorldHint: false,
   });
+  // the state call names no notation (a modeler asks before it knows the one it shows); a move names the notation of
+  // the engine that shows its path
+  const args = (name: string): string[] =>
+    Object.keys(tools.find((t) => t.name === name)?.inputSchema.properties ?? {}).sort();
+  assert.deepEqual(args("widget_modeler_state"), ["modeler", "widgetKey"]);
+  assert.deepEqual(args("widget_modeler_moved"), ["modeler", "notation", "path", "repo", "via", "widgetKey"]);
   const plugin =
     sessions.find((s) => s.label === "plugin") ??
     (await open("plugin", { kind: "plugin", ui: true, env: { DESIGNIQ_ROOT: repo } }));

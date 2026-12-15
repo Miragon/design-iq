@@ -283,6 +283,9 @@ export interface StateCard {
   error?: string;
   /** file-gone: the canvas holds a change that was not saved */
   unsaved?: boolean;
+  /** renderer-failed: the notation whose engine did not start, named ahead
+   *  of the one on screen (designIQ local's one widget) */
+  notation?: string;
 }
 
 /** the chrome as the lifecycle sees it — the DOM adapter is shell.ts */
@@ -322,17 +325,23 @@ export interface ChromePort {
  *  the read landed but the canvas could not show it (or the engine mount
  *  failed). wireApp picks the state card by the stage. */
 export class LoadError extends Error {
-  readonly stage: "read" | "import";
-  constructor(stage: "read" | "import", cause: unknown) {
+  /** "engine": designIQ local's one widget could not start the engine of
+   *  `notation` (its module did not load) */
+  readonly stage: "read" | "import" | "engine";
+  readonly notation?: string;
+  constructor(stage: "read" | "import" | "engine", cause: unknown, notation?: string) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.name = "LoadError";
     this.stage = stage;
+    if (notation !== undefined) this.notation = notation;
   }
 }
 
-/** notation-only chrome mounted ONCE with the engine and BEFORE the first
- *  read lands (bpmn: todos + the t.BPM switch — the todo canvas re-renders its
- *  badges on every import.done, the live re-imports included) */
+/** notation-only chrome mounted with the engine and BEFORE its first read
+ *  lands (bpmn: todos + the t.BPM switch; the todo canvas re-renders its
+ *  badges on every import.done, the live re-imports included): once per page
+ *  in a Live Host widget, again with every engine designIQ local's one widget
+ *  swaps in, and destroyed before the engine it was mounted with goes */
 export interface WidgetExtras {
   /** the document is known (path resolved) — fires right after the bridge
    *  read, in parallel with the import, or at load START when the tool input
@@ -366,14 +375,28 @@ export interface LifecycleDeps<E extends WidgetEngine> {
   noun: string;
   /** mounts the engine into the caller's container — the editor (or the
    *  boot-flag viewer) on the FIRST load, a viewer (`true`) for the
-   *  superseded freeze */
-  mountEngine: (readonly: boolean) => E;
+   *  superseded freeze. designIQ local's one widget names the notation of
+   *  the engine (`notationOf`); it is synchronous once `prepare` resolved */
+  mountEngine: (readonly: boolean, notation?: string) => E;
+  /** designIQ local's one widget: the modeler notation of the model an input
+   *  names (its path's). Given, a load mounts after its read, and a model of
+   *  another notation than the engine's swaps the engine there; absent (the
+   *  Live Host), the first load mounts at its start and the engine stays */
+  notationOf?: (input: ModelInput) => string | undefined;
+  /** with notationOf: evaluates the engine module of `notation` */
+  prepare?: (notation: string) => Promise<void>;
+  /** with notationOf: "Loading <noun>…" of the incoming model; absent: `noun` */
+  nounOf?: (notation: string) => string;
+  /** with notationOf: the composition's reset for an engine that goes,
+   *  between its extras' destroy and its own */
+  onUnmount?: (engine: E) => void;
   bridge: ModelBridge;
   /** absent = never attempt the upgrade (a host without tickets) */
   live?: LiveUpgrade;
   claim: ClaimDocument;
   chrome: ChromePort;
-  extras?: (engine: E) => WidgetExtras;
+  /** the notation's extras of each mounted editor; undefined: none for this engine (designIQ local's one widget) */
+  extras?: (engine: E) => WidgetExtras | undefined;
   /** after every mount — the first one and the superseded freeze (`frozen`);
    *  the chrome re-binds engine.view (zoom, Tools) here */
   onMount?: (engine: E, frozen: boolean) => void;
@@ -507,6 +530,10 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
   const retryMs = deps.timing?.retryMs ?? RETRY_MS;
 
   let engine: E | undefined;
+  /** with notationOf: the notation `engine` was mounted for */
+  let engineNotation: string | undefined;
+  /** stops listening to the engine's edits (an engine that goes, notationOf) */
+  let offDirty: (() => void) | undefined;
   let extras: WidgetExtras | undefined; // notation chrome (bpmn: todos) — absent for the others
   let input: ModelInput | undefined; // tool input arrived — set at load START (hasLoaded)
   let loaded: DocRef | undefined; // what the bridge read resolved — the deep-link target
@@ -722,10 +749,12 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     chrome.hideBanner();
   }
 
-  /** first mount: the editor (or the boot-flag viewer) plus the extras */
-  function mountFirst(): E {
-    const e = deps.mountEngine(deps.readonly);
-    e.onDirty(() => {
+  /** first mount: the editor (or the boot-flag viewer) plus the extras; with
+   *  notationOf every mount, the engine of `notation` */
+  function mountFirst(notation?: string): E {
+    const e = notation === undefined ? deps.mountEngine(deps.readonly) : deps.mountEngine(deps.readonly, notation);
+    engineNotation = notation;
+    offDirty = e.onDirty(() => {
       hideEmpty(); // the first element is on the canvas
       if (live) return; // Yjs already persisted the change
       // the canvas cannot hold its text whole: the edit would save without the rest
@@ -743,6 +772,26 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     extras = deps.extras?.(e);
     deps.onMount?.(e, false);
     return e;
+  }
+
+  /** notationOf: the engine on screen goes for one of another notation: its
+   *  extras, the composition's reset, then the engine itself (its host with it).
+   *  The judgement of the text it showed goes with it: its notice too, and no
+   *  edit of the next engine draws that text back */
+  function unmount(): void {
+    const old = engine;
+    extras?.destroy();
+    extras = undefined;
+    engine = undefined;
+    engineNotation = undefined;
+    offDirty?.();
+    offDirty = undefined;
+    localLossy = undefined;
+    undoing = false;
+    refreshLossy();
+    if (!old) return;
+    deps.onUnmount?.(old);
+    old.destroy();
   }
 
   /** the empty card: shown once an empty model landed (deps.emptyCard) */
@@ -826,14 +875,28 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       ...(next.id !== undefined ? { id: next.id } : {}),
       ...(next.path !== undefined ? { path: next.path } : {}),
     });
-    chrome.setStatus(`Loading ${deps.noun}…`);
+    // designIQ local's one widget: the engine of the incoming model's notation
+    const want = deps.notationOf?.(next);
+    if (deps.notationOf && want === undefined) {
+      // the server refuses such an open, Open… offers none, no record keeps one
+      const file = next.path?.split("/").pop() ?? next.id ?? "this model";
+      throw new LoadError("read", new Error(`No designIQ modeler opens ${file}.`));
+    }
+    chrome.setStatus(`Loading ${want !== undefined && deps.nounOf ? deps.nounOf(want) : deps.noun}…`);
     // every load START reports loading, even after a failed load left the
     // pill on it — the chrome swaps its failure card back to "Loading…"
     lastSync = "";
     syncNow();
+    // its module loads beside the read; a read that fails first leaves its rejection unheard
+    const prep = want === undefined ? undefined : (deps.prepare?.(want) ?? Promise.resolve());
+    prep?.catch(() => {});
+    // the engine on screen shows the incoming model too: always without
+    // notationOf, with it while the notations match
+    const same = want === undefined || (engine !== undefined && engineNotation === want);
     // the FIRST load mounts the engine (and the extras) right away, so the
-    // discovery calls can start in parallel with the read
-    if (!engine) {
+    // discovery calls can start in parallel with the read; with notationOf
+    // only after the read, so a failed read keeps the old canvas whole
+    if (!engine && !deps.notationOf) {
       try {
         engine = mountFirst();
       } catch (err) {
@@ -841,9 +904,10 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
       }
     }
     // known at the start only when the input names the repo too (not so on a
-    // designIQ local first read: the read resolves it)
+    // designIQ local first read: the read resolves it); never to the extras
+    // of an engine that is about to go
     const early = next.path && next.repo !== undefined ? { repo: next.repo, path: next.path } : undefined;
-    if (early) extras?.onRead?.(early, next);
+    if (early && same) extras?.onRead?.(early, next);
     let read: LoadedModel;
     try {
       read = await bridge.load(next);
@@ -871,7 +935,24 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     // useful remaining control
     chrome.setOpenVisible(true);
     baseVersion = read.baseVersion;
-    if (!early || read.path !== next.path) extras?.onRead?.(loaded, next);
+    if (!same) {
+      // the swap: the incoming model's engine, once its module loaded
+      try {
+        await prep;
+      } catch (err) {
+        if (epoch !== liveEpoch || inactive) return;
+        throw new LoadError("engine", err, want);
+      }
+      if (epoch !== liveEpoch || inactive) return; // a newer load owns the widget
+      try {
+        if (engine) unmount();
+        engine = mountFirst(want);
+      } catch (err) {
+        throw new LoadError("import", err);
+      }
+    }
+    if (!engine) throw new LoadError("import", new Error("No engine is mounted."));
+    if (!early || !same || read.path !== next.path) extras?.onRead?.(loaded, next);
     try {
       await importJudged(engine, read.content);
     } catch (err) {
@@ -1445,7 +1526,7 @@ export function createWidgetLifecycle<E extends WidgetEngine>(deps: LifecycleDep
     engine = undefined;
     try {
       if (text === undefined) throw error;
-      const frozen = deps.mountEngine(true);
+      const frozen = engineNotation === undefined ? deps.mountEngine(true) : deps.mountEngine(true, engineNotation);
       engine = frozen;
       deps.onMount?.(frozen, true);
       await frozen.importText(text);

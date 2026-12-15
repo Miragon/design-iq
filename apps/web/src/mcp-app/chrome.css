@@ -55,6 +55,13 @@ textarea {
   z-index: 0;
 }
 
+/* the host each engine mounts into (mcp-app/engines/host.ts) fills the
+   canvas; the engine's root inside it is 100 % of it */
+#canvas > .engine-host {
+  position: absolute;
+  inset: 0;
+}
+
 /* a state card owns the screen: no work chrome around it */
 #app[data-state] :is(.corner, .origin, .panel, #menu, #sync-popover, .empty-card) {
   display: none;

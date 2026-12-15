@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { isModelerId } from "@designiq/contracts/modeler";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import { type BpmnEngineRunner, InlineRunner } from "@designiq/model-engines";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -104,7 +104,7 @@ const aged = (text: string): string => text.replace(/just now|\d+ min ago/g, "AG
 const recordOf = (state: string, id: string): Record<string, unknown> =>
   JSON.parse(readFileSync(join(state, "modelers", `${id}.json`), "utf8")) as Record<string, unknown>;
 
-test("by ids: one line per id (switched, same, never reported, unknown, invalid counted not echoed); structuredContent repeats the text and each row; no canary, no file syntax, no widget key", async () => {
+test("by ids: one line per id (switched, same, switched to another notation, never reported, unknown, invalid counted not echoed); structuredContent repeats the text and each row; no canary, no file syntax, no widget key", async () => {
   const state = tempDir("designiq-state-");
   const s = await open("by ids", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: repo, DESIGNIQ_STATE_DIR: state } });
   // the session plays host and widget: it opens, and moves its modelers as their views would
@@ -120,11 +120,16 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
   await s.app(MOVED, { modeler: switched.id, notation: "bpmn", repo: repoId, path: Y, via: "open" });
   const same = await opened("open_decision_modeler", DMN);
   await s.app(MOVED, { modeler: same.id, notation: "dmn", repo: repoId, path: DMN, via: "shown" });
+  // opened with a process, the user opened a decision in it: the line names what it shows, and what it was opened
+  // with in that model's own notation
+  const crossed = await opened("open_modeler", Y);
+  await s.app(MOVED, { modeler: crossed.id, notation: "bpmn", repo: repoId, path: Y, via: "shown" });
+  await s.app(MOVED, { modeler: crossed.id, notation: "dmn", repo: repoId, path: DMN, via: "open" });
   const silent = await opened("open_wardley_modeler", MAP);
   const unknown = "mdl-ZZZZZZZZZZ";
 
   const r = await s.call(TOOL, {
-    ids: [switched.id, "../state", same.id, silent.id, unknown, canaries.arg, switched.id],
+    ids: [switched.id, "../state", same.id, crossed.id, silent.id, unknown, canaries.arg, switched.id],
   });
   assert.equal(r.isError, false, "answered");
   assert.equal(
@@ -133,6 +138,8 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
       `${switched.id} (BPMN 2.0) shows ${Y}; it was opened with ${X}, and the user opened the other model since. ` +
         `Shown since AGE. Folder: ${repo}`,
       `${same.id} (DMN) shows ${DMN}, the model it was opened with. Shown since AGE. Folder: ${repo}`,
+      `${crossed.id} (DMN) shows ${DMN}; it was opened with ${Y} (BPMN 2.0), and the user opened the other model ` +
+        `since. Shown since AGE. Folder: ${repo}`,
       `${silent.id} (Wardley Map) shows ${MAP}, the model it was opened with AGE; it may still be loading it. ` +
         `Folder: ${repo}`,
       UNKNOWN(unknown),
@@ -164,6 +171,8 @@ test("by ids: one line per id (switched, same, never reported, unknown, invalid 
     modelers: [
       row(switched.id, "bpmn", "BPMN 2.0", X, Y, true),
       row(same.id, "dmn", "DMN", DMN, DMN, true),
+      // the notation and label of what it shows; those it was opened with only beside them, when they differ
+      { ...row(crossed.id, "dmn", "DMN", Y, DMN, true), openedNotation: "bpmn", openedLabel: "BPMN 2.0" },
       row(silent.id, "wardley", "Wardley Map", MAP, MAP, false),
     ],
     unknown: [unknown],
@@ -315,13 +324,11 @@ async function inProcess(opts: {
   const key = "0123456789abcdef".repeat(4);
   const widgets: WidgetDeps = {
     dir: undefined,
-    // the BPMN modeler's file, as the build writes it: a modeler can show
+    // designIQ local's widget file, as the build writes it: a modeler can show
     html:
       opts.widgets === "none found"
         ? new Map()
-        : new Map([
-            [MCP_APP_WIDGETS[0]!.file, `<!doctype html><script>window.DESIGNIQ_BOOT = ${BOOT_MARKER};</script>`],
-          ]),
+        : new Map([[LOCAL_WIDGET.file, `<!doctype html><script>window.DESIGNIQ_BOOT = ${BOOT_MARKER};</script>`]]),
     key,
     keyKept: false,
     matches: (given) => given === key,
@@ -575,7 +582,7 @@ test("a record designIQ keeps but cannot read: the unknown line and the empty wo
     assert.ok(id !== undefined, "fixture: minted");
     // a newer designIQ's record: kept, never written over, not read
     const file = join(dir, `${id}.json`);
-    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version: 2 }));
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version: 3 }));
     assert.equal((await desk.call({ ids: [id] })).text, `${UNKNOWN(id)}\n${END}`, "by its id: unknown, for any reason");
     assert.equal(
       (await desk.call()).text,
@@ -658,7 +665,7 @@ test("registered only with the mcpb kind's widgets and records; the instructions
     ["widgets and records", { modelers }, true],
     ["no records", {}, false],
     ["no widgets", { modelers, widgets: false }, false],
-    // the mcpb kind always has its widgets, but every open says no modeler can show when no widget file was found
+    // the mcpb kind always has its widget deps, but every open says no modeler can show when the widget file was not found
     ["no widget file found", { modelers, widgets: "none found" }, false],
   ] as const) {
     const desk = await inProcess(opts);

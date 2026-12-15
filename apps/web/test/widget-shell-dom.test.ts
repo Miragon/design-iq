@@ -8,6 +8,10 @@
  * its engine for its canvas (WidgetChrome.canvasKeys). The menu's Legend
  * toggles the registered panel, and a renderer's web link in the canvas
  * goes through the host instead of the sandbox's blocked new window.
+ * designIQ local's one widget mounts a chrome without a notation, and each
+ * engine it mounts names its own (WidgetChrome.setNotation): #app[data-kind],
+ * the layout, the menu's header and New <noun>…, the empty card and the
+ * state cards follow it.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -244,4 +248,144 @@ test("externalLinkOf: a primary click on a web link, nothing else", async () => 
   assert.equal(click(mail), undefined, "not a web address");
   assert.equal(click(scope), undefined, "no link");
   p.close();
+});
+
+/** designIQ local's one widget: a chrome without a notation, Open… and New… in its menu */
+async function kitChromeOf() {
+  const p = page("miragon");
+  // the local template leaves data-kind to the engine on screen
+  p.document.getElementById("app")!.removeAttribute("data-kind");
+  const app = p.document.getElementById("app")!;
+  Object.defineProperty(app, "clientWidth", { value: 1000, configurable: true });
+  Object.defineProperty(app, "clientHeight", { value: 700, configurable: true });
+  const { mountChrome } = await import("../src/mcp-app/shell.ts");
+  const chrome: WidgetChrome = mountChrome({
+    app: p.app as never,
+    noun: "model",
+    readonly: false,
+    local: true,
+    actions: {
+      save() {},
+      reload() {},
+      flushNow: async () => {},
+      openInDesignIQ() {},
+      deepLink: () => false,
+      retry() {},
+      askAssistant() {},
+      state: () => ({ dirty: false, live: false, saving: false, paused: false, inactive: false, editable: true }),
+      displayName: () => undefined,
+      modelerMenu: () => undefined,
+      models: { open() {}, openAt() {}, create() {}, back() {}, previous: () => undefined },
+    },
+  });
+  const view: ViewControls = {
+    hasViewport: () => true,
+    fit: () => {},
+    stepZoom: () => {},
+    zoomTo: () => {},
+    level: () => 1,
+    isTouched: () => false,
+    onChange: () => () => {},
+    palette: { open() {}, close() {}, isOpen: () => true, size: () => ({ w: 48, h: 320 }) },
+  };
+  const menuOpen = (): { head: string; items: string[] } => {
+    const trigger = p.document.getElementById("menu-trigger")!;
+    if (p.document.getElementById("menu")!.hidden) trigger.click();
+    const head = p.document.querySelector("#menu .menu-head")?.textContent ?? "";
+    const items = [...p.document.querySelectorAll<HTMLElement>("#menu [data-key]")].map((i) => i.textContent ?? "");
+    trigger.click();
+    return { head, items };
+  };
+  const cardTitle = (): string => p.document.getElementById("state-title")?.textContent ?? "";
+  return { ...p, chrome, view, menuOpen, cardTitle, app };
+}
+
+test("designIQ local's one widget: the chrome follows the notation each engine names", async () => {
+  const w = await kitChromeOf();
+  w.chrome.showState({ kind: "renderer-failed", error: "no renderer" });
+  assert.equal(w.cardTitle(), "The designIQ modeler could not start", "no engine yet: the chrome names designIQ");
+  w.chrome.showState(undefined);
+
+  w.chrome.setNotation("wardley");
+  assert.equal(w.app.dataset.kind, "miragon");
+  assert.equal(w.chrome.kind, "miragon");
+  w.chrome.setDocument({ repo: "r", path: "maps/tea.owm" });
+  w.chrome.setZoom(w.view);
+  w.chrome.setSync({ kind: "saved", mode: "autosave-local" });
+  assert.match(w.app.dataset.palette ?? "", /^tier[12]$/, "a renderer's palette: top centre");
+  let menu = w.menuOpen();
+  assert.match(menu.head, /Wardley Map/);
+  assert.ok(menu.items.includes("New Wardley Map…"), menu.items.join(" | "));
+
+  // Open… a .bpmn in the same modeler: bpmn-js mounts, and everything names BPMN
+  w.chrome.setNotation("bpmn");
+  w.chrome.setDocument({ repo: "r", path: "processes/order.bpmn" });
+  assert.equal(w.app.dataset.kind, "bpmn");
+  assert.equal(w.chrome.kind, "bpmn");
+  assert.equal(w.app.dataset.palette, "column", "laid out anew: bpmn-js' palette in the left column");
+  menu = w.menuOpen();
+  assert.match(menu.head, /BPMN 2\.0/);
+  assert.doesNotMatch(menu.head, /Wardley/);
+  assert.ok(menu.items.includes("New process…"), menu.items.join(" | "));
+
+  w.chrome.showState({ kind: "renderer-failed", error: "no renderer" });
+  assert.equal(w.cardTitle(), "The BPMN 2.0 modeler could not start", "the notation on screen");
+  w.chrome.showState({ kind: "renderer-failed", notation: "value-chain", error: "no renderer" });
+  assert.equal(w.cardTitle(), "The Value Chain modeler could not start", "the card's own notation first");
+  w.chrome.showState(undefined);
+
+  w.chrome.setNotation("dmn");
+  assert.equal(w.app.dataset.kind, "dmn");
+  w.chrome.setEmpty?.(true);
+  const empty = w.document.querySelector(".empty-card")?.textContent ?? "";
+  assert.match(empty, /This decision is empty/);
+  assert.match(empty, /table head/, "the decision table's hint");
+  w.close();
+});
+
+test("designIQ local's one widget: a web link in the canvas opens through the host whichever engine shows", async () => {
+  const w = await kitChromeOf();
+  w.chrome.setNotation("bpmn");
+  const link = w.document.createElement("a");
+  link.href = "https://bpmn.io";
+  link.target = "_blank";
+  w.document.getElementById("canvas")!.append(link);
+  const click = new w.window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  link.dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(w.links, ["https://bpmn.io/"]);
+  w.close();
+});
+
+test("a Live Host widget keeps the kind of its page: the bpmn widget leaves its canvas's links alone", async () => {
+  const w = await chromeOf("bpmn");
+  assert.equal(w.chrome.kind, "bpmn");
+  assert.equal(w.document.getElementById("app")!.dataset.kind, "bpmn");
+  const link = w.document.createElement("a");
+  link.href = "https://bpmn.io";
+  w.document.getElementById("canvas")!.append(link);
+  const click = new w.window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+  link.dispatchEvent(click);
+  assert.equal(click.defaultPrevented, false);
+  w.close();
+});
+
+test("an engine that would not start: its card names the notation of the incoming model, not the one on screen", async () => {
+  const w = await kitChromeOf();
+  const { showLoadFailure } = await import("../src/mcp-app/shell.ts");
+  const { LoadError } = await import("../src/mcp-app/core/lifecycle.ts");
+  w.chrome.setNotation("dmn");
+  showLoadFailure(
+    w.chrome,
+    new LoadError("engine", new Error("Failed to fetch dynamically imported module"), "wardley"),
+  );
+  assert.equal(w.app.dataset.state, "renderer-failed");
+  assert.equal(w.cardTitle(), "The Wardley Map modeler could not start");
+  assert.match(w.document.querySelector(".state-card .err")?.textContent ?? "", /Failed to fetch/);
+  assert.deepEqual(
+    [...w.document.querySelectorAll(".state-card .actions button")].map((b) => b.textContent),
+    ["Try again"],
+  );
+  w.close();
 });

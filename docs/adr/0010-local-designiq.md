@@ -143,7 +143,8 @@ goes through `patchDSL`, so a move plus a rename changes 3 lines, not 10.
 ### 6. Tools
 
 Every notation gets `list_models`, `get_outline`, `validate` and `create_model` in phase 1, plus the
-folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][d-notation]).
+folder tools and one `open_*` tool per notation a modeler opens, seven, all of which name the one
+modeler widget since 2026-12-13 ([tools][d-tools], [per notation][d-notation]).
 
 - **The text lane** `edit_text(path, find, replace)` for Wardley, Event Storming and Markdown
   (accepted 2026-12-03): one exact, unique match; a graph diff (Wardley, Event Storming) or a
@@ -166,38 +167,42 @@ folder tools and one `open_*` tool per widget ([tools][d-tools], [per notation][
   again after a chat reload, maybe in the host's other server process, can show what it showed
   last; the widget calls them since the same day. The Live Host keeps no modeler's state.
 - **`modeler_state`** (2026-12-11), model-visible and registered in the `mcpb` kind only, with its
-  widgets and those records: by the modeler ids the open results name, or without ids the
+  widget and those records: by the modeler ids the open results name, or without ids the
   modelers whose model changed most recently on this computer, it tells Claude which model each modeler shows,
   paths, ids, times and folders only. The user can open other models in a modeler and a reloaded
   chat's modeler shows the model it showed last, while the widget's `ui/update-model-context` is
   reported not to reach the model in Claude Desktop (claude-ai-mcp#826). So the `mcpb` kind's
   server instructions and the open result's Modeler line tell Claude to call it before it works
   on the model the user has open, and the `plugin` kind's instructions stay as they were: that
-  kind shows no modeler, and a twin there would read Claude Desktop's records as its own.
+  kind shows no modeler, and a twin there would read Claude Desktop's records as its own. Since a
+  modeler opens every notation (2026-12-13), its line names the notation of the model it shows and,
+  when the user opened a model of another notation, the one it was opened with.
 
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 
-The seven `apps/web/dist` widgets (2026-12-03), with eleven [local-mode changes][d-widgets]
-(counted 2026-12-11; this section said six, then nine, then ten, until then). Board and Markdown
-get none in phase 1: the arch
+One `apps/web/dist` widget with the engines of all seven modelers (2026-12-13; from 2026-12-03 the
+seven single-notation widgets the Live Host serves), with twelve [local-mode changes][d-widgets]
+(counted 2026-12-13; this section said six, then nine, then ten, then eleven, until then). Board
+and Markdown get none in phase 1: the arch
 rules `widgets-carry-no-board` and `widgets-draw-no-mermaid` forbid both, and lifting them is a
 decision of its own. A local modeler's "Open…" lists the models of all nine notations as a folder
-tree, one folder per call of the app-only `widget_list_folder` (2026-12-09). A row of another
-notation or without a modeler says beforehand what choosing it does (2026-12-11): a board or a
-Markdown document says "No modeler yet" and sends nothing, and while it is the active row the line
-under the tree says to ask Claude in the chat; a model of another notation says "Opens through
-Claude" and is handed to Claude as one `ui/message` with its repo-relative path in backticks, never
-its text and never a path with a control or invisible character (one rule and backticks for every
-quoted path, "Ask the assistant" too: a joiner inside a word or an emoji sequence goes as it is, and
-the backtick, which the rule refuses, is the one character that could end the quote), so the model
-opens it with its own `open_*` tool. The message waits up to ten minutes for the user's approval
-(2026-12-11). "New …" makes a model of any of the seven notations and hands one of another notation
-on the same way. The tenth change (2026-12-11): a modeler remembers what it shows. It waits up to
-5 s for its open result beside the tool input, finds the modeler id in the result's text (the one
-part a chat reload is expected to replay reliably, not probed in Claude Desktop yet), asks for its
-record and opens the model it showed last from
-the record's folder, writes every model it lands on, and says in a line under its menu button
-which model Claude opened, with a button back to it. Without a record it opens what Claude opened,
+tree, one folder per call of the app-only `widget_list_folder` (2026-12-09). A row without a
+modeler says beforehand what choosing it does (2026-12-11): a board or a Markdown document says "No
+modeler yet" and sends nothing, and while it is the active row the line under the tree says to ask
+Claude in the chat. A model of any of the seven notations opens in place, in its notation's
+engine, and "New …" makes a model of any of them and opens it there (2026-12-13). From 2026-12-11
+until then a model of another notation said "Opens through Claude" and was handed to Claude as one
+`ui/message` with its repo-relative path, for the model to open it with its own `open_*` tool,
+waiting up to ten minutes for the user's approval; the twelfth change removed the case, so
+navigation sends no message. One rule and backticks hold for every quoted path ("Ask the
+assistant", the context lines): never a control or invisible character, a joiner inside a word or
+an emoji sequence goes as it is, and the backtick, which the rule refuses, is the one character
+that could end the quote. The tenth change (2026-12-11): a modeler remembers what it shows. It
+waits up to 5 s for its open result beside the tool input, finds the modeler id in the result's
+text (the one part a chat reload is expected to replay reliably, not probed in Claude Desktop yet),
+asks for its record and opens the model it showed last from the record's folder, writes every
+model it lands on, and says in a line under its menu button which model Claude opened, with a
+button back to it. Without a record it opens what Claude opened,
 from the folder the open result names, exactly (2026-12-12): never searched upward, so a folder
 renamed or without its `designiq.yml` shows a card, not a parent folder's model of the same name; a
 result that comes after the tool input opened alone, and loaded nothing or landed from another
@@ -211,6 +216,22 @@ computer, which `widget_list_folder` derives from the records' visits on each ca
 no file of its own; its first row is the active one. And the folders of the path in the menu's
 header are menu items (2026-12-11): each opens Open… at that folder, open and active; the models
 folder itself, a folder outside it, or one the tree does not list opens the tree at its top.
+
+The twelfth (2026-12-13): one widget holds every modeler, so Open…, New…, Back and Recent open a
+model of every notation in place. `apps/web` builds it beside the Live Host's seven, which stay as
+they were; designIQ local serves it alone as one `ui://` resource that every open and app-only tool
+names. Each notation's engine sits behind `import()` and is evaluated when a model of its notation
+first loads; an arch rule turns a static import of one red. The notation of each model's path picks
+the engine (`modelerNotationOf`), so nothing new goes over the wire, and the server still refuses a
+read of another notation's path (`path/wrong-notation`), so no engine saves its export over another
+notation's file. The engine swaps once the read landed; a failed read or an engine that cannot
+start keeps the old model on screen under its card. Every engine mounts into a host of its own and
+the renderer sheets are scoped as the SPA scopes them, so each notation computes the same styles as
+its single widget; the teardown removes the extras, the composition's state, the engine and its
+host in that order, with four per-mount leaks fixed first. A modeler's record (schema 2) follows it
+across notations; a designIQ before it reads such a record as a newer one's and leaves it alone.
+"Ask the assistant to fix it" stays the one `ui/message` a local modeler sends, and its toast says
+the request is in the chat, which may leave it in the message box, never that it was sent.
 
 ### 8. Where the code lives
 
@@ -330,6 +351,10 @@ the Code tab; **A4 to A6**, the Code-tab canary run and whether the host logs ho
 which no spike has shipped; **B**, Chat without a folder setting, and whether Chat and Code tab
 share a process; **C**, Cowork with the `.mcpb`; the **versions** of the 2026-12-04 run, then the
 comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and the `.mcpb`'s size.
+Since 2026-12-13 ([widget changes][d-widgets] 12): does Claude Desktop mount the **one widget**, a
+`ui://` resource of 3,582,012 bytes where the DMN widget's 2.1 MB are proven, and how long does its
+first canvas take there; and **K4** for "Ask the assistant to fix it", now the one message a local
+modeler sends: does it arrive, and how does the host's approval look?
 
 ## Consequences
 
@@ -348,6 +373,12 @@ comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and
   decisions gate with it, until a person updates the case in the decision modeler.
 - The full Code-tab experience needs both artifacts, with two sets of the same tools in view. The
   widgets depend on undocumented Desktop behaviour and a `.mcpb` route the directory deprecated.
+- One widget for every modeler (2026-12-13): a modeler opens a model of every notation in place and
+  navigation writes nothing into the chat, but every view carries the whole bundle, 3,582,012 bytes
+  against 2.1 MB for the largest single widget, and its first canvas comes about 200 ms later in
+  headless Chromium (unchecked in Claude Desktop). Only the engine family of the models a view
+  shows is evaluated, and a switch to another notation took about 40 ms there. `apps/web` builds
+  eight widget files, the Live Host's seven and designIQ local's one, from one core.
 - Collaboration is out: two people meet in git. Two local processes on one file are safe, an outside
   editor up to the gap between hash and rename. The Live Host gives modules to `packages/`, release
   plumbing grows by one package, and engines here can drift from upstream.
@@ -369,6 +400,15 @@ comment on [claude-ai-mcp#274][cam274]; the **real widgets** in a local run, and
   (inferred); per-notation op vocabularies behind `edit_model` stay possible.
 - **A separate repository:** the user leaned towards an app in this monorepo (2026-12-03); it would
   need the shared packages and the widget build published and pinned first.
+- **Opening a model of another notation through Claude** (the hand-off, 2026-12-11 to 2026-12-13):
+  the modeler sent ``Open `<path>` in its designIQ modeler.`` as the user, which a chat client may
+  hold for the user's approval or leave in the message box, and the model then opened another
+  modeler. Replaced by one widget, so no navigation depends on a prompt.
+- **Two widgets** (BPMN and DMN in one, the five Miragon renderers in the other): smaller views, but
+  a hand-off by message between them would stay. **A self-unpacking widget** (its script gzipped and
+  base64-encoded, unpacked with `DecompressionStream` at boot, about 1.9 MB of HTML): one more build
+  step for a size no host is known to refuse; it is the recommended answer, still open, if Claude
+  Desktop does not show the one widget, rather than navigation by prompts.
 
 ## Open questions and follow-ups
 

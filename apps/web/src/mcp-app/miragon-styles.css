@@ -1,41 +1,8 @@
 /* The Miragon-renderer widgets' stylesheet (miragon-main.ts): the shared
- * chrome and Todos card plus the renderer palette's slot — the renderers
- * bring their own CI styling, only the slot is ours. */
+ * chrome and Todos card, then the widgets' own rules (miragon-kind.css). */
 @import "./chrome.css";
 @import "./todos.css";
 @import "./models.css";
 @import "./geist-mono.css";
 @import "../lib/miragon-legend.css";
-
-/* top-centre, as the renderer sheets centre it, but under designIQ's corner
-   row (tier 2) unless it fits between the clusters (tier 1): the renderers
-   place it for the shell's 40px row and 12px inset, this chrome has 36px
-   corners and 12 or 16px insets plus the host's safe area */
-#app[data-kind="miragon"] #canvas .djs-palette {
-  top: var(--under-row);
-  max-width: calc(100% - var(--inset-l) - var(--inset-r));
-}
-
-#app[data-kind="miragon"][data-palette="tier1"] #canvas .djs-palette {
-  top: var(--inset-t);
-}
-
-/* a renderer's popover (Wardley: Map size…, X-axis labels…) opens where the
-   menu dropped down: under designIQ's 36px corner row, not the shell's 40px,
-   and over the renderer's palette (110), as a popover stands over the
-   shell's palette. The canvas lies under the corner clusters, so it ends
-   where the lane does, above the bottom row: the sync pill and the zoom
-   group never paint over its fields */
-#app[data-kind="miragon"] #canvas .wardley-popover {
-  top: var(--under-row);
-  left: var(--inset-l);
-  z-index: 150;
-  max-height: calc(100% - var(--under-row) - var(--lane-bottom));
-}
-
-/* the per-mount host (miragon-main.ts) fills the frame; the renderer's root
-   inside it is 100 % of it */
-#app[data-kind="miragon"] #canvas > div {
-  position: absolute;
-  inset: 0;
-}
+@import "./miragon-kind.css";

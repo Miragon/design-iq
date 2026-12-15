@@ -1,11 +1,12 @@
 /**
  * designIQ local's rules for the widgets (ADR 0010, docs/local-designiq-design.md
- * "Widget changes"): the same seven widgets, served by a stdio server on the
- * folder the user has open instead of the Live Host. The boot payload says
- * which (WidgetBootWire.local); everything the flag changes is decided here or
- * in the modules it names, so the Live Host's path stays as it was, but for
- * the one rule of a quoted path (quotablePath), which every text both servers'
- * widgets hand to the model follows.
+ * "Widget changes"): the widget core of the Live Host's seven widgets, in one
+ * widget of every notation a modeler opens (mcp-app-local.html, local-main.ts),
+ * served by a stdio server on the folder the user has open instead of the Live
+ * Host. The boot payload says which (WidgetBootWire.local); everything the
+ * flag changes is decided here or in the modules it names, so the Live Host's
+ * path stays as it was, but for the one rule of a quoted path (quotablePath),
+ * which every text both servers' widgets hand to the model follows.
  *
  *  - widgetPlan: no live upgrade and no Todos card (the local server has no
  *    mint_ws_ticket and no tracker), the change probe instead
@@ -23,7 +24,8 @@
  *    the parser's message and the tools that answer without file text,
  *    because the model must never read the file itself. The Live Host's
  *    twin, liveHostAskText, quotes the path and the error by the same rules
- *    and asks the model to fix the file.
+ *    and asks the model to fix the file. sendAsk sends either and says where
+ *    the request is (core/feedback.ts askToast), never that it was sent.
  *  - the state cards' copy (core/feedback.ts stateCopy, noInputStatus): no
  *    designIQ app and no connector to point to; the assistant opens the
  *    model again.
@@ -32,8 +34,10 @@
  */
 import type { WidgetBootWire } from "@designiq/contracts/live-host";
 import { folderOf, OPEN_RESULT_REPO_META } from "@designiq/contracts/modeler";
+import type { App } from "@modelcontextprotocol/ext-apps";
 
-import type { ModelInput, StateKind } from "./lifecycle.ts";
+import { type AskOutcome, askToast } from "./feedback.ts";
+import type { ModelInput, StateKind, ToastSpec } from "./lifecycle.ts";
 
 /** what the composition (core/widget.ts) mounts for this boot */
 export interface WidgetPlan {
@@ -183,7 +187,7 @@ function quoteMarks(chars: readonly string[]): boolean[] {
 
 /**
  * Whether a message may quote `path` as it is, the one rule of every quoted
- * path (the hand-off's handOffText, "Ask the assistant"'s localAskText): not
+ * path ("Ask the assistant"'s localAskText, the reports the model hears): not
  * empty, at most QUOTED_PATH_MAX long, and every character one quoteMarks
  * takes. The user approves exactly the text the model reads, and a quoted path
  * names the file: a path with a hidden character is not quoted at all, since
@@ -220,10 +224,26 @@ export function errorSummary(message: string): string {
   return "the modeler could not read it";
 }
 
+/**
+ * "Ask the assistant to fix it" on either server: `text` (localAskText,
+ * liveHostAskText) as one user message, then the toast that says where the
+ * request is (askToast). Resolves once the toast is shown.
+ */
+export async function sendAsk(app: App, text: string, local: boolean, toast: (t: ToastSpec) => void): Promise<void> {
+  let outcome: AskOutcome;
+  try {
+    const result = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
+    outcome = result.isError ? "not-taken" : "in-chat";
+  } catch {
+    outcome = "no-answer";
+  }
+  toast(askToast(outcome, local));
+}
+
 /** "Ask the assistant" in local mode: the path, the sanitized error, and the
  *  designIQ tools that show what is wrong without the file's text. The path
- *  goes between backticks, as the hand-off's does, since quotablePath refuses
- *  the backtick and so nothing in a name ends the quote (a double quote may
+ *  goes between backticks, as in the reports the model hears, since quotablePath
+ *  refuses the backtick and so nothing in a name ends the quote (a double quote may
  *  stand in one). A path a message may not quote as it is, or none, is not
  *  written at all: the text says so and that list_models finds it. */
 export function localAskText(noun: string, path: string | undefined, error: string): string {

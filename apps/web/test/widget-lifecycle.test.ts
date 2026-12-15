@@ -2,9 +2,13 @@
  * The widget core's state machine (src/mcp-app/core/lifecycle.ts) driven
  * DOM-free through its ports — the CAS autosave, the conflict banner, the
  * live upgrade and the post-outage reconcile, each branch the BPMN widget
- * fixed once and every canvas widget now shares.
+ * fixed once and every canvas widget now shares. designIQ local's one widget
+ * (`notationOf`) swaps its engine for a model of another notation; without
+ * it the lifecycle calls its dependencies exactly as before that widget
+ * (lifecycle-trace.ts).
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { lossyMessage } from "@designiq/live-client/xml-losses";
@@ -16,6 +20,7 @@ import {
   type LifecycleTiming,
   LoadError,
   LOSSY_TOAST,
+  type ModelInput,
   type SyncState,
   UNRENDERABLE_TOAST,
 } from "../src/mcp-app/core/lifecycle.ts";
@@ -32,6 +37,7 @@ import {
   tick,
   TIMING,
 } from "./fakes.ts";
+import { liveHostTrace } from "./lifecycle-trace.ts";
 
 const REPO = "acme/models";
 
@@ -1834,4 +1840,361 @@ test("live regions: 'Overwrite anyway' speaks its toast — the pill's way back 
   await tick(TIMING.autosaveMs);
   assert.equal(chrome.kinds().at(-1), "saved");
   assert.deepEqual(beats.slice(before), [{ polite: "Saved — your version replaced theirs" }]);
+});
+
+// ── designIQ local's one widget: the engine follows the model's notation ────
+
+test("without notationOf: the lifecycle calls its dependencies as it did before the one widget (the Live Host path)", async () => {
+  const base = JSON.parse(readFileSync(new URL("./lifecycle-trace.base.json", import.meta.url), "utf8")) as string[];
+  assert.deepEqual(await liveHostTrace(createWidgetLifecycle), base);
+});
+
+const NOTATION_OF_EXT: Record<string, string> = { ".bpmn": "bpmn", ".dmn": "dmn", ".owm": "wardley" };
+
+/** a deferred: the test settles what the lifecycle awaits */
+function gate<T = void>() {
+  let resolve!: (value: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** the one widget's lifecycle: an engine per notation (by extension), its
+ *  extras, the composition's reset, every step in one log */
+function kitSetup(o: { readonly?: boolean; adjust?: (engine: FakeEngine & { notation: string }) => void } = {}) {
+  const log: string[] = [];
+  const bridge = fakeBridge();
+  const chrome = fakeChrome();
+  const claim = fakeClaim();
+  const engines: Array<FakeEngine & { notation: string }> = [];
+  /** per notation: what the next prepare does (default: resolves) */
+  const prepares = new Map<string, () => Promise<void>>();
+  /** per path: what the next read does (default: the path's text) */
+  const reads = new Map<string, () => Promise<void>>();
+  let mountThrows: string | undefined;
+  bridge.bridge.load = async (input) => {
+    bridge.loads.push(input);
+    log.push(`read ${input.path}`);
+    const wait = reads.get(input.path ?? "");
+    if (wait) {
+      reads.delete(input.path ?? "");
+      await wait();
+    }
+    return { repo: input.repo ?? "root", path: input.path!, content: `text of ${input.path}`, baseVersion: "b1" };
+  };
+  const notationOf = (input: ModelInput): string | undefined => {
+    const ext = /\.[^./]+$/.exec(input.path ?? "")?.[0];
+    return ext ? NOTATION_OF_EXT[ext] : undefined;
+  };
+  const deps: LifecycleDeps<FakeEngine & { notation: string }> = {
+    readonly: o.readonly ?? false,
+    noun: "model",
+    notationOf,
+    prepare: (notation) => {
+      log.push(`prepare ${notation}`);
+      const next = prepares.get(notation);
+      prepares.delete(notation);
+      return next ? next() : Promise.resolve();
+    },
+    nounOf: (notation) => `${notation} noun`,
+    mountEngine: (readonly, notation) => {
+      log.push(`mount ${notation}${readonly ? " (viewer)" : ""}`);
+      if (mountThrows !== undefined && notation === mountThrows) {
+        mountThrows = undefined;
+        throw new Error(`the ${notation} engine would not start`);
+      }
+      const engine = Object.assign(fakeEngine({ editable: !readonly, live: false }), { notation: notation! });
+      o.adjust?.(engine);
+      const destroy = engine.destroy;
+      engine.destroy = () => {
+        log.push(`destroy ${engine.notation}`);
+        destroy();
+      };
+      const importText = engine.importText;
+      engine.importText = async (text) => {
+        log.push(`import ${engine.notation} ${text}`);
+        return importText(text);
+      };
+      engines.push(engine);
+      return engine;
+    },
+    bridge: bridge.bridge,
+    claim: claim.claim,
+    chrome: chrome.port,
+    extras: (e) => {
+      log.push(`extras ${e.notation}`);
+      return {
+        onRead: (doc) => void log.push(`onRead ${e.notation} ${doc.path}`),
+        onDocument: (doc) => void log.push(`onDocument ${e.notation} ${doc.path}`),
+        onSaved: (doc) => void log.push(`onSaved ${e.notation} ${doc.path}`),
+        destroy: () => void log.push(`extras.destroy ${e.notation}`),
+      };
+    },
+    onUnmount: (e) => void log.push(`onUnmount ${e.notation}`),
+    onMount: (e, frozen) => void log.push(`onMount ${e.notation}${frozen ? " (frozen)" : ""}`),
+    timing: TIMING,
+  };
+  const lc = createWidgetLifecycle(deps);
+  const since = (from: number): string[] => log.slice(from);
+  return {
+    lc,
+    log,
+    since,
+    bridge,
+    chrome,
+    claim,
+    engines,
+    prepares,
+    reads,
+    failMount: (notation: string) => void (mountThrows = notation),
+    shown: () => lc.engine(),
+  };
+}
+
+const at = (path: string): ModelInput => ({ repo: REPO, path });
+
+test("the one widget's first load mounts after the read, the engine of the notation it prepared", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("maps/tea.owm"));
+  assert.deepEqual(k.log, [
+    "prepare wardley",
+    "read maps/tea.owm",
+    "mount wardley",
+    "extras wardley",
+    "onMount wardley",
+    "onRead wardley maps/tea.owm",
+    "import wardley text of maps/tea.owm",
+    "onDocument wardley maps/tea.owm",
+  ]);
+  assert.deepEqual(k.chrome.status[0], "Loading wardley noun…", "the incoming model's noun");
+});
+
+test("a load of the same notation never remounts: a switch, Reload, Try again, a bindRepo reload", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("maps/tea.owm"));
+  await k.lc.load(at("maps/coffee.owm"));
+  await k.lc.reload();
+  k.bridge.bridge.load = async () => {
+    throw new Error("gone");
+  };
+  await assert.rejects(k.lc.load(at("maps/gone.owm")), LoadError);
+  const kit = kitSetup();
+  await kit.lc.load({ path: "maps/tea.owm" });
+  await kit.lc.bindRepo("other-root");
+  await kit.lc.load(kit.lc.lastInput()!);
+  for (const run of [k, kit]) {
+    assert.equal(run.log.filter((l) => l.startsWith("mount")).length, 1, run.log.join("\n"));
+    assert.equal(run.log.filter((l) => l.startsWith("destroy") || l.startsWith("onUnmount")).length, 0);
+  }
+  assert.ok(
+    kit.bridge.loads.some((input) => input.repo === "other-root"),
+    "the bindRepo reload ran",
+  );
+  assert.ok(
+    k.log.includes("onRead wardley maps/coffee.owm"),
+    "the same engine's extras hear of the next model at load start",
+  );
+});
+
+test("a load of another notation swaps after the read: old extras, onUnmount, old engine once each, in order", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("decisions/credit.dmn"));
+  const from = k.log.length;
+  await k.lc.load(at("maps/tea.owm"));
+  assert.deepEqual(k.since(from), [
+    "prepare wardley",
+    "read maps/tea.owm",
+    "extras.destroy dmn",
+    "onUnmount dmn",
+    "destroy dmn",
+    "mount wardley",
+    "extras wardley",
+    "onMount wardley",
+    "onRead wardley maps/tea.owm",
+    "import wardley text of maps/tea.owm",
+    "onDocument wardley maps/tea.owm",
+  ]);
+  assert.equal(
+    k.log.filter((l) => l === "onRead dmn maps/tea.owm").length,
+    0,
+    "the early onRead never reaches the old extras",
+  );
+  assert.equal(k.shown()?.notation, "wardley");
+  assert.deepEqual(k.lc.document(), { repo: REPO, path: "maps/tea.owm" });
+});
+
+test("a failed read keeps the old engine on screen, its card read-failed; nothing of the swap ran", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("decisions/credit.dmn"));
+  const old = k.shown();
+  k.reads.set("maps/tea.owm", async () => {
+    throw new Error("not found");
+  });
+  const err = await k.lc.load(at("maps/tea.owm")).catch((e: unknown) => e);
+  assert.ok(err instanceof LoadError);
+  assert.equal(err.stage, "read");
+  assert.equal(k.shown(), old);
+  assert.equal(k.log.filter((l) => /^(destroy|onUnmount|extras\.destroy)/.test(l)).length, 0);
+});
+
+test("a rejecting prepare keeps the old engine, fails at stage engine with the incoming notation; Try again prepares again", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("decisions/credit.dmn"));
+  const old = k.shown();
+  k.prepares.set("wardley", async () => {
+    throw new Error("Failed to fetch the engine");
+  });
+  const err = await k.lc.load(at("maps/tea.owm")).catch((e: unknown) => e);
+  assert.ok(err instanceof LoadError);
+  assert.equal(err.stage, "engine");
+  assert.equal(err.notation, "wardley");
+  assert.equal(err.message, "Failed to fetch the engine");
+  assert.equal(k.shown(), old, "the old canvas stays under the card");
+  assert.equal(k.log.filter((l) => /^(destroy|onUnmount|extras\.destroy)/.test(l)).length, 0);
+  // Try again: the same input, prepared again
+  await k.lc.load(k.lc.lastInput()!);
+  assert.equal(k.log.filter((l) => l === "prepare wardley").length, 2);
+  assert.equal(k.shown()?.notation, "wardley");
+});
+
+test("a swap takes the old model's lossy judgement with its engine: its notice goes, no edit imports the old text", async () => {
+  const k = kitSetup({
+    adjust: (e) => {
+      // the process holds an id twice: an export would drop part of it; the decision does not import
+      if (e.notation === "bpmn") e.exportLosses = () => ["'Task_1'"];
+      if (e.notation === "dmn")
+        e.importText = async () => {
+          throw new Error("bad import");
+        };
+    },
+  });
+  await k.lc.load(at("processes/a.bpmn"));
+  assert.equal(k.chrome.toasts.at(-1)?.key, LOSSY_TOAST, "the process's notice");
+  const err = await k.lc.load(at("decisions/broken.dmn")).catch((e: unknown) => e);
+  assert.ok(err instanceof LoadError);
+  assert.equal(err.stage, "import");
+  assert.equal(k.shown()?.notation, "dmn");
+  assert.ok(k.chrome.dismissed.includes(LOSSY_TOAST), "the notice goes with the engine whose text it judged");
+  // an edit on the decision engine: nothing draws the process's text into it, nothing saves
+  const from = k.log.length;
+  k.shown()!.fire.dirty();
+  await tick(TIMING.autosaveMs * 4);
+  assert.deepEqual(
+    k.since(from).filter((l) => l.startsWith("import")),
+    [],
+    "no import of the process's text into the decision engine",
+  );
+  assert.deepEqual(k.bridge.saves, []);
+});
+
+test("a throwing mount leaves no engine; the next load mounts fresh", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("decisions/credit.dmn"));
+  k.failMount("wardley");
+  const err = await k.lc.load(at("maps/tea.owm")).catch((e: unknown) => e);
+  assert.ok(err instanceof LoadError);
+  assert.equal(err.stage, "import");
+  assert.equal(k.shown(), undefined, "the dmn engine went, the wardley one never came");
+  assert.equal(k.log.filter((l) => l === "destroy dmn").length, 1);
+  await k.lc.load(at("maps/tea.owm"));
+  assert.equal(k.shown()?.notation, "wardley");
+  assert.equal(k.log.filter((l) => l === "mount wardley").length, 2);
+  assert.ok(k.log.includes("import wardley text of maps/tea.owm"));
+});
+
+test("loads A then B before A's read lands: B wins, A never mounts", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("processes/order.bpmn"));
+  const readA = gate();
+  k.reads.set("decisions/credit.dmn", () => readA.promise);
+  const a = k.lc.load(at("decisions/credit.dmn"));
+  await tick(0);
+  await k.lc.load(at("maps/tea.owm"));
+  readA.resolve();
+  await a;
+  assert.equal(k.log.filter((l) => l.startsWith("mount dmn")).length, 0, "A never mounts");
+  assert.ok(k.log.includes("prepare dmn"), "A was prepared (its module stays cached)");
+  assert.equal(k.shown()?.notation, "wardley");
+  assert.deepEqual(k.lc.document(), { repo: REPO, path: "maps/tea.owm" });
+});
+
+test("a load during a pending prepare: the newer load wins, the older never mounts", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("processes/order.bpmn"));
+  const prepDmn = gate();
+  k.prepares.set("dmn", () => prepDmn.promise);
+  const a = k.lc.load(at("decisions/credit.dmn"));
+  await tick(5); // A's read landed; A waits on its prepare
+  const b = k.lc.load(at("maps/tea.owm"));
+  prepDmn.resolve();
+  await Promise.all([a, b]);
+  assert.equal(k.log.filter((l) => l.startsWith("mount dmn")).length, 0);
+  assert.equal(k.shown()?.notation, "wardley");
+});
+
+test("an edit on the old engine during the read never saves", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("maps/tea.owm"));
+  const old = k.shown()!;
+  const read = gate();
+  k.reads.set("decisions/credit.dmn", () => read.promise);
+  const loading = k.lc.load(at("decisions/credit.dmn"));
+  await tick(0);
+  old.fire.dirty();
+  await tick(TIMING.autosaveMs * 4);
+  read.resolve();
+  await loading;
+  old.fire.dirty(); // a destroyed engine is never listened to
+  await tick(TIMING.autosaveMs * 4);
+  assert.deepEqual(k.bridge.saves, []);
+  assert.equal(k.lc.state().dirty, false);
+});
+
+test("an in-flight save of the old model lands against its own document: the new dirty state and extras never hear of it", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("maps/tea.owm"));
+  const put = gate();
+  k.bridge.onSave(async () => {
+    await put.promise;
+    return { ok: true, path: "maps/tea.owm", baseVersion: "b2", warnings: [] };
+  });
+  k.shown()!.fire.dirty();
+  await tick(TIMING.autosaveMs * 3); // the save is in flight
+  assert.equal(k.bridge.saves.length, 1);
+  await k.lc.load(at("decisions/credit.dmn"));
+  assert.equal(k.shown()?.notation, "dmn");
+  k.shown()!.fire.dirty();
+  put.resolve();
+  await tick(5);
+  assert.deepEqual(k.bridge.saves[0]?.doc, { repo: REPO, path: "maps/tea.owm" });
+  assert.equal(k.lc.state().dirty, true, "the dmn edit stays unsaved");
+  assert.equal(k.log.filter((l) => l.startsWith("onSaved")).length, 0);
+});
+
+test("the superseded freeze mounts a viewer of the notation on screen", async () => {
+  const k = kitSetup();
+  await k.lc.load(at("processes/order.bpmn"));
+  await k.lc.load(at("decisions/credit.dmn"));
+  k.claim.supersede();
+  await tick(TIMING.autosaveMs * 4);
+  assert.deepEqual(k.log.slice(-4), [
+    "destroy dmn",
+    "mount dmn (viewer)",
+    "onMount dmn (frozen)",
+    "import dmn canvas#1",
+  ]);
+  assert.equal(k.shown()?.notation, "dmn");
+  assert.equal(k.shown()?.editable, false);
+});
+
+test("a model no modeler opens: a read failure that names the file, nothing read", async () => {
+  const k = kitSetup();
+  const err = await k.lc.load(at("notes/readme.md")).catch((e: unknown) => e);
+  assert.ok(err instanceof LoadError);
+  assert.equal(err.stage, "read");
+  assert.equal(err.message, "No designIQ modeler opens readme.md.");
+  assert.deepEqual(k.bridge.loads, []);
 });

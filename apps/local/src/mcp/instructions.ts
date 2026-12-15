@@ -113,8 +113,9 @@ function outro(modelers: boolean): string[] {
 /** the mcpb kind's paragraph on the modeler id and modeler_state; argument names stay out of backticks */
 const MODELERS =
   'An open result names its modeler on a line "Modeler id: mdl-…" when designIQ could record it. The user can open ' +
-  "other models in a modeler after you opened one, and after a chat reload a modeler shows the model it showed " +
-  "last, so an open result in this conversation may name another model than the modeler shows. Before you read, " +
+  "other models, of any notation, in a modeler after you opened one, and after a chat reload a modeler shows the " +
+  "model it showed last, so an open result in this conversation may name another model than the modeler shows. " +
+  "Before you read, " +
   'change or discuss the model the user has open ("this model", "the model in the modeler"), call `modeler_state` ' +
   "with the ids from this conversation's open results and work on the model it says the modeler shows. When the " +
   "open result of the model the user has open names no modeler id, work on the path and folder that result names. " +

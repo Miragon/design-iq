@@ -432,17 +432,19 @@ by `vite.widget.config.ts`'s factory; `scripts/build-widgets.ts` runs every buil
 `open_*` tool — a dist without a bundle simply lacks that tool. The list of
 widgets (bundle, tool, title) is `MCP_APP_WIDGETS` in `packages/mcp-kit/widgets.ts`,
 one list for every MCP server that serves them; `test/widget-registry.test.ts`
-checks that the bundles this build emits are its `WIDGET_FILES`.
+checks that the bundles this build emits are its `WIDGET_FILES`, then designIQ local's
+one widget (`LOCAL_WIDGET`), which only designIQ local serves.
 
-| Bundle                        | Tool                          | Engine                                                                          |
-| ----------------------------- | ----------------------------- | ------------------------------------------------------------------------------- |
-| `mcp-app.html`                | `open_modeler`                | bpmn-js (+ stickies, t.BPM, the Todos card)                                     |
-| `mcp-app-dmn.html`            | `open_decision_modeler`       | dmn-js + the simulation add-on (+ the Checks card)                              |
-| `mcp-app-wardley.html`        | `open_wardley_modeler`        | `@miragon/wardley-renderer`                                                     |
-| `mcp-app-team-topology.html`  | `open_team_topology_modeler`  | `@miragon/team-topologies-renderer`                                             |
-| `mcp-app-event-storming.html` | `open_event_storming_modeler` | `@miragon/event-storming-renderer`                                              |
-| `mcp-app-context-map.html`    | `open_context_map_modeler`    | `@miragon/context-maps-renderer` (+ `@miragon/context-maps-cml`, Export as CML) |
-| `mcp-app-value-chain.html`    | `open_value_chain_modeler`    | `@miragon/value-chain-renderer`                                                 |
+| Bundle                        | Tool                                  | Engine                                                                          |
+| ----------------------------- | ------------------------------------- | ------------------------------------------------------------------------------- |
+| `mcp-app.html`                | `open_modeler`                        | bpmn-js (+ stickies, t.BPM, the Todos card)                                     |
+| `mcp-app-dmn.html`            | `open_decision_modeler`               | dmn-js + the simulation add-on (+ the Checks card)                              |
+| `mcp-app-wardley.html`        | `open_wardley_modeler`                | `@miragon/wardley-renderer`                                                     |
+| `mcp-app-team-topology.html`  | `open_team_topology_modeler`          | `@miragon/team-topologies-renderer`                                             |
+| `mcp-app-event-storming.html` | `open_event_storming_modeler`         | `@miragon/event-storming-renderer`                                              |
+| `mcp-app-context-map.html`    | `open_context_map_modeler`            | `@miragon/context-maps-renderer` (+ `@miragon/context-maps-cml`, Export as CML) |
+| `mcp-app-value-chain.html`    | `open_value_chain_modeler`            | `@miragon/value-chain-renderer`                                                 |
+| `mcp-app-local.html`          | designIQ local's seven `open_*` tools | every engine above, each behind `import()`, without the Todos card (2026-12-13) |
 
 **One lifecycle.** Every widget shares `src/mcp-app/core/`: `lifecycle.ts`
 (tool input → load via `get_model_content` → engine → debounced CAS autosave via
@@ -706,11 +708,30 @@ change, from the repository root: `pnpm build`, then
 `npx -y -p playwright@1.56.1 -c "node apps/web/test/live-gesture-chromium.ts"` (`PORT` sets
 the Live Host's port, 8392 unless set).
 
-**One engine per bundle.** The iframe sandbox allows no external requests, so
-nothing is shared between the emitted files — and exactly one engine per file is
-also the widgets' whole CSS scoping: the SPA's postcss vendor-CSS scoping is
-deliberately absent here. Never bundle two engines (or bpmn-js next to a Miragon
-sheet) into one widget.
+**One engine per Live Host bundle.** The iframe sandbox allows no external requests,
+so nothing is shared between the emitted files, and in the seven Live Host widgets
+exactly one engine per file is also their whole CSS scoping: the SPA's postcss
+vendor-CSS scoping is deliberately absent there. Never bundle two engines (or bpmn-js
+next to a Miragon sheet) into one of them.
+
+**designIQ local's one bundle** (`mcp-app-local.html`, 2026-12-13; `localWidgetConfig`
+in `vite.widget.config.ts`, the entry `src/mcp-app/local-main.ts`) holds the engines of
+all seven modelers and scopes as the SPA does. Each notation's spec (`specs/bpmn.ts`,
+`specs/dmn.ts`, `specs/miragon.ts`, which the Live Host entries import statically) sits
+behind `import()` in `local-kit.ts`: the single-file build inlines them all, but a module
+is evaluated only when a model of its notation first loads. The build runs
+`vendorCssScoping` over the five renderer sheets, bpmn-js and dmn-js mount into
+`#bpmn-io-canvas`, which `lib/bpmn-io-theme.css` themes, and `local-styles.css` carries
+every engine's sheets once beside the three `*-kind.css` sheets, keyed on
+`#app[data-kind]`. Two arch rules guard it: `local-widget-engines-load-lazily` (a static
+import of a spec or an engine would evaluate it at boot with a green build) and
+`local-widget-carries-no-todos` (designIQ local has no tracker). The notation of the
+model's path picks the engine (`modelerNotationOf`), and a swap tears down the extras,
+the composition's per-engine state, the engine and its host, in that order. By hand,
+outside CI: `test/widget-styles-chromium.ts` holds the seven Live Host widgets to the
+computed styles of a baseline build, and `apps/local/test/one-widget-chromium.ts` holds
+the one widget to theirs, drives it through the real designIQ local server and measures
+its size, its first canvas, its switches and its heap.
 
 **Read-only hosts** (`LIVE_MCP_READONLY=1` on the Live Host) mount each engine's
 viewer (a Miragon spec's `createViewer`; the menu disables the renderer's
@@ -718,9 +739,10 @@ entries that write the document, Type captions and the exports stay). No
 viewer needs a command stack
 (`test/miragon-renderers.test.ts`). The superseded freeze takes the same viewer
 path. A Miragon renderer mounts its own root INSIDE the element it is attached
-to and removes only that root on `destroy()`, so `miragon-main.ts` gives each
-mount a host element of its own inside `#canvas` (carrying the scope class,
-sized by `miragon-styles.css`) and removes it with the engine.
+to and removes only that root on `destroy()`, so every engine mounts into a host
+element of its own inside `#canvas` (`engines/host.ts`: a Miragon renderer's carries
+its scope class, bpmn-js' and dmn-js' the id `bpmn-io-canvas`; `chrome.css` sizes it),
+and the host goes with the engine.
 
 ### Adding a Miragon notation
 

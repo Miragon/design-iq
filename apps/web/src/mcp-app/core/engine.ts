@@ -178,7 +178,7 @@ export interface MenuHost {
   download(build: () => Promise<ExportFile>): Promise<void>;
 }
 
-/** mounts the engine into the widget's #canvas — editor or viewer */
+/** mounts the engine, the editor or a viewer, into its host inside the widget's #canvas (engines/host.ts) */
 export type EngineFactory<E extends WidgetEngine = WidgetEngine> = (
   container: HTMLElement,
   readonly: boolean,

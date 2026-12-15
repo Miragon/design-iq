@@ -372,6 +372,42 @@ export function elsewhereDetail(what: "export" | "fix", local: boolean): string 
     : "Open the model in designIQ and fix it there.";
 }
 
+/**
+ * What came of "Ask the assistant to fix it" (ui/message): `in-chat`, a
+ * result without isError, which may come before the user agreed and says
+ * nothing of their decision (the chat client may put the request in the
+ * message box under a caution of its own); `not-taken`, isError; `no-answer`,
+ * a rejection (the SDK's timeout, the connection), after which the request may
+ * still reach the chat.
+ */
+export type AskOutcome = "in-chat" | "not-taken" | "no-answer";
+
+/** the toast of an Ask: where the request is, never that it was sent; one key, so a later Ask replaces it */
+export function askToast(outcome: AskOutcome, local: boolean): ToastSpec {
+  const fix = elsewhereDetail("fix", local);
+  switch (outcome) {
+    case "in-chat":
+      return {
+        tone: "info",
+        title: "Your request is in the chat",
+        detail: local
+          ? "If it waits in the message box, send it from there. A caution above it comes from your chat client: " +
+            "the request names the file and what went wrong, never what the file holds."
+          : "If it waits in the message box, send it from there.",
+        key: "ask",
+      };
+    case "not-taken":
+      return { tone: "danger", title: "Your chat client did not take the request", detail: fix, key: "ask" };
+    case "no-answer":
+      return {
+        tone: "warning",
+        title: "Your chat client has not answered",
+        detail: `The request may still reach the chat. If it does not, ${fix.charAt(0).toLowerCase()}${fix.slice(1)}`,
+        key: "ask",
+      };
+  }
+}
+
 export type StateActionId = "retry" | "open" | "ask" | "open-model" | "new-model";
 export interface StateActionPlan {
   id: StateActionId;
@@ -383,30 +419,35 @@ export interface StateActionPlan {
 const RETRY = { id: "retry", label: "Try again", icon: "rotate-ccw" } as const;
 const OPEN = { id: "open", label: "Open in designIQ", icon: "external-link" } as const;
 const ASK = { id: "ask", label: "Ask the assistant to fix it", icon: "send" } as const;
+const OPEN_MODEL = { id: "open-model", label: "Open another model", icon: "folder-open" } as const;
 
 /**
  * The actions a state card offers — at most two, exactly one primary when
  * there are any. `deepLink`: a link can be built (path known → the file
  * route, else the repo route); `message`: the host takes ui/message (Ask the
  * assistant); `models`: designIQ local's Open… and New <noun>… (a gone file's
- * ways on; `create` false in a viewer).
+ * ways on; `create` false in a viewer). `models.landed`: a model landed
+ * before, so a failed load is a switch that did not happen, and its card
+ * hides the menu with Open… and Back: Open another model comes second on it,
+ * the way to any other model (the one under the card too).
  */
 export function stateActionPlan(
   kind: StateCardKind,
-  can: { deepLink: boolean; message: boolean; models?: { noun: string; create: boolean } },
+  can: { deepLink: boolean; message: boolean; models?: { noun: string; create: boolean; landed?: boolean } },
 ): StateActionPlan[] {
   const open = can.deepLink ? [OPEN] : [];
+  const away = can.models?.landed ? [OPEN_MODEL] : [];
   let plan: Array<Omit<StateActionPlan, "primary">>;
   switch (kind) {
     case "read-failed":
-      plan = [RETRY, ...open];
+      plan = [RETRY, ...away, ...open];
       break;
     case "import-failed":
       // the parser error is the user's to fix — the assistant can, when the host lets it
-      plan = can.message ? [ASK, ...open] : [...open, RETRY];
+      plan = can.message ? [ASK, ...away, ...open] : away.length > 0 ? [RETRY, ...away] : [...open, RETRY];
       break;
     case "renderer-failed":
-      plan = [RETRY];
+      plan = [RETRY, ...away];
       break;
     case "frozen-failed":
       plan = open;
@@ -414,7 +455,7 @@ export function stateActionPlan(
     case "file-gone":
       plan = can.models
         ? [
-            { id: "open-model", label: "Open another model", icon: "folder-open" },
+            OPEN_MODEL,
             ...(can.models.create
               ? [{ id: "new-model" as const, label: `New ${can.models.noun}…`, icon: "file-plus" as const }]
               : []),

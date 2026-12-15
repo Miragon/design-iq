@@ -3,7 +3,7 @@
  * extension for Claude Desktop that runs in Claude's own Node, so a user needs no
  * Node of their own.
  *
- *   pnpm --filter @designiq/web build            # the seven widgets, first
+ *   pnpm --filter @designiq/web build            # the modeler widget, first
  *   pnpm --filter @miragon/design-iq-local build:mcpb
  *
  * It writes, below apps/local/dist (git-ignored):
@@ -14,7 +14,8 @@
  *   mcpb/server/engine-worker.js  the BPMN engine's worker thread, its own entry
  *   mcpb/server/change-worker.js  the change worker: the registered engines and their gate, its own entry
  *   mcpb/server/package.json      {"type": "commonjs"}, whatever package.json sits above
- *   mcpb/server/widgets/*.html    the seven MCP-App widgets, copied from apps/web/dist
+ *   mcpb/server/widgets/mcp-app-local.html  the modeler widget (LOCAL_WIDGET), every modeler in one
+ *                                 MCP-App page, copied from apps/web/dist; at or above its budget the build fails
  *   miragon-design.mcpb           the staging folder, its manifest validated by @anthropic-ai/mcpb
  *   miragon-design.mcpb.sha256    its hash, `<sha256>  miragon-design.mcpb`
  *
@@ -57,13 +58,14 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { unpackExtension, validateManifest } from "@anthropic-ai/mcpb";
-import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { build } from "esbuild";
 
 import { NO_COMMIT_WHY } from "../src/domain/build.ts";
 import { SERVER_TITLE } from "../src/domain/names.ts";
+import { bootLiteral } from "../src/mcp/widgets.ts";
 import {
   APP,
   buildStamp,
@@ -84,6 +86,8 @@ import { ICON_DIR, ICON_FILES } from "./icon.ts";
 import { KEYWORDS, LONG_DESCRIPTION } from "./manifest-text.ts";
 
 const WIDGETS_DIR = join(SERVER_DIR, "widgets");
+/** designIQ local's one widget file; the Live Host's seven in apps/web/dist stay out of the .mcpb */
+const WIDGET_FILES = [LOCAL_WIDGET.file] as const;
 const BUNDLE_NAME = basename(OUT);
 const WEB_DIST = resolve(APP, "../web/dist");
 const WEB_WIDGET_SOURCES = resolve(APP, "../web/src/mcp-app");
@@ -103,13 +107,13 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-// ── 1. the widgets apps/web built ───────────────────────────────────────────
+// ── 1. the modeler widget apps/web built ────────────────────────────────────
 
 const missing = WIDGET_FILES.filter((f) => !existsSync(join(WEB_DIST, f)));
 if (missing.length > 0) {
   fail(
     `apps/web/dist lacks ${missing.join(", ")}. Build apps/web first: pnpm --filter @designiq/web build ` +
-      "(the .mcpb ships the seven MCP-App widgets it writes)",
+      "(the .mcpb ships the modeler widget it writes)",
   );
 }
 const unmarked = WIDGET_FILES.filter((f) => !readFileSync(join(WEB_DIST, f), "utf8").includes(BOOT_MARKER));
@@ -119,11 +123,21 @@ if (unmarked.length > 0) {
       "their boot. Build apps/web again: pnpm --filter @designiq/web build",
   );
 }
+// the size guard: the widget as the server serves it, the boot literal with a key in place of the marker. A host
+// reads it whole; the server logs one at or above the budget and serves it, so this is the gate, and no release
+// ships one
+const bootBytes = Buffer.byteLength(bootLiteral("0".repeat(64))) - Buffer.byteLength(BOOT_MARKER);
+for (const f of WIDGET_FILES) {
+  const bytes = statSync(join(WEB_DIST, f)).size + bootBytes;
+  if (bytes >= LOCAL_WIDGET.budget) {
+    fail(`${f} is ${bytes} bytes, over its budget of ${LOCAL_WIDGET.budget.toLocaleString("en-US")}`);
+  }
+}
 const oldestWidget = Math.min(...WIDGET_FILES.map((f) => statSync(join(WEB_DIST, f)).mtimeMs));
 if (newest(WEB_WIDGET_SOURCES) > oldestWidget) {
   process.stderr.write(
     "build:mcpb: warning: apps/web/src/mcp-app changed after apps/web/dist was built; " +
-      "pnpm --filter @designiq/web build brings the widgets up to date\n",
+      "pnpm --filter @designiq/web build brings the modeler widget up to date\n",
   );
 }
 

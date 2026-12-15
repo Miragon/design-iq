@@ -59,7 +59,9 @@ jobs:
       # designIQ mounts them (#301), the board's renderer among them, in headless Chromium:
       # only for a change that moves a Miragon package (a bump changes its lines in the
       # lockfile and in every package.json that pins it), the code that mounts one (the
-      # board's host in apps/web/src/notations/board) or a dependency of apps/web, which
+      # board's host in apps/web/src/notations/board), designIQ local's one widget (its
+      # template, kit, specs, engine hosts, sheets and build, whose prefixed renderer sheets and
+      # teardown only this suite checks) or a dependency of apps/web, which
       # pins the renderers' peers (React Flow for the board), the Vite plugins its config
       # loads and the suite's own runner. In this job, so the required check (validate) holds it.
       - name: Does the change move a Miragon renderer, the code that mounts one or the suite's runner?
@@ -70,10 +72,19 @@ jobs:
           mounting=(
             apps/web/src/notations/miragon
             apps/web/src/notations/board
-            apps/web/src/mcp-app/engines/miragon.ts
-            apps/web/src/mcp-app/engines/diagram-js.ts
-            apps/web/src/mcp-app/engines/fit.ts
+            apps/web/src/mcp-app/engines
+            apps/web/src/mcp-app/specs
+            apps/web/src/mcp-app/local-kit.ts
+            apps/web/src/mcp-app/local-main.ts
+            apps/web/src/mcp-app/local-styles.css
+            apps/web/src/mcp-app/bpmn-kind.css
+            apps/web/src/mcp-app/dmn-kind.css
+            apps/web/src/mcp-app/miragon-kind.css
+            apps/web/src/mcp-app/dmn-checks.ts
             apps/web/src/mcp-app/core/layout.ts
+            apps/web/src/lib/bpmn-io-theme.css
+            apps/web/mcp-app-local.html
+            apps/web/vite.widget.config.ts
             apps/web/package.json
             apps/web/vite.config.ts
             apps/web/vitest.browser.config.ts
@@ -307,7 +318,7 @@ jobs:
           cache: pnpm
       - if: steps.reach.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
-      - name: Build the seven widgets (apps/web)
+      - name: Build the widgets (apps/web)
         if: steps.reach.outputs.run == 'true'
         run: pnpm --filter @designiq/web build
       - name: Build miragon-design.mcpb twice; the two must be one sha256

@@ -6,20 +6,25 @@
  * mounts again (a chat reload) reads it back, maybe in the host's other server
  * process; adapters/fs/modelers.ts keeps one JSON file per id.
  *
- * Schema version 1, paths and times only, never a file's text:
- * `{version: 1, modeler, root, notation, opened, openedAt, shows, reportedAt, back, visits}`.
+ * Schema version 2, paths and times only, never a file's text:
+ * `{version: 2, modeler, root, notation, opened, openedAt, shows, reportedAt, back, visits}`.
  * `root` is the folder's absolute path as the open call resolved it, `opened` the
- * model the open call named, `shows` the model the modeler showed last (repo-relative,
- * "/"-separated, of the record's notation), `back` the models its Back returns to and
- * `visits` the models it showed, both newest first and at most twenty.
+ * model the open call named and `notation` its notation, `shows` the model the
+ * modeler showed last, `back` the models its Back returns to and `visits` the models
+ * it showed, both newest first and at most twenty. Those are repo-relative,
+ * "/"-separated paths of any notation a modeler opens: one modeler opens a model of
+ * every such notation in place. Version 1 (every path of the record's notation, as
+ * a designIQ before one modeler for every notation wrote it) still reads; every
+ * write is version 2, which such an older designIQ reads as a newer designIQ's
+ * record and leaves alone.
  *
  * What Open…'s Recent shows comes from the records too (recentPaths): the visits of
  * every modeler of one folder, newest first, each model once.
  *
- * What modeler_state tells Claude of a record (stateRow, stateLine): the id, the
- * notation, what it shows, what it was opened with, since when it shows it, a newer
- * modeler of the same model that shows another one (newerOf) and its folder, never a
- * file's text.
+ * What modeler_state tells Claude of a record (stateRow, stateLine): the id, what it
+ * shows and its notation, what it was opened with (and that model's notation when it
+ * is another), since when it shows it, a newer modeler of the same model that shows
+ * another one (newerOf) and its folder, never a file's text.
  *
  * Pure: the bytes of a new id, the record's JSON, the path flavour (path.posix,
  * path.win32) and the times come in, so a test on Linux reads Windows roots too.
@@ -34,8 +39,8 @@ import {
   nextHistory,
   VISITS_MAX,
 } from "@designiq/contracts/modeler";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
-import { byExtension, byId } from "@designiq/notations";
+import { MODELER_NOTATIONS, modelerNotationOf } from "@designiq/mcp-kit/widgets";
+import { byId } from "@designiq/notations";
 import { modelPathRefusal } from "@designiq/notations/paths";
 
 import type { PlatformPath } from "./places.ts";
@@ -69,19 +74,22 @@ export function mintModelerId(bytes: Uint8Array): string {
   return id;
 }
 
+/** the schema version designIQ writes; it reads this one and 1 */
+export const RECORD_VERSION = 2;
+
 /** one modeler as designIQ keeps it on this computer */
 export interface ModelerRecord {
-  readonly version: 1;
+  readonly version: typeof RECORD_VERSION;
   readonly modeler: string;
   /** the folder's absolute path, as the open call resolved it */
   readonly root: string;
-  /** the registry notation, one a modeler opens */
+  /** the registry notation of `opened`, one a modeler opens */
   readonly notation: string;
   /** the model the open call named */
   readonly opened: string;
   /** when the open call answered (ISO) */
   readonly openedAt: string;
-  /** the model the modeler showed last */
+  /** the model the modeler showed last, of any notation a modeler opens */
   readonly shows: string;
   /** when the modeler last said what it shows (ISO); null before its first word */
   readonly reportedAt: string | null;
@@ -96,9 +104,6 @@ export type ParsedRecord =
   | { readonly ok: true; readonly record: ModelerRecord }
   | { readonly ok: false; readonly why: "corrupt" }
   | { readonly ok: false; readonly why: "newer"; readonly version: number };
-
-/** the notations a designIQ modeler opens: the only ones a record names */
-const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
 
 /** a control character or a line or paragraph separator: never in a root designIQ keeps */
 const UNKEPT = /[\p{Cc}\u2028\u2029]/u;
@@ -124,14 +129,22 @@ export function oneLine(text: string): string {
   return JSON.stringify(text).replace(UNESCAPED, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
-/** whether a record of `notation` keeps `path`: a path a modeler keeps, a model's path, of that notation */
-export function modelerPath(path: unknown, notation: string): path is string {
+/**
+ * whether a record keeps `path` as a model its modeler shows (`shows`, `back`, `visits`): a path a modeler keeps, a
+ * model's path, of any notation a modeler opens
+ */
+export function anyModelerPath(path: unknown): path is string {
   return (
     typeof path === "string" &&
     keepablePath(path) &&
     modelPathRefusal(path) === undefined &&
-    byExtension(path)?.id === notation
+    modelerNotationOf(path) !== undefined
   );
+}
+
+/** whether a record of `notation` keeps `path` as the model it was opened with: anyModelerPath, of that notation */
+export function modelerPath(path: unknown, notation: string): path is string {
+  return anyModelerPath(path) && modelerNotationOf(path) === notation;
 }
 
 /** an ISO time as designIQ writes one (toISOString) */
@@ -141,11 +154,13 @@ const isTime = (value: unknown): value is string =>
   !Number.isNaN(Date.parse(value));
 
 /**
- * A record's text as a record. A bad root, notation, opened or shows (or id, version or
- * openedAt) makes it corrupt; a version above 1 is a newer designIQ's. A bad entry of
- * back or visits, a duplicate and anything past twenty are dropped, so is `shows` in
- * back and every field designIQ does not write; a reportedAt that is no time reads as
- * null. `p` is the path flavour roots are absolute in.
+ * A record's text as a record, of version 1 or 2, read as version 2. A bad root,
+ * notation, opened or shows (or id, version or openedAt) makes it corrupt, so does a
+ * notation that is not the one of `opened`; a version above 2 is a newer designIQ's.
+ * A bad entry of back or visits (one of a notation no modeler opens among them), a
+ * duplicate and anything past twenty are dropped, so is `shows` in back and every
+ * field designIQ does not write; a reportedAt that is no time reads as null. `p` is
+ * the path flavour roots are absolute in.
  */
 export function parseRecord(text: string, p: PlatformPath): ParsedRecord {
   const corrupt = { ok: false, why: "corrupt" } as const;
@@ -157,27 +172,30 @@ export function parseRecord(text: string, p: PlatformPath): ParsedRecord {
   }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return corrupt;
   const r = raw as Record<string, unknown>;
-  if (typeof r.version === "number" && r.version > 1) return { ok: false, why: "newer", version: r.version };
-  if (r.version !== 1) return corrupt;
+  if (typeof r.version === "number" && r.version > RECORD_VERSION) {
+    return { ok: false, why: "newer", version: r.version };
+  }
+  // version 1 kept every path of the record's notation, which these rules read as they are
+  if (r.version !== 1 && r.version !== RECORD_VERSION) return corrupt;
   const { modeler, root, notation, opened, shows, openedAt } = r;
   if (!isModelerId(modeler) || !keepableRoot(root, p)) return corrupt;
   if (typeof notation !== "string" || !MODELER_NOTATIONS.includes(notation)) return corrupt;
-  if (!modelerPath(opened, notation) || !modelerPath(shows, notation) || !isTime(openedAt)) return corrupt;
+  if (!modelerPath(opened, notation) || !anyModelerPath(shows) || !isTime(openedAt)) return corrupt;
   const back: string[] = [];
   for (const b of Array.isArray(r.back) ? r.back : []) {
     if (back.length === BACK_MAX) break;
-    if (modelerPath(b, notation) && b !== shows && !back.includes(b)) back.push(b);
+    if (anyModelerPath(b) && b !== shows && !back.includes(b)) back.push(b);
   }
   const visits: { path: string; at: string }[] = [];
   for (const v of Array.isArray(r.visits) ? r.visits : []) {
     if (visits.length === VISITS_MAX) break;
     const { path, at } = (v ?? {}) as { path?: unknown; at?: unknown };
-    if (modelerPath(path, notation) && isTime(at) && !visits.some((x) => x.path === path)) visits.push({ path, at });
+    if (anyModelerPath(path) && isTime(at) && !visits.some((x) => x.path === path)) visits.push({ path, at });
   }
   return {
     ok: true,
     record: {
-      version: 1,
+      version: RECORD_VERSION,
       modeler,
       root,
       notation,
@@ -194,7 +212,7 @@ export function parseRecord(text: string, p: PlatformPath): ParsedRecord {
 /** the record an open call writes: it shows what it opened, has said nothing yet and has no Back */
 export function newRecord(o: { id: string; root: string; notation: string; path: string; at: string }): ModelerRecord {
   return {
-    version: 1,
+    version: RECORD_VERSION,
     modeler: o.id,
     root: o.root,
     notation: o.notation,
@@ -216,7 +234,7 @@ export function applyMove(record: ModelerRecord, move: { via: ModelerVia; path: 
 /** a record's file text: its fields in a fixed order and nothing else */
 export function recordText(r: ModelerRecord): string {
   const fields: ModelerRecord = {
-    version: 1,
+    version: RECORD_VERSION,
     modeler: r.modeler,
     root: r.root,
     notation: r.notation,
@@ -280,9 +298,14 @@ export function recentPaths(
 export interface ModelerStateRow {
   readonly id: string;
   readonly known: true;
+  /** the notation of the model the modeler shows (`shows`) */
   readonly notation: string;
-  /** the notation's label ("BPMN 2.0") */
+  /** that notation's label ("BPMN 2.0") */
   readonly label: string;
+  /** the notation of `opened`, only when it is not `notation`: the user opened a model of another notation since */
+  readonly openedNotation?: string;
+  /** that notation's label, beside openedNotation */
+  readonly openedLabel?: string;
   /** the folder's absolute path */
   readonly root: string;
   /** the model the open call named */
@@ -328,13 +351,21 @@ export function newerOf(
   return newest !== undefined && newest.shows !== record.shows ? newest : undefined;
 }
 
-/** modeler_state's row of `record`; `newer` the newer modeler newerOf found */
+/** a notation's label ("BPMN 2.0"), its id when the registry has none */
+const labelOf = (notation: string): string => byId(notation)?.label ?? notation;
+
+/**
+ * modeler_state's row of `record`; `newer` the newer modeler newerOf found. Its notation is the one of the model the
+ * modeler shows, and the one it was opened with stands beside it when that is another
+ */
 export function stateRow(record: ModelerRecord, newer?: ModelerRecord): ModelerStateRow {
+  const notation = modelerNotationOf(record.shows) ?? record.notation;
   return {
     id: record.modeler,
     known: true,
-    notation: record.notation,
-    label: byId(record.notation)?.label ?? record.notation,
+    notation,
+    label: labelOf(notation),
+    ...(notation !== record.notation ? { openedNotation: record.notation, openedLabel: labelOf(record.notation) } : {}),
     root: record.root,
     opened: record.opened,
     shows: record.shows,
@@ -366,10 +397,11 @@ export function ageWords(ms: number): string {
 }
 
 /**
- * modeler_state's line on one modeler, its ages measured at `now`: what it shows and what it was opened with, since
- * when it shows it, a newer modeler of the same model that shows another one (newerOf) and its folder. One that has said
- * nothing since its open shows what it was opened with, if anything: below LOADING_MS after the open it may still be
- * loading it, from then on it may not show in that client at all.
+ * modeler_state's line on one modeler, its ages measured at `now`: what it shows and what it was opened with (with
+ * that model's notation when it is another), since when it shows it, a newer modeler of the same model that shows
+ * another one (newerOf) and its folder. One that has said nothing since its open shows what it was opened with, if
+ * anything: below LOADING_MS after the open it may still be loading it, from then on it may not show in that client at
+ * all.
  */
 export function stateLine(row: ModelerStateRow, now: Date): string {
   const at = now.getTime();
@@ -396,8 +428,10 @@ export function stateLine(row: ModelerStateRow, now: Date): string {
   if (row.shows === row.opened) {
     return `${head} shows ${row.shows}, the model it was opened with. Shown since ${age}.${folder}`;
   }
+  // a model of another notation than the one it was opened with: Claude reads both notations, never the open tool's
+  const opened = row.openedLabel !== undefined ? `${row.opened} (${row.openedLabel})` : row.opened;
   return (
-    `${head} shows ${row.shows}; it was opened with ${row.opened}, and the user opened the other model since. ` +
+    `${head} shows ${row.shows}; it was opened with ${opened}, and the user opened the other model since. ` +
     `Shown since ${age}.${folder}`
   );
 }

@@ -4,7 +4,14 @@ import { test } from "node:test";
 import { mcpAppToolName } from "@designiq/contracts/mcp-app";
 import { byId, NOTATIONS } from "@designiq/notations";
 
-import { MCP_APP_WIDGETS, MIRAGON_WIDGET_NOTATIONS, WIDGET_FILES } from "../widgets.ts";
+import {
+  LOCAL_WIDGET,
+  MCP_APP_WIDGETS,
+  MIRAGON_WIDGET_NOTATIONS,
+  MODELER_NOTATIONS,
+  modelerNotationOf,
+  WIDGET_FILES,
+} from "../widgets.ts";
 
 test("MCP_APP_WIDGETS: the seven rows, literally and in order", () => {
   // literal on purpose: a new row, a renamed tool or a moved bundle must show up
@@ -114,4 +121,42 @@ test("WIDGET_FILES: the file column, in row order", () => {
     WIDGET_FILES,
     MCP_APP_WIDGETS.map((w) => w.file),
   );
+});
+
+test("MODELER_NOTATIONS: the notation column, in row order", () => {
+  assert.deepEqual(
+    MODELER_NOTATIONS,
+    MCP_APP_WIDGETS.map((w) => w.notation),
+  );
+});
+
+test("modelerNotationOf: every extension of the seven notations names its notation", () => {
+  const cases: [string, string][] = [
+    ["processes/a.bpmn", "bpmn"],
+    ["processes/a.dmn", "dmn"],
+    ["maps/tea.owm", "wardley"],
+    ["maps/tea.wmap", "wardley"],
+    ["teams/org.tt", "team-topology"],
+    ["teams/org.ttm.json", "team-topology"],
+    ["boards/o2c.storm", "event-storming"],
+    ["maps/shop.cm.json", "context-map"],
+    ["chains/porter.vc.json", "value-chain"],
+  ];
+  for (const [path, notation] of cases) assert.equal(modelerNotationOf(path), notation, path);
+  // every extension of every modeler notation is covered above
+  const covered = new Set(cases.map(([p]) => p.slice(p.indexOf(".", p.lastIndexOf("/")))));
+  for (const id of MODELER_NOTATIONS) {
+    for (const ext of byId(id)?.extensions ?? []) assert.ok(covered.has(ext), `${ext} is pinned`);
+  }
+});
+
+test("modelerNotationOf: no modeler for Markdown, a board, another file or no path", () => {
+  for (const path of ["docs/readme.md", "boards/overview.board", "notes.txt", "a.json", "", undefined]) {
+    assert.equal(modelerNotationOf(path), undefined, String(path));
+  }
+});
+
+test("LOCAL_WIDGET: designIQ local's one file, never one the Live Host serves", () => {
+  assert.deepEqual(LOCAL_WIDGET, { file: "mcp-app-local.html", name: "modeler", budget: 4_000_000 });
+  assert.ok(!WIDGET_FILES.includes(LOCAL_WIDGET.file));
 });

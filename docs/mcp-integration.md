@@ -51,7 +51,8 @@ A third server works without either: **designIQ local** (`apps/local`,
 computer, without login, git or live sync. It reads every notation as outlines, edits BPMN,
 DMN (its tables and its requirements diagram), Team Topologies, Context Maps, Value Chains and
 boards with operations and lays out their diagrams, edits Wardley Maps, Event Storming boards and
-Markdown with exact replacements, validates, and opens the seven modelers in Claude Desktop. Unlike the two above, it never hands a model
+Markdown with exact replacements, validates, and opens the models of seven notations in one
+modeler in Claude Desktop, which moves between them in place. Unlike the two above, it never hands a model
 file's whole text to the model: the modelers load and save the file themselves. Its Claude Desktop
 extension (`miragon-design.mcpb`, up to 5.20.0 `design-iq-local.mcpb`) is attached to every
 release since 5.19.0: [designIQ local](designiq-local.md) says how to install and use it. Its
@@ -743,8 +744,9 @@ Templates are read at most every five minutes per repo.
 
 Every `open_*` tool is an [MCP App](https://modelcontextprotocol.io/specification/2026-01-26)
 (`io.modelcontextprotocol/ui`): in apps-capable clients (claude.ai, Claude Desktop) it
-renders the notation's modeler inline in the conversation. There are seven single-file
-bundles (`apps/web/dist/mcp-app*.html`, built by `apps/web/scripts/build-widgets.ts`),
+renders the notation's modeler inline in the conversation. The Live Host serves seven
+single-file bundles (`apps/web/dist/mcp-app.html`, `mcp-app-dmn.html` and
+`mcp-app-<id>.html` for the five Miragon renderers, built by `apps/web/scripts/build-widgets.ts`),
 one per modeler, and ONE widget core behind all of them (`apps/web/src/mcp-app/core/`):
 every widget shares the load → autosave → conflict → live-upgrade lifecycle and the
 same chrome, and differs only in its engine adapter (the DMN engine, multi-view +
@@ -755,6 +757,12 @@ one row in the shared widget list (`MCP_APP_WIDGETS` in `packages/mcp-kit/widget
 notation, bundle, resource name, tool and title), which the serving host (today the Live
 Host) registers with its own tool description and input shape; a web dist that lacks a
 bundle simply lacks its tool.
+designIQ local serves none of the seven but an eighth bundle of its own,
+`apps/web/dist/mcp-app-local.html` (`LOCAL_WIDGET`), on the same core: the engines of all
+seven modelers behind `import()`, each evaluated when a model of its notation first loads,
+and the renderer sheets scoped as the SPA scopes them. The notation of the model's path
+picks the engine, so its seven `open_*` tools name one `ui://` resource, and its modeler
+opens a model of another notation in place ([designIQ local](designiq-local.md)).
 The board has no widget and no `open_*` tool: a single-file bundle would inline React and React
 Flow, and a board holds a live session of every model it shows, where a widget's ws ticket
 admits one room. An AI client reads a board through `get_view` and `get_model_content`, and a

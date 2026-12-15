@@ -32,7 +32,7 @@ function setup() {
       ? { ok: true, path: args.path, baseVersion: "b2", warnings: [] }
       : new Error(`Not found: ${ONE}. list_models shows the models of this repository.`),
   );
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: () => "wardley" });
   const deps: LifecycleDeps<FakeEngine> = {
     readonly: false,
     noun: "Wardley Map",

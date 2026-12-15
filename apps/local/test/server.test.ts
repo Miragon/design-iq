@@ -16,12 +16,14 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -30,8 +32,10 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { baseVersionOf } from "@designiq/content-core";
+import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import { byId } from "@designiq/notations";
 
+import { widgetKeyGuard } from "../src/adapters/fs/widget-key.ts";
 import { FORM_UNSEEN_UNDER_MS } from "../src/domain/confirmation.ts";
 import { rootIdOf } from "../src/domain/folder.ts";
 import { INSTRUCTIONS, INSTRUCTIONS_WITH_MODELERS } from "../src/mcp/instructions.ts";
@@ -51,6 +55,7 @@ import {
   Session,
   type SessionOptions,
   WEB_DIST,
+  widgetFixture,
 } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
 
@@ -147,7 +152,7 @@ test("tools/list: the plugin kind has the model-visible tools only, no app-only 
   }
 });
 
-test("tools/list: the mcpb kind adds modeler_state, the ten app-only tools (visibility app) and the seven widget resources", async () => {
+test("tools/list: the mcpb kind adds modeler_state, the ten app-only tools (visibility app) and the one modeler widget resource they all name", async () => {
   const s = await open("mcpb ui", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
   // one name for what the user sees, as the extension's manifest says it; the server id stays
   assert.equal(s.client.getServerVersion()?.title, "Miragon Design", "mcpb: serverInfo.title");
@@ -164,11 +169,20 @@ test("tools/list: the mcpb kind adds modeler_state, the ten app-only tools (visi
     "mcpb: tools",
   );
   const { resources } = await s.client.listResources();
-  assert.equal(resources.length, 7, "mcpb: seven widget resources");
+  // designIQ local's one widget, every modeler in it; the Live Host's seven files beside it are never served
+  assert.equal(resources.length, 1, "mcpb: one widget resource");
+  assert.equal(resources[0]!.name, "designIQ modeler", "mcpb: the resource's name");
+  assert.equal(
+    resources[0]!.description,
+    "The designIQ modeler widget: BPMN 2.0, DMN, Wardley Map, Team Topology, Event Storming, Context Map and " +
+      "Value Chain models in one modeler",
+    "mcpb: the resource's description names every notation a modeler opens",
+  );
   const uris = new Set(resources.map((r) => r.uri));
   for (const r of resources) {
     assert.equal(r.mimeType, "text/html;profile=mcp-app", `${r.uri}: mime type`);
-    assert.match(r.uri, /^ui:\/\/designiq-local\/[a-z-]+-[0-9a-f]{8}\.html$/, "resource uri shape");
+    assert.match(r.uri, /^ui:\/\/designiq-local\/modeler-[0-9a-f]{8}\.html$/, "resource uri shape");
+    assert.ok(s.resources.get(r.uri)?.includes(`fixture ${LOCAL_WIDGET.file}`), `${r.uri}: the local widget's file`);
     const html = s.resources.get(r.uri) ?? "";
     assert.ok(!html.includes("__DESIGNIQ_BOOT__"), `${r.uri}: the marker is replaced`);
     const literal = /window\.DESIGNIQ_BOOT = ("(?:[^"\\]|\\.)*");/.exec(html)?.[1];
@@ -177,16 +191,17 @@ test("tools/list: the mcpb kind adds modeler_state, the ten app-only tools (visi
     assert.deepEqual(Object.keys(boot).sort(), ["local", "readonly", "widgetKey"], `${r.uri}: boot keys`);
     assert.equal(boot.local, true);
     assert.equal(boot.readonly, false);
-    assert.equal(boot.widgetKey, s.key, `${r.uri}: one key for every widget`);
+    assert.equal(boot.widgetKey, s.key, `${r.uri}: the widget key`);
   }
   assert.match(s.key ?? "", /^[0-9a-f]{64}$/, "mcpb: the widget key");
+  const [uri] = [...uris];
   for (const t of tools) {
     const ui = (t._meta as { ui?: { resourceUri?: string; visibility?: string[] } } | undefined)?.ui;
     if ((APP_ONLY as readonly string[]).includes(t.name)) {
       assert.deepEqual(ui?.visibility, ["app"], `${t.name}: app-only`);
-      assert.ok(ui?.resourceUri && uris.has(ui.resourceUri), `${t.name}: bound to a served widget`);
+      assert.equal(ui?.resourceUri, uri, `${t.name}: bound to the one widget`);
     } else if (OPEN_TOOLS.includes(t.name)) {
-      assert.ok(ui?.resourceUri && uris.has(ui.resourceUri), `${t.name}: names its widget resource`);
+      assert.equal(ui?.resourceUri, uri, `${t.name}: names the one widget`);
       assert.equal(ui?.visibility, undefined, `${t.name}: model-visible`);
     } else {
       assert.equal(ui, undefined, `${t.name}: no ui meta`);
@@ -194,10 +209,10 @@ test("tools/list: the mcpb kind adds modeler_state, the ten app-only tools (visi
   }
 });
 
-test("resources: every ui:// resource asks Claude for its side panel on the read content, and nothing else changes", async () => {
+test("resources: the ui:// resource asks Claude for its side panel on the read content, and nothing else changes", async () => {
   const s = await open("mcpb side panel", { kind: "mcpb", ui: true, env: { DESIGNIQ_ROOT: content } });
   const { resources } = await s.client.listResources();
-  assert.equal(resources.length, 7, "seven widget resources");
+  assert.equal(resources.length, 1, "one widget resource");
   for (const r of resources) {
     // the listing as before: Claude reads the preference on the content of resources/read
     assert.deepEqual(Object.keys(r).sort(), ["description", "mimeType", "name", "uri"], `${r.uri}: the listed fields`);
@@ -222,6 +237,64 @@ test("resources: every ui:// resource asks Claude for its side panel on the read
     const hash = createHash("sha256").update(html).digest("hex").slice(0, 8);
     assert.ok(r.uri.endsWith(`-${hash}.html`), `${r.uri}: the hash of the served html`);
   }
+});
+
+test("without designIQ local's widget file no modeler can show, though the Live Host's seven lie beside it", async () => {
+  const widgets = join(tempDir("designiq-widgets-"), "dist");
+  cpSync(widgetFixture(), widgets, { recursive: true });
+  rmSync(join(widgets, LOCAL_WIDGET.file));
+  const s = await open("mcpb no modeler widget", { kind: "mcpb", ui: true, widgets, env: { DESIGNIQ_ROOT: content } });
+  assert.deepEqual((await s.client.listResources()).resources, [], "no widget resource");
+  const { tools } = await s.client.listTools();
+  for (const name of OPEN_TOOLS) {
+    const ui = (tools.find((t) => t.name === name)?._meta as { ui?: unknown } | undefined)?.ui;
+    assert.equal(ui, undefined, `${name}: a plain tool, no host mounts a modeler that cannot load`);
+  }
+  const opened = await s.call("open_modeler", { path: BPMN });
+  assert.equal(opened.isError, false, "opened");
+  assert.equal(opened.structured?.modeler, "no-widget");
+  assert.match(
+    opened.text,
+    /^Opened processes\/order-to-cash\.bpmn \(BPMN 2\.0, \d+ lines\)\. No modeler can show: this designIQ server was started without its modeler widget file\. Tell the user; never read or print the file yourself\./,
+    "the hint names the one widget file",
+  );
+  assert.ok(
+    s.stderr.some(
+      (l) =>
+        l.includes(`modeler widget: ${LOCAL_WIDGET.file} not found (looked in ${widgets}); `) &&
+        l.endsWith("the open tools answer without a modeler"),
+    ),
+    "the log says what is missing and where it looked",
+  );
+  const where = (await s.call("whereami")).structured as unknown as WhereamiStructured;
+  assert.match(where.modelerWidget, /^none found; widget key /, "whereami: none found");
+  assert.equal(where.widgets?.served, 0);
+  assert.equal(where.widgets?.bytes, null);
+});
+
+test("the server logs designIQ local's widget with its size, and one above its budget is served all the same", async () => {
+  const s = sessions.find((x) => x.label === "mcpb ui")!;
+  const bytes = statSync(join(widgetFixture(), LOCAL_WIDGET.file)).size;
+  assert.ok(
+    s.stderr.some((l) => l.includes(`modeler widget: ${LOCAL_WIDGET.file}, ${bytes} bytes, from ${widgetFixture()}`)),
+    "the log line",
+  );
+  const big = join(tempDir("designiq-widgets-"), "dist");
+  mkdirSync(big, { recursive: true });
+  writeFileSync(
+    join(big, LOCAL_WIDGET.file),
+    `<!doctype html><html><head><script>window.DESIGNIQ_BOOT = "__DESIGNIQ_BOOT__";</script></head><body>` +
+      `${"x".repeat(LOCAL_WIDGET.budget)}</body></html>\n`,
+  );
+  const over = await open("mcpb big widget", { kind: "mcpb", ui: true, widgets: big, env: { DESIGNIQ_ROOT: content } });
+  assert.equal(over.resources.size, 1, "served: the build guard is the gate, not the server");
+  const served = Buffer.byteLength([...over.resources.values()][0]!);
+  assert.ok(
+    over.stderr.some((l) =>
+      l.includes(`modeler widget: ${LOCAL_WIDGET.file} is ${served} bytes, above its budget of 4,000,000`),
+    ),
+    "the log says so",
+  );
 });
 
 /**
@@ -447,8 +520,7 @@ test("app-only calls without the widget key or with another are refused and poin
   // a modeler of this session, so a refused move has a record it could have changed
   const opened = String((await s.call("open_modeler", { path: BPMN })).structured?.modelerId);
   assert.match(opened, /^mdl-[A-Z2-7]{10}$/, "fixture: the open names its modeler");
-  const shows = (await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened, notation: "bpmn" }))
-    .shows;
+  const shows = (await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened })).shows;
   const calls: Array<[string, Record<string, unknown>]> = [
     ["get_model_content", { path: BPMN }],
     ["model_version", { path: BPMN }],
@@ -457,7 +529,7 @@ test("app-only calls without the widget key or with another are refused and poin
     ["save_decision_tests", { repo: contentId, path: DMN, cases: [] }],
     ["widget_list_models", { repo: contentId, notation: "bpmn" }],
     ["widget_create_model", { repo: contentId, notation: "bpmn", path: "processes/keyless.bpmn" }],
-    ["widget_modeler_state", { modeler: opened, notation: "bpmn" }],
+    ["widget_modeler_state", { modeler: opened }],
     // to another model than the record shows, so a move that went through would change shows and back
     ["widget_modeler_moved", { modeler: opened, notation: "bpmn", repo: contentId, path: SUB, via: "open" }],
   ];
@@ -475,7 +547,7 @@ test("app-only calls without the widget key or with another are refused and poin
   }
   assert.equal(disk(content, BPMN), before, "no refused save touched the file");
   assert.ok(!existsSync(join(content, "processes/keyless.bpmn")), "no refused create wrote a file");
-  const after = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened, notation: "bpmn" });
+  const after = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler: opened });
   assert.deepEqual([after.shows, after.back], [shows, []], "no refused move changed the modeler's record");
 });
 
@@ -485,7 +557,7 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   const fresh = await s.call("model_version", { path: BPMN });
   assert.ok(!fresh.isError, "the served key works");
   const modeler = String((await s.call("open_modeler", { path: BPMN })).structured?.modelerId);
-  const state = await s.call("widget_modeler_state", { modeler, notation: "bpmn" });
+  const state = await s.call("widget_modeler_state", { modeler });
   assert.ok(!state.isError, "the served key reads a modeler's state");
   const cli = spawnSync(process.execPath, [SERVER, "rotate-key", "--key-dir", keyDir], { encoding: "utf8" });
   assert.equal(cli.status, 0);
@@ -502,7 +574,7 @@ test("rotate-key revokes the key of a running server and says that a restart ser
   assert.match(refused.text, /never read or print a model file yourself/);
   // a modeler's state and its moves too: the record stays as it was
   for (const [tool, args] of [
-    ["widget_modeler_state", { modeler: modeler, notation: "bpmn" }],
+    ["widget_modeler_state", { modeler }],
     ["widget_modeler_moved", { modeler: modeler, notation: "bpmn", repo: contentId, path: BPMN, via: "shown" }],
   ] as const) {
     const old = await s.call(tool, args);
@@ -1198,7 +1270,9 @@ interface WhereamiStructured {
   capabilities: unknown;
   uiDeclared: boolean;
   mcpApps: string;
-  modelerWidgets: string;
+  modelerWidget: string;
+  /** the mcpb kind's modeler widget: whether it is served, its file's size, where it was found */
+  widgets: { served: number; bytes: number | null; dir: string | null; keyKept: boolean; keyGuard?: string } | null;
   cwd: string;
   cwdFixedStart: boolean;
   envNames: string[];
@@ -1277,7 +1351,7 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
   const apps = next("MCP Apps: ");
   same(apps, s.mcpApps, "MCP Apps");
   assert.equal(s.uiDeclared, !apps.includes("does not declare"), `${label}: uiDeclared`);
-  same(next("modeler widgets: "), s.modelerWidgets, "modeler widgets");
+  same(next("modeler widget: "), s.modelerWidget, "modeler widget");
   same(
     next("working directory: "),
     `${s.cwd}${s.cwdFixedStart ? " (the desktop app's fixed start folder)" : ""}`,
@@ -1368,7 +1442,25 @@ test("whereami: structuredContent states every fact of its text (Claude Code sho
   }
   const plugin = sessions.find((x) => x.label === "whereami plugin")!;
   const where = (await plugin.call("whereami")).structured as unknown as WhereamiStructured;
-  assert.match(where.modelerWidgets, /^none in the plugin kind/, "plugin: no widgets, in words");
+  assert.match(where.modelerWidget, /^none in the plugin kind/, "plugin: no widget, in words");
+  assert.equal(where.widgets, null, "plugin: no widget facts");
+  // the mcpb kind's one widget: its file, its size and its folder, in a line and in structuredContent
+  const mcpb = (await sessions.find((x) => x.label === "whereami mcpb ui")!.call("whereami"))
+    .structured as unknown as WhereamiStructured;
+  const fixture = readFileSync(join(widgetFixture(), LOCAL_WIDGET.file));
+  // on Windows the line names what guards the key file there (no mode 0600)
+  const guard = widgetKeyGuard(process.platform);
+  assert.deepEqual(
+    { served: mcpb.widgets?.served, bytes: mcpb.widgets?.bytes, dir: mcpb.widgets?.dir },
+    { served: 1, bytes: fixture.length, dir: widgetFixture() },
+    "mcpb: the widget's facts",
+  );
+  assert.equal(
+    mcpb.modelerWidget,
+    `${LOCAL_WIDGET.file} (every modeler, ${fixture.length} bytes) from ${widgetFixture()}; widget key kept in a ` +
+      `file next to the server${guard === undefined ? "" : `; ${guard}`}`,
+    "mcpb: the widget in words",
+  );
   assert.match(String(where.protocol), /^\d{4}-\d{2}-\d{2}$/, "the negotiated protocol");
   // rule d does not search upward from the desktop app's fixed start folder, and whereami's rule trace says so
   const desk = await sessions.find((x) => x.label === "whereami mcpb fixed start")!.call("whereami");
@@ -1513,7 +1605,7 @@ test("whereami: the plugin kind with a client that declares the UI extension say
     plugin.mcpApps,
     "the client declares io.modelcontextprotocol/ui, but the plugin kind registers no modeler widgets",
   );
-  assert.equal(plugin.modelerWidgets, "none in the plugin kind; the Miragon Design desktop extension has them");
+  assert.equal(plugin.modelerWidget, "none in the plugin kind; the Miragon Design desktop extension has it");
   const mcpb = await facts("whereami ui mcpb kind", { kind: "mcpb", ui: true });
   assert.match(mcpb.mcpApps, /^the client declares io\.modelcontextprotocol\/ui, so a modeler can show/);
   const none = await facts("whereami no ui plugin kind", { kind: "plugin" });
@@ -2100,8 +2192,9 @@ test("the server instructions name the tools each kind has and keep Claude's own
 test("the mcpb instructions and the open line tell Claude to call modeler_state", async () => {
   const paragraph =
     'An open result names its modeler on a line "Modeler id: mdl-…" when designIQ could record it. The user can ' +
-    "open other models in a modeler after you opened one, and after a chat reload a modeler shows the model it " +
-    "showed last, so an open result in this conversation may name another model than the modeler shows. Before " +
+    "open other models, of any notation, in a modeler after you opened one, and after a chat reload a modeler " +
+    "shows the model it showed last, so an open result in this conversation may name another model than the " +
+    "modeler shows. Before " +
     'you read, change or discuss the model the user has open ("this model", "the model in the modeler"), call ' +
     "`modeler_state` with the ids from this conversation's open results and work on the model it says the " +
     "modeler shows. When the open result of the model the user has open names no modeler id, work on the path " +
@@ -2167,8 +2260,8 @@ test("the plugin's skill names every tool the plugin kind registers and no other
 });
 
 test(
-  "the real widgets from apps/web/dist are served with the boot in place",
-  { skip: !existsSync(join(WEB_DIST, "mcp-app.html")) },
+  "the real widget from apps/web/dist is served with the boot in place",
+  { skip: !existsSync(join(WEB_DIST, LOCAL_WIDGET.file)) },
   async () => {
     const s = await open("mcpb real widgets", {
       kind: "mcpb",
@@ -2176,7 +2269,11 @@ test(
       widgets: WEB_DIST,
       env: { DESIGNIQ_ROOT: content },
     });
-    assert.equal(s.resources.size, 7, "seven real widgets");
+    assert.equal(s.resources.size, 1, "the one real widget");
+    for (const html of s.resources.values()) {
+      assert.ok(html.includes("<title>designIQ modeler</title>"), "designIQ local's one widget");
+      assert.ok(Buffer.byteLength(html) < LOCAL_WIDGET.budget, "below its budget");
+    }
     for (const [uri, html] of s.resources) {
       assert.ok(!html.includes('"__DESIGNIQ_BOOT__"'), `${uri}: the marker is replaced`);
       const boot = /"\{\\"readonly\\":false,\\"local\\":true,\\"widgetKey\\":\\"([0-9a-f]{64})\\"\}"/.exec(html);
@@ -2191,7 +2288,7 @@ test("a modeler's state and its move answer paths and ids only, never a file's t
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const opened = await s.call("open_event_storming_modeler", { path: STORM });
   const modeler = String(opened.structured?.modelerId);
-  const state = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler, notation: "event-storming" });
+  const state = await s.app<Record<string, unknown>>("widget_modeler_state", { modeler });
   assert.deepEqual(
     Object.keys(state).sort(),
     ["back", "known", "modeler", "notation", "opened", "repo", "root", "shows"],

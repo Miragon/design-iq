@@ -47,6 +47,11 @@
 import type { Insets } from "./engine.ts";
 
 export type WidgetKind = "bpmn" | "dmn" | "miragon";
+
+/** the layout kind of a notation's engine: bpmn-js and dmn-js each their
+ *  own, every Miragon renderer (and no engine yet) the neutral "miragon" */
+export const kindOf = (notation: string | undefined): WidgetKind =>
+  notation === "bpmn" || notation === "dmn" ? notation : "miragon";
 export type DisplayMode = "inline" | "fullscreen" | "pip";
 export type PaletteMode = "column" | "tier1" | "tier2" | "tools" | "none";
 

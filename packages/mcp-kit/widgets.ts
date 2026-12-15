@@ -12,7 +12,7 @@
  * mcp-kit-index-stays-browser-safe and mcp-kit-widgets-read-the-registry-only).
  */
 import { mcpAppToolName } from "@designiq/contracts/mcp-app";
-import { byId } from "@designiq/notations";
+import { byExtension, byId } from "@designiq/notations";
 
 export interface McpAppWidget {
   /** registry notation id — the generated rows resolve `id` WITH it
@@ -87,3 +87,17 @@ export const MCP_APP_WIDGETS: readonly McpAppWidget[] = [
 /** the dist files the widgets live in — the servers' test stubs and the web
  *  build's own check derive from this list */
 export const WIDGET_FILES: readonly string[] = MCP_APP_WIDGETS.map((w) => w.file);
+/** the notations a designIQ modeler opens, in MCP_APP_WIDGETS order (what New… offers, the only notations a
+ *  modeler's own calls and records name) */
+export const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
+/** the modeler notation of a model path (its extension's, longest suffix wins), undefined when no designIQ
+ *  modeler opens it (Markdown, a board, any other file, no path) */
+export function modelerNotationOf(path: string | undefined): string | undefined {
+  if (path === undefined) return undefined;
+  const id = byExtension(path)?.id;
+  return id !== undefined && MODELER_NOTATIONS.includes(id) ? id : undefined;
+}
+/** designIQ local's one widget: every engine of MCP_APP_WIDGETS in one file. Never in WIDGET_FILES: the Live
+ *  Host serves those seven and counts its tools by them. `budget` is the byte size the served file stays below
+ *  (designIQ local's .mcpb build refuses one at or above it) */
+export const LOCAL_WIDGET = { file: "mcp-app-local.html", name: "modeler", budget: 4_000_000 } as const;

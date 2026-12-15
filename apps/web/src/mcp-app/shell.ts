@@ -43,7 +43,7 @@ import { mountZoom } from "./chrome/zoom.ts";
 import type { DecisionViews, ExportFile, ViewControls } from "./core/engine.ts";
 import { elsewhereDetail, emptyCopy, noInputStatus, type StateActionId, stateActionPlan } from "./core/feedback.ts";
 import type { ChromeKey } from "./core/keymap.ts";
-import { sheetFolds, type WidgetKind } from "./core/layout.ts";
+import { kindOf, sheetFolds, type WidgetKind } from "./core/layout.ts";
 import { type DocLabel, LoadError, type ModelInput, type SyncState, type ToastSpec } from "./core/lifecycle.ts";
 import { acceptToolInput, refusedOpen } from "./core/local.ts";
 import {
@@ -98,11 +98,18 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   // the static HTML names its icons (data-icon) — the panels' too
   mountIcons();
   const els = chromeElements();
-  const kind = (els.app.dataset.kind ?? "miragon") as WidgetKind;
+  /** the page's kind (#app[data-kind]); designIQ local's one widget names none */
+  const pageKind = els.app.dataset.kind as WidgetKind | undefined;
+  /** the notation and layout kind on screen: the boot values on the Live
+   *  Host, the engine's own on designIQ local's one widget (setNotation) */
+  let notation = opts.notation;
+  let kind: WidgetKind = pageKind ?? "miragon";
   const { actions } = opts;
   const mac = isMac();
   /** the notation's own word for one model ("process", "Wardley Map"): New <noun>… */
-  const modelNoun = byId(opts.notation)?.noun.singular ?? opts.noun;
+  const modelNoun = (): string => (notation === undefined ? undefined : byId(notation)?.noun.singular) ?? opts.noun;
+  /** "Event Storming"; "designIQ" before an engine named its notation */
+  const notationLabel = (id = notation): string => (id === undefined ? "designIQ" : (byId(id)?.label ?? id));
   let view: ViewControls | undefined;
   let doc: DocLabel | undefined;
   let landed = false; // an import landed once — later state cards float over the inert canvas
@@ -124,7 +131,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   const panels = mountPanels({ layout: () => layout.current(), closeTools: () => void layout.closeTools() });
   const layout = mountLayout({
     els,
-    kind,
+    kind: () => kind,
     host,
     view: () => view,
     readonly: () => opts.readonly || actions.state().inactive,
@@ -158,7 +165,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   const refold = (): void => panels.fold(sheetFolds(layout.panel().mode, decision.isShown()));
   const stateCards = mountStateCards({
     els,
-    notationLabel: byId(opts.notation)?.label ?? opts.notation,
+    notationLabel,
     local: opts.local === true,
     hasCanvas: () => landed,
     actions: (card) => stateActions(card),
@@ -195,7 +202,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   });
   const menu = mountMenu({
     els,
-    notation: opts.notation,
+    notation: () => notation,
     context: () => menuContext(),
     displayName: () => actions.displayName(),
     onSelect: (id) => onMenu(id),
@@ -232,8 +239,9 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
     chromeKeys,
   });
   // a renderer's dialog or popover links out (Wardley's X-axis labels…): the
-  // sandbox blocks the new window, so the host opens it, never silently
-  if (kind === "miragon") {
+  // sandbox blocks the new window, so the host opens it, never silently. Also
+  // on designIQ local's one widget (a page of no kind), which shows renderers too
+  if (pageKind === undefined || pageKind === "miragon") {
     mountExternalLinks(els.canvas, (url) => {
       void openExternal(opts.app, url, () =>
         toasts.show({ tone: "danger", title: "Your client blocked the link", detail: url }),
@@ -263,6 +271,12 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
         if (badge) entry.badge = badge;
         else delete entry.badge;
         handle.setBadge(badge);
+        menu.refresh();
+      },
+      dispose() {
+        handle.dispose();
+        // a panel registered again since keeps its own entry
+        if (registered.get(spec.id) === entry) registered.delete(spec.id);
         menu.refresh();
       },
     };
@@ -320,7 +334,7 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       ...(actions.models
         ? {
             models: {
-              noun: modelNoun,
+              noun: modelNoun(),
               create: !opts.readonly && s.editable,
               back: backEntry(actions.models.previous()),
             },
@@ -381,11 +395,13 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
       retry: () => actions.retry(),
       open: () => actions.openInDesignIQ(),
       ask: () => actions.askAssistant(card.error ?? ""),
-      // designIQ local: a gone file's ways on (the tree, the name form)
-      "open-model": () => actions.models?.open(),
+      // designIQ local: a gone file's ways on (the tree, the name form), and a failed switch's (the tree)
+      "open-model": () => actions.models?.open(card.kind === "loading" ? undefined : { ...card, kind: card.kind }),
       "new-model": () => actions.models?.create(),
     };
-    const models = actions.models ? { noun: modelNoun, create: !opts.readonly && actions.state().editable } : undefined;
+    const models = actions.models
+      ? { noun: modelNoun(), create: !opts.readonly && actions.state().editable, landed }
+      : undefined;
     const can = { deepLink: actions.deepLink(), message: host.state().message, ...(models ? { models } : {}) };
     return stateActionPlan(card.kind, can).map((a) => ({
       label: a.label,
@@ -456,14 +472,25 @@ export function mountChrome(opts: ChromeOptions): WidgetChrome {
   }, 400);
 
   // designIQ local: the card over a model that holds its starter alone
-  const empty = mountEmptyCard({ before: els.lane, copy: () => emptyCopy(modelNoun, kind), announce: live.polite });
+  const empty = mountEmptyCard({ before: els.lane, copy: () => emptyCopy(modelNoun(), kind), announce: live.polite });
   // designIQ local: which model Claude opened here, while the canvas shows another
   const origin = opts.local ? mountOrigin({ el: els.origin, trigger: els.trigger, announce: live.polite }) : undefined;
 
   const chrome: WidgetChrome = {
     els,
-    kind,
+    get kind() {
+      return kind;
+    },
     canvasKeys: chromeKeys,
+    setNotation(next) {
+      notation = next;
+      const nextKind = kindOf(next);
+      els.app.dataset.kind = nextKind;
+      menu.refresh();
+      if (nextKind === kind) return;
+      kind = nextKind;
+      layout.update();
+    },
     // ── ChromePort ──
     setDocument(next) {
       doc = next;
@@ -666,10 +693,19 @@ async function base64Of(blob: Blob): Promise<string> {
 }
 
 /** a load that did not land → its state card (the stage picks it); the
- *  status copy stays the popover's activity line */
+ *  status copy stays the popover's activity line. An engine that would not
+ *  start (designIQ local's one widget) names its own notation */
 export function showLoadFailure(chrome: WidgetChrome, err: unknown): void {
   const message = err instanceof Error ? err.message : String(err);
   chrome.setStatus(`Load failed: ${message}`);
+  if (err instanceof LoadError && err.stage === "engine") {
+    chrome.showState({
+      kind: "renderer-failed",
+      ...(err.notation !== undefined ? { notation: err.notation } : {}),
+      error: message,
+    });
+    return;
+  }
   chrome.showState({
     kind: err instanceof LoadError && err.stage === "import" ? "import-failed" : "read-failed",
     error: message,

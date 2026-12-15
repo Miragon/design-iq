@@ -1184,33 +1184,34 @@ export interface WidgetCreateModelWire {
 /** designIQ local only (ADR 0010): the arguments of the app-only `widget_modeler_state`,
  *  which a modeler calls with the modeler id its open result names (modelerIdOf of
  *  @designiq/contracts/modeler) to learn what it showed last, from the record designIQ
- *  keeps on this computer. The Live Host has no such tool */
+ *  keeps on this computer. No notation: a modeler opens a model of every notation a
+ *  modeler opens and asks before it knows the one it shows. The Live Host has no such tool */
 export interface WidgetModelerStateArgs {
   /** WidgetBootWire.widgetKey; a call without the right key is refused */
   widgetKey: string;
   /** the modeler id (isModelerId of @designiq/contracts/modeler) */
   modeler: string;
-  /** the widget's registry notation, one a modeler opens */
-  notation: string;
 }
 
 /** designIQ local only (ADR 0010): the arguments of the app-only `widget_modeler_moved`,
  *  which a modeler calls each time it lands on a model: the model it shows now and how
  *  it got there (ModelerVia of @designiq/contracts/modeler). The Live Host has no such tool */
 export interface WidgetModelerMovedArgs extends WidgetModelerStateArgs {
+  /** the registry notation of the engine that shows `path`, one a modeler opens */
+  notation: string;
   /** the root id the widget loaded from (ContentWire.repo): a move is a write and needs it */
   repo: string;
-  /** the model it shows now, repo-relative and "/"-separated, of the widget's notation */
+  /** the model it shows now, repo-relative and "/"-separated, of the notation `notation` names */
   path: string;
   /** its first landing (`shown`), an open (Open…, a switch, New…) or Back */
   via: "shown" | "open" | "back";
 }
 
 /** designIQ local only (ADR 0010): the answer of `widget_modeler_state` and `widget_modeler_moved`:
- *  `known: false` when this computer keeps no record of that modeler for that notation (another
- *  computer, a record pruned, unreadable or written by a newer designIQ) or keeps one whose folder
- *  holds no designiq.yml any more, else what the modeler shows, the model its open call named and
- *  its Back, paths only */
+ *  `known: false` when this computer keeps no record of that modeler (another computer, a record
+ *  pruned, unreadable or written by a newer designIQ) or keeps one whose folder holds no
+ *  designiq.yml any more, else what the modeler shows, the model its open call named and its Back,
+ *  paths only, each of any notation a modeler opens */
 export type WidgetModelerStateWire =
   | { modeler: string; known: false }
   | {
@@ -1220,7 +1221,7 @@ export type WidgetModelerStateWire =
       root: string;
       /** the root id of `root`, as in ContentWire.repo */
       repo: string;
-      /** the registry notation id */
+      /** the registry notation id of `opened`; `shows` and `back` may be of another one (each its path's) */
       notation: string;
       /** the model the open call named, repo-relative */
       opened: string;

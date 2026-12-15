@@ -17,7 +17,8 @@ import { test } from "node:test";
 import { roomName } from "@designiq/contracts/live";
 
 import { bindWidgetKey } from "../src/mcp-app/bridge.ts";
-import { createWidgetLifecycle, type LifecycleDeps, LoadError } from "../src/mcp-app/core/lifecycle.ts";
+import { askToast } from "../src/mcp-app/core/feedback.ts";
+import { createWidgetLifecycle, type LifecycleDeps, LoadError, type ToastSpec } from "../src/mcp-app/core/lifecycle.ts";
 import {
   acceptToolInput,
   errorSummary,
@@ -26,7 +27,10 @@ import {
   OPEN_RESULT_REPO_META,
   openedRepo,
   promptPath,
+  quotablePath,
+  QUOTED_PATH_MAX,
   refusedOpen,
+  sendAsk,
   widgetPlan,
 } from "../src/mcp-app/core/local.ts";
 import { widgetPorts } from "../src/mcp-app/core/ports.ts";
@@ -106,6 +110,27 @@ test("a refused open's reason, as the result's text; nothing for an open that we
 
 // ── Ask the assistant ──────────────────────────────────────────────────────
 
+test("ask the assistant, both servers: one user message; the toast says where the request is, that the client did not take it, or that it has not answered", async () => {
+  const cases = [
+    ["take", "in-chat"],
+    ["refuse", "not-taken"],
+    [new Error("Request timed out"), "no-answer"],
+  ] as const;
+  for (const local of [true, false]) {
+    for (const [onMessage, outcome] of cases) {
+      const label = `local ${local}, ${outcome}`;
+      const f = fakeApp();
+      f.onMessage = onMessage;
+      const toasts: ToastSpec[] = [];
+      await sendAsk(f.app, "Fix the model, please.", local, (t) => toasts.push(t));
+      assert.deepEqual(f.messages, [{ role: "user", text: "Fix the model, please." }], `${label}: one message`);
+      assert.deepEqual(toasts, [askToast(outcome, local)], `${label}: its toast`);
+      // the SDK's words say nothing of whether the request reaches the chat
+      assert.ok(!JSON.stringify(toasts).includes("timed out"), `${label}: no raw error`);
+    }
+  }
+});
+
 test("ask the assistant, local: the path and a one-line error, no word of the parser's message, no 'fix the file'", () => {
   const secret = canary();
   const parsers = [
@@ -149,6 +174,16 @@ test("ask the assistant, local: a path that cannot be quoted as it is is not quo
       label,
     );
   }
+});
+
+test("a quoted path: the bound itself is quoted, one character more is not", () => {
+  const longest = `${"a".repeat(QUOTED_PATH_MAX - 5)}.bpmn`;
+  assert.equal(longest.length, QUOTED_PATH_MAX);
+  assert.equal(quotablePath(longest), true, "the bound itself goes");
+  assert.equal(quotablePath(`a${longest}`), false, "one character over it does not");
+  const text = localAskText("model", longest, "boom");
+  assert.ok(text.startsWith(`The model \`${longest}\` could not be displayed`), "Ask quotes the longest path");
+  assert.ok(localAskText("model", `a${longest}`, "boom").includes("Its exact path cannot be quoted here"));
 });
 
 test("ask the assistant, local: a joiner inside a word or an emoji sequence is quoted as it is, so the path names the file", () => {
@@ -259,7 +294,7 @@ test("ports, local: the read names the root first and the root id once known, an
   bindWidgetKey(f.app, widgetKey);
   f.reply("get_model_content", (args) => ({ repo: ROOT, path: args.path, content: "text", baseVersion: "v1" }));
   f.reply("model_version", (args) => ({ repo: args.repo, path: args.path, baseVersion: "v2" }));
-  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: () => "wardley" });
   assert.equal(ports.live, undefined, "no live upgrade in local mode");
   const read = await ports.bridge.load({ path: PATH, root: "/work/models", scenario: 1 });
   assert.equal(read.repo, ROOT);
@@ -315,7 +350,7 @@ test("ports, local: a model near the cap comes in parts: the later parts name th
       () => "v1",
     ),
   );
-  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true, widgetKey }, { notation: () => "wardley" });
   const read = await ports.bridge.load({ path: PATH, root: "/work/models" });
   assert.ok(read.content === text, "the whole text");
   assert.equal(read.repo, ROOT);
@@ -355,7 +390,7 @@ test("ports, local: a file that changes between two parts is read again from its
       },
     ),
   );
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: () => "wardley" });
   const read = await ports.bridge.load({ path: PATH });
   assert.equal(read.content, "ABCDEFGHIJKL");
   assert.equal(read.baseVersion, "v2");
@@ -383,7 +418,7 @@ test("ports, local: a conflict without the file's text (near the cap): their ver
       () => "b4",
     ),
   );
-  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: "wardley" });
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: () => "wardley" });
   const result = await ports.bridge.save({ repo: ROOT, path: PATH }, "mine", "b1");
   assert.equal(result.ok, false);
   assert.ok(!result.ok && result.currentContent === theirs, "their version, whole");
@@ -398,6 +433,30 @@ test("ports, local: a conflict without the file's text (near the cap): their ver
     ],
   );
   assert.equal(f.calls[1]?.args.notation, "wardley", "the read names the widget's notation");
+});
+
+test("ports, designIQ local's one widget: each read names the notation of its own path, a conflict's re-read the document's", async () => {
+  const f = fakeApp();
+  f.reply("get_model_content", (args) => ({ repo: ROOT, path: args.path, content: "x", baseVersion: "b2" }));
+  f.reply("save_model_content", () => ({
+    ok: false,
+    conflict: true,
+    path: "decisions/credit.dmn",
+    message: "changed",
+  }));
+  const notationOf = (path: string | undefined): string => (path?.endsWith(".dmn") ? "dmn" : "wardley");
+  const ports = widgetPorts(f.app, { readonly: false, local: true }, { notation: notationOf });
+  await ports.bridge.load({ repo: ROOT, path: "maps/tea.owm" });
+  await ports.bridge.load({ repo: ROOT, path: "decisions/credit.dmn" });
+  await ports.bridge.save({ repo: ROOT, path: "decisions/credit.dmn" }, "mine", "b1");
+  assert.deepEqual(
+    f.calls.filter((c) => c.name === "get_model_content").map((c) => [c.args.path, c.args.notation]),
+    [
+      ["maps/tea.owm", "wardley"],
+      ["decisions/credit.dmn", "dmn"],
+      ["decisions/credit.dmn", "dmn"],
+    ],
+  );
 });
 
 test("ports: a conflict that carries the file's text is passed on as it came, without a read", async () => {
@@ -415,7 +474,7 @@ test("ports: a conflict that carries the file's text is passed on as it came, wi
       message: "changed",
     };
     f.reply("save_model_content", () => conflict);
-    const ports = widgetPorts(f.app, boot, { notation: "wardley" });
+    const ports = widgetPorts(f.app, boot, { notation: () => "wardley" });
     assert.deepEqual(await ports.bridge.save({ repo: ROOT, path: PATH }, "mine", "b1"), conflict);
     assert.deepEqual(
       f.calls.map((c) => c.name),
@@ -432,7 +491,11 @@ test("ports, Live Host: the read as before, the report with the path in backtick
     content: "x",
     baseVersion: "b1",
   }));
-  const ports = widgetPorts(f.app, { readonly: false, publicUrl: "https://designiq.example" }, { notation: "bpmn" });
+  const ports = widgetPorts(
+    f.app,
+    { readonly: false, publicUrl: "https://designiq.example" },
+    { notation: () => "bpmn" },
+  );
   assert.equal(typeof ports.live, "function");
   assert.equal(ports.version, undefined);
   await ports.bridge.load({ repo: "acme/models", id: "a", scenario: 1 });
@@ -459,7 +522,7 @@ function localSetup(o: { engine?: FakeEngine; local?: boolean } = {}) {
   // the Live Host's ticket tool refuses here: tryLive stays on autosave, but the attempt shows
   f.reply("mint_ws_ticket", () => new Error("no tickets in this test"));
   const boot = local ? { readonly: false, local: true } : { readonly: false, publicUrl: "https://designiq.example" };
-  const ports = widgetPorts(f.app, boot, { notation: "wardley" });
+  const ports = widgetPorts(f.app, boot, { notation: () => "wardley" });
   const docs: string[] = [];
   const deps: LifecycleDeps<FakeEngine> = {
     readonly: false,

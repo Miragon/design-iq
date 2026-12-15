@@ -31,8 +31,7 @@ const LONG = `processes/maps/old/${"a-very-long-file-name-of-a-map-".repeat(4)}2
 
 const m = (path: string, notation: string, name: string | null = null): WidgetModelWire => ({ path, notation, name });
 
-/** the line under the tree while a model of another notation is the active row, and while one no modeler opens is */
-const HAND_OFF_HINT = "Choosing it asks Claude in the chat to open it in its own designIQ modeler.";
+/** the line under the tree while a model no designIQ modeler opens yet is the active row */
 const NO_MODELER_HINT = "No designIQ modeler opens it yet. To work on it, ask Claude in the chat.";
 const folderAnswer = (
   folder: string,
@@ -95,7 +94,6 @@ interface Scenario {
   folder(path?: string): Promise<WidgetFolderWire>;
   list(query: string): Promise<WidgetListModelsWire>;
   open(to: { repo: string; path: string; root: string }): Promise<string | undefined>;
-  handOff(to: { path: string; notation: string }): Promise<string | undefined>;
   create(path: string, notation: string): Promise<string | undefined>;
   current: string | undefined;
 }
@@ -108,7 +106,6 @@ function scenario(o: Partial<Omit<Scenario, "calls">> = {}): Scenario {
     folder: async (path) => FOLDERS[path ?? "processes"] ?? folderAnswer(path ?? "processes", [], []),
     list: async (query) => serverList(query),
     open: async () => undefined,
-    handOff: async () => undefined,
     create: async () => undefined,
     ...o,
   };
@@ -183,8 +180,8 @@ beforeAll(() => {
   chrome.setSync({ kind: "saved", mode: "autosave-local" });
   const deps: ModelsPanelDeps = {
     chrome,
-    notation: "wardley",
-    noun: "Wardley Map",
+    notation: () => "wardley",
+    noun: () => "Wardley Map",
     current: () => now.current,
     folder: (path) => {
       now.calls.push(path === undefined ? "folder" : `folder ${path}`);
@@ -198,10 +195,6 @@ beforeAll(() => {
     open: (to) => {
       now.calls.push(`open ${to.repo} ${to.path} ${to.root}`);
       return now.open(to);
-    },
-    handOff: (to) => {
-      now.calls.push(`hand-off ${to.path}`);
-      return now.handOff(to);
     },
     create: (path, notation) => {
       now.calls.push(`create ${path} ${notation}`);
@@ -255,7 +248,7 @@ test("Open… shows the models folder as a tree: folders first with counts, ever
     "  Tea shop, Wardley MapOpen now",
     "> sales2",
     "Release notes, documentNo modeler yet",
-    "Order, processOpens through Claude",
+    "Order, process",
     "wall, boardNo modeler yet",
   ]);
   expect(now.calls, "the models folder, then the folders down to the open model").toEqual([
@@ -295,7 +288,7 @@ test("the WAI-ARIA tree keys: into the tree from the filter, ↓/↑, → and �
   await userEvent.keyboard("{ArrowDown}");
   expect(active()).toBe("sales");
   await userEvent.keyboard("{ArrowRight}");
-  await expect.poll(() => view()).toContain("  Discount, decisionOpens through Claude");
+  await expect.poll(() => view()).toContain("  Discount, decision");
   expect(active(), "→ opens the folder and stays on it").toBe("sales");
   await userEvent.keyboard("{ArrowRight}");
   expect(active(), "→ on an open folder: its first row").toBe("Discount");
@@ -304,7 +297,7 @@ test("the WAI-ARIA tree keys: into the tree from the filter, ↓/↑, → and �
   await userEvent.keyboard("{ArrowLeft}");
   expect(view()).toContain("> sales2");
   await userEvent.keyboard("{ArrowRight}");
-  expect(view(), "opened again from what it holds").toContain("  Discount, decisionOpens through Claude");
+  expect(view(), "opened again from what it holds").toContain("  Discount, decision");
   expect(
     now.calls.filter((c) => c === "folder processes/sales"),
     "a folder is asked for once",
@@ -351,13 +344,14 @@ test("a model of the widget's notation opens in place: Enter or a click switches
 test("a row deep in the tree keeps more of its name than its tag; a row with room shows its tag whole", async () => {
   const deep = "processes/a/b/c/d/e";
   const long = "Order intake for wholesale customers";
+  // a Markdown document carries a tag: no designIQ modeler opens it yet
   const answers: Record<string, WidgetFolderWire> = {
-    processes: folderAnswer("processes", [["processes/a", 3]], [m("processes/order.bpmn", "bpmn", "Order")]),
+    processes: folderAnswer("processes", [["processes/a", 3]], [m("processes/order.md", "markdown", "Order")]),
     "processes/a": folderAnswer("processes/a", [["processes/a/b", 2]], []),
     "processes/a/b": folderAnswer("processes/a/b", [["processes/a/b/c", 2]], []),
     "processes/a/b/c": folderAnswer("processes/a/b/c", [["processes/a/b/c/d", 2]], []),
     "processes/a/b/c/d": folderAnswer("processes/a/b/c/d", [[deep, 2]], []),
-    [deep]: folderAnswer(deep, [], [m(`${deep}/intake.bpmn`, "bpmn", long), m(`${deep}/tea.owm`, "wardley", "Tea")]),
+    [deep]: folderAnswer(deep, [], [m(`${deep}/intake.md`, "markdown", long), m(`${deep}/tea.owm`, "wardley", "Tea")]),
   };
   now = scenario({ current: `${deep}/tea.owm`, folder: async (path) => answers[path ?? "processes"]! });
   await showOpen();
@@ -370,12 +364,12 @@ test("a row deep in the tree keeps more of its name than its tag; a row with roo
       tag: row.querySelector<HTMLElement>(".models-tag")!,
     };
   };
-  const intake = parts(`${deep}/intake.bpmn`);
+  const intake = parts(`${deep}/intake.md`);
   expect(intake.row.getAttribute("aria-level")).toBe("6");
   expect(intake.label.scrollWidth, "the name does not fit whole").toBeGreaterThan(intake.label.clientWidth);
   expect(intake.label.clientWidth, "the name keeps more room than the tag").toBeGreaterThan(intake.tag.clientWidth);
-  expect(intake.row.textContent, "a screen reader still hears the whole tag").toContain("Opens through Claude");
-  const order = parts("processes/order.bpmn");
+  expect(intake.row.textContent, "a screen reader still hears the whole tag").toContain("No modeler yet");
+  const order = parts("processes/order.md");
   expect(order.tag.scrollWidth, "a row with room: the whole tag").toBeLessThanOrEqual(order.tag.clientWidth);
   expect(order.label.scrollWidth, "and the whole name").toBeLessThanOrEqual(order.label.clientWidth);
   expect(tree().scrollWidth, "nothing in the tree scrolls sideways").toBeLessThanOrEqual(tree().clientWidth);
@@ -479,7 +473,7 @@ test("the filter: the rows at hand at once, then the server's matches of every n
   expect(view(), "nothing at hand matches").toEqual([]);
   expect($(".models-note").textContent).toBe("Searching the models in this folder…");
   discount.go();
-  await expect.poll(() => view()).toEqual(["v sales1", "  Discount, decisionOpens through Claude"]);
+  await expect.poll(() => view()).toEqual(["v sales1", "  Discount, decision"]);
   expect($(".models-note").hidden, "every match shown: nothing to say").toBe(true);
   await userEvent.keyboard("zzz");
   await expect.poll(() => $(".models-note").textContent).toBe("No models match “discountzzz”.");
@@ -533,12 +527,17 @@ test("the filter over more matches than an answer holds says so; a failed answer
   ]);
 });
 
-/** a host behind the real composition (core/models-actions.ts): what it is sent by ui/message, and whether it takes it */
-function fakeHost(o: { refuse?: boolean } = {}) {
-  const messages: Array<{ role: string; text: string }> = [];
+/**
+ * A host behind the real composition (core/models-actions.ts) on a fake switch host: what it creates, what it loads,
+ * what the model hears. The App has no sendMessage: navigation sends no message, and one would throw here.
+ */
+function fakeHost() {
   const toasts: ToastSpec[] = [];
   const created: Array<{ path: unknown; notation: unknown }> = [];
+  const loads: string[] = [];
+  const contexts: string[] = [];
   let flushes = 0;
+  let shown = CURRENT;
   const app = {
     // widget_create_model, as designIQ local answers it
     async callServerTool(p: { name: string; arguments?: Record<string, unknown> }) {
@@ -547,9 +546,9 @@ function fakeHost(o: { refuse?: boolean } = {}) {
       const made = { repo: REPO, path: args.path, version: "n1", notation: args.notation, root: ROOT_DIR };
       return { content: [{ type: "text", text: JSON.stringify(made) }] };
     },
-    async sendMessage(p: { role: string; content: Array<{ type: string; text: string }> }) {
-      for (const block of p.content) messages.push({ role: p.role, text: block.text });
-      return o.refuse ? { isError: true } : {};
+    async updateModelContext(p: { content: Array<{ type: string; text: string }> }) {
+      for (const block of p.content) contexts.push(block.text);
+      return {};
     },
   };
   const host: SwitchHost = {
@@ -563,14 +562,17 @@ function fakeHost(o: { refuse?: boolean } = {}) {
       failed: false,
       baseVersion: "b1",
     }),
-    load: async () => {},
-    document: () => ({ repo: REPO, path: CURRENT }),
+    load: async (input) => {
+      loads.push(input.path ?? "");
+      shown = input.path ?? shown;
+    },
+    document: () => ({ repo: REPO, path: shown }),
   };
   const actions = modelsActions({
     app: app as never,
-    notation: "wardley",
+    notation: () => "wardley",
     host,
-    linkTarget: () => ({ repo: REPO, path: CURRENT }),
+    linkTarget: () => ({ repo: REPO, path: shown }),
     lastInput: () => undefined,
     gone: () => false,
     loadFailed: () => {},
@@ -579,11 +581,8 @@ function fakeHost(o: { refuse?: boolean } = {}) {
       chrome.toast(t);
     },
   });
-  return { messages, toasts, created, actions, flushes: () => flushes };
+  return { toasts, created, loads, contexts, actions, flushes: () => flushes };
 }
-
-const toastText = (): string =>
-  [...document.querySelectorAll<HTMLElement>(".toast")].map((t) => t.textContent ?? "").join(" | ");
 
 /** the text of the line under the tree that shows, undefined while none does; never two at once */
 function shownHint(): string | undefined {
@@ -592,7 +591,7 @@ function shownHint(): string | undefined {
   return shown[0]?.textContent ?? undefined;
 }
 
-test("Recent sits above the tree, Home reaches it, the filter hides it, its rows switch or hand off like the tree's", async () => {
+test("Recent sits above the tree, Home reaches it, the filter hides it, its rows of any notation switch like the tree's", async () => {
   const host = fakeHost();
   const tea = "processes/zz-tea.owm";
   // forty maps before the open model, so the tree scrolls and today's rule would show the open model far below
@@ -610,15 +609,10 @@ test("Recent sits above the tree, Home reaches it, the filter hides it, its rows
   now = scenario({
     current: tea,
     folder: async (path) => (path === undefined ? { ...top, recent } : (FOLDERS[path] ?? folderAnswer(path, [], []))),
-    handOff: (to) => host.actions.handOff(to),
+    open: (to) => host.actions.open(to),
   });
   await showOpen();
-  expect(view().slice(0, 4)).toEqual([
-    "v Recent2",
-    "  Coffee, in maps, Wardley Map",
-    "  Order, processOpens through Claude",
-    "> maps4",
-  ]);
+  expect(view().slice(0, 4)).toEqual(["v Recent2", "  Coffee, in maps, Wardley Map", "  Order, process", "> maps4"]);
   expect(active(), "the first Recent row is active").toBe("Coffee");
   const scroller = $("#models .panel-scroll");
   expect(scroller.scrollHeight, "fixture: the tree scrolls").toBeGreaterThan(scroller.clientHeight);
@@ -641,15 +635,20 @@ test("Recent sits above the tree, Home reaches it, the filter hides it, its rows
   await userEvent.keyboard("{ArrowDown}{Enter}");
   await expect.poll(() => now.calls.at(-1)).toBe(`open ${REPO} processes/maps/coffee.owm ${ROOT_DIR}`);
   await expect.poll(() => $("#models").hidden, { message: "switched: the panel closes" }).toBe(true);
-  // a Recent row of another notation goes to Claude, as the tree's row does
+  // a Recent row of another notation switches in place too, as the tree's row does: no line under the tree, no message
   await showOpen();
   expect(active()).toBe("Coffee");
   await userEvent.keyboard("{ArrowDown}{ArrowDown}");
   expect(active()).toBe("Order");
-  expect(shownHint()).toBe(HAND_OFF_HINT);
+  expect(shownHint()).toBeUndefined();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => $("#models").hidden).toBe(true);
-  expect(host.messages).toEqual([{ role: "user", text: "Open `processes/order.bpmn` in its designIQ modeler." }]);
+  expect(now.calls.at(-1)).toBe(`open ${REPO} processes/order.bpmn ${ROOT_DIR}`);
+  expect(host.loads).toEqual(["processes/maps/coffee.owm", "processes/order.bpmn"]);
+  expect(host.contexts.at(-1)).toBe(
+    `The user opened \`processes/order.bpmn\` in the designIQ modeler, in the folder \`${ROOT_DIR}\`.`,
+  );
+  expect(host.toasts).toEqual([]);
   // the filter hides Recent, a cleared filter brings it back
   await showOpen();
   await userEvent.keyboard("coffee");
@@ -735,7 +734,7 @@ test("choosing finance in the menu path shows the tree with finance active and i
 
 test("a Markdown document and a board say No modeler yet; choosing one sends nothing and the line under the tree says to ask Claude in the chat", async () => {
   const host = fakeHost();
-  now = scenario({ handOff: (to) => host.actions.handOff(to) });
+  now = scenario({ open: (to) => host.actions.open(to) });
   await showOpen();
   const row = (label: string): HTMLElement =>
     items().find((li) => li.querySelector(".tree-label")?.textContent === label)!;
@@ -759,13 +758,13 @@ test("a Markdown document and a board say No modeler yet; choosing one sends not
   await userEvent.keyboard("{Enter}");
   await tick(30);
   expect($("#models").hidden, "the panel stays open").toBe(false);
-  expect(host.messages, "no message").toEqual([]);
+  expect(host.contexts, "nothing the model hears").toEqual([]);
   expect(host.flushes(), "no flush").toBe(0);
   expect(host.toasts).toEqual([]);
-  expect(now.calls, "neither a switch nor a hand-off").toEqual(["folder", "folder processes/maps"]);
+  expect(now.calls, "no switch").toEqual(["folder", "folder processes/maps"]);
 });
 
-test("the hint follows the active row: a hand-off row, a board row, a row this modeler opens", async () => {
+test("the hint follows the active row: a board row shows it, a row of another notation and one of the notation on screen do not", async () => {
   now = scenario({
     current: "processes/d-tea.owm",
     folder: async () =>
@@ -785,7 +784,7 @@ test("the hint follows the active row: a hand-off row, a board row, a row this m
   expect(shownHint(), "the open model: no hint").toBeUndefined();
   await userEvent.keyboard("{ArrowDown}{Home}");
   const steps: Array<[string, string | undefined]> = [
-    ["Order", HAND_OFF_HINT],
+    ["Order", undefined],
     ["Wall", NO_MODELER_HINT],
     ["Coffee", undefined],
   ];
@@ -799,17 +798,17 @@ test("the hint follows the active row: a hand-off row, a board row, a row this m
   }
 });
 
-test("a row of another notation and one with no modeler yet are each described by what choosing them does, whichever row is active", async () => {
+test("a row with no modeler yet is described by what choosing it does, a row of any notation a modeler opens by its path, whichever row is active", async () => {
   await showOpen();
   const row = (label: string): HTMLElement =>
     items().find((li) => li.querySelector(".tree-label")?.textContent === label)!;
   /** what a screen reader hears after a row's name, the browser's own reading */
   async function described(when: string): Promise<void> {
-    await expect.element(row("Order"), { message: when }).toHaveAccessibleDescription(HAND_OFF_HINT);
     await expect.element(row("Release notes"), { message: when }).toHaveAccessibleDescription(NO_MODELER_HINT);
     await expect.element(row("wall"), { message: when }).toHaveAccessibleDescription(NO_MODELER_HINT);
-    // a model this modeler opens in place: its path on hover, nothing of Claude
+    // a model the one widget opens in place, of the notation on screen or another: its path on hover, nothing of Claude
     await expect.element(row("Coffee"), { message: when }).toHaveAccessibleDescription("processes/maps/coffee.owm");
+    await expect.element(row("Order"), { message: when }).toHaveAccessibleDescription("processes/order.bpmn");
   }
   expect(active()).toBe("Tea shop");
   await described("the open model is active");
@@ -821,70 +820,29 @@ test("a row of another notation and one with no modeler yet are each described b
   await described("the process is active");
 });
 
-test("a model of another notation: the row says what choosing it does; Enter saves, asks Claude through the host with its path, closes the panel and a toast says so", async () => {
+test("Enter on a model of another notation switches in place: saved first, loaded, the panel closes, the model hears one line", async () => {
   const host = fakeHost();
-  now = scenario({ handOff: (to) => host.actions.handOff(to) });
+  now = scenario({ open: (to) => host.actions.open(to) });
   await showOpen();
   expect(shownHint(), "the open model is active: no hint").toBeUndefined();
   await userEvent.keyboard("{ArrowDown}{End}{ArrowUp}");
   expect(active()).toBe("Order");
-  expect(shownHint()).toBe(HAND_OFF_HINT);
+  expect(shownHint(), "it opens in place: no line under the tree").toBeUndefined();
   const order = items().find((li) => li.title === "processes/order.bpmn")!;
-  await expect
-    .element(order, { message: "a screen reader hears it with the row" })
-    .toHaveAccessibleDescription(HAND_OFF_HINT);
   expect(order.getAttribute("aria-disabled")).toBeNull();
+  expect(order.querySelector(".models-tag"), "no tag").toBeNull();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => $("#models").hidden).toBe(true);
+  expect(now.calls.at(-1)).toBe(`open ${REPO} processes/order.bpmn ${ROOT_DIR}`);
   expect(host.flushes(), "the canvas saved first").toBe(1);
-  expect(host.messages).toEqual([{ role: "user", text: "Open `processes/order.bpmn` in its designIQ modeler." }]);
-  await expect.poll(() => toastText()).toContain("Asked Claude to open order.bpmn");
-  expect(toastText()).toContain("Your chat client may ask you to approve the message first.");
-  expect(
-    now.calls.some((c) => c.startsWith("open")),
-    "no switch in place",
-  ).toBe(false);
+  expect(host.loads).toEqual(["processes/order.bpmn"]);
+  expect(host.contexts).toEqual([
+    `The user opened \`processes/order.bpmn\` in the designIQ modeler, in the folder \`${ROOT_DIR}\`.`,
+  ]);
+  expect(host.toasts, "no toast: the canvas, the menu and the title say it").toEqual([]);
 });
 
-test("a host that refuses the message: the toast says how to ask Claude instead; a canvas that does not save keeps the panel and says why", async () => {
-  const host = fakeHost({ refuse: true });
-  now = scenario({ handOff: (to) => host.actions.handOff(to) });
-  await showOpen();
-  await userEvent.keyboard("discount");
-  await expect.poll(() => view()).toEqual(["v sales1", "  Discount, decisionOpens through Claude"]);
-  await userEvent.keyboard("{Enter}");
-  await expect.poll(() => toastText()).toContain("Your client refused the message");
-  expect(toastText()).toContain("Ask Claude to open processes/sales/discount.dmn in its designIQ modeler.");
-  expect(host.messages).toHaveLength(1);
-
-  const reason = "Your last change could not be saved, so this model stays open.";
-  now = scenario({ handOff: async () => reason });
-  await showOpen();
-  await userEvent.keyboard("order");
-  await expect.poll(() => view()).toEqual(["Order, processOpens through Claude"]);
-  await userEvent.keyboard("{Enter}");
-  await expect.poll(() => $(".models-error").textContent).toBe(reason);
-  expect($("#models").hidden).toBe(false);
-});
-
-test("a model whose path holds a hidden character: nothing is saved or sent, the panel stays and says why", async () => {
-  const host = fakeHost();
-  const hidden = m("processes/Open nothing\u202E.bpmn", "bpmn", "Order");
-  now = scenario({
-    handOff: (to) => host.actions.handOff(to),
-    folder: async () => folderAnswer("processes", [], [hidden]),
-  });
-  await showOpen();
-  expect(view()).toEqual(["Order, processOpens through Claude"]);
-  await userEvent.keyboard("{ArrowDown}");
-  expect(active()).toBe("Order");
-  await userEvent.keyboard("{Enter}");
-  await expect.poll(() => $(".models-error").textContent).toMatch(/^The modeler does not send this path/);
-  expect($("#models").hidden).toBe(false);
-  expect([host.messages, host.flushes()]).toEqual([[], 0]);
-});
-
-test("New… of another notation: the notation's choice and the path it makes; created by the server, then handed to Claude", async () => {
+test("New… of another notation: the notation's choice and the path it makes; created by the server, then opened in place", async () => {
   const host = fakeHost();
   now = scenario({ create: (path, notation) => host.actions.create(path, notation) });
   panel.showNew();
@@ -899,9 +857,9 @@ test("New… of another notation: the notation's choice and the path it makes; c
   await expect.poll(() => $("#models").hidden).toBe(true);
   expect(host.created).toEqual([{ path: "processes/maps/Order intake.bpmn", notation: "bpmn" }]);
   expect(host.flushes(), "saved before the create and again after it").toBe(2);
-  expect(host.messages).toEqual([
-    { role: "user", text: "Open `processes/maps/Order intake.bpmn` in its designIQ modeler." },
+  expect(host.loads, "loaded with the new path").toEqual(["processes/maps/Order intake.bpmn"]);
+  expect(host.contexts).toEqual([
+    `The user created \`processes/maps/Order intake.bpmn\` in the designIQ modeler, in the folder \`${ROOT_DIR}\`.`,
   ]);
-  await expect.poll(() => toastText()).toContain("Created Order intake.bpmn");
-  expect(toastText()).toContain("Asked Claude to open it in its own designIQ modeler.");
+  expect(host.toasts, "no toast").toEqual([]);
 });

@@ -33,6 +33,14 @@
  * last (core/restore.ts), writes each model it lands on
  * (core/modeler-memory.ts) and says in its origin line which model Claude
  * opened here (core/origin.ts). Everything else is the Live Host's path.
+ *
+ * bootWidget composes one notation's widget (the Live Host's seven). designIQ
+ * local's one widget is bootWidgetKit: a WidgetKit names the notation of each
+ * model path and hands out the spec of each notation once its module loaded.
+ * The lifecycle mounts the engine of the model it reads (core/lifecycle.ts
+ * notationOf), the chrome follows the notation on screen (setNotation), and
+ * the reads, the moves, the models panel and Ask name the notation and the
+ * noun of each model's own path.
  * Bundle-only (imports the App and the DOM): never loaded by a test.
  */
 import { fileDeepLink, repoDeepLink } from "@designiq/contracts/deep-link";
@@ -42,14 +50,20 @@ import type { App } from "@modelcontextprotocol/ext-apps";
 import { bootConfig, claimDocument, makeApp, reportSwitch, widgetModelerMoved, widgetModelerState } from "../bridge.ts";
 import type { WidgetChrome } from "../chrome/contracts.ts";
 import { pageSignals } from "../chrome/visibility.ts";
+import { type EngineHost, inHost } from "../engines/host.ts";
 import { loadInlinedFont, WIDGET_FONT } from "../font.ts";
 import { mountModelsPanel } from "../models-panel.ts";
 import { downloadExport, mountChrome, openExternal, showLoadFailure, wireApp } from "../shell.ts";
 import { startChangeProbe } from "./change-probe.ts";
 import type { DecisionViews, EngineFactory, WidgetEngine } from "./engine.ts";
-import { elsewhereDetail } from "./feedback.ts";
-import { createWidgetLifecycle, type DocRef, type WidgetExtras, type WidgetLifecycle } from "./lifecycle.ts";
-import { liveHostAskText, localAskText, widgetPlan } from "./local.ts";
+import {
+  createWidgetLifecycle,
+  type DocRef,
+  type StateCard,
+  type WidgetExtras,
+  type WidgetLifecycle,
+} from "./lifecycle.ts";
+import { liveHostAskText, localAskText, sendAsk, widgetPlan } from "./local.ts";
 import { type ModelerMemory, modelerMemory } from "./modeler-memory.ts";
 import { modelsActions } from "./models-actions.ts";
 import { openGate } from "./open-gate.ts";
@@ -68,15 +82,46 @@ export interface ExtrasContext<E extends WidgetEngine> {
   withTodos: boolean;
 }
 
+/**
+ * The Live Host's Todos card with its canvas badges (todos.ts on
+ * lib/todo-canvas.ts or lib/todo-surface-canvas.ts), mounted on `engine` by
+ * the entry that hands it to its spec (main.ts, miragon-main.ts). A spec
+ * never imports them, so a bundle without a tracker (designIQ local's)
+ * carries none of them.
+ */
+export type TodosMount<E extends WidgetEngine> = (
+  app: App,
+  engine: E,
+  opts: {
+    readonly: boolean;
+    chrome: WidgetChrome;
+    /** how the model is called in the card ("process", "Wardley Map", …) */
+    noun: string;
+  },
+) => {
+  /** WidgetExtras.onRead: list the document's todos, in parallel with the import */
+  load(doc: DocRef): void;
+  /** WidgetExtras.onDocument: the canvas landed, the toggle may appear */
+  landed(doc: DocRef): void;
+  destroy(): void;
+};
+
 export interface WidgetSpec<E extends WidgetEngine = WidgetEngine> {
   /** registry notation id — rides in get_model_content so an `id` resolves
    *  to THIS notation's file on a stem shared with a .bpmn */
   notation: string;
+  /** the page's title while this engine shows: "designIQ modeler", "designIQ
+   *  decision modeler", "designIQ <label> modeler" */
+  title: string;
   /** chrome copy ("Loading model…", the Open button title); bpmn passes
    *  "model" to keep today's strings, the others the descriptor's noun */
   noun: string;
-  /** mounted with the chrome's fit insets (EngineOptions) */
+  /** mounted with the chrome's fit insets (EngineOptions), into a host of its
+   *  own inside #canvas (engines/host.ts) */
   engine: EngineFactory<E>;
+  /** that host's id or class: bpmn-js and dmn-js `#bpmn-io-canvas` (the id
+   *  lib/bpmn-io-theme.css themes), a Miragon renderer its scope class */
+  host?: EngineHost;
   /** before the App connects (Miragon: the renderer module); a rejection
    *  shows "The <notation> modeler could not start" with Try again */
   prepare?: () => Promise<void>;
@@ -93,20 +138,62 @@ export interface WidgetSpec<E extends WidgetEngine = WidgetEngine> {
   extras?: (ctx: ExtrasContext<E>) => WidgetExtras;
 }
 
+/**
+ * The widgets a page can show: one spec (bootWidget, the Live Host), or one
+ * per notation behind import() (designIQ local's one widget).
+ */
+export interface WidgetKit<E extends WidgetEngine = WidgetEngine> {
+  /** the modeler notation of a model path; absent: the one notation of a Live Host widget */
+  notationOf?(path: string | undefined): string | undefined;
+  /** the spec of `notation`, its module evaluated and prepared; a rejection is not kept */
+  spec(notation: string): Promise<WidgetSpec<E>>;
+  /** the incoming model's noun ("Loading <noun>…"), before its spec exists */
+  nounOf?(notation: string): string;
+  /** the inlined families beyond Geist rescued at boot (WidgetSpec.fonts of every spec the kit can show) */
+  fonts: readonly string[];
+}
+
 const hasViews = <E extends WidgetEngine>(engine: E): engine is E & DecisionViews =>
   typeof (engine as Partial<DecisionViews>).views === "function";
 
 const defaultDeepLink = (publicUrl: string, doc: DocRef): string => fileDeepLink(publicUrl, doc.repo, doc.path);
 
+/** one notation's widget: its spec from boot on, prepared before the App connects */
 export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
+  boot({ spec: () => Promise.resolve(spec), fonts: spec.fonts ?? [] }, spec);
+}
+
+/** designIQ local's one widget: the engine, the chrome and the copy follow the notation of the model on screen */
+export function bootWidgetKit(kit: WidgetKit): void {
+  boot(kit, undefined);
+}
+
+/** `one`: bootWidget's spec, the only one the page shows; undefined: the kit's, each mounted as its model loads */
+function boot<E extends WidgetEngine>(kit: WidgetKit<E>, one: WidgetSpec<E> | undefined): void {
   // kick off immediately — the chrome and the palette icons need them; a
   // failed rescue degrades Geist to the system sans and the icons to tofu,
   // the modeler itself is unaffected (allSettled: never a rejection)
-  const fontsReady = Promise.allSettled([WIDGET_FONT, ...(spec.fonts ?? [])].map(loadInlinedFont));
+  const fontsReady = Promise.allSettled([WIDGET_FONT, ...kit.fonts].map(loadInlinedFont));
   const cfg = bootConfig();
   const plan = widgetPlan(cfg);
   const app = makeApp(cfg);
-  const ports = widgetPorts(app, cfg, { notation: spec.notation, ready: fontsReady });
+  /** the specs whose module is ready, by notation (the kit's prepare fills it) */
+  const specs = new Map<string, WidgetSpec<E>>(one ? [[one.notation, one]] : []);
+  /** the spec of the engine on screen: `one` from boot on, the kit's mounted last */
+  let shown: WidgetSpec<E> | undefined = one;
+  /** the notation on screen; before an engine showed, the incoming model's */
+  const shownNotation = (): string => shown?.notation ?? kit.notationOf?.(lc?.lastInput()?.path) ?? "bpmn";
+  /** the notation a read or a move names for `path`: the model's own on the
+   *  kit (a path no modeler opens is never read, the lifecycle refuses it),
+   *  else the widget's */
+  const notationAt = (path: string | undefined): string => kit.notationOf?.(path) ?? shownNotation();
+  /** the noun of the model at `path` ("process", "Wardley Map"), as Ask names it */
+  const nounAt = (path: string | undefined): string => {
+    if (one) return one.noun;
+    const notation = kit.notationOf?.(path);
+    return (notation !== undefined ? kit.nounOf?.(notation) : undefined) ?? "model";
+  };
+  const ports = widgetPorts(app, cfg, { notation: notationAt, ready: fontsReady });
   // assigned right after the chrome it needs — the chrome's actions read it
   // lazily (the layout asks for the state while it mounts, before it exists)
   let lc: WidgetLifecycle<E> | undefined = undefined;
@@ -116,7 +203,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    *  the table are gone by then: the composition puts the user's view back */
   let lastView: string | undefined;
   /** designIQ local: Open…, Open… at a folder of the menu's path, New <noun>… and Back (plan.models) */
-  let models: { open(): void; openAt(folder: string): void; create(): void; back(): void } | undefined;
+  let models: { open(from?: StateCard): void; openAt(folder: string): void; create(): void; back(): void } | undefined;
   /** designIQ local: the file the change probe found gone; its card shows,
    *  or the tree over the inert canvas */
   let gone: DocRef | undefined;
@@ -125,7 +212,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
   /** designIQ local: what this modeler shows and which model Claude opened in it, written to the record of its
    *  modeler id while the server keeps one */
   const memory: ModelerMemory | undefined = cfg.local
-    ? modelerMemory({ notation: spec.notation, moved: (args) => widgetModelerMoved(app, args) })
+    ? modelerMemory({ notationOf: notationAt, moved: (args) => widgetModelerMoved(app, args) })
     : undefined;
 
   /** the deep link: the document the widget shows (its own builder), else —
@@ -134,7 +221,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     if (!cfg.publicUrl || !lc) return undefined;
     const doc = lc.linkTarget();
     const engine = lc.engine();
-    if (doc && engine) return (spec.deepLink ?? defaultDeepLink)(cfg.publicUrl, doc, engine);
+    if (doc && engine) return (shown?.deepLink ?? defaultDeepLink)(cfg.publicUrl, doc, engine);
     const input = lc.lastInput();
     if (!input?.repo) return undefined;
     return input.path ? fileDeepLink(cfg.publicUrl, input.repo, input.path) : repoDeepLink(cfg.publicUrl, input.repo);
@@ -154,8 +241,9 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
 
   const chrome: WidgetChrome = mountChrome({
     app,
-    notation: spec.notation,
-    noun: spec.noun,
+    // the kit's chrome names no notation until an engine mounts (WidgetChrome.setNotation)
+    ...(one ? { notation: one.notation } : {}),
+    noun: one?.noun ?? "model",
     readonly: cfg.readonly,
     ...(cfg.publicUrl ? { publicUrl: cfg.publicUrl } : {}),
     local: cfg.local === true,
@@ -176,22 +264,11 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         // neither names the parser's message (it quotes the file) nor a path
         // quotablePath refuses; designIQ local asks for no "fix the file"
         // either, which would send the model to the file it must not read
+        const path = doc?.path ?? input?.path;
         const text = cfg.local
-          ? localAskText(spec.noun, doc?.path ?? input?.path, error)
-          : liveHostAskText(spec.noun, doc ?? { repo: input?.repo, path: input?.path, id: input?.id }, error);
-        app.sendMessage({ role: "user", content: [{ type: "text", text }] }).then(
-          (result) => {
-            if (result.isError) {
-              chrome.toast({
-                tone: "danger",
-                title: "Your client refused the prompt",
-                detail: elsewhereDetail("fix", cfg.local === true),
-              });
-            }
-          },
-          (err: unknown) =>
-            chrome.toast({ tone: "danger", title: "Could not ask the assistant", detail: (err as Error).message }),
-        );
+          ? localAskText(nounAt(path), path, error)
+          : liveHostAskText(nounAt(path), doc ?? { repo: input?.repo, path: input?.path, id: input?.id }, error);
+        void sendAsk(app, text, cfg.local === true, (t) => chrome.toast(t));
       },
       state: () => {
         const s = lc?.state();
@@ -209,7 +286,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       ...(plan.models
         ? {
             models: {
-              open: () => models?.open(),
+              open: (from) => models?.open(from),
               openAt: (folder) => models?.openAt(folder),
               create: () => models?.create(),
               back: () => models?.back(),
@@ -220,36 +297,70 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     },
   });
 
+  /** the kit: the engine of `notation` goes (the lifecycle's onUnmount); what the composition kept of it goes too */
+  const unmounted = (): void => {
+    extrasNow = undefined;
+    lastView = undefined;
+    chrome.setViewSwitch(undefined);
+    chrome.setZoom(undefined);
+    chrome.setModeChip(undefined);
+  };
+
   lc = createWidgetLifecycle<E>({
     readonly: cfg.readonly,
-    noun: spec.noun,
+    noun: one?.noun ?? "model",
     local: cfg.local === true,
     emptyCard: plan.empty,
     ...(memory ? { onLanded: (doc: DocRef) => memory.landed(doc) } : {}),
-    // the editor (or the boot-flag viewer) first; a viewer for the superseded freeze
-    mountEngine: (readonly) =>
-      spec.engine(chrome.els.canvas, readonly, {
-        insets: () => chrome.fitInsets(),
-        chromeKeys: chrome.canvasKeys,
-        menuHost: {
-          trigger: chrome.els.trigger,
-          fileStem: () => {
-            const doc = lc?.linkTarget();
-            return doc ? modelStem(doc.path) : spec.notation;
+    // the kit: the engine of the model each load reads, its module loaded beside the read
+    ...(kit.notationOf
+      ? {
+          notationOf: (input) => kit.notationOf!(input.path),
+          prepare: (notation) => kit.spec(notation).then((spec) => void specs.set(notation, spec)),
+          ...(kit.nounOf ? { nounOf: kit.nounOf } : {}),
+          onUnmount: unmounted,
+        }
+      : {}),
+    // the editor (or the boot-flag viewer) first; a viewer for the superseded freeze. Each mount in a host of
+    // its own inside #canvas, removed with the engine (engines/host.ts). The kit names the notation of each
+    // mount: the chrome and the page's title follow it before the engine mounts
+    mountEngine: (readonly, notation) => {
+      const spec = notation === undefined ? one : specs.get(notation);
+      if (!spec) throw new Error(`No designIQ modeler for ${notation ?? "this model"} is ready.`);
+      if (notation !== undefined) {
+        shown = spec;
+        chrome.setNotation(notation);
+        document.title = spec.title;
+      }
+      return inHost(chrome.els.canvas, spec.host, (host) =>
+        spec.engine(host, readonly, {
+          insets: () => chrome.fitInsets(),
+          chromeKeys: chrome.canvasKeys,
+          menuHost: {
+            trigger: chrome.els.trigger,
+            fileStem: () => {
+              const doc = lc?.linkTarget();
+              return doc ? modelStem(doc.path) : (shown?.notation ?? "model");
+            },
+            download: (build) => downloadExport(app, build, (t) => chrome.toast(t), cfg.local === true),
           },
-          download: (build) => downloadExport(app, build, (t) => chrome.toast(t), cfg.local === true),
-        },
-      }),
+        }),
+      );
+    },
     bridge: ports.bridge,
     // absent in local mode (widgetPlan): no upgrade is attempted
     ...(plan.live && ports.live ? { live: ports.live } : {}),
     claim: claimDocument,
     chrome,
     openInDesignIQ: { available: () => linkFor() !== undefined, run: openInDesignIQ },
-    // kept for the switch: a draft the extras hold keeps the model open (dmn: the Checks card's test case)
-    extras:
-      spec.extras &&
-      ((engine) => (extrasNow = spec.extras!({ app, engine, readonly: cfg.readonly, chrome, withTodos: plan.todos }))),
+    // kept for the switch: a draft the extras hold keeps the model open (dmn: the Checks card's test case); the
+    // kit's are those of the spec mounted last, reassigned per mount, so no draft is asked of a destroyed card
+    ...(one && !one.extras
+      ? {}
+      : {
+          extras: (engine: E) =>
+            (extrasNow = shown?.extras?.({ app, engine, readonly: cfg.readonly, chrome, withTodos: plan.todos })),
+        }),
     // both mounts (the superseded freeze re-mounts a viewer): the zoom group,
     // Tools and the layout follow engine.view, the DRD | Table switch an
     // engine with views (dmn)
@@ -282,16 +393,21 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
    * A gone file's card leads here too: its tree or name form shows over
    * the inert canvas without the rest of the chrome (#app[data-gone]), a
    * switch discards the canvas as the card said, and a close without one
-   * brings the card back.
+   * brings the card back. So does the card of a load that failed over a
+   * landed canvas (its Open another model): the card hid the menu, Open…
+   * and Back with it, and comes back as it was on a close without a choice.
    */
   function mountModels(life: WidgetLifecycle<E>): {
-    open(): void;
+    open(from?: StateCard): void;
     openAt(folder: string): void;
     create(): void;
     back(): void;
     host: SwitchHost;
   } {
-    const words = byId(spec.notation)?.noun ?? { singular: spec.noun, plural: `${spec.noun}s` };
+    /** a failed load's card the tree was opened from (its Open another model): back on a close without a choice */
+    let left: StateCard | undefined;
+    /** the noun of the notation on screen: New <noun>…, the name form's heading */
+    const noun = (): string => byId(shownNotation())?.noun.singular ?? shown?.noun ?? "model";
     const host: SwitchHost = {
       flushNow: () => life.flushNow(),
       state: () => life.state(),
@@ -300,6 +416,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
       load: (input, o) => {
         // the canvas is saved (or gone) and the load owns the widget from here
         gone = undefined;
+        left = undefined;
         leaveGone();
         panel.close();
         // the user's own move: its landing is written as an open (Back's as a back), and a late open result
@@ -308,7 +425,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         return life.load(input);
       },
     };
-    /** the tree or the name form over a gone file's canvas */
+    /** the tree or the name form over a gone file's canvas, or over the canvas a failed load's card stood on */
     const enterGone = (): void => {
       chrome.showState(undefined);
       chrome.els.app.dataset.gone = "";
@@ -321,7 +438,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     };
     const actions = modelsActions({
       app,
-      notation: spec.notation,
+      notation: shownNotation,
       host,
       linkTarget: () => life.linkTarget(),
       lastInput: () => life.lastInput(),
@@ -332,24 +449,35 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
     });
     const panel = mountModelsPanel({
       chrome,
-      notation: spec.notation,
-      noun: words.singular,
+      notation: shownNotation,
+      noun,
       current: () => life.linkTarget()?.path,
       ...actions,
-      // over a gone file's canvas the card takes the focus back
-      returnFocus: () => (gone ? null : chrome.els.trigger),
+      // over a gone file's canvas, or a failed load's, the card takes the focus back
+      returnFocus: () => (gone || left ? null : chrome.els.trigger),
       onClose: () => {
+        if (left) {
+          const card = left;
+          left = undefined;
+          leaveGone();
+          chrome.showState(card);
+          return;
+        }
         if (!gone) return;
         leaveGone();
         life.fileGone(true);
       },
     });
-    const show = (run: () => void): void => {
+    const show = (run: () => void, from?: StateCard): void => {
       if (gone) enterGone();
+      else if (from) {
+        left = from;
+        enterGone();
+      }
       run();
     };
     return {
-      open: () => show(() => panel.showOpen()),
+      open: (from) => show(() => panel.showOpen(), from),
       openAt: (folder) => show(() => panel.showOpen(folder)),
       create: () => show(() => panel.showNew()),
       back: () => void actions.back(),
@@ -419,7 +547,7 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
         state: () => life.state(),
         settled: () => life.settled(),
       },
-      state: (modeler) => widgetModelerState(app, { modeler, notation: spec.notation }, { timeout: STATE_TIMEOUT_MS }),
+      state: (modeler) => widgetModelerState(app, { modeler }, { timeout: STATE_TIMEOUT_MS }),
       memory: mem,
       toast: (t) => chrome.toast(t),
       loadFailed: (err) => showLoadFailure(chrome, err),
@@ -442,10 +570,11 @@ export function bootWidget<E extends WidgetEngine>(spec: WidgetSpec<E>): void {
   const gate = memory && switcher && ports.version ? mountRestore(lc, memory, switcher.host, ports.version) : undefined;
 
   // the renderer (when the spec needs one) before the handshake: a failure is
-  // a state card with Try again, never a widget that connects without a canvas
+  // a state card with Try again, never a widget that connects without a canvas.
+  // The kit prepares per load (the lifecycle's prepare), never here
   let wired = false;
   function start(): void {
-    const ready = spec.prepare?.() ?? Promise.resolve();
+    const ready = one?.prepare?.() ?? Promise.resolve();
     ready.then(
       () => {
         if (rendererFailed) chrome.showState(undefined);

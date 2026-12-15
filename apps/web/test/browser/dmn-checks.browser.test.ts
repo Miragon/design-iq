@@ -14,10 +14,13 @@
  * wrote meanwhile ends in the conflict path (reloaded, one more click), a decision that changed
  * since the last run in a second confirm (also when a run behind the open confirm finds it), a
  * held Enter never confirms, a host without the tool says so in its words, and a read-only card
- * offers no update.
+ * offers no update. A card mounted again on the same aside (designIQ local's one widget mounts a
+ * DMN modeler again after another notation) starts clean: the last card left no sections, verdict,
+ * foot or handler behind.
  */
 import "../../src/mcp-app/dmn-styles.css";
 
+import { analyzeDecision } from "@designiq/decisions/analyze";
 import { type DecisionTestsStore, runTestsFor, saveTestsFor, storedTestsResult } from "@designiq/decisions/sidecar";
 import { parseTestSuite, type TestCase } from "@designiq/decisions/tests";
 import { deriveDecision } from "@designiq/notations/derive";
@@ -70,8 +73,9 @@ interface Conflict {
   error: string;
 }
 
-/** a host whose decision tools run the sidecar use-case on a test file in memory */
-function fakeHost(opts: { decision?: string; missing?: string[]; tests?: string } = {}) {
+/** a host whose decision tools run the sidecar use-case on a test file in memory; `analyze`: it answers
+ *  analyze_decision too, with the library's analysis of the decision (the Findings section shows) */
+function fakeHost(opts: { decision?: string; missing?: string[]; tests?: string; analyze?: boolean } = {}) {
   const state = { raw: opts.tests ?? creditTests, version: 1, decision: opts.decision ?? RAISED };
   /** runs when a save_decision_tests call arrives, before the server answers it */
   let onSave: (() => void) | undefined;
@@ -100,6 +104,9 @@ function fakeHost(opts: { decision?: string; missing?: string[]; tests?: string 
     switch (call.name) {
       case "get_decision_tests":
         return storedTestsResult(store, DMN);
+      case "analyze_decision":
+        if (!opts.analyze) throw new Error(`Tool ${call.name} not found`);
+        return { path: DMN, ...analyzeDecision(view()) };
       case "run_decision_tests":
         return runTestsFor(store, DMN, view());
       case "save_decision_tests": {
@@ -173,8 +180,8 @@ afterEach(() => {
   for (const m of mounted.splice(0)) m.destroy();
 });
 
-async function mountCard(opts: { readonly?: boolean; missing?: string[]; tests?: string } = {}) {
-  const readonly = opts.readonly ?? false;
+/** the decision widget's page: the skeleton of mcp-app-dmn.html and the real chrome on `server`'s App */
+function mountPage(server: ReturnType<typeof fakeHost>, readonly: boolean) {
   // DOMParser runs no script; the skeleton's own (the widget's boot) are dropped before mounting
   const page = new DOMParser().parseFromString(skeleton, "text/html");
   for (const script of page.querySelectorAll("script")) script.remove();
@@ -183,7 +190,6 @@ async function mountCard(opts: { readonly?: boolean; missing?: string[]; tests?:
   root.style.cssText = "position: fixed; inset: 0";
   root.append(...page.body.childNodes);
   document.body.append(root);
-  const server = fakeHost(opts);
   const chrome = mountChrome({
     app: server.app as never,
     notation: "dmn",
@@ -202,6 +208,13 @@ async function mountCard(opts: { readonly?: boolean; missing?: string[]; tests?:
       modelerMenu: () => undefined,
     },
   });
+  return { root, chrome };
+}
+
+async function mountCard(opts: { readonly?: boolean; missing?: string[]; tests?: string } = {}) {
+  const readonly = opts.readonly ?? false;
+  const server = fakeHost(opts);
+  const { root, chrome } = mountPage(server, readonly);
   const engine = mountDmnEngine(document.getElementById("canvas")!, readonly, { insets: () => chrome.fitInsets() });
   // the document is named and its import landed, as the lifecycle says it: no starting card over the card
   chrome.setDocument({ repo: REPO, path: DMN });
@@ -565,3 +578,78 @@ test("a host that cannot save test cases: the confirm says so and writes nothing
   expect(w.server.raw()).toBe(creditTests);
   expect(w.toasts).toHaveLength(0);
 });
+
+test(
+  "a card mounted again on the same aside starts clean: no sections, verdict, foot or handler of the last one",
+  { timeout: CASE_MS },
+  async () => {
+    const server = fakeHost({ analyze: true });
+    const { root, chrome } = mountPage(server, true);
+    mounted.push({ destroy: () => root.remove() });
+    const panel = document.getElementById("checks")!;
+    const toggle = document.getElementById("checks-toggle") as HTMLButtonElement;
+    const verdict = document.getElementById("checks-verdict")!;
+    const sections = ["findings", "scenario", "cases"].map((id) => document.getElementById(`checks-${id}`)!);
+    // the keydown listeners on the aside, as the panel shell adds and removes them
+    const keydowns = new Set<unknown>();
+    const add = panel.addEventListener.bind(panel);
+    const remove = panel.removeEventListener.bind(panel);
+    panel.addEventListener = ((type: string, fn: EventListener, o?: AddEventListenerOptions) => {
+      if (type === "keydown") keydowns.add(fn);
+      add(type, fn, o);
+    }) as typeof panel.addEventListener;
+    panel.removeEventListener = ((type: string, fn: EventListener, o?: EventListenerOptions) => {
+      if (type === "keydown") keydowns.delete(fn);
+      remove(type, fn, o);
+    }) as typeof panel.removeEventListener;
+    /** a read-only DMN modeler and its card on the page, the decision read and imported */
+    const mountOnce = async () => {
+      const engine = mountDmnEngine(document.getElementById("canvas")!, true, { insets: () => chrome.fitInsets() });
+      chrome.setDocument({ repo: REPO, path: DMN });
+      await engine.importText(RAISED);
+      const checks = mountChecks({ app: server.app as never, engine, readonly: true, chrome });
+      return { engine, checks };
+    };
+
+    const first = await mountOnce();
+    first.checks.read({ repo: REPO, path: DMN });
+    await expect.poll(() => toggle.hidden, { timeout: CASE_MS }).toBe(false);
+    toggle.click();
+    await expect.poll(() => verdict.textContent, { timeout: CASE_MS }).toBe("1 failing");
+    await expect.poll(() => sections[0]!.hidden, { timeout: CASE_MS }).toBe(false);
+    expect(sections[0]!.textContent, "fixture: the findings are shown").toContain("Findings");
+    expect(panel.querySelectorAll(".panel-foot"), "fixture: the read-only foot").toHaveLength(1);
+    first.checks.destroy();
+    first.engine.destroy();
+
+    // the aside as the skeleton has it: nothing of the last card's on it
+    for (const s of sections) {
+      expect(s.hidden, `${s.id}: hidden`).toBe(true);
+      expect(s.childElementCount, `${s.id}: empty`).toBe(0);
+    }
+    expect(verdict.hidden, "no verdict").toBe(true);
+    expect(verdict.textContent).toBe("");
+    expect(toggle.hidden, "no toggle").toBe(true);
+    expect(toggle.getAttribute("aria-label"), "no verdict in the toggle's name").toBeNull();
+    expect(panel.hidden, "the card closed").toBe(true);
+    expect(panel.querySelectorAll(".panel-foot"), "no foot").toHaveLength(0);
+    expect(keydowns.size, "no keydown handler").toBe(0);
+    expect(document.getElementById("test-run")!.onclick, "Run does nothing").toBeNull();
+    expect(document.getElementById("test-hide")!.onclick, "the close does nothing").toBeNull();
+
+    const second = await mountOnce();
+    expect(verdict.hidden, "the new card has no verdict before it read").toBe(true);
+    expect(panel.querySelectorAll(".panel-foot"), "one read-only foot").toHaveLength(1);
+    expect(keydowns.size, "one keydown handler").toBe(1);
+    second.checks.read({ repo: REPO, path: DMN });
+    await expect.poll(() => toggle.hidden, { timeout: CASE_MS }).toBe(false);
+    toggle.click();
+    await expect.poll(() => verdict.textContent, { timeout: CASE_MS }).toBe("1 failing");
+    expect(sections[2]!.hidden, "the test cases show again").toBe(false);
+    expect(sections[2]!.textContent).toContain(RAISED_CASE);
+    document.getElementById("test-hide")!.click();
+    expect(panel.hidden, "the new card's close closes it").toBe(true);
+    second.checks.destroy();
+    second.engine.destroy();
+  },
+);

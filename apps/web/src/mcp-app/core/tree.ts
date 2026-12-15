@@ -20,43 +20,39 @@
  * A row's label is the model's own name, else its file stem; two models of
  * one folder with the same label show their file names too. A model row
  * carries its action (modelAction), so the panel says beforehand what
- * choosing it does. Every row can be reached by the keys, the ones without
- * an action (the open model, a Markdown document, a board, a note) as well:
- * they never trap the focus.
+ * choosing it does: a model of any notation a designIQ modeler opens is
+ * opened in place, the one widget swapping its engine when the notation
+ * differs. Every row can be reached by the keys, the ones without an action
+ * (the open model, a Markdown document, a board, a note) as well: they never
+ * trap the focus.
  *
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
 import type { WidgetFolderWire, WidgetModelWire } from "@designiq/contracts/live-host";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { MODELER_NOTATIONS } from "@designiq/mcp-kit/widgets";
 import { modelStem } from "@designiq/notations";
 
 /**
  * What choosing a model does here: nothing for the one open now ("Open now"),
- * a switch in place for one of the widget's own notation, a hand-off to
- * Claude for one another designIQ modeler opens ("Opens through Claude"),
+ * a switch in place for one of any notation a designIQ modeler opens,
  * nothing for one no designIQ modeler opens yet (Markdown, a board: "No
  * modeler yet", and the line under the tree says to ask Claude in the chat).
  */
-export type ModelAction = "current" | "switch" | "hand-off" | "none";
-
-/** the notations a designIQ modeler opens, in the widgets' order: what New… offers */
-export const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
+export type ModelAction = "current" | "switch" | "none";
 
 const MODELERS: ReadonlySet<string> = new Set(MODELER_NOTATIONS);
 
 /** whether a designIQ modeler opens the notation */
 export const hasModeler = (notation: string): boolean => MODELERS.has(notation);
 
-/** where the widget is: its notation and the path of the model it shows */
+/** where the widget is: the path of the model it shows */
 export interface Here {
-  notation: string;
   current: string | undefined;
 }
 
 export function modelAction(model: { path: string; notation: string }, here: Here): ModelAction {
   if (model.path === here.current) return "current";
-  if (model.notation === here.notation) return "switch";
-  return hasModeler(model.notation) ? "hand-off" : "none";
+  return hasModeler(model.notation) ? "switch" : "none";
 }
 
 interface RowBase {

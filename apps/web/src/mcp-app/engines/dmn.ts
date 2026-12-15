@@ -48,6 +48,7 @@
  * same shape live-client/dmn-sync.ts uses for the web editor). Whatever a
  * view switch or an import raises is muted (engine invariant 1).
  */
+import { EditorView } from "@codemirror/view";
 import { type Scenario, variableOf } from "@designiq/decisions";
 import { xmlLosses } from "@designiq/live-client/xml-losses";
 import type { EvaluationResult } from "@emaarco/dmn-js-simulation";
@@ -141,6 +142,12 @@ export interface DmnEngine extends WidgetEngine, DmnSimulator, DecisionViews {
   revealMatch(): void;
 }
 
+/** what destroy needs of a decision-table viewer (table-js's Table): its context menu, and the unmount of its root */
+interface TableViewer {
+  clear(): void;
+  get(name: "contextMenu", strict: false): { close(): void } | null | undefined;
+}
+
 export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, opts) => {
   // the CI DRD, exactly as the web editor renders it (lib/canvas-theme.ts)
   const options = { container, ...withDrdCanvasTheme(dmnSimulationViews) };
@@ -170,6 +177,40 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
       return undefined;
     }
   };
+
+  // every decision-table viewer dmn-js made (one per instance, made when a table first opens): destroy clears each,
+  // since table-js's Table.destroy never unmounts the table's inferno root and clear() does (table.clear, the root's
+  // removal, inferno's render(null)), which runs dmn-js-shared InputSelect's componentWillUnmount and takes its
+  // `mousedown` and `focusin` listeners off the document. Without it every mount with a table left two behind.
+  // Before that it closes the table's context menu: one open (a rule's cell clicked opens its description popup, a
+  // right click the cell menu) holds dmn-js's ContextMenuKeyboard `keydown` and `mouseover` on the document until
+  // `contextMenu.close`, which no destroy fires.
+  const tables = new Set<TableViewer>();
+  instance.on("viewer.created", ((event: { viewer?: { get?(name: string, strict: boolean): unknown } }) => {
+    // a table-js viewer, the decision table's, is the one with a sheet (the event's own `type` names the event here,
+    // not the view: diagram-js's EventBus sets it while the listeners run)
+    const viewer = event?.viewer;
+    if (viewer?.get?.("sheet", false)) tables.add(viewer as unknown as TableViewer);
+  }) as never);
+
+  // every FEEL editor this engine showed (a rule's cell the user clicked, a literal expression): dmn-js-shared's
+  // LiteralExpression makes a CodeMirror view on mount and never destroys it on unmount, so a view keeps its `window`
+  // resize and scroll and `document` selectionchange listeners after its cell lost the focus. Each is noted when its
+  // editor enters the container, and destroy ends them all
+  const feelEditors = new Set<EditorView>();
+  const noteEditors = (records: MutationRecord[]): void => {
+    for (const record of records)
+      for (const node of record.addedNodes) {
+        if (!(node instanceof HTMLElement)) continue;
+        const editors = node.matches(".cm-editor") ? [node] : node.querySelectorAll<HTMLElement>(".cm-editor");
+        for (const editor of editors) {
+          const view = EditorView.findFromDOM(editor);
+          if (view) feelEditors.add(view);
+        }
+      }
+  };
+  const editorWatch = new MutationObserver(noteEditors);
+  editorWatch.observe(container, { childList: true, subtree: true });
 
   const subscribed = new Set<{ on(e: string, cb: () => void): void; off(e: string, cb: () => void): void }>();
   const onChanged = (): void => {
@@ -480,6 +521,26 @@ export const mountDmnEngine: EngineFactory<DmnEngine> = (container, readonly, op
       for (const unbind of boundDrds.values()) unbind();
       boundDrds.clear();
       viewListeners.clear();
+      for (const table of tables) {
+        try {
+          table.get("contextMenu", false)?.close();
+          table.clear();
+        } catch {
+          // a table that cannot clear still goes with dmn-js's destroy below
+        }
+      }
+      tables.clear();
+      // the FEEL editors after the tables: a closed menu gives its cell the focus back, which mounts one more
+      noteEditors(editorWatch.takeRecords());
+      editorWatch.disconnect();
+      for (const view of feelEditors) {
+        try {
+          view.destroy();
+        } catch {
+          // a view that cannot go keeps its listeners; the rest still go
+        }
+      }
+      feelEditors.clear();
       instance.destroy();
     },
   };

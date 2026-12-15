@@ -12,8 +12,9 @@
  *            the app-only tools and the widget key)
  * --root     the content repository, like DESIGNIQ_ROOT (rule a of the folder
  *            detection; a development override, and it wins over the variable)
- * --widgets  the folder holding the seven widget files (WIDGET_FILES); default:
- *            next to this file, its widgets/ folder, or apps/web/dist in the monorepo
+ * --widgets  the folder holding the modeler widget file (LOCAL_WIDGET.file,
+ *            mcp-app-local.html); default: next to this file, its widgets/ folder, or
+ *            apps/web/dist in the monorepo
  * --key-dir  the folder of the widget key file; default: next to this file
  * --engine-worker  the BPMN engine's worker script (@designiq/model-engines
  *            engine-worker.ts, or a bundle's own worker entry); default: the
@@ -51,7 +52,7 @@ import { homedir } from "node:os";
 import path, { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { WIDGET_FILES } from "@designiq/mcp-kit/widgets";
+import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import { ENGINES } from "@designiq/model-engines/engines";
 import { BpmnEngine, WorkerRunner } from "@designiq/model-engines/node";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
@@ -183,7 +184,9 @@ async function main(): Promise<void> {
   let widgets: WidgetDeps | undefined;
   if (opts.kind === "mcpb") {
     const candidates = opts.widgets ? [opts.widgets] : [HERE, join(HERE, "widgets"), resolve(HERE, "../../web/dist")];
-    const files = loadWidgetFiles(candidates, WIDGET_FILES);
+    // designIQ local's one widget, never the Live Host's seven: each opens one notation, so a model of another one
+    // chosen in its Open… would end on a refused read
+    const files = loadWidgetFiles(candidates, [LOCAL_WIDGET.file]);
     const key = await loadWidgetKey(keyDir, version, { platform: process.platform });
     const keyKept = !key.source.startsWith("this process only");
     const keyGuard = keyKept ? widgetKeyGuard(process.platform) : undefined;
@@ -197,11 +200,12 @@ async function main(): Promise<void> {
       // a key only this process holds has no file rotate-key could write another one to
       ...(keyKept ? { rotated: keyRotated(keyDir, key.key) } : {}),
     };
+    const html = files.html.get(LOCAL_WIDGET.file);
     log(
-      files.dir === undefined
-        ? `modeler widgets: none found (looked in ${files.searched.join(", ")}); the open tools answer without a modeler`
-        : `modeler widgets: ${files.html.size} of ${WIDGET_FILES.length} from ${files.dir}` +
-            (files.missing.length > 0 ? `, missing ${files.missing.join(", ")}` : ""),
+      html === undefined
+        ? `modeler widget: ${LOCAL_WIDGET.file} not found (looked in ${files.searched.join(", ")}); ` +
+            "the open tools answer without a modeler"
+        : `modeler widget: ${LOCAL_WIDGET.file}, ${Buffer.byteLength(html)} bytes, from ${files.dir}`,
     );
     log(`widget key: ${key.source}`);
   }

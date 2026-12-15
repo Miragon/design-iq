@@ -349,8 +349,6 @@ export interface FakeApp {
   contexts: string[];
   /** every ui/message, its role and its text */
   messages: Array<{ role: string; text: string }>;
-  /** the request options each ui/message was sent with (the SDK's own timeout among them), in order */
-  messageOptions: Array<{ timeout?: number } | undefined>;
   /** what the host does with a ui/message: takes it (default), refuses it (isError) or throws */
   onMessage: "take" | "refuse" | Error;
   /** what a tool answers: a payload (sent as JSON text, like the servers'
@@ -364,7 +362,6 @@ export function fakeApp(): FakeApp {
     calls: [],
     contexts: [],
     messages: [],
-    messageOptions: [],
     onMessage: "take",
     reply: (name, answer) => void replies.set(name, answer),
     app: {
@@ -383,12 +380,8 @@ export function fakeApp(): FakeApp {
         for (const block of params.content) f.contexts.push(block.text);
         return {};
       },
-      async sendMessage(
-        params: { role: string; content: Array<{ type: string; text: string }> },
-        options?: { timeout?: number },
-      ) {
+      async sendMessage(params: { role: string; content: Array<{ type: string; text: string }> }) {
         for (const block of params.content) f.messages.push({ role: params.role, text: block.text });
-        f.messageOptions.push(options);
         if (f.onMessage instanceof Error) throw f.onMessage;
         return f.onMessage === "refuse" ? { isError: true } : {};
       },

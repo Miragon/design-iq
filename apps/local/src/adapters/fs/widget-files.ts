@@ -1,9 +1,10 @@
 /**
- * The seven MCP-App widgets on disk (docs/local-designiq-design.md#widget-changes):
- * the single-file HTML bundles apps/web builds (WIDGET_FILES of
- * @designiq/mcp-kit/widgets), read once when the mcpb kind starts. In the monorepo
- * they are apps/web/dist; the .mcpb carries them next to its bundle. The first
- * candidate folder that holds at least one of the files is used.
+ * The MCP-App widget files on disk (docs/local-designiq-design.md#widget-changes):
+ * single-file HTML bundles apps/web builds, read once when the mcpb kind starts. The
+ * server asks for designIQ local's one modeler widget (LOCAL_WIDGET of
+ * @designiq/mcp-kit/widgets). In the monorepo it is in apps/web/dist; the .mcpb carries
+ * it next to its bundle. The first candidate folder that holds at least one of the
+ * files asked for is used.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";

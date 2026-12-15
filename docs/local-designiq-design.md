@@ -365,7 +365,7 @@ there the key would only add exposure, and the Claude Code route has no tool tha
 text. Its `open_*` tools stay, with the plugin hint. When A2 or a later check shows a plugin
 widget rendering with working calls, the plugin kind gets them too, with the key; a test build
 turns them on for that check. Spike 3 registered them in both kinds. The model-visible
-`modeler_state` (2026-12-11) is gated on the kind too: only the `mcpb` kind with its widgets and
+`modeler_state` (2026-12-11) is gated on the kind too: only the `mcpb` kind with its widget and
 the modelers' records registers it and names it in its instructions, since only that kind shows a
 modeler ([Open hint](#open-hint)).
 
@@ -727,16 +727,22 @@ Node there is not verified; the place counts either way. So the start answer off
   extension: like the recent folders, the records stay across an update. One file per
   modeler, `<id>.json`, which the open call that names the id writes before it answers
   ([Open hint](#open-hint)) and the modeler's `widget_modeler_moved` moves
-  ([App-only tools](#app-only-tools)). Schema version 1, paths and times only, never a file's text:
-  `{version: 1, modeler, root, notation, opened, openedAt, shows, reportedAt, back, visits}`:
+  ([App-only tools](#app-only-tools)). Schema version 2 (2026-12-13), paths and times only, never
+  a file's text:
+  `{version: 2, modeler, root, notation, opened, openedAt, shows, reportedAt, back, visits}`:
   the folder's absolute path as the open resolved it (so the host's other process, which may
-  never have used that folder, reads from it), the notation, the model the open named and when,
+  never have used that folder, reads from it), the model the open named, its notation and when,
   the model the modeler showed last, when it last said so (`null` before its first word), the
   models its Back returns to and the models it showed (`visits`, which Open…'s Recent reads), both
-  newest first and at most twenty. Paths are repo-relative, "/"-separated, a model's path of that
-  notation and kept by the rule of the Modeler line (at most 1,000 UTF-16 units, no control
-  character or line separator, no backslash, no `..` or empty segment), and a root is absolute and
-  at most 4,096 characters, without such a character.
+  newest first and at most twenty. Paths are repo-relative, "/"-separated, a model's path of any
+  notation a modeler opens (`anyModelerPath`: one modeler opens all seven in place, [Widget
+  changes](#widget-changes) 12, so a record opened with a process may show a decision; a Markdown
+  document or a board is dropped) and kept by the rule of the Modeler line (at most 1,000 UTF-16
+  units, no control character or line separator, no backslash, no `..` or empty segment), and a
+  root is absolute and at most 4,096 characters, without such a character. Version 1, which a
+  designIQ before the one widget wrote (every path of the record's notation), still reads; every
+  write is version 2, which such an older designIQ reads as a newer designIQ's record and leaves
+  alone, so its modeler opens what Claude opened.
   - **Write:** a temp file `.<id>.json.<uuid>.tmp` beside it (`wx`, mode 0600), renamed over it,
     in a folder created with mode 0700; on Windows no modes, and a rename another program refuses
     is tried again for about 1.6 s. Synchronous, so the open call's answer leaves the record on
@@ -960,7 +966,7 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 | `edit_model(path, ops[], dryRun?, baseVersion?, lint?)`                                                                                                                              | the op lane for the structured notations, with `describe_operations(notation)` and, per engine, `layout_model`; [Op lane](#op-lane)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `simulate_decision`, `analyze_decision`, `run_decision_tests`                                                                                                                        | DMN, read and try a decision (`edit_model` changes it from phase 2); [DMN in phase 1](#dmn-in-phase-1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `use_folder(path)`, `whereami()`, `init_content_repo(…)`                                                                                                                             | the folder ([Content contract](#content-contract), [Folder detection](#folder-detection))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `open_modeler`, `open_decision_modeler`, `open_wardley_modeler`, `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`, `open_value_chain_modeler` | one per notation with a widget, named by `mcpAppToolName` so the bundles work unchanged; the result is one header line and a hint, never the text ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `open_modeler`, `open_decision_modeler`, `open_wardley_modeler`, `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`, `open_value_chain_modeler` | one per notation a modeler opens, named by `mcpAppToolName`; all seven name the one modeler widget, which opens the model in its notation's engine (2026-12-13, [Widget changes](#widget-changes) 12); the result is one header line and a hint, never the text ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `modeler_state(ids?)`                                                                                                                                                                | the `mcpb` kind's only (2026-12-11): which model each modeler shows now, by the modeler ids the open results name, or without ids the five whose model changed most recently on this computer; paths, ids, times and folders only ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 There is no `view: "source"` on any tool.
@@ -1350,6 +1356,9 @@ The result starts "Opened `<path>` (Wardley, N lines)." and then:
   app renders MCP Apps. If the user sees no modeler, say so; never read or print the file
   yourself.";
 - in the `mcpb` kind without it, that the modeler may not show;
+- in the `mcpb` kind started without its modeler widget file (`no-widget`), "No modeler can show:
+  this designIQ server was started without its modeler widget file. Tell the user; never read or
+  print the file yourself.";
 - in the `plugin` kind, which has no app-only tools ([Registration and the
   kind](#registration-and-the-kind)), that no modeler will show here and the user should open the
   model in Claude Desktop with the designIQ local desktop extension.
@@ -1384,7 +1393,7 @@ It answers the 2026-12-03 runs, where Claude claimed an open modeler and improvi
 self-test; Claude relayed the declared hint on the user's Mac (2026-12-04).
 
 **The modeler id** (2026-12-11). Where a modeler may show (`may-show` and `may-not-show`: the
-`mcpb` kind with that modeler's widget file, the UI capability declared or not), the open names the
+`mcpb` kind with the modeler widget file, the UI capability declared or not), the open names the
 modeler it mounts. The text ends with one more line, after the folder line and the outside-roots
 note:
 
@@ -1449,6 +1458,7 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
 
   ```text
   mdl-7KQ2ZX4WPA (BPMN 2.0) shows processes/billing.bpmn; it was opened with processes/order-to-cash.bpmn, and the user opened the other model since. Shown since 3 min ago. Folder: /Users/ana/designIQ
+  mdl-H3NV5QWX2B (DMN) shows processes/credit-limit-check.dmn; it was opened with processes/order-to-cash.bpmn (BPMN 2.0), and the user opened the other model since. Shown since 1 min ago. Folder: /Users/ana/designIQ
   mdl-Q4RT2ZZ7KM (DMN) shows processes/credit-limit-check.dmn, the model it was opened with. Shown since 2 h ago. Folder: /Users/ana/designIQ
   mdl-K2M4PQ6RST (BPMN 2.0) shows processes/order-to-cash.bpmn, the model it was opened with just now; it may still be loading it. Folder: /Users/ana/designIQ
   mdl-BB2KQ7XWAA (Wardley Map) was opened with maps/tea.owm 5 min ago and has not shown a model since: it may not show in this client, so ask the user what they see. Folder: /Users/ana/designIQ
@@ -1456,7 +1466,11 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   1 of the ids given is not a modeler id; an id looks like mdl-7KQ2ZX4WPA.
   ```
 
-  A modeler that has not said what it shows since its open shows the model it was opened with,
+  The label after the id is the notation of the model the modeler shows; when the user opened a
+  model of another notation in it, the one it was opened with stands beside that model (2026-12-13,
+  [Widget changes](#widget-changes) 12): Claude reads what the modeler shows, never what the open
+  tool it called suggests. A modeler that has not said what it shows since its open shows the
+  model it was opened with,
   if anything. Below two minutes after the open (`LOADING_MS`, 2026-12-11) its line says it may
   still be loading it: its first word comes only once the host has mounted it, it has asked for
   its record (up to 5 s) and loaded the model, while Claude asks right after the open, as the
@@ -1486,7 +1500,9 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
   each modeler on its own line.
 - `structuredContent` repeats the text and each row:
   `{text, listed: "ids" | "recent", modelers: [row], unknown, invalid}`, each row
-  `{id, known: true, notation, label, root, opened, shows, reported, shownSince, newer?}`, with
+  `{id, known: true, notation, label, openedNotation?, openedLabel?, root, opened, shows, reported, shownSince, newer?}`,
+  with `notation` and `label` those of the model it shows, `openedNotation` and `openedLabel`
+  those of the model it was opened with when they differ (2026-12-13),
   `shownSince` an ISO time, `reported` whether the modeler has said what it shows since the open and
   `newer` the newer modeler the line names, `{id, shows, openedAt}`. `text` (2026-12-11) is the
   answer's text whole, as `get_outline`'s: a client that hands the model `structuredContent`
@@ -1495,7 +1511,7 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
 - It reads the records and nothing else (`ports/modelers.ts`): no folder is resolved, no model
   file read and no `FolderState` changed. Annotations of a read.
 - It is registered only in the `mcpb` kind with its records and a widget file found
-  (`ServerDeps.modelers`; that kind always has its records and its widgets, but with no widget
+  (`ServerDeps.modelers`; that kind always has its records and its widget, but with no widget
   file found every open says no modeler can show and names no id, 2026-12-12), after the
   `open_*` tools, and only then do the server instructions name it ([Guard hook](#guard-hook)). The `plugin` kind shows no
   modeler, and a twin there would read Claude Desktop's records, of the same user on the same
@@ -1507,8 +1523,10 @@ modeler's own calls moved, fresh, in whichever of the host's two server processe
 ### App-only tools
 
 `visibility: ["app"]`, widget key required, `mcpb` kind only: `get_model_content`,
-`save_model_content`, `model_version`, and for the DMN widget `get_decision_tests` and
-`save_decision_tests` (they carry the YAML). They take the Live Host's names and wire shapes, so
+`save_model_content`, `model_version`, and for a decision `get_decision_tests` and
+`save_decision_tests` (they carry the YAML). Every app-only tool names the one modeler widget's
+resource (2026-12-13; before, the first served widget's, the two decision tools the DMN
+widget's). They take the Live Host's names and wire shapes, so
 the widgets read both servers alike: `get_model_content` returns `LocalContentWire {repo, path,
 content, baseVersion, next?}`, the Live Host's `ContentWire` without its `xml` alias and near the
 size cap in parts (below); `save_model_content` returns `{ok: true, path, baseVersion, warnings,
@@ -1648,8 +1666,8 @@ implement them later.
   newest first until it has 50 of this folder's, at worst every record kept (the pruning leaves
   200 besides those changed within the hour), usually about 1 KB each and at most 256 KiB.
 - `widget_create_model {widgetKey, repo, root?, notation, path, title?}` writes the starter text
-  `create_model` writes, of any notation a modeler opens (New… offers all seven, the widget's own
-  chosen at first), gated exactly as `create_model` (the models folder, the path gate,
+  `create_model` writes, of any notation a modeler opens (New… offers all seven, the notation on
+  screen chosen at first), gated exactly as `create_model` (the models folder, the path gate,
   [names Windows cannot hold](#path-gate), `O_EXCL`, never over a file nor with another model's
   file name), and answers
   `WidgetCreateModelWire {repo, path, version, notation, root}`. A write needs the root id the
@@ -1661,7 +1679,7 @@ the list as in a create (where it is required). A create whose path has another 
 extension is refused (`path/wrong-notation`), as a read is.
 
 Two more read and move a modeler's record (2026-12-11), on the same terms (the key first, the
-app-only error policy, bound to the first served widget's resource), in the `mcpb` kind of a
+app-only error policy, bound to the modeler widget's resource), in the `mcpb` kind of a
 server that keeps the records (`ServerDeps.modelers`; the server always does in that kind). Like
 the three above they have no Live Host implementation, but unlike those, whose wire types a Live
 Host may implement later, they have no Live Host counterpart by design: the Live Host keeps no
@@ -1670,21 +1688,25 @@ only. They carry paths, a folder and its root id, never a file's text. The widge
 since 2026-12-11 ([Widget changes](#widget-changes) 10): the state before its first load, the
 move after each landing on another model.
 
-- `widget_modeler_state {widgetKey, modeler, notation}` (annotations of a read) answers
+- `widget_modeler_state {widgetKey, modeler}` (annotations of a read) answers
   `WidgetModelerStateWire`: `{modeler, known: false}` when this computer keeps no readable record
-  of that id, keeps one of another notation or one whose folder holds no `designiq.yml` any more
+  of that id or one whose folder holds no `designiq.yml` any more
   (renamed, moved, unmounted; a stat, 2026-12-12), whose read of the folder the open result names
   the server then refuses ([Widget changes](#widget-changes) 2 and 10), else
   `{modeler, known: true, root, repo, notation, opened, shows, back}`: the folder's absolute path
   as the open call resolved it, its root id (`rootIdOf`, so a late open result can compare it with
-  the canvas's `ContentWire.repo`), the model the open named, the model the modeler showed last
-  and its Back, newest first. It reads the record fresh and resolves no folder, so it changes no
-  `FolderState`. After the key it refuses a notation no modeler opens and a text that is no
-  modeler id, in the move's words (checks 2 and 3 below), and a record it cannot read just now
+  the canvas's `ContentWire.repo`), the notation of the model the open named, that model, the
+  model the modeler showed last and its Back, newest first, of any notation a modeler opens. It
+  reads the record fresh and resolves no folder, so it changes no `FolderState`. Until 2026-12-13
+  it took the widget's notation and answered a record of another notation as unknown; one widget
+  opens every notation now, so the call names none, and its input schema drops a stray
+  `notation`. After the key it refuses a text that is no modeler id, in the move's words (check 3
+  below), and a record it cannot read just now
   (the paragraph above): "widget_modeler_state: designIQ could not read this modeler's record on
   this computer just now." (`modeler/busy`), so the widget takes it for no answer, not for an
   unknown modeler.
-- `widget_modeler_moved {widgetKey, modeler, notation, repo, path, via}`, `via` one of `shown`
+- `widget_modeler_moved {widgetKey, modeler, notation, repo, path, via}`, `notation` that of the
+  engine that shows `path` (2026-12-13; before, the widget's one notation), `via` one of `shown`
   (its first landing), `open` (Open…, a switch, New…) or `back` (the menu's Back), moves the
   record by `nextHistory` and answers the record it wrote, as `widget_modeler_state` would. Its
   annotations are `use_folder`'s (`readOnlyHint` and `destructiveHint` false, idempotent): it
@@ -1693,7 +1715,8 @@ move after each landing on another model.
   2. a notation a modeler opens (`notation/no-modeler`);
   3. a modeler id: "Refused: that is not a modeler id (mdl- and ten characters A to Z or 2 to 7)."
      (`modeler/invalid-id`), so no other text becomes a file name;
-  4. a path of that notation (`path/wrong-notation`);
+  4. a path of that notation (`path/wrong-notation`), so no engine moves the record to another
+     notation's file;
   5. a path a modeler keeps: "Refused: a modeler keeps no path with a control character, a line
      or paragraph separator, a backslash, a leading slash or an empty or .. segment, nor one longer
      than 1,000 characters." (`modeler/path-not-kept`, every rule of `keepablePath`);
@@ -1701,15 +1724,17 @@ move after each landing on another model.
      id." (`modeler/unknown`); a modeler whose record is gone, unreadable or of another computer is
      never given a new one. A record that cannot be read just now is `modeler/not-kept` (below)
      instead, so the widget keeps the id;
-  7. a record of that notation: "widget_modeler_moved: that modeler opens another notation."
-     (`modeler/other-notation`);
-  8. the root id the widget loaded from, as for every write (`folder/repo-required`,
+  7. the root id the widget loaded from, as for every write (`folder/repo-required`,
      `folder/unknown-repo`);
-  9. that folder is the record's, compared without case on macOS and Windows: "widget_modeler_moved:
+  8. that folder is the record's, compared without case on macOS and Windows: "widget_modeler_moved:
      this modeler shows models of another folder." (`modeler/other-folder`); a modeler never
      changes folder;
-  10. the model is a file there, through the path gate (`model_version`'s read): "widget_modeler_moved:
-      <path> is no model file in this folder." (`modeler/no-file`).
+  9. the model is a file there, through the path gate (`model_version`'s read): "widget_modeler_moved:
+     <path> is no model file in this folder." (`modeler/no-file`).
+
+  Until 2026-12-13 a record of another notation than the move's was refused too ("that modeler
+  opens another notation.", `modeler/other-notation`); a modeler now moves to a model of any
+  notation it opens, and the record keeps it (schema 2).
 
   A record that cannot be written after the checks, or that is gone or unreadable by then, is
   "widget_modeler_moved: designIQ could not keep what this modeler shows on this computer."
@@ -1782,9 +1807,11 @@ to the platform.
 
 ## Widget changes
 
-The local server serves the seven existing single-file widgets (`mcp-app.html`,
-`mcp-app-dmn.html`, `mcp-app-<id>.html` for the five Miragon notations), copied from
-`apps/web/dist` at build time (interview round 4, 2026-12-03). Changes, all in
+The local server serves one single-file widget, `mcp-app-local.html` (`LOCAL_WIDGET` of
+`@designiq/mcp-kit/widgets`), with the engines of all seven notations a modeler opens, copied from
+`apps/web/dist` at build time (2026-12-13, item 12). From 2026-12-03 (interview round 4) until
+then it served the seven single-notation widgets the Live Host serves (`mcp-app.html`,
+`mcp-app-dmn.html`, `mcp-app-<id>.html` for the five Miragon notations). Changes, all in
 `apps/web/src/mcp-app` and `packages/contracts`:
 
 1. **Boot.** `WidgetBootWire` gains optional `widgetKey` and `local`. The server injects them
@@ -1798,9 +1825,11 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    read: an id the server maps to the canonical root, accepted only for roots this process has
    used that still hold a `designiq.yml`. The open result's `_meta` carries it too, as a bonus,
    since some hosts drop result `_meta`. The first read passes the open call's `root` through when
-   the model gave one. Every read names the widget's notation, and the server refuses a path of
-   another one (`path/wrong-notation`): a Wardley modeler opened on a `.bpmn` would otherwise load
-   it and autosave its own export over it. When the host passes on a refused open result, the
+   the model gave one. Every read names a notation, and the server refuses a path of another one
+   (`path/wrong-notation`): an engine that loaded another notation's file would autosave its own
+   export over it. Since 2026-12-13 that is the notation of the path read (`modelerNotationOf`),
+   the engine that will show it (item 12): the tool input's path, a conflict's re-read the open
+   model's; before, the widget's one notation. When the host passes on a refused open result, the
    widget drops the load it started from the tool input, shows the refusal and saves nothing.
    Since 2026-12-11 a modeler whose open result names a modeler id with a record on this computer
    (item 10) reads first from the record's folder: its first read names the record's absolute
@@ -1839,16 +1868,28 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    `get_outline`. The Live Host's asks Claude to "fix the file" and names `get_model_content`, which
    in local mode would push Claude towards a file it must not read; it follows the same rules of the
    path and the error (`liveHostAskText`), with the repository beside the path. It quotes the path only as it is, by
-   the hand-off's rule (item 9, `quotablePath` in `core/local.ts`), and between backticks as the
-   hand-off does, ``validate (path `<path>`)``: the rule refuses the backtick, so nothing in a name
+   the one rule of a quoted path (item 9, `quotablePath` in `core/local.ts`), and between backticks as the
+   context lines do, ``validate (path `<path>`)``: the rule refuses the backtick, so nothing in a name
    ends the quote, whereas a double quote, which a name may hold, would have ended a quote in
    double quotes and let a crafted folder name add an instruction. A path that rule refuses is not
    written at all: the prompt says that the exact path cannot be quoted here and that
-   `list_models` finds it, since a cleaned path would name no file.
+   `list_models` finds it, since a cleaned path would name no file. Its noun is that of the
+   failing model's notation (2026-12-13). Its toast says where the request is, never that it was
+   sent (2026-12-13, `askToast` in `core/feedback.ts`, `sendAsk` in `core/local.ts`): a chat
+   client may send the message, ask the user to allow it or leave it in the message box, and may
+   answer before the user decided. Without `isError`: "Your request is in the chat" ("If it waits
+   in the message box, send it from there. A caution above it comes from your chat client: the
+   request names the file and what went wrong, never what the file holds."; the Live Host's
+   without the second sentence). With `isError`: "Your chat client did not take the request". No
+   answer (the SDK's 60 s, a lost connection): "Your chat client has not answered" ("The request
+   may still reach the chat. If it does not, open the file in an editor on your computer and fix
+   it there."; the Live Host's names designIQ instead of an editor). Until then a request
+   taken showed nothing, a refusal said "Your client refused the prompt" and no answer "Could not
+   ask the assistant" with the raw error. It is the one `ui/message` a local modeler sends (item 9).
 6. **Save reports.** A widget tells the model only ``User saved `<path>` in the modeler widget.``
    plus at most an outline diff, 1 KB in all (a bridge test enforces it), and, after the user
    opened or created another model in it, which path and folder it shows now (item 9). A path in
-   a context line goes between backticks by the hand-off's rule (item 9), whole or not at all: a
+   a context line goes between backticks by the one rule of a quoted path (item 9), whole or not at all: a
    path that rule refuses, or one the line has no room for, gives "User saved a model in the
    modeler widget. Its exact path cannot be quoted here.", since a cleaned or a cut path would
    name another file. Such a line reaches the model only where the host passes
@@ -1884,14 +1925,15 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    model row its notation's Lucide icon (the SPA's `notation-icon.tsx`, held to it by a test) and
    its name, else its file stem, with the file name where two models of a folder share a name, the
    path on hover and the notation's noun for screen readers. A row says beforehand what choosing it
-   does (2026-12-11, a `.models-tag` after its name, from `ModelAction` in `core/tree.ts`): the open
-   model "Open now", a model of another notation a designIQ modeler opens "Opens through Claude",
-   and a Markdown document or a board "No modeler yet" (until 2026-12-11 "No modeler here"); a model
-   of the widget's own notation says nothing. A Markdown document and a board do nothing, by click
-   or key: no message, no save. While one is the active row, the line under the tree says "No
-   designIQ modeler opens it yet. To work on it, ask Claude in the chat."; as for a hand-off below,
-   each kind has its own line with its own text, the description (`aria-describedby`) of every row
-   of that kind, active or not, and the active row's line shows, none on any other row. A click on
+   does (2026-12-11, a `.models-tag` after its name, from `ModelAction` in `core/tree.ts`, since
+   2026-12-13 `current`, `switch` or `none`): the open model "Open now", and a Markdown document or
+   a board "No modeler yet" (until 2026-12-11 "No modeler here"); a model of any of the seven
+   notations a modeler opens says nothing and opens in place, in its notation's engine (item 12;
+   from 2026-12-11 until then one of another notation said "Opens through Claude" and was handed to
+   Claude, below). A Markdown document and a board do nothing, by click or key: no message, no
+   save. While one is the active row, the line under the tree says "No designIQ modeler opens it
+   yet. To work on it, ask Claude in the chat."; that line is the description (`aria-describedby`)
+   of every such row, active or not, and shows while one is active, none on any other row. A click on
    a row scrolls it into view as the keys do, so the line that shows takes no row out of view. The
    open model does nothing either; the keys pass over these rows like any
    row, so none traps the focus. ↓/↑ in the filter field go into the tree; in it
@@ -1902,53 +1944,42 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    narrows the rows at hand at once with the server's word rule (every word in the path or the name)
    and, once the typing pauses (250 ms), asks `widget_list_models` without a notation and with its
    text as the `query`: the matches show under their folders, every folder open, with "Showing …
-   Type to filter." when the answer left matches out. The first match the modeler opens in place is
-   active, else the first of another notation, and Enter in the field chooses it. It asks nothing
+   Type to filter." when the answer left matches out. The first match a modeler opens, in the
+   tree's order, is active (2026-12-13; before, the first of the widget's notation, else the first
+   of another), and Enter in the field chooses it. It asks nothing
    when every folder is in and none left rows out. Meanwhile it says "Searching the models in this folder…" while no row
    matches, and it shows only the newest request's answer; a failed request is asked again when its
    text is typed again, a cleared filter shows the folders again without a request (with the row
    that was active there), and a text typed while the models folder loads counts once it arrives.
    The filter text goes to the server only, never into the context line below, and neither does
    anything of the folders the tree opened. A model of another notation a designIQ modeler opens
-   is handed to Claude: the line under the tree says "Choosing it asks Claude in the chat to open
-   it in its own designIQ modeler." while its row is active (and is the row's description),
-   and choosing it first runs the switch's save (below), then sends one `ui/message` as the user,
-   ``Open `<path>` in its designIQ modeler.`` with the repo-relative path in backticks
-   (`handOffText` in `core/switch.ts`), never the model's name or its text, and no context line.
-   A path that cannot go as it is sends nothing and saves nothing, and the panel says why. The
-   rule is one for every quoted path (`quotablePath` in `core/local.ts`, which "Ask the assistant"
-   follows too), so the user approves exactly the text the model reads and a quoted path names the
-   file: refused are a control, format (a bidi override or isolate, a zero-width character),
-   surrogate, private-use or unassigned character, a line or paragraph separator, a character a
-   reader does not see (`Default_Ignorable_Code_Point`: a variation selector, of which 256 could
-   carry hidden bytes, a Hangul filler, the combining grapheme joiner, a Mongolian or Khmer one)
-   and a backtick, and a path longer than 1,000 characters, so the message stays far below the
-   8,000 characters Claude Desktop takes. Ordinary names go as they are: a ZWNJ or a ZWJ alone
-   between two letters or marks (Persian, Sinhala, Malayalam), a ZWJ between two pictographs (an
-   emoji sequence; a VS16 or a skin tone may stand before it), and a VS15 or VS16 right after a
-   pictograph or in a keycap (`1` U+FE0F U+20E3). A loop over the code points decides, no backtracking
-   expression. New… of another notation creates nothing for such a path. A toast shows a path
-   with a space for each refused character but the backtick (`promptPath` in `core/local.ts`),
-   the joiners and selectors the rule takes as they are, and cuts it at 300 characters, never
-   inside one.
-   The widget sends it whether or not the host declares the message capability, as Implement on a
-   todo does; a toast says "Asked Claude to open `<file>`" (the chat client may ask the
-   user to approve the message), and a refusal (`isError`, "Your client refused the message") or
-   an error (also the request's timeout, "Could not ask Claude") says "Ask Claude to open
-   `<path>` in its designIQ modeler." instead. The request waits up to 600 s for the host's answer
-   (`HAND_OFF_TIMEOUT_MS` in `bridge.ts`, 2026-12-11; before, the SDK's 60 s), since a host may
-   hold it while the user approves the message (K4, unchecked); "Ask the assistant" keeps the
-   SDK's 60 s. The copy of Open… and of the hand-off that named the assistant (the line under the
-   tree for a model of another notation, the toasts, the texts for a path that cannot be sent) says
-   Claude (2026-12-11; before, "the assistant"), and so do the tag "Opens through Claude" and the
-   line for a row no modeler opens, both new that day (the tags "Open now" and "No modeler yet"
-   name no one): only Claude Desktop's manifest starts the `mcpb` kind, whose modelers alone have
-   Open…, while the state cards and "Ask the assistant", which the Live Host's widgets share, keep
-   "the assistant". The widget keeps its model and its display mode: in Claude's side panel it
-   reports full screen, and stepping back inline, as Implement does, would take it out of the
-   panel. "New <noun>…" asks for a name and a notation (a select of the seven a designIQ modeler
-   opens, in the SPA's words such as "BPMN process", the widget's own chosen; the heading follows
-   it) and shows the
+   opens in place as one of the notation on screen does (2026-12-13): the widget swaps its engine
+   once the read landed (item 12), and nothing goes to Claude but the context line below. From
+   2026-12-11 until then it was handed to Claude: the widget saved, then sent one `ui/message` as
+   the user, ``Open `<path>` in its designIQ modeler.``, and waited up to 600 s for the host's
+   answer (`HAND_OFF_TIMEOUT_MS`), since a chat client may hold such a message for the user's
+   approval or leave it in the message box; New… of another notation created the file, then
+   handed it on the same way (`createThenHandOff`). That code is gone, so navigation sends no
+   message at all, and "Ask the assistant to fix it" (item 5) is the one `ui/message` left in
+   local mode. One rule decides whether a path may be quoted (`quotablePath` in `core/local.ts`),
+   for "Ask the assistant" and the context lines alike, so the user approves exactly the text the
+   model reads and a quoted path names the file: refused are a control, format (a bidi override or
+   isolate, a zero-width character), surrogate, private-use or unassigned character, a line or
+   paragraph separator, a character a reader does not see (`Default_Ignorable_Code_Point`: a
+   variation selector, of which 256 could carry hidden bytes, a Hangul filler, the combining
+   grapheme joiner, a Mongolian or Khmer one) and a backtick, and a path longer than 1,000
+   characters. Ordinary names go as they are: a ZWNJ or a ZWJ alone between two letters or marks
+   (Persian, Sinhala, Malayalam), a ZWJ between two pictographs (an emoji sequence; a VS16 or a
+   skin tone may stand before it), and a VS15 or VS16 right after a pictograph or in a keycap (`1`
+   U+FE0F U+20E3). A loop over the code points decides, no backtracking expression. A toast shows
+   a path with a space for each refused character but the backtick (`promptPath` in
+   `core/local.ts`), the joiners and selectors the rule takes as they are, and cuts it at 300
+   characters, never inside one. The line for a row no modeler opens says Claude (2026-12-11):
+   only Claude Desktop's manifest starts the `mcpb` kind, whose modelers alone have Open…, while
+   the state cards and "Ask the assistant", which the Live Host's widgets share, keep "the
+   assistant". "New <noun>…", with the noun of the model on screen (2026-12-13), asks for a name
+   and a notation (a select of the seven a designIQ modeler opens, in the SPA's words such as
+   "BPMN process", the notation on screen chosen; the heading follows it) and shows the
    path it makes: the open model's folder, with its extension when it is of the chosen notation,
    else that notation's first; a refusal of `widget_create_model` shows the server's message and
    keeps the name. A name that is taken (the file exists, also when another create came
@@ -1964,9 +1995,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
    (`WidgetExtras.unsaved`). A create flushes once more after the server wrote the file, since the
    canvas beside the form stays live meanwhile; when that save does not go through, the new file
    exists, the model stays open and the panel says both. Then it runs `lifecycle.load` on the
-   other path and root. A new model of another notation passes the same two saves
-   (`createThenHandOff`), then goes to Claude as a model of another notation does, with
-   a toast "Created `<file>`"; nothing loads here. A switch claims the model as a newly opened widget does, so an older
+   other path and root, a new model of another notation too, in that notation's engine
+   (2026-12-13). A switch claims the model as a newly opened widget does, so an older
    modeler higher up in the chat can take a model from a newer one; a local modeler that was
    taken over therefore says "This model is open in another modeler" and sends the user to the
    modeler in this chat that opened it last, never to "the newest widget". The claim rides on a
@@ -2021,7 +2051,10 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       while the gate holds; once it settled with nothing loaded, the card shows at once if the 8 s
       have passed, else at 8 s.
     - **The restore** (`core/restore.ts`). With an id, the widget asks `widget_modeler_state`,
-      raced against 5 s (`STATE_TIMEOUT_MS`, also the SDK's timeout of the call). A known record
+      raced against 5 s (`STATE_TIMEOUT_MS`, also the SDK's timeout of the call). It names no
+      notation (2026-12-13): the record's models may be of any notation a modeler opens, and each
+      loads in its own notation's engine, so a restore may swap the engine twice (the record's
+      model, then, when that cannot be opened, the tool input of another notation). A known record
       reads from the record's folder (item 2): when the record shows the model Claude opened, the
       tool input loads (a DMN scenario stays); otherwise the model it showed last, and when that
       read fails or the file no longer imports (changed outside the modeler; 2026-12-12), the
@@ -2070,7 +2103,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       record: the bind would read the model shown again by a root id the view's process may never
       have used, which puts a card in place of the user's choice, and its load would drop the
       draft (2026-12-12).
-    - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). The first landing
+    - **The writes** (`core/modeler-memory.ts`, on the lifecycle's `onLanded`). Each names the
+      notation of the path it writes (2026-12-13), the mount's earlier models a late result writes
+      too. The first landing
       of a mount writes `shown`; a later one writes only when its path changed, as the move it
       was (the origin line and a switch `open`, Back `back`, item 11). Reload, Try again, the change
       probe and a `bindRepo` reload land on the same path and write nothing. An id a late result
@@ -2132,7 +2167,8 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       or Windows, which ignore case, or a folder there now; the bridge's `ToolRefusal`,
       2026-12-11); no answer at all (no connection, a timeout) counts as there (the read says what
       is wrong), so one Back asks at most 20 times. The first model there opens through
-      `switchModel`, its landing written as `back` (`widget_modeler_moved`), so the record drops it
+      `switchModel`, in its notation's engine (2026-12-13: Back crosses notations as Open… does),
+      its landing written as `back` (`widget_modeler_moved`), so the record drops it
       and the newer entries, the ones passed over among them, and the switch report tells Claude
       its path only, as the origin line's does (Open… and New… name the folder too). Passed over: "Back
       went to `<file>`" ("`<file>` is gone: it was moved, renamed or deleted.", for two both names,
@@ -2158,8 +2194,9 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
       are keyed `recent:<path>`, apart from the same model's row in the tree, carry their
       folder relative to the models folder beside the name (muted mono, as a twin's file name;
       none for a model directly in the models folder),
-      and choose as the tree's rows do: a model of the widget's notation switches, one of
-      another notation says "Opens through Claude" and is handed to Claude. When the group has
+      and choose as the tree's rows do: each opens in place, in its notation's engine
+      (2026-12-13; before, one of another notation said "Opens through Claude" and was handed to
+      Claude). When the group has
       rows, its first row is active and the list starts at its top, so Enter in the filter
       field opens the model shown most recently but the open one; otherwise the open model is
       active as before. The group folds and unfolds as a folder does (→, ←, Enter, Space, a
@@ -2199,7 +2236,72 @@ The local server serves the seven existing single-file widgets (`mcp-app.html`,
     - **What it does not cover.** No Forward and no chord yet. Two views of one result share one
       record, so their moves interleave in one stack (item 10: the last move wins).
 
-**Where a modeler opens** (2026-12-09) is the server's choice: the content of each `ui://`
+12. **One widget for every modeler** (2026-12-13), local mode only. `apps/web` builds an eighth
+    single-file widget, `mcp-app-local.html` (`localWidgetConfig` in `vite.widget.config.ts`, the
+    template `apps/web/mcp-app-local.html`, the entry `src/mcp-app/local-main.ts`), with the
+    engines of all seven notations a modeler opens. designIQ local serves it alone, as one `ui://`
+    resource that the seven open tools and every app-only tool name; the Live Host keeps its seven
+    widgets as they were (their CSS byte for byte, 0 computed style differences, checked with
+    `apps/web/test/widget-styles-chromium.ts` against the build before). It is what lets Open…,
+    New…, Back and Recent open a model of another notation in place, without a message to Claude
+    (item 9).
+    - **Engines behind `import()`.** `local-kit.ts` (`LOCAL_SPECS`) maps each notation to its spec
+      module (`specs/bpmn.ts`, `specs/dmn.ts`, `specs/miragon.ts`, which the Live Host's entries
+      import statically). The single-file build inlines them all, but a module is evaluated only
+      when a model of its notation loads first, so a BPMN model never evaluates dmn-js or a Miragon
+      renderer; each sets `performance.mark("designiq:engine:<bpmn|dmn|miragon>")` when it is. The
+      arch rule `local-widget-engines-load-lazily` turns a static import of a spec or an engine red
+      (one would evaluate its engine at boot, with a green build), and
+      `local-widget-carries-no-todos` keeps the todo card, its `ui/message` and the todo canvases
+      out: designIQ local has no tracker.
+    - **The engine follows the path.** `modelerNotationOf(path)` (`@designiq/mcp-kit/widgets`, the
+      notation of its extension, within the seven) picks the engine for every load: the tool input,
+      the record, an Open… row, Recent, Back, New… and the origin line. Nothing new goes over the
+      wire, and every read names that notation, so the server's `path/wrong-notation` still keeps
+      an engine from saving its export over another notation's file (item 2). The open tool's name
+      decides nothing on the page.
+    - **The swap** (`core/lifecycle.ts`, its optional deps `notationOf`, `prepare`, `nounOf` and
+      `onUnmount`, which the Live Host's widgets pass none of). The status says "Loading <noun>…"
+      with the incoming model's noun, and its engine module is prepared while the file is read.
+      Once the read landed, the old engine goes and the new one mounts and imports. A read that
+      fails, a refused path, a gone folder or an engine that cannot start ("The <label> modeler
+      could not start", `LoadError` stage `engine`) keeps the old model on screen under its card,
+      and nothing saves from the old canvas meanwhile. The card hides the menu with Open… and Back,
+      so it offers Try again (or Ask the assistant to fix it) and "Open another model": the tree
+      over the inert canvas in the card's place, as a gone file's card leads to, the model under
+      the card in it too; a close without a choice brings the card back. A
+      model of the notation on screen keeps its engine, as before. In headless Chromium a switch
+      to another notation's small model took about 40 ms (median, 2026-12-13).
+    - **The chrome follows the engine** (`WidgetChrome.setNotation`, [chrome](mcp-app-widget-chrome.md)
+      §2.2): `#app[data-kind]` (bpmn, dmn, else miragon), the layout, the menu's header and its
+      "New <noun>…", the empty and gone cards, the page title ("designIQ modeler", "designIQ
+      decision modeler", "designIQ <label> modeler"), the Workshop chip (BPMN only), the Checks
+      card (DMN only) and the legend (Team Topology, Context Map).
+    - **CSS isolation as the SPA has it.** Every engine mounts into a `div.engine-host` of its own
+      inside `#canvas` (`engines/host.ts`), bpmn-js and dmn-js into `#bpmn-io-canvas`, which
+      `lib/bpmn-io-theme.css` names where it named `#canvas`; the build prefixes each renderer's
+      sheet with its canvas class (`vendorCssScoping`, as `vite.config.ts` does for the SPA), and
+      their `:root` tokens agree. Each notation computes the same style for every element under
+      its host as its single widget does (the check below).
+    - **Teardown in one order**: the extras (the Checks card, the legend, the Workshop chip), the
+      composition's per-engine state, the engine, its host. Four leaks that one engine per page
+      never showed were fixed first: dmn-js's decision tables left two `document` listeners per
+      mount (`clear()` before `destroy()` now), a panel registered again kept a second keyboard
+      handler, the legend's toggle and panel stayed, and the Checks card kept the last decision's
+      findings. Ten rounds over the seven notations then grow no `document` or `window` listener,
+      leave one element in `#canvas`, add no detached DOM node (5 before and after), and grow the
+      heap's objects by 0.33 MB (2026-12-13; compiled code aside, which V8 adds as it tiers up).
+    - **Size and speed** (2026-12-13, headless Chromium, the real server, the MCP Apps default
+      CSP, a sandbox without the same origin): 3,582,012 bytes served (`LOCAL_WIDGET.budget`
+      4,000,000; the DMN widget, the largest of the seven, is about 2.1 MB), DOMContentLoaded about
+      395 ms against 195 ms, the first BPMN canvas 475 ms against 270 ms for `mcp-app.html` (+205
+      ms, median of 9), a switch to another notation about 40 ms. By hand, not in CI:
+      `apps/local/test/one-widget-chromium.ts` ([CI tests](#ci-tests)).
+    - **What it does not cover.** The Live Host's widgets still open one notation each. Every view
+      holds the whole bundle; a modeler opened again mounts it again. Unchecked: how long the
+      first canvas takes in Claude Desktop ([Pending checks](#pending-checks)).
+
+**Where a modeler opens** (2026-12-09) is the server's choice: the content of the `ui://`
 resource's `resources/read` carries `_meta.ui.preferredDisplayMode: "fullscreen"`
 (`apps/local/src/mcp/widgets.ts`), Claude's own extension, in neither the MCP Apps spec nor
 ext-apps 2.0.4's types ([display modes][doc-display-modes], read 2026-12-09). Where the
@@ -2223,10 +2325,11 @@ hidden below 760 px.
 
 **Board and Markdown get no widget in phase 1.** The arch rules `widgets-carry-no-board` and
 `widgets-draw-no-mermaid` forbid both in `apps/web/src/mcp-app`, and lifting them is a decision of
-its own. A board widget would inline React, React Flow and yjs, and embedding the real editors
-breaks the one-engine-per-file CSS scoping; a read-only Markdown widget with mermaid would be about
-6 MB (inferred). Both stay readable through `get_outline` and editable through `edit_text`
-(Markdown) or, from phase 2, `edit_model` (board). Seven of nine notations have a modeler widget.
+its own. A board would bring React, React Flow and yjs into the one widget (budget 4,000,000
+bytes), and its model nodes mount the real editors several at once, where the widget mounts one
+engine at a time; a read-only Markdown view with mermaid would add about 6 MB (inferred). Both
+stay readable through `get_outline` and editable through `edit_text` (Markdown) or, from phase 2,
+`edit_model` (board). Seven of nine notations have a modeler, all in the one widget (2026-12-13).
 In phase 1 a board can be read, validated and created but not edited through designIQ local: it
 has no widget and no engine, and the guard hook denies Claude's own tools on it. From phase 2
 its engine (`@designiq/model-engines`, `src/board/`) changes it: model nodes by a listed path,
@@ -2284,12 +2387,22 @@ first.
   Host's `decision-tests.ts` keeps its store over the live documents and its first-save write;
   `apps/local` implements one over the content core in phase 1.
 - **The static half of `WIDGET_SPECS`** (notation, live, file, name, tool, title) into
-  `@designiq/mcp-kit/widgets` (`MCP_APP_WIDGETS`), so both servers register the seven widgets
-  from one list.
+  `@designiq/mcp-kit/widgets` (`MCP_APP_WIDGETS`), so both servers register the seven open tools
+  from one list. Beside it since 2026-12-13: `MODELER_NOTATIONS` and `modelerNotationOf` (the
+  notations a modeler opens, and a path's, for the server, the records and the widget alike) and
+  `LOCAL_WIDGET` (designIQ local's one widget file and its budget, never in `WIDGET_FILES`, which
+  the Live Host serves and counts its tools by).
 - **`packages/mcp`'s pure path and cycle analyses** into `@designiq/notations` (`./graph`), so
   both stdio servers share one implementation.
 
 The Live Host imports the moved modules and keeps its wiring and behaviour.
+
+**The one widget** (2026-12-13, [Widget changes](#widget-changes) 12) is an `apps/web` build beside
+the Live Host's seven: the template `mcp-app-local.html`, the entry `src/mcp-app/local-main.ts`
+(`bootWidgetKit`), `local-kit.ts` (each notation's spec behind `import()`), `specs/` (the BPMN, DMN
+and Miragon specs every entry shares, and `nouns.ts`), `engines/host.ts` (the engine's host) and
+`local-styles.css`, built by `localWidgetConfig` in `vite.widget.config.ts`. `apps/local` copies
+the built file and imports none of it.
 
 **Engines move upstream later.** They start in designIQ so that real sessions can settle the op
 vocabulary, then move to Miragon/modeler-suite one notation at a time and come back as exact pins,
@@ -2305,7 +2418,8 @@ The bpmn-cli worker is bundled as its own entry.
 
 - **npm `@miragon/design-iq-local`**, built with tsdown like `packages/mcp` (workspace packages
   inlined, declared npm dependencies external, JavaScript for Node 20 and later), with
-  `apps/web/dist/mcp-app*.html` copied in at build time. It joins release-please's extra-files,
+  `apps/web/dist/mcp-app-local.html` (the one modeler widget; until 2026-12-13 the seven
+  `mcp-app*.html`) copied in at build time. It joins release-please's extra-files,
   `publish-npm.yml` (`validator | mcp | local`) and `wardley-dsl-pin.test.ts`, and follows
   designIQ's major.
 - **The plugin `design-iq-local`** is a new plugin in the Miragon/skills marketplace (decided
@@ -2320,11 +2434,16 @@ The bpmn-cli worker is bundled as its own entry.
 - **The `.mcpb`** is a full esbuild bundle of the same package (spike 3's pattern: manifest 0.3,
   `node ${__dirname}/server/index.js --kind mcpb`, Node 20 or later, no `user_config`). It runs in
   Claude.app's own Node (verified 2026-12-04: Electron helper, Node 24.22.3, macOS arm64), so
-  macOS users need no Node of their own. With the seven widgets, bpmn-cli, the validator and the
-  decisions package it is 4,566,433 bytes packed and 16.2 MB unpacked, its largest `ui://`
+  macOS users need no Node of their own. With the one modeler widget, bpmn-cli, the validator and
+  the decisions package it is 3,475,595 bytes packed and 14.3 MB unpacked, its one `ui://`
+  resource 3,582,012 bytes (2026-12-13). With the seven widgets, each of which inlined the chrome
+  and the fonts of its own, it was 4,566,433 bytes packed and 16.2 MB unpacked, the largest
   resource (the DMN modeler) 2,123,929 bytes (2026-12-06; spike 3's was 413,670 bytes packed with
-  the textarea widget). `mcpb-smoke` holds it to a budget: packed below 6,000,000 bytes, each
-  `ui://` resource below 2,500,000. It is a release asset that users install themselves: the
+  the textarea widget). `mcpb-smoke` holds it to a budget: packed below 6,000,000 bytes, the
+  `ui://` resource below `LOCAL_WIDGET.budget` (4,000,000; each of the seven below 2,500,000
+  before), and the build stops when the staged widget, its boot literal included, reaches that
+  budget ("mcp-app-local.html is N bytes, over its budget of 4,000,000"); the server serves such
+  a file all the same and logs it. It is a release asset that users install themselves: the
   directory no longer accepts `.mcpb` submissions and wants local servers in plugins
   ([MCPB docs][doc-mcpb]), the one route reported not to render widgets ([claude-ai-mcp#274][cam274]).
 - **The release asset** (decided 2026-12-05). Every whole-repo release `vX.Y.Z` carries
@@ -2483,8 +2602,8 @@ failed there.
 
 **Phase 1** (about 2 to 3 weeks, inferred): `apps/local` with the plugin (server, guard hook,
 skill) and the `.mcpb`; `list_models`, `get_outline`, `validate` and `create_model` for all nine
-notations; the folder tools; DMN simulate, analyze and test; the seven widgets in local mode
-([Widget changes](#widget-changes)); `edit_model` for BPMN; `edit_text` for Wardley, Event
+notations; the folder tools; DMN simulate, analyze and test; the seven modelers in local mode, in
+one widget since 2026-12-13 ([Widget changes](#widget-changes)); `edit_model` for BPMN; `edit_text` for Wardley, Event
 Storming and Markdown with the graph diff, the new parse warnings and `markdownSections`; the CI
 tests below. It ends when the [pending checks](#pending-checks) have passed against its server.
 
@@ -2749,7 +2868,7 @@ Phase 1 ships these in CI:
   of another folder, the rows counted into the 100,000 bytes first);
   in the widget the group's rows and keys (`widget-tree.test.ts`), its first row active and
   its folding without a server call (`widget-models-dom.test.ts`) and, in Chromium, the group
-  above the tree, Home, the filter and its rows' switch and hand-off
+  above the tree, Home, the filter and its rows' switch
   (`widget-models-tree.browser.test.ts`). The path's folders (2026-12-11): the header's
   segments and when its folders are offered (`widget-menu-model.test.ts`), the folders as named
   menu items, the first focus on the first command, ↑ to the last folder and a folder's click
@@ -2759,6 +2878,27 @@ Phase 1 ships these in CI:
   (`widget-models-dom.test.ts`) and, in Chromium, a folder reached with ↑ from the first
   command and chosen with Enter, shown open, active and in view at 400 px, its link style and
   a long path wrapping inside the menu (`widget-models-tree.browser.test.ts`).
+- **The one widget** (2026-12-13, [Widget changes](#widget-changes) 12): CI's step "Build the
+  widgets (apps/web)" builds the seven and the one; `widget-registry.test.ts` (the eight files),
+  `widget-templates.test.ts` (the local template holds every id of the BPMN and the DMN template
+  but the todos', and the boot marker once), `widget-local-kit.test.ts` (a spec per notation a
+  modeler opens, loaded once, a failed load asked again), `vendor-css.test.ts` (the local build
+  scopes the five renderer sheets, their tokens agree), `widget-lifecycle.test.ts` (the swap and
+  its races: a later load wins, a failed read or engine keeps the old model, a save of the old
+  model never reaches the new engine), the chrome, back, restore, switch and tree suites across
+  notations, `pnpm arch` (`local-widget-engines-load-lazily`, `local-widget-carries-no-todos`),
+  and in Chromium `widget-one-page.browser.test.ts` (every engine in one page, three teardown
+  rounds) and `widget-engine-teardown.browser.test.ts` (no `document` listener left by a DMN
+  modeler). `mcpb-smoke` holds the `.mcpb`'s one resource to its budget, and the `.mcpb` build
+  stops above it. By hand, not in CI (it needs the web build and a browser):
+  `apps/local/test/one-widget-chromium.ts` drives the real server and the built widget under the
+  MCP Apps default CSP in a sandbox without the same origin (`--same-origin` adds it) and fails
+  on a `ui/message` before the Ask step, a CSP violation but the inlined fonts, an engine
+  evaluated before the tool input, a computed style that differs from the single widget's in any
+  of the seven notations, a first BPMN canvas more than 300 ms after `mcp-app.html`'s or a switch
+  slower than 300 ms, and on listeners, `#canvas` or the heap's objects (without compiled code)
+  growing over ten rounds of seven switches. Its numbers are under [Widget
+  changes](#widget-changes) 12.
 - **The guard's fail-closed test**: CI forces an internal error and checks that a Read of a model
   file is still denied; the guard is held to a latency budget.
 - **The instruction-drift test** against `tools/list` and the server instructions, per kind
@@ -2794,7 +2934,8 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
 - **Versions** of Desktop and Claude Code for the 2026-12-04 run ("Claude 1.0.0" is the host
   string, not the app version). Then the drafted comment on [claude-ai-mcp#274][cam274] is posted.
 - **The real widgets** (bpmn-js, dmn-js, the five Miragon renderers) loading and saving through a
-  local server in Desktop. The `.mcpb`'s size with all seven is measured ([Distribution](#distribution)).
+  local server in Desktop. The `.mcpb`'s size with all seven is measured, and since 2026-12-13 with
+  the one widget that holds them ([Distribution](#distribution)).
 - **K1, a download from a desktop extension's modeler:** does Claude Desktop open its save dialog
   when Export as PNG or SVG asks the host to download a file from a local `.mcpb`'s modeler
   (`ui/download-file`)? Checked: Export as PNG or SVG opened its save dialog (December 2026,
@@ -2805,22 +2946,21 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   click in Claude Desktop on a Mac, and do the panel's title-bar buttons make it fill the chat
   area? A report says Claude ignored the preference for a local server on 2026-11-11
   ([EndeavorMCP#303][endeavor303]).
-- **K4, Open… on a model of another notation:** the modeler sends Claude a `ui/message`,
-  ``Open `<path>` in its designIQ modeler.`` ([Widget changes](#widget-changes) 9). Claude
-  Desktop is reported to ask the user to approve such a message, to take at most 8,000
-  characters and to take it only after a user action; the hand-off's message has at most 1,032
-  (the path at most 1,000). Unchecked in Claude Desktop: does the message arrive from a local
-  `.mcpb`'s modeler and how does its approval look; does the host declare the message
-  capability; is a message sent after awaited work still taken as the user's action: Open…
-  sends it after the save, New… of another notation after a save, the create and a second save,
-  so seconds after the click (most likely to fail: New… on a slow folder); does Claude Desktop ask
-  the user to approve every such message, and does it hold the request while the approval waits
-  (since 2026-12-11 the widget waits 600 s for the answer, `HAND_OFF_TIMEOUT_MS`, so the toast says
-  "Could not ask Claude" only once an approval took longer than 10 minutes, where the SDK's 60 s
-  said so while the message could still go through later); is the prompt visible
-  while the modeler fills the side panel or the chat area; does the model call the right
-  `open_*` tool with the path in the folder in use (an older modeler's folder after a
-  `use_folder`), and does the new modeler take the side panel from the one that asked?
+- **K4, a message from a modeler:** closed for navigation (2026-12-13): Open…, Recent, Back and
+  New… open a model of every notation in place and send no message ([Widget
+  changes](#widget-changes) 9 and 12; until then Open… on a model of another notation sent
+  ``Open `<path>` in its designIQ modeler.``). It stays open for "Ask the assistant to fix it",
+  the one `ui/message` a local modeler sends (item 5). Claude Desktop is reported to ask the user
+  to approve such a message, to take at most 8,000 characters and to take it only after a user
+  action. Unchecked in Claude Desktop: does the message arrive from a local `.mcpb`'s modeler and
+  how does its approval look; does the host declare the message capability; does it leave the
+  request in the message box, and does its answer come before the user decided (the toast says
+  "Your request is in the chat" either way); is the prompt visible while the modeler fills the
+  side panel or the chat area?
+- **The one widget in Claude Desktop** (2026-12-13): does Claude Desktop mount the one `ui://`
+  resource of 3,582,012 bytes (the DMN widget's 2,123,929 bytes are proven), how long its first
+  canvas takes there against a single widget's, and does a switch to another notation keep the
+  side panel?
 - **Probe Q1, one model in two modelers** ([Widget changes](#widget-changes) 9, 2026-12-12): does
   a view's `BroadcastChannel` reach another view of the same server in one chat (the ext-apps
   spec calls the default sandbox origin "typically per-conversation")? If it does, the takeover
@@ -2832,9 +2972,9 @@ stay open as exit criteria of phase 1 and run against its server, not the spike:
   modeler and the modeler shows the model Claude opened, as before, while the conversation may
   keep the first id: `modeler_state` on it then names the newer modeler of the same model when it
   shows another one, and tells Claude to ask the user, [Open hint](#open-hint))? Does a view's
-  `widget_modeler_state` reach the other server process and find the record, and do the app-only
-  tools bound to the first widget's resource work from the other six widgets (Q7; if not, the
-  modeler shows the model Claude opened, as the existing eight tools would fail there too)?
+  `widget_modeler_state` reach the other server process and find the record (Q7 asked too
+  whether the app-only tools bound to the first widget's resource work from the other six
+  widgets; since 2026-12-13 every tool names the one widget's resource, so that part is moot)?
 - **A model file attached to the chat:** with a `.bpmn` attached and "import the attached file",
   does Claude ask for the file's path and call `import_model`, or work from the attachment?
   Unchecked; the docs tell the user not to attach a model file either way, since its text reaches

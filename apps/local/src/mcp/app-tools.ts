@@ -42,14 +42,16 @@
  * WidgetCreateModelWire.
  *
  * A modeler's own record (ports/modelers.ts), when the server keeps them: the open
- * result names the modeler id, `widget_modeler_state {modeler, notation}` answers what
- * the record says it shows (WidgetModelerStateWire, `known: false` for an id this
- * computer does not know, a record of another notation or one whose folder holds no
- * designiq.yml any more; a stat, no folder is resolved), and
- * `widget_modeler_moved {modeler, notation, repo, path, via}` moves it after the checks
- * of a write: the modeler's folder (its root id) must be the record's and the model a
- * file in it. Neither creates a record for an id this computer did not mint. No Live
- * Host twin: the Live Host keeps no modeler's state.
+ * result names the modeler id, `widget_modeler_state {modeler}` answers what the
+ * record says it shows (WidgetModelerStateWire, `known: false` for an id this
+ * computer does not know or one whose folder holds no designiq.yml any more; a stat,
+ * no folder is resolved), and `widget_modeler_moved {modeler, notation, repo, path,
+ * via}` moves it after the checks of a write: `path` of the notation the call names
+ * (the engine's that shows it), the modeler's folder (its root id) the record's and
+ * the model a file in it. A modeler opens a model of every notation a modeler opens,
+ * so neither call asks the record's notation. Neither creates a record for an id
+ * this computer did not mint. No Live Host twin: the Live Host keeps no modeler's
+ * state.
  *
  * No model-visible tool has these names, and no description points the model to
  * them. A call without the right key is refused with a text that sends the model
@@ -74,7 +76,7 @@ import type {
 import { isModelerId, keepablePath, type ModelerVia } from "@designiq/contracts/modeler";
 import type { SaveTestsResult } from "@designiq/decisions/sidecar";
 import type { TestCase } from "@designiq/decisions/tests";
-import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
+import { MCP_APP_WIDGETS, MODELER_NOTATIONS } from "@designiq/mcp-kit/widgets";
 import { byExtension, byId } from "@designiq/notations";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -136,9 +138,6 @@ type CreateArgs = Omit<WidgetCreateModelArgs, "widgetKey" | "repo"> & { widgetKe
 type StateArgs = Omit<WidgetModelerStateArgs, "widgetKey"> & { widgetKey?: string };
 /** WidgetModelerMovedArgs as the handler sees it: a missing key or root id is refused, not a schema error */
 type MovedArgs = Omit<WidgetModelerMovedArgs, "widgetKey" | "repo"> & { widgetKey?: string; repo?: string };
-
-/** the notations a designIQ modeler opens: the only ones the modeler's own calls take */
-const MODELER_NOTATIONS: readonly string[] = MCP_APP_WIDGETS.map((w) => w.notation);
 
 /** one test case of a decision suite, the wire shape of `<stem>.tests.yaml` (as the Live Host's) */
 const testCaseSchema = z.object({
@@ -328,13 +327,12 @@ export function registerAppOnlyTools(
   server: McpServer,
   tc: ToolContext,
   widgets: WidgetDeps,
-  served: readonly ServedWidget[],
+  served: ServedWidget | undefined,
 ): void {
   const { deps } = tc;
-  // the resource the tools are bound to: the first served widget's, the DMN widget's for the test tools
-  const first = served[0]?.uri;
-  const dmn = served.find((s) => s.widget.notation === "dmn")?.uri ?? first;
-  const meta = (uri: string | undefined) => ({
+  // the resource every tool is bound to: the one modeler widget's, none when its file was not found
+  const uri = served?.uri;
+  const meta = () => ({
     ui: { ...(uri !== undefined ? { resourceUri: uri } : {}), visibility: ["app" as const] },
   });
   const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -390,7 +388,7 @@ export function registerAppOnlyTools(
           .describe("internal to the designIQ modeler widget: where the part starts, a part's next"),
       }),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     app("get_model_content", async (a: AppArgs & Pick<LocalContentArgs, "from">) => {
       const ctx = await tc.widgetRepo("get_model_content", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
@@ -416,7 +414,7 @@ export function registerAppOnlyTools(
         lint: z.enum(["block", "warn"]).optional().describe('default "warn": findings are reported, not refused'),
       }),
       annotations: WRITE,
-      _meta: meta(first),
+      _meta: meta(),
     },
     app(
       "save_model_content",
@@ -453,7 +451,7 @@ export function registerAppOnlyTools(
         "Internal to the designIQ modeler widget (needs its key): the model's current version, null when gone.",
       inputSchema: z.object(appArgs),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     app("model_version", async (a: AppArgs) => {
       const ctx = await tc.widgetRepo("model_version", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
@@ -470,7 +468,7 @@ export function registerAppOnlyTools(
         "Internal to the designIQ decision modeler widget (needs its key): the decision's stored test suite.",
       inputSchema: z.object(appArgs),
       annotations: READ,
-      _meta: meta(dmn),
+      _meta: meta(),
     },
     app("get_decision_tests", async (a: AppArgs) => {
       const ctx = await tc.widgetRepo("get_decision_tests", { repo: a.repo, root: a.root, exactRoot: a.exactRoot });
@@ -492,7 +490,7 @@ export function registerAppOnlyTools(
         record: z.boolean().optional().describe("fill cases without an expectation with today's behaviour"),
       }),
       annotations: WRITE,
-      _meta: meta(dmn),
+      _meta: meta(),
     },
     app(
       "save_decision_tests",
@@ -540,7 +538,7 @@ export function registerAppOnlyTools(
         query: z.string().optional().describe("internal to the designIQ modeler widget: its filter text"),
       }),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_list_models",
@@ -579,7 +577,7 @@ export function registerAppOnlyTools(
           .describe("internal to the designIQ modeler widget: a folder an earlier answer named"),
       }),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_list_folder",
@@ -623,7 +621,7 @@ export function registerAppOnlyTools(
       }),
       // it writes to the user's disk (destructive, as a connector directory reads it), never over a file
       annotations: WRITE,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_create_model",
@@ -659,10 +657,11 @@ export function registerAppOnlyTools(
   // what a modeler's record changes: designIQ's own state, no file of the user's; the same move again leaves what it
   // shows and its Back as they are (only its times move)
   const STATE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+  // no notation: a modeler asks before it knows the notation of what it shows (the answer's paths tell it), and an
+  // argument the schema does not name is stripped, never refused
   const modelerArgs = {
     widgetKey: appArgs.widgetKey,
     modeler: z.string().describe("internal to the designIQ modeler widget: its modeler id"),
-    notation: widgetArgs.notation,
   };
 
   registerAppTool(
@@ -675,12 +674,11 @@ export function registerAppOnlyTools(
         "designIQ keeps on this computer.",
       inputSchema: z.object(modelerArgs),
       annotations: READ,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_modeler_state",
       (a: StateArgs) => {
-        checkModeler(a.notation);
         checkModelerId(a.modeler);
       },
       async (a: StateArgs): Promise<WidgetModelerStateWire> => {
@@ -696,9 +694,7 @@ export function registerAppOnlyTools(
         // a record whose folder holds no designiq.yml any more (renamed, moved, unmounted) is unknown too: the
         // modeler then reads the folder the open result names exactly (`exactRoot`), which refuses that folder, and
         // no read climbs to a parent folder's designiq.yml
-        return record !== undefined &&
-          record.notation === a.notation &&
-          deps.probe.configFileAt(record.root) !== undefined
+        return record !== undefined && deps.probe.configFileAt(record.root) !== undefined
           ? stateWire(record)
           : { modeler: a.modeler, known: false };
       },
@@ -715,6 +711,9 @@ export function registerAppOnlyTools(
         "computer.",
       inputSchema: z.object({
         ...modelerArgs,
+        notation: z
+          .string()
+          .describe("internal to the designIQ modeler widget: the notation of the model it shows now"),
         repo: appArgs.repo,
         path: z.string().describe("internal to the designIQ modeler widget: the model it shows now"),
         via: z
@@ -722,7 +721,7 @@ export function registerAppOnlyTools(
           .describe("internal to the designIQ modeler widget: its first landing, an open or Back"),
       }),
       annotations: STATE,
-      _meta: meta(first),
+      _meta: meta(),
     },
     keyed(
       "widget_modeler_moved",
@@ -746,9 +745,6 @@ export function registerAppOnlyTools(
         // never a record for an id this computer did not mint
         if (record === undefined) {
           throw new Refusal("modeler/unknown", `${tool}: this computer knows no modeler with that id.`);
-        }
-        if (record.notation !== a.notation) {
-          throw new Refusal("modeler/other-notation", `${tool}: that modeler opens another notation.`);
         }
         const ctx = await tc.widgetRepo(tool, { repo: a.repo, write: true });
         // a modeler never changes folder

@@ -25,6 +25,11 @@
  *  - a panel without a toggle (designIQ local's Open… tree, opened from the
  *    menu) names the field its opening focuses and where the focus goes back
  *    (the menu button); it has no badge and nothing to show or hide
+ *  - dispose (the extras of an engine that goes): the panel hides, its keydown
+ *    listener and the toggle's click go and the shell forgets it, so a panel
+ *    an engine mounted again registers anew carries one handler, never one
+ *    per mount. Registering an id again disposes the earlier entry first. A
+ *    disposed handle opens, closes, badges and shows nothing
  */
 import { TEXT_FIELD_SELECTOR } from "@miragon/modeler-shell/core";
 
@@ -71,7 +76,10 @@ export const mountPanels: MountPanels = (deps) => {
   }
 
   function register(spec: PanelSpec): PanelHandle {
+    // an id registered again (its engine mounted again): the earlier entry lets go of its panel and toggle first
+    entries.get(spec.id)?.handle.dispose();
     const { panel, toggle, heading } = spec;
+    let disposed = false;
     let badge = "";
     // the scroll offsets a collapse left behind — the toggle reopens there
     let memory: number[] | undefined;
@@ -84,7 +92,8 @@ export const mountPanels: MountPanels = (deps) => {
       spec.returnFocus ? spec.returnFocus() : toggle && !toggle.hidden ? toggle : null;
 
     const hide = (returnFocus: boolean): void => {
-      if (!isOpen()) return;
+      // a disposed handle's panel may be the one a newer registration shows
+      if (disposed || !isOpen()) return;
       const hadFocus = panel.contains(document.activeElement);
       if (folded?.panel === panel) unfold(false);
       panel.hidden = true;
@@ -96,7 +105,7 @@ export const mountPanels: MountPanels = (deps) => {
     };
 
     const show = (restore: boolean): void => {
-      if (isOpen()) return;
+      if (disposed || isOpen()) return;
       if (active && active !== spec.id) entries.get(active)?.hide(false);
       deps.closeTools();
       panel.hidden = false;
@@ -119,7 +128,7 @@ export const mountPanels: MountPanels = (deps) => {
       toggle: () => (isOpen() ? hide(true) : show(true)),
       isOpen,
       collapse() {
-        if (!isOpen() || deps.layout().panel.mode !== "sheet") return;
+        if (disposed || !isOpen() || deps.layout().panel.mode !== "sheet") return;
         // folded, its scrollers are hidden: the offsets it folded at
         memory = folded?.panel === panel ? folded.offsets : offsetsOf(panel);
         hide(true);
@@ -128,13 +137,13 @@ export const mountPanels: MountPanels = (deps) => {
         // closing is unconditional: the shell's superseded retire may have
         // hidden the toggle already, the panel must still let go of `active`
         if (!available) hide(false);
-        if (!toggle || toggle.hidden === !available) return;
+        if (disposed || !toggle || toggle.hidden === !available) return;
         toggle.hidden = !available;
         emit();
       },
       setBadge(next) {
         const key = badgeKey(next);
-        if (!toggle || key === badge) return;
+        if (disposed || !toggle || key === badge) return;
         badge = key;
         const count = toggle.querySelector<HTMLElement>(".count");
         if (count) {
@@ -156,18 +165,28 @@ export const mountPanels: MountPanels = (deps) => {
         else toggle.removeAttribute("aria-label");
         emit();
       },
+      dispose() {
+        if (disposed) return;
+        hide(false);
+        disposed = true;
+        panel.removeEventListener("keydown", onKeydown);
+        if (toggle?.onclick === onClick) toggle.onclick = null;
+        if (entries.get(spec.id)?.handle === handle) entries.delete(spec.id);
+        emit();
+      },
     };
 
-    if (toggle) toggle.onclick = () => handle.toggle();
-    panel.addEventListener("keydown", (e: KeyboardEvent) => {
+    const onClick = (): void => handle.toggle();
+    const onKeydown = (e: KeyboardEvent): void => {
       if (e.key !== "Escape" || e.isComposing) return;
       if (!(e.target as Element | null)?.closest?.(TEXT_FIELD_SELECTOR)) return; // the document's Escape layering
       if (!spec.escape?.()) hide(true);
       e.preventDefault();
       e.stopPropagation();
-    });
+    };
+    if (toggle) toggle.onclick = onClick;
+    panel.addEventListener("keydown", onKeydown);
 
-    entries.get(spec.id)?.hide(false);
     entries.set(spec.id, { spec, handle, hide });
     return handle;
   }

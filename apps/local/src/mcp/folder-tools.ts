@@ -9,6 +9,7 @@
  */
 import { isAbsolute, resolve } from "node:path";
 
+import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -307,7 +308,10 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
   const capabilities = server.server.getClientCapabilities() ?? {};
   const ui = tc.uiDeclared();
   const widgets = deps.widgets;
-  const served = widgets ? widgets.html.size : 0;
+  // designIQ local's one widget file: its size as found on disk, every modeler in it
+  const html = widgets?.html.get(LOCAL_WIDGET.file);
+  const bytes = html !== undefined ? Buffer.byteLength(html) : null;
+  const served = bytes !== null ? 1 : 0;
   // the plugin kind registers no widget, so no modeler shows whatever the client declares (Claude Code declares
   // the UI extension with CLAUDE_CODE_MCP_APPS_HOST=1)
   const mcpApps = !ui
@@ -315,11 +319,11 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     : deps.kind === "mcpb"
       ? "the client declares io.modelcontextprotocol/ui, so a modeler can show where the app renders MCP Apps"
       : "the client declares io.modelcontextprotocol/ui, but the plugin kind registers no modeler widgets";
-  const modelerWidgets =
+  const modelerWidget =
     deps.kind === "mcpb"
-      ? `${served} of 7${widgets?.dir ? ` from ${widgets.dir}` : " (no widget files found)"}; ` +
+      ? `${bytes !== null ? `${LOCAL_WIDGET.file} (every modeler, ${bytes} bytes) from ${widgets?.dir}` : "none found"}; ` +
         `widget key ${widgets?.keyKept ? `kept in a file next to the server${widgets.keyGuard ? `; ${widgets.keyGuard}` : ""}` : "for this process only"}`
-      : `none in the plugin kind; the ${SERVER_TITLE} desktop extension has them`;
+      : `none in the plugin kind; the ${SERVER_TITLE} desktop extension has it`;
   const lines: string[] = [
     `${SERVER_TITLE} ${deps.version}, kind ${deps.kind} (${r.kindSource}), pid ${r.pid}, node ${r.node}, ${r.platform}, started ${r.startedAt}`,
     // test builds of one version differ only in their commit
@@ -327,7 +331,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
     `client: ${client ? `${client.name} ${client.version}` : "unknown"}, protocol ${protocol ?? "unknown"}`,
     `client capabilities (declared): ${JSON.stringify(capabilities)}`,
     `MCP Apps: ${mcpApps}`,
-    `modeler widgets: ${modelerWidgets}`,
+    `modeler widget: ${modelerWidget}`,
     `working directory: ${deps.env.cwd}${tc.folders.fixedStart ? " (the desktop app's fixed start folder)" : ""}`,
     `environment variables set (names only): ${r.envNames.length > 0 ? r.envNames.join(", ") : "none"}`,
     current.ok
@@ -381,12 +385,13 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       deps.kind === "mcpb"
         ? {
             served,
+            bytes,
             dir: widgets?.dir ?? null,
             keyKept: widgets?.keyKept ?? false,
             ...(widgets?.keyGuard !== undefined ? { keyGuard: widgets.keyGuard } : {}),
           }
         : null,
-    modelerWidgets,
+    modelerWidget,
     cwd: deps.env.cwd,
     cwdFixedStart: tc.folders.fixedStart,
     envNames: r.envNames,

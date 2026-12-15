@@ -4,9 +4,11 @@
  * Topologies legend rows, under jsdom: the toggle joins the top-right
  * cluster once the model is on screen, opens a labelled panel whose heading
  * takes the focus, the close button and Escape give it back to the toggle,
- * and the superseded freeze takes the toggle away. The rows' layout
- * (lib/miragon-legend.css, shared with the SPA's Legend side panel) names
- * only classes the renderers draw.
+ * and the superseded freeze takes the toggle away. A legend goes with its
+ * modeler: its toggle and its panel leave the page, so the next modeler with
+ * a legend (designIQ local's one widget mounts an engine per model it opens)
+ * adds one of each. The rows' layout (lib/miragon-legend.css, shared with
+ * the SPA's Legend side panel) names only classes the renderers draw.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -87,8 +89,39 @@ test("the Legend panel: a toggle in the top-right cluster, a labelled panel the 
   assert.equal(document.activeElement, toggle);
 
   extras.destroy();
-  assert.equal(toggle.hidden, true, "superseded: the toggle goes");
+  assert.equal(toggle.isConnected, false, "superseded: the toggle goes");
+  assert.equal(panel.isConnected, false, "the panel too");
   assert.equal(scroller.querySelector(".sr-only"), null, "and the rows' tooltips with it");
+  assert.equal(panels.active(), undefined);
+});
+
+test("a legend mounted again after its modeler went: one toggle, one panel, one Escape handler", async () => {
+  const { mountLegend } = await import("../src/mcp-app/legend.ts");
+  const { tr, panels, chrome } = await widgetChrome();
+  const first = mountLegend(chrome, await legendOf("context-map"));
+  first.onDocument({ repo: "r", path: "a.cm.json" }, { repo: "r" });
+  (document.getElementById("legend-toggle") as HTMLButtonElement).click();
+  assert.equal(panels.active(), "legend", "fixture: the first legend open");
+  first.destroy();
+  assert.equal(document.querySelectorAll("#legend-toggle").length, 0, "no toggle left behind");
+  assert.equal(document.querySelectorAll("#legend").length, 0, "no panel left behind");
+  assert.equal(panels.active(), undefined, "nothing open");
+
+  const second = mountLegend(chrome, await legendOf("team-topology"));
+  second.onDocument({ repo: "r", path: "b.tt" }, { repo: "r" });
+  assert.equal(document.querySelectorAll("#legend-toggle").length, 1, "one toggle");
+  assert.equal(document.querySelectorAll("#legend").length, 1, "one panel");
+  assert.equal(document.querySelectorAll("#legend-h").length, 1, "one heading id");
+  const toggle = document.getElementById("legend-toggle") as HTMLButtonElement;
+  assert.equal(toggle.parentElement, tr);
+  toggle.click();
+  const panel = document.getElementById("legend")!;
+  assert.equal(panel.hidden, false, "the new toggle opens the new panel");
+  assert.equal(panels.escape(), true);
+  assert.equal(panel.hidden, true);
+  assert.equal(panels.escape(), false, "nothing more to close");
+  second.destroy();
+  assert.equal(document.querySelectorAll("#legend-toggle, #legend").length, 0);
 });
 
 test("the Legend panel of a team topology: the renderer's lists under their headings, gone with the panel", async () => {
