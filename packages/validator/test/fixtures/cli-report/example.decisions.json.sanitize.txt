@@ -1,0 +1,21 @@
+designiq-validate --root <root> --decisions --format json --sanitize
+exit code 0
+--- stdout
+{
+  "ok": true,
+  "root": "<root>",
+  "errors": 0,
+  "warnings": 0,
+  "checked": {
+    "processes": 2,
+    "decisions": 1,
+    "others": 1
+  },
+  "decisionCases": {
+    "run": 7,
+    "failed": 0
+  },
+  "findings": []
+}
+--- stderr
+Inferno is in development mode.

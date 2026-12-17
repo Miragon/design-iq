@@ -1,0 +1,7 @@
+designiq-validate --root <root>
+exit code 0
+--- stdout
+[WARN] designiq.yml: names a different models folder than bpmiq.yml ('models' vs 'processes') — designiq.yml wins; tools that predate designiq.yml read only bpmiq.yml
+
+0 error(s), 1 warning(s) — OK (1 process(es) checked)
+--- stderr

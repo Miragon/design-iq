@@ -1,0 +1,6 @@
+title Order to Cash
+event Order Placed [10, 20]
+event Broken [abc
+Order Placed -> Shipped
+actor Clerk [0, 0] (on Nobody)
+Invoiced -> Order Placed

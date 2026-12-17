@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  id="Defs" targetNamespace="http://designiq.example/undrawn-pool">
+  <bpmn:collaboration id="Collab">
+    <bpmn:participant id="Pool" name="Pool" processRef="Drawn" />
+  </bpmn:collaboration>
+  <bpmn:process id="Drawn" isExecutable="false">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>Flow</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:endEvent id="End"><bpmn:incoming>Flow</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow" sourceRef="Start" targetRef="End" />
+  </bpmn:process>
+  <bpmn:process id="Loose" isExecutable="false">
+    <bpmn:startEvent id="Loose_start"><bpmn:outgoing>Loose_flow</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:endEvent id="Loose_end"><bpmn:incoming>Loose_flow</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Loose_flow" sourceRef="Loose_start" targetRef="Loose_end" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram">
+    <bpmndi:BPMNPlane id="Plane" bpmnElement="Collab">
+      <bpmndi:BPMNShape id="Pool_di" bpmnElement="Pool" isHorizontal="true"><dc:Bounds x="0" y="0" width="600" height="200" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start"><dc:Bounds x="100" y="80" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_di" bpmnElement="End"><dc:Bounds x="300" y="80" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_di" bpmnElement="Flow"><di:waypoint x="136" y="98" /><di:waypoint x="300" y="98" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="Loose_start_di" bpmnElement="Loose_start"><dc:Bounds x="100" y="300" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Loose_end_di" bpmnElement="Loose_end"><dc:Bounds x="300" y="300" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Loose_flow_di" bpmnElement="Loose_flow"><di:waypoint x="136" y="318" /><di:waypoint x="300" y="318" /></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

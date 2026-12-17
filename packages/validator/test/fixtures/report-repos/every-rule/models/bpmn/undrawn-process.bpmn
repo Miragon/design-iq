@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  id="Defs" targetNamespace="http://designiq.example/undrawn-process">
+  <bpmn:process id="Shown" isExecutable="false">
+    <bpmn:startEvent id="Start" />
+  </bpmn:process>
+  <bpmn:process id="Hidden" isExecutable="false">
+    <bpmn:startEvent id="Hidden_start" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram">
+    <bpmndi:BPMNPlane id="Plane" bpmnElement="Shown">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start"><dc:Bounds x="100" y="80" width="36" height="36" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Hidden_start_di" bpmnElement="Hidden_start"><dc:Bounds x="100" y="300" width="36" height="36" /></bpmndi:BPMNShape>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

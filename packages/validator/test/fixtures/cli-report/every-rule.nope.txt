@@ -1,0 +1,5 @@
+designiq-validate --root <root> nope
+exit code 1
+--- stdout
+--- stderr
+[ERROR] unknown model 'nope'. Available: twin, calls, crowded, doctype, draft, flow, ids, no-process, not-xml, undeclared, undrawn-pool, undrawn-process, anonymous, bad-tests, checks, gate, huge, no-decision, not-xml, table, broken, broken, flow, many, map, notes, schema, schema, schema, seating, semantics, wall

@@ -1,0 +1,7 @@
+{"format":"structured-model","meta":{"title":"Wall","version":1},"version":1}
+{"file":"models/bpmn/calls.bpmn","height":400,"id":"n_calls","kind":"node","type":"model","width":600,"x":0,"y":0,"z":"a"}
+{"file":"models/old/crowded.bpmn","height":400,"id":"n_moved","kind":"node","type":"model","width":600,"x":700,"y":0,"z":"b"}
+{"file":"models/dmn/missing.dmn","height":400,"id":"n_gone","kind":"node","type":"model","width":600,"x":0,"y":500,"z":"c"}
+{"file":"docs/outside.md","height":400,"id":"n_outside","kind":"node","type":"model","width":600,"x":700,"y":500,"z":"d"}
+{"file":"models/other/broken.board","height":400,"id":"n_board","kind":"node","type":"model","width":600,"x":0,"y":1000,"z":"e"}
+{"height":160,"id":"n_note","kind":"node","text":"A note","type":"text","width":280,"x":700,"y":1000,"z":"f"}

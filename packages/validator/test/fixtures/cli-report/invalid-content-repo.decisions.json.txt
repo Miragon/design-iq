@@ -1,0 +1,27 @@
+designiq-validate --root <root> --decisions --format json
+exit code 1
+--- stdout
+{
+  "ok": false,
+  "root": "<root>",
+  "errors": 1,
+  "warnings": 0,
+  "checked": {
+    "processes": 1,
+    "decisions": 0,
+    "others": 0
+  },
+  "decisionCases": {
+    "run": 0,
+    "failed": 0
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "processes/ship-order.bpmn",
+      "message": "Task_ship has no BPMNDI shape/edge (breaks the visual editor)"
+    }
+  ]
+}
+--- stderr

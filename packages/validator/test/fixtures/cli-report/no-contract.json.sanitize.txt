@@ -1,0 +1,23 @@
+designiq-validate --root <root> --format json --sanitize
+exit code 1
+--- stdout
+{
+  "ok": false,
+  "root": "<root>",
+  "errors": 1,
+  "warnings": 0,
+  "checked": {
+    "processes": 0,
+    "decisions": 0,
+    "others": 0
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "ruleId": "content/not-a-content-repo",
+      "file": ".",
+      "message": "no designiq.yml (or legacy bpmiq.yml) at the root — not a content repo (or wrong --root)"
+    }
+  ]
+}
+--- stderr

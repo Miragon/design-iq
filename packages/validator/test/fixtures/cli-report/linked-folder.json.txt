@@ -1,0 +1,23 @@
+designiq-validate --root <root> --format json
+exit code 1
+--- stdout
+{
+  "ok": false,
+  "root": "<root>",
+  "errors": 1,
+  "warnings": 0,
+  "checked": {
+    "processes": 0,
+    "decisions": 0,
+    "others": 0
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "ruleId": "content/models-folder-link",
+      "file": "processes",
+      "message": "the models folder leaves the repository through a symlink: designIQ reads no model in it"
+    }
+  ]
+}
+--- stderr

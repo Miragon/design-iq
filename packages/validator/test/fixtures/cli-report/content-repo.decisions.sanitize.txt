@@ -1,0 +1,9 @@
+designiq-validate --root <root> --decisions --sanitize
+exit code 0
+--- stdout
+[WARN] processes/order-to-cash/decisions/credit-check.dmn: decision/requirement-unused
+[WARN] processes/order-to-cash/decisions/credit-check.dmn: decision/no-tests
+
+0 error(s), 2 warning(s) — OK (3 process(es), 1 decision(s), 1 other model(s) checked, 0 decision test case(s) run)
+--- stderr
+Inferno is in development mode.

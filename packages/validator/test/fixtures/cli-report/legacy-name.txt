@@ -1,0 +1,7 @@
+designiq-validate --root <root>
+exit code 0
+--- stdout
+[WARN] bpmiq.yml: legacy contract file name — rename it to designiq.yml (git mv bpmiq.yml designiq.yml); still read
+
+0 error(s), 1 warning(s) — OK (1 process(es) checked)
+--- stderr

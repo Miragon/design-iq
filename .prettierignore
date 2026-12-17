@@ -25,6 +25,11 @@ process-documentation/schemas/
 process-documentation/templates/
 process-documentation/dist/
 
+# content repositories broken on purpose, and the CLI's golden reports on them
+# (packages/validator/test/cli-report.test.ts): their bytes are the test
+packages/validator/test/fixtures/report-repos/
+packages/validator/test/fixtures/cli-report/
+
 # the canonical schemas — MUST stay byte-identical to the content-repo copy above
 # (validate.yml `cmp`s them); formatting only one side breaks that check
 packages/validator/schemas/

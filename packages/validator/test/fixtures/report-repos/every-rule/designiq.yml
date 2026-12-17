@@ -1,0 +1,2 @@
+# A content repo whose models together trigger every rule of the validator (test/cli-report.test.ts)
+models: models

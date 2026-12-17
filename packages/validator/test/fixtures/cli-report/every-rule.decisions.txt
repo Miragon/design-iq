@@ -1,0 +1,159 @@
+designiq-validate --root <root> --decisions
+exit code 1
+--- stdout
+[ERROR] models/b/twin.bpmn: has the same bpmn id 'twin' as models/a/twin.bpmn (a model's id is its file name): designIQ lists, opens and links only models/a/twin.bpmn. Rename or remove one of them
+[WARN] models/bpmn/calls.bpmn: callActivity calls 'missing-process', which is not a process in this repo (external or dangling?)
+[WARN] models/bpmn/calls.bpmn: callActivity calls 'Process_0xyz', which is not a process in this repo (external or dangling?): designIQ resolves a call by the called model's file stem, so the zeebe:calledElement processId must be the stem of a .bpmn file in the models folder
+[WARN] models/bpmn/calls.bpmn: businessRuleTask Decide_missing decides 'missing-decision', which is not a decision in this repo (external or dangling?)
+[WARN] models/bpmn/crowded.bpmn: 10 activities — consider extracting a sub-process (7±2 rule)
+[ERROR] models/bpmn/doctype.bpmn: the XML cannot be read: External entities are not supported (a BPMN model needs no DOCTYPE)
+[ERROR] models/bpmn/flow.bpmn: sequenceFlow Flow_5 references missing node 'Task_missing' (process Process_with_an_id_longer_than_forty_cha...)
+[ERROR] models/bpmn/flow.bpmn: expected exactly one start event in process Process_with_an_id_longer_than_forty_cha..., found 2
+[ERROR] models/bpmn/flow.bpmn: start event Start_2 has incoming flows
+[ERROR] models/bpmn/flow.bpmn: Task_orphan is unreachable (no incoming flow, process Process_with_an_id_longer_than_forty_cha...)
+[ERROR] models/bpmn/flow.bpmn: Task_orphan is a dead end (no outgoing flow, process Process_with_an_id_longer_than_forty_cha...)
+[ERROR] models/bpmn/flow.bpmn: Boundary_lost is a dead end (no outgoing flow, process Process_with_an_id_longer_than_forty_cha...)
+[ERROR] models/bpmn/flow.bpmn: Boundary_ok is a dead end (no outgoing flow, process Process_with_an_id_longer_than_forty_cha...)
+[ERROR] models/bpmn/flow.bpmn: end event End_1 has outgoing flows
+[ERROR] models/bpmn/flow.bpmn: subProcess Sub_twice has 2 start events
+[ERROR] models/bpmn/flow.bpmn: boundary event Boundary_lost attached to missing 'Task_gone'
+[ERROR] models/bpmn/flow.bpmn: messageFlow Message_1 references missing element 'Nowhere'
+[ERROR] models/bpmn/flow.bpmn: Pool_other has no BPMNDI shape/edge (breaks the visual editor)
+[ERROR] models/bpmn/flow.bpmn: Message_1 has no BPMNDI shape/edge (breaks the visual editor)
+[ERROR] models/bpmn/flow.bpmn: bpmndi:BPMNShape Start_2_di of Start_2 has no dc:Bounds: the visual editor cannot draw Start_2, and drops the shape with its next save
+[ERROR] models/bpmn/flow.bpmn: lane Lane_manager has no BPMNDI shape (breaks the visual editor)
+[ERROR] models/bpmn/flow.bpmn: Task_orphan is not assigned to any lane
+[ERROR] models/bpmn/flow.bpmn: End_1 is not assigned to any lane
+[ERROR] models/bpmn/flow.bpmn: Sub_twice is not assigned to any lane
+[ERROR] models/bpmn/flow.bpmn: Event_sub is not assigned to any lane
+[ERROR] models/bpmn/ids.bpmn: id 'Task_twice' is used by 2 elements (task, task): an id must be unique in the file, or the visual editor keeps the first and drops the others with its next save
+[WARN] models/bpmn/ids.bpmn: text at line 20 stands in an element that holds no text in the BPMN schema: the visual editor drops it with its next save
+[ERROR] models/bpmn/ids.bpmn: id 'Task_check' of <bpmn:task> (line 21) is taken by another element of the file (a sticky shares the model's ids): the visual editor keeps the first and drops the others with its next save
+[ERROR] models/bpmn/ids.bpmn: id '1st_task' of <bpmn:task> (line 30) is no id the visual editor reads: an id starts with a letter or '_' and holds only ASCII letters, digits, '_', '-' and '.'. The editor leaves the element out and drops it with its next save
+[ERROR] models/bpmn/ids.bpmn: <bpmn:definitions> (line 33) stands where the BPMN schema has no such element (unrecognized element <bpmn:definitions>): the visual editor cannot read it and drops it with its next save
+[WARN] models/bpmn/ids.bpmn: 4 XML comments (lines 8, 9, 10, …): the visual editor keeps no comment and drops them with its next save. Keep a note in a documentation or a text annotation instead
+[WARN] models/bpmn/ids.bpmn: open discussion: 2 stickies remain (1 open question)
+[ERROR] models/bpmn/ids.bpmn: 1st_task is unreachable (no incoming flow, process ids)
+[ERROR] models/bpmn/ids.bpmn: 1st_task is a dead end (no outgoing flow, process ids)
+[ERROR] models/bpmn/no-process.bpmn: no <bpmn:process> element
+[ERROR] models/bpmn/not-xml.bpmn: not well-formed XML: Expected closing tag 'bpmn:process' (opened in line 3, col 3) instead of closing tag 'bpmn:definitions'.
+[ERROR] models/bpmn/undeclared.bpmn: namespace prefix 'camunda:' is used but never declared (missing xmlns:camunda=...) — strict XML parsers reject this
+[WARN] models/bpmn/undeclared.bpmn: an XML comment (line 7): the visual editor keeps no comment and drops it with its next save. Keep a note in a documentation or a text annotation instead
+[WARN] models/bpmn/undrawn-pool.bpmn: no pool of the diagram shows process Loose: the visual editor draws none of its elements (Loose_start, Loose_end, Loose_flow) and drops their 3 shapes and edges with its next save. Give the process a pool, or move the elements into a pool's process
+[ERROR] models/bpmn/undrawn-process.bpmn: Start is a dead end (no outgoing flow, process Shown)
+[ERROR] models/bpmn/undrawn-process.bpmn: Hidden_start is a dead end (no outgoing flow, process Hidden)
+[WARN] models/bpmn/undrawn-process.bpmn: the diagram shows process Shown, not Hidden: the visual editor draws none of Hidden's elements (Hidden_start) and drops their 1 shape or edge with its next save. Move the elements into Shown, or give each process a pool
+[ERROR] models/dmn/anonymous.dmn: a <decision> has no id
+[WARN] models/dmn/anonymous.dmn: no DMNDI section — the DRD opens empty in the visual editor
+[ERROR] models/dmn/anonymous.dmn: Cannot read properties of undefined (reading 'slice')
+[ERROR] models/dmn/bad-tests.tests.yaml: models/dmn/bad-tests.tests.yaml: 'cases' must be a list
+[ERROR] models/dmn/checks.dmn: decision chain requires 'missing', which does not exist in this file
+[WARN] models/dmn/checks.dmn: no DMNDI section — the DRD opens empty in the visual editor
+[WARN] models/dmn/checks.dmn: (unique/Rule_seven_again) rule 'Rule_seven_again' tests exactly the same inputs as 'Rule_seven'
+[WARN] models/dmn/checks.dmn: (unique/Rule_above_2) rules 'Rule_above_1' and 'Rule_above_2' both match one input (x 3): it violates UNIQUE
+[WARN] models/dmn/checks.dmn: (unique/Rule_seven) rules 'Rule_above_1' and 'Rule_seven' both match one input (x 7): it violates UNIQUE
+[WARN] models/dmn/checks.dmn: (odd-policy) decision 'odd-policy' has no recognizable hit policy — evaluation falls back to UNIQUE
+[WARN] models/dmn/checks.dmn: (summed) aggregation 'SUM' is ignored under hit policy FIRST
+[ERROR] models/dmn/checks.dmn: (two-outputs) decision 'two-outputs' has several outputs but not all are named — results are not addressable
+[WARN] models/dmn/checks.dmn: (blank-input/Nothing) input column 'Nothing' has no expression — it reads nothing, so no rule can match on it
+[ERROR] models/dmn/checks.dmn: (chain) decision 'chain' requires 'missing', which does not exist in this file
+[WARN] models/dmn/checks.dmn: (chain) decision 'chain' requires 'unique' but never reads its result variable 'unique' — the chain has no effect (case-sensitive)
+[WARN] models/dmn/checks.dmn: (chain) decision 'chain' requires input data 'InputData_x' but no column reads its variable 'x'
+[ERROR] models/dmn/checks.dmn: (loop-a) decisions form a cycle: loop-a → loop-b → loop-a — none of them can evaluate
+[WARN] models/dmn/checks.dmn: no test cases (models/dmn/checks.tests.yaml does not exist)
+[ERROR] models/dmn/gate.dmn: (gate/Rule_exponent/Amount) rule 'Rule_exponent', column 'Amount': '1e2' writes a number with an exponent, which FEEL does not have: the engine reads it as 1, write 100
+[ERROR] models/dmn/gate.dmn: (gate/Rule_syntax/Amount) rule 'Rule_syntax', column 'Amount': '[1..' is not a valid FEEL unary test — it silently matches nothing
+[WARN] models/dmn/gate.dmn: (gate/Rule_not_allowed/result) rule 'Rule_not_allowed' returns "maybe" for 'result', which is not among its allowed values ("ok", "no")
+[WARN] models/dmn/gate.dmn: (gate/Rule_empty/result) rule 'Rule_empty' leaves output 'result' empty — it yields null when this rule fires
+[WARN] models/dmn/gate.dmn: (gate/Rule_shadowed) rule 'Rule_shadowed' is unreachable: the earlier 'Rule_any' matches whenever it does
+[WARN] models/dmn/gate.dmn: no case decides gate/Rule_syntax, gate/Rule_not_allowed, gate/Rule_empty, gate/Rule_any, gate/Rule_shadowed
+[ERROR] models/dmn/gate.tests.yaml: A negative amount is accepted: decision 'gate': expected "ok", got "no"
+[WARN] models/dmn/gate.tests.yaml: An amount of one has no expectation: it produced "ok"
+[WARN] models/dmn/huge.dmn: decision huge: the literal expression holds 2,199 FEEL tokens, over the bound of 2,000: it is not checked, and the engine does not evaluate the decision
+[WARN] models/dmn/huge.dmn: (huge) decision 'huge': the literal expression holds 2,199 FEEL tokens, over the bound of 2,000, so its syntax is not checked
+[ERROR] models/dmn/huge.tests.yaml: 1 test case not run: decision 'huge' is not evaluated: its literal expression holds 2,199 FEEL tokens, over the bound of 2,000
+[ERROR] models/dmn/no-decision.dmn: no <decision> element
+[ERROR] models/dmn/no-decision.dmn: the file declares no decision
+[WARN] models/dmn/no-decision.dmn: no test cases (models/dmn/no-decision.tests.yaml does not exist)
+[ERROR] models/dmn/not-xml.dmn: not well-formed XML: Expected closing tag 'decision' (opened in line 3, col 3) instead of closing tag 'definitions'.
+[ERROR] models/dmn/table.dmn: id 'In_twice' is used by 2 elements (inputEntry, outputEntry): an id must be unique in the file, or the visual editor keeps the first and drops the others with its next save
+[ERROR] models/dmn/table.dmn: <inputData> (line 23) stands where the DMN schema has no such element (unrecognized element <dmn:inputData>): the visual editor cannot read it and drops it with its next save
+[WARN] models/dmn/table.dmn: text at line 26 stands in an element that holds no text in the DMN schema: the visual editor drops it with its next save
+[WARN] models/dmn/table.dmn: an XML comment (line 3): the visual editor keeps no comment and drops it with its next save. Keep a note in a description or a text annotation instead
+[ERROR] models/dmn/table.dmn: rule Rule_short of decision table has 0 input entries, expected 1
+[ERROR] models/dmn/table.dmn: rule Rule_long of decision table has 2 input entries, expected 1
+[ERROR] models/dmn/table.dmn: rule Rule_long of decision table has 2 output entries, expected 1
+[ERROR] models/dmn/table.dmn: decision table requires 'InputData_missing', which does not exist in this file
+[WARN] models/dmn/table.dmn: decision no-logic has neither a decisionTable nor a literalExpression — it cannot produce a result
+[ERROR] models/dmn/table.dmn: decision no-output has no output column
+[ERROR] models/dmn/table.dmn: literal has no DMNDI shape (breaks the visual editor)
+[ERROR] models/dmn/table.dmn: no-output has no DMNDI shape (breaks the visual editor)
+[ERROR] models/dmn/table.dmn: dmndi:DMNShape Shape_no_logic of no-logic has no dc:Bounds: the DRD cannot draw no-logic
+[ERROR] models/dmn/table.dmn: (table/Rule_short) rule 'Rule_short' has 0 input entries but the table has 1 columns
+[ERROR] models/dmn/table.dmn: (table/Rule_long) rule 'Rule_long' has 2 input entries but the table has 1 columns
+[ERROR] models/dmn/table.dmn: (table/Rule_long) rule 'Rule_long' has 2 output entries but the table has 1 outputs
+[WARN] models/dmn/table.dmn: (no-logic) decision 'no-logic' has neither a decision table nor a literal expression
+[WARN] models/dmn/table.dmn: (no-output) decision 'no-output' has no rules — it can never produce a result
+[ERROR] models/dmn/table.dmn: (no-output) decision 'no-output' has no output column
+[ERROR] models/dmn/table.dmn: (table) decision 'table' requires 'InputData_missing', which does not exist in this file
+[WARN] models/dmn/table.dmn: no test cases (models/dmn/table.tests.yaml does not exist)
+[ERROR] models/other/broken.board: line 2 is no JSON
+[ERROR] models/other/broken.tt: not parseable as JSON: Unexpected end of JSON input
+[WARN] models/other/flow.storm: line 3: not read as an Event Storming statement: the modeler does not draw it
+[WARN] models/other/flow.storm: line 4: names an element that is not on the board: the modeler does not draw it
+[WARN] models/other/flow.storm: line 5: names an element that is not on the board: the modeler does not draw it
+[WARN] models/other/flow.storm: line 6: names an element that is not on the board: the modeler does not draw it
+[WARN] models/other/many.owm: line 1: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 2: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 3: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 4: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 5: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 6: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 7: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 8: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 9: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 10: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 11: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 12: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 13: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 14: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 15: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 16: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 17: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 18: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 19: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 20: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 21: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 22: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 23: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 24: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: line 25: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/many.owm: 3 more line(s) the Wardley Map reader did not read as written
+[WARN] models/other/map.owm: line 2: not read as a Wardley Map statement: the modeler does not draw it
+[WARN] models/other/map.owm: line 4: repeats a name used earlier on the map: the reader renamed this element, and links bind to the first one
+[WARN] models/other/map.owm: line 5: names an element that is not on the map: the modeler does not draw it
+[WARN] models/other/map.owm: line 6: names an element that is not on the map: the modeler does not draw it
+[WARN] models/other/map.owm: line 7: part of this line is not read as written
+[WARN] models/other/notes.md: line 3: empty Mermaid diagram: the first line must name a diagram type (flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, mindmap, …)
+[WARN] models/other/notes.md: line 10: 'Flowchart' is not a Mermaid diagram type (flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, mindmap, …)
+[ERROR] models/other/schema.cm.json: (root): expected an object, got a list
+[ERROR] models/other/schema.tt: nodes.0.type: Invalid option: expected one of "stream-aligned"|"enabling"|"complicated-subsystem"|"platform"
+[ERROR] models/other/schema.tt: nodes.0.label: Invalid input: expected string, received undefined
+[ERROR] models/other/schema.tt: nodes.0.position: Invalid input: expected object, received undefined
+[ERROR] models/other/schema.tt: nodes.0.size: Invalid input: expected object, received undefined
+[ERROR] models/other/schema.vc.json: (root): Invalid input: expected object, received array
+[WARN] models/other/seating.tt: x-as-a-service interaction "svc" has the platform team "app" above "base": the provider sits below the team it serves, so it reads as "base" providing to "app"
+[WARN] models/other/seating.tt: interaction "again" connects "app" and "base", which interaction "svc" connects already
+[WARN] models/other/seating.tt: interaction "gap" sits in the gap between "left" and "right" without overlapping either: place it over the edges of both
+[WARN] models/other/seating.tt: interaction "alone" is not seated on two teams (it overlaps only "left"), so the teams it connects are unknown
+[WARN] models/other/seating.tt: interaction "loose" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown
+[WARN] models/other/semantics.cm.json: relationship "r": References unknown context "a". (endpoints-on-map)
+[WARN] models/other/semantics.cm.json: relationship "r": References unknown context "b". (endpoints-on-map)
+[WARN] models/other/wall.board: board node n_board shows the board 'models/other/broken.board', and a board cannot be shown on a board
+[WARN] models/other/wall.board: board node n_gone shows dmn 'missing', which is not a model in this repo (deleted or renamed?)
+[WARN] models/other/wall.board: board node n_moved shows 'models/old/crowded.bpmn', which moved to 'models/bpmn/crowded.bpmn'
+[WARN] models/other/wall.board: board node n_outside shows 'docs/outside.md', which is outside the models folder 'models' (only the files there are models of this repo)
+
+69 error(s), 83 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked, 2 decision test case(s) run, 1 failed, 1 not run)
+--- stderr
+Inferno is in development mode.

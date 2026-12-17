@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="Defs" name="Bad tests" namespace="http://designiq.example/dmn/bad-tests">
+  <decision id="bad-tests" name="Bad tests">
+    <variable id="Variable_result" name="result" typeRef="string" />
+    <decisionTable id="Table_bad_tests" hitPolicy="FIRST">
+      <input id="Input_amount" label="Amount"><inputExpression id="InputExpression_amount" typeRef="number"><text>amount</text></inputExpression></input>
+      <output id="Output_result" name="result" typeRef="string" />
+      <rule id="Rule_any">
+        <inputEntry id="Rule_any_in"><text>-</text></inputEntry>
+        <outputEntry id="Rule_any_out"><text>"ok"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="Diagram">
+      <dmndi:DMNShape id="Shape_bad_tests" dmnElementRef="bad-tests"><dc:Bounds height="80" width="180" x="100" y="100" /></dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>

@@ -1,0 +1,7 @@
+designiq-validate --root <root> twin
+exit code 1
+--- stdout
+[ERROR] models/b/twin.bpmn: has the same bpmn id 'twin' as models/a/twin.bpmn (a model's id is its file name): designIQ lists, opens and links only models/a/twin.bpmn. Rename or remove one of them
+
+1 error(s), 0 warning(s) — FAIL (1 process(es) checked)
+--- stderr

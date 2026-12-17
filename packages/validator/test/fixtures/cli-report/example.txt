@@ -1,0 +1,6 @@
+designiq-validate --root <root>
+exit code 0
+--- stdout
+
+0 error(s), 0 warning(s) — OK (2 process(es), 1 decision(s), 1 other model(s) checked)
+--- stderr

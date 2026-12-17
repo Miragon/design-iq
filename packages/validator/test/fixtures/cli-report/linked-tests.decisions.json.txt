@@ -1,0 +1,28 @@
+designiq-validate --root <root> --decisions --format json
+exit code 1
+--- stdout
+{
+  "ok": false,
+  "root": "<root>",
+  "errors": 1,
+  "warnings": 0,
+  "checked": {
+    "processes": 0,
+    "decisions": 1,
+    "others": 0
+  },
+  "decisionCases": {
+    "run": 0,
+    "failed": 0
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/tests-invalid",
+      "file": "processes/linked.tests.yaml",
+      "message": "is no regular file (a symlink?): the test cases are not read through it"
+    }
+  ]
+}
+--- stderr
+Inferno is in development mode.

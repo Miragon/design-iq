@@ -1,0 +1,2 @@
+# names another folder than the legacy contract file beside it: designiq.yml wins, with one WARN
+models: models

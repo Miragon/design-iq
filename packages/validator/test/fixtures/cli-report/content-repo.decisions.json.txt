@@ -1,0 +1,34 @@
+designiq-validate --root <root> --decisions --format json
+exit code 0
+--- stdout
+{
+  "ok": true,
+  "root": "<root>",
+  "errors": 0,
+  "warnings": 2,
+  "checked": {
+    "processes": 3,
+    "decisions": 1,
+    "others": 1
+  },
+  "decisionCases": {
+    "run": 0,
+    "failed": 0
+  },
+  "findings": [
+    {
+      "severity": "WARN",
+      "ruleId": "decision/requirement-unused",
+      "file": "processes/order-to-cash/decisions/credit-check.dmn",
+      "message": "(credit-check) decision 'credit-check' requires input data 'InputData_credit_limit' but no column reads its variable 'creditLimit'"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/no-tests",
+      "file": "processes/order-to-cash/decisions/credit-check.dmn",
+      "message": "no test cases (processes/order-to-cash/decisions/credit-check.tests.yaml does not exist)"
+    }
+  ]
+}
+--- stderr
+Inferno is in development mode.
