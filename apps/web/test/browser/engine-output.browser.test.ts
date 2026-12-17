@@ -1,13 +1,19 @@
 /**
  * The browser round trip of the model engines' output (docs/local-designiq-phase-2.md, PR 3):
- * every text the Context Map engine writes for an example of its catalog
- * (packages/model-engines/test/fixtures/engine-out/context-map/, which the engine's kit test
- * holds current) is imported into the Context Map renderer as designIQ mounts it, and its export
- * gives the same bytes back. So the canvas opens what the engine writes, and would write it the
- * same way: an engine's change and a person's later save in the modeler differ by their edits
- * only. The Team Topology engine's output (engine-out/team-topology/, PR 8b) takes the same trip
- * into the Team Topology renderer; it catches an import or export normalization only, as the
- * renderer has no seating function to compare the engine's seats with.
+ * every text the Context Map engine writes for an example of its catalog or in a layout mode
+ * (packages/model-engines/test/fixtures/engine-out/context-map/: example-N, tidy-* and redraw-*,
+ * which the engine's kit test holds current) is imported into the Context Map renderer as
+ * designIQ mounts it, and its export gives the same bytes back. So the canvas opens what the
+ * engine writes, and would write it the same way: an engine's change and a person's later save in
+ * the modeler differ by their edits only. The Team Topology engine's output
+ * (engine-out/team-topology/, PR 8b: the catalog examples, which its kit test holds current, and
+ * tidy-*, redraw-* and repair-*, which its placement test does) takes the same trip into the Team
+ * Topology renderer; it catches an import or export normalization only, as the renderer has no
+ * seating function to compare the engine's seats with. The Board engine's output
+ * (engine-out/board/: the catalog examples, tidy-* and repair-*, which its kit test holds current)
+ * takes the same trip into the board as designIQ mounts it (src/notations/board/editor.ts), on a
+ * live document of its own and without linked files, so a model node says that it cannot be
+ * shown here: what is measured is the board's import and export, not the model editors in it.
  *
  * The layouter check (PR 7a, PR 7b): every Value Chain the engine lays out or edits
  * (packages/model-engines/test/fixtures/engine-out/value-chain/: its layout test holds the
@@ -31,14 +37,18 @@ import "dmn-js/dist/assets/diagram-js.css";
 import "dmn-js/dist/assets/dmn-js-shared.css";
 import "dmn-js/dist/assets/dmn-js-drd.css";
 
+import { CONTENT_KEY } from "@designiq/contracts/live";
 import type { CollaborativeModeler } from "@miragon/modeler-api";
 import { attachedHost } from "@miragon/modeler-api/conformance";
 import DmnModeler from "dmn-js/lib/Modeler";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import * as Y from "yjs";
 
+import { createDesignIqBoard } from "../../src/notations/board/editor.ts";
 import { MIRAGON_RENDERERS, type MiragonModeler } from "../../src/notations/miragon/index.ts";
+import { type EditorContext, webPlugin } from "../../src/notations/registry.ts";
 
-/** the engines' output by notation: the spec id, and the files the kit writes for it */
+/** the engines' output by notation: the spec id, and the files the engine's tests write for it */
 const ENGINE_OUT: Record<string, Record<string, string>> = {
   "context-map": import.meta.glob("../../../../packages/model-engines/test/fixtures/engine-out/context-map/*.cm.json", {
     query: "?raw",
@@ -51,6 +61,12 @@ const ENGINE_OUT: Record<string, Record<string, string>> = {
     eager: true,
   }),
 };
+
+/** the boards the Board engine wrote, for the board's round trip */
+const BOARDS: Record<string, string> = import.meta.glob(
+  "../../../../packages/model-engines/test/fixtures/engine-out/board/*.board",
+  { query: "?raw", import: "default", eager: true },
+);
 
 /** the Value Chains the engine laid out, for the layouter check */
 const LAID_OUT: Record<string, string> = import.meta.glob(
@@ -90,8 +106,10 @@ afterEach(() => {
 
 for (const [id, files] of Object.entries(ENGINE_OUT)) {
   describe(`the ${id} engine's output in its renderer`, () => {
-    test("the kit wrote at least two examples", () => {
-      expect(Object.keys(files).length).toBeGreaterThanOrEqual(2);
+    test("the engine's tests wrote at least two examples and a layout", () => {
+      const names = Object.keys(files).map((path) => path.slice(path.lastIndexOf("/") + 1));
+      expect(names.filter((name) => name.startsWith("example-")).length).toBeGreaterThanOrEqual(2);
+      expect(names.filter((name) => /^(tidy|redraw|repair)-/.test(name)).length).toBeGreaterThanOrEqual(1);
     });
     for (const [path, text] of Object.entries(files)) {
       const name = path.slice(path.lastIndexOf("/") + 1);
@@ -102,6 +120,59 @@ for (const [id, files] of Object.entries(ENGINE_OUT)) {
     }
   });
 }
+
+describe("the board engine's output in the board as designIQ mounts it", () => {
+  // the Live Host's image route, which an image node reads: no server, so it draws its missing-file figure
+  beforeAll(() => {
+    const network = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith("/api/repos/acme/models/image?")) return network(input, init);
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("the engine's tests wrote at least two examples and a layout", () => {
+    const names = Object.keys(BOARDS).map((path) => path.slice(path.lastIndexOf("/") + 1));
+    expect(names.filter((name) => name.startsWith("example-")).length).toBeGreaterThanOrEqual(2);
+    expect(names.filter((name) => /^(tidy|repair)-/.test(name)).length).toBeGreaterThanOrEqual(1);
+  });
+  for (const [path, text] of Object.entries(BOARDS)) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    test(`${name}: imported and exported, the same bytes`, async () => {
+      const doc = new Y.Doc();
+      const ctx: EditorContext = {
+        ytext: doc.getText(CONTENT_KEY),
+        doc,
+        repo: "acme/models",
+        docPath: "processes/kit.board",
+        onSyncError: () => undefined,
+        onImportFailed: () => undefined,
+        onBadgeClick: () => undefined,
+        onSelectionChanged: () => undefined,
+      };
+      const { modeler, host } = createDesignIqBoard(ctx, webPlugin);
+      const element = attachedHost(800, 600);
+      try {
+        modeler.attachTo(element);
+        await modeler.board.mounted;
+        const result = await modeler.importText(text);
+        expect(result.warnings).toEqual([]);
+        expect(modeler.exportText()).toBe(text);
+      } finally {
+        modeler.destroy();
+        await modeler.board.unmounted;
+        await host.whenClosed();
+        host.destroy();
+        (element.parentElement ?? element).remove();
+        doc.destroy();
+      }
+    });
+  }
+});
 
 /** a connection on the Value Chain canvas, as its layouter reads it */
 interface CanvasConnection {
