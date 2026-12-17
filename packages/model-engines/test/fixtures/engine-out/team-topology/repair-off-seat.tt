@@ -1,0 +1,47 @@
+{
+  "version": 3,
+  "title": "Kit",
+  "nodes": [
+    {
+      "id": "team_a",
+      "type": "stream-aligned",
+      "label": "team_a",
+      "position": {
+        "x": 240,
+        "y": 200
+      },
+      "size": {
+        "width": 240,
+        "height": 96
+      }
+    },
+    {
+      "id": "team_p",
+      "type": "platform",
+      "label": "team_p",
+      "position": {
+        "x": 240,
+        "y": 350
+      },
+      "size": {
+        "width": 560,
+        "height": 130
+      }
+    }
+  ],
+  "interactions": [
+    {
+      "id": "int_pa",
+      "mode": "x-as-a-service",
+      "position": {
+        "x": 316,
+        "y": 284
+      },
+      "size": {
+        "width": 88,
+        "height": 78
+      }
+    }
+  ],
+  "flows": []
+}

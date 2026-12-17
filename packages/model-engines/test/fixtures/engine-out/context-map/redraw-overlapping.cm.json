@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "title": "Kit",
+  "contexts": [
+    {
+      "id": "ctx_a",
+      "label": "A",
+      "position": {
+        "x": 60,
+        "y": 80
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    },
+    {
+      "id": "ctx_b",
+      "label": "B",
+      "position": {
+        "x": 380,
+        "y": 80
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    },
+    {
+      "id": "ctx_c",
+      "label": "C",
+      "position": {
+        "x": 60,
+        "y": 250
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_a_b",
+      "from": "ctx_a",
+      "to": "ctx_b",
+      "pattern": "upstream-downstream"
+    }
+  ]
+}

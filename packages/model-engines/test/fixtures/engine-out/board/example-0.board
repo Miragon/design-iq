@@ -1,0 +1,6 @@
+{"format":"structured-model","meta":{"title":"Kit","version":1},"version":1}
+{"id":"e_order_to_cash_bpmn_credit_limit_check_dmn","kind":"edge","label":"decides","source":"n_order_to_cash_bpmn","sourceHandle":"right","target":"n_credit_limit_check_dmn","targetHandle":"left"}
+{"file":"processes/credit-limit-check.dmn","height":540,"id":"n_credit_limit_check_dmn","kind":"node","parent":"n_group_order","type":"model","width":800,"x":864,"y":64,"z":"v"}
+{"height":636,"id":"n_group_order","kind":"node","text":"Order","type":"group","width":1696,"x":0,"y":0,"z":"i"}
+{"color":"amber","height":160,"id":"n_note_ask_finance_about_the","kind":"node","text":"Ask finance about the limit","type":"text","width":280,"x":0,"y":716,"z":"x"}
+{"file":"processes/order-to-cash.bpmn","height":540,"id":"n_order_to_cash_bpmn","kind":"node","parent":"n_group_order","type":"model","width":800,"x":32,"y":64,"z":"r"}

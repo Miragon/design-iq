@@ -7,9 +7,10 @@
  * one. Beside the kit: the golden report and refusal of 4.1, a refusal for every
  * rule the schema model files as an error, the usage refusals of a closed schema
  * and of coordinates, the dropped-fields note, references by name, and the
- * browser round trip's inputs: the engine's output for every catalog example in
- * test/fixtures/engine-out/context-map/, which this file holds current
- * (DESIGNIQ_ENGINE_OUT=write rewrites them) and
+ * browser round trip's inputs: the engine's output for every catalog example
+ * (example-N.cm.json) and of each layout mode on maps it changes (tidy-*,
+ * redraw-*) in test/fixtures/engine-out/context-map/, which this file holds
+ * current (DESIGNIQ_ENGINE_OUT=write rewrites them) and
  * apps/web/test/browser/engine-output.browser.test.ts imports into the renderer.
  *
  * A failing assertion names the fixture, the op or the rule, never a canary.
@@ -35,7 +36,7 @@ import {
 import { contextMapEngine } from "../src/context-map/engine.ts";
 import { writeChanged } from "../src/context-map/read.ts";
 import { ruleOutcome } from "../src/context-map/rules.ts";
-import { type Applied, EngineRefusal, type GateTask } from "../src/index.ts";
+import { type Applied, EngineRefusal, type GateTask, type ModelLayoutMode } from "../src/index.ts";
 import {
   type Box,
   gate,
@@ -1371,10 +1372,32 @@ test("K13 timings: one gated attempt on the large map, by what it runs", async (
 // ── the browser round trip's inputs ─────────────────────────────────────────
 
 const ENGINE_OUT = new URL("fixtures/engine-out/context-map/", import.meta.url);
+/** the files of engine-out the two tests below write: the examples' and the layouts' */
+const EXAMPLE_FILE = /^example-\d+\.cm\.json$/;
+const LAYOUT_FILE = /^(tidy|redraw|repair)-.+\.cm\.json$/;
 
-test("R: the engine's output for every catalog example is in engine-out, current", async () => {
+/** `expected` is in engine-out, current, and no other file `files` matches (DESIGNIQ_ENGINE_OUT=write writes them) */
+function heldCurrent(files: RegExp, expected: ReadonlyMap<string, string>, what: string): void {
   // a path, not the URL's pathname: on Windows that is "/D:/...", which node:fs reads as D:\D:\...
   const dir = fileURLToPath(ENGINE_OUT);
+  if (process.env.DESIGNIQ_ENGINE_OUT === "write") {
+    mkdirSync(dir, { recursive: true });
+    for (const name of readdirSync(dir)) if (files.test(name)) rmSync(join(dir, name));
+    for (const [name, text] of expected) writeFileSync(join(dir, name), text);
+  }
+  assert.deepEqual(
+    readdirSync(dir)
+      .filter((name) => files.test(name))
+      .sort(),
+    [...expected.keys()].sort(),
+    `one file per ${what}, no other`,
+  );
+  for (const [name, text] of expected) {
+    assert.equal(readFileSync(join(dir, name), "utf8"), text, `${name} is current (DESIGNIQ_ENGINE_OUT=write)`);
+  }
+}
+
+test("R: the engine's output for every catalog example is in engine-out, current", async () => {
   const expected = new Map<string, string>();
   for (const [i, ex] of contextMapEngine.catalog.examples.entries()) {
     const target =
@@ -1384,13 +1407,39 @@ test("R: the engine's output for every catalog example is in engine-out, current
     const out = await apply(target, ex.ops);
     expected.set(`example-${i}.cm.json`, out.text);
   }
-  if (process.env.DESIGNIQ_ENGINE_OUT === "write") {
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-    for (const [name, text] of expected) writeFileSync(join(dir, name), text);
+  heldCurrent(EXAMPLE_FILE, expected, "example");
+});
+
+/**
+ * The layouts whose output apps/web's browser test imports into the renderer:
+ * each mode on maps it changes. Tidy on overlapping contexts, on a pile and on
+ * a map made by hand with a coordinate past the format's two decimals; redraw
+ * on maps the modeler drew and on overlapping contexts. No map here has a
+ * context smaller than the renderer draws one (120 by 72 at least), which its
+ * import would enlarge. A Context Map has no repair: its relationships store
+ * no geometry.
+ */
+const LAYOUTS: readonly { name: string; mode: ModelLayoutMode; text: string }[] = [
+  { name: "overlapping", mode: "tidy", text: OVERLAPPING },
+  { name: "pile", mode: "tidy", text: pileOf(5, () => ({ x: 40, y: 40 })) },
+  { name: "order-fulfilment-loose", mode: "tidy", text: read(`${WEB}order-fulfilment.loose.cm`) },
+  { name: "order-fulfilment", mode: "redraw", text: read(`${WEB}order-fulfilment.cm`) },
+  { name: "conference-planner", mode: "redraw", text: read(`${WEB}conference-planner.cm`) },
+  { name: "overlapping", mode: "redraw", text: OVERLAPPING },
+];
+
+test("the engine's output of every layout mode is in engine-out, current", async () => {
+  assert.deepEqual(
+    [...new Set(LAYOUTS.map((l) => l.mode))].sort(),
+    [...contextMapEngine.layoutModes].sort(),
+    "every layout mode of the engine",
+  );
+  const expected = new Map<string, string>();
+  for (const l of LAYOUTS) {
+    const out = await gate(SUBJECT, l.text, { kind: "layout", mode: l.mode });
+    assert.equal(out.unchanged, false, `${l.mode} ${l.name}: it changes the map`);
+    assert.ok((out.report.format ?? []).length > 0, `${l.mode} ${l.name}: it moves, redraws or rounds something`);
+    expected.set(`${l.mode}-${l.name}.cm.json`, out.text);
   }
-  assert.deepEqual(readdirSync(dir).sort(), [...expected.keys()].sort(), "one file per example, no other");
-  for (const [name, text] of expected) {
-    assert.equal(readFileSync(join(dir, name), "utf8"), text, `${name} is current (DESIGNIQ_ENGINE_OUT=write)`);
-  }
+  heldCurrent(LAYOUT_FILE, expected, "layout");
 });

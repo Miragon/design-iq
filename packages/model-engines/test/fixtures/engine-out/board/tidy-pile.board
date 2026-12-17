@@ -1,0 +1,6 @@
+{"format":"structured-model","meta":{"title":"Kit","version":1},"version":1}
+{"height":160,"id":"n_0","kind":"node","text":"Note 0","type":"text","width":280,"x":0,"y":0,"z":"m"}
+{"height":160,"id":"n_1","kind":"node","text":"Note 1","type":"text","width":280,"x":312,"y":0,"z":"m"}
+{"height":160,"id":"n_2","kind":"node","text":"Note 2","type":"text","width":280,"x":624,"y":0,"z":"m"}
+{"height":160,"id":"n_3","kind":"node","text":"Note 3","type":"text","width":280,"x":936,"y":0,"z":"m"}
+{"height":160,"id":"n_4","kind":"node","text":"Note 4","type":"text","width":280,"x":1248,"y":0,"z":"m"}
