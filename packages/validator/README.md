@@ -261,6 +261,14 @@ the models alone, as before.
 As a library, the package exports `checkBpmnXml`, `checkDmnXml`, `checkModel` and their
 `Finding` type, with declarations for TypeScript (`dist/validate.d.ts`).
 
+In the source, `src/validate.ts` is that entry and nothing else. Each notation's check of a
+model text is a module of its own in `src/notations/`, beside what they share (`finding.ts`,
+`xml.ts` for BPMN and DMN, `dsl.ts` for the text DSLs' readers, `schema.ts`); `src/check.ts`
+dispatches a file to its notation, `src/folder.ts` holds the checks of the repository as a whole
+(discovery, the models folder, duplicate ids, references between models) and `src/cli/` the CLI,
+which `src/cli.ts` starts. A notation's module imports no other notation's module and nothing
+above it (`pnpm arch`, rule `validator-notations-stand-alone`).
+
 `--root` points at any checkout that follows the content contract (a root `designiq.yml` naming
 the models folder — `models:`, legacy alias `processes:`). A repo that still carries the legacy
 file name `bpmiq.yml` validates unchanged, plus one `[WARN]` that suggests the rename

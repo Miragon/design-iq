@@ -367,6 +367,19 @@ export default {
       to: { path: "(^|/)node_modules/@miragon/bpmn-cli/" },
     },
     {
+      name: "validator-notations-stand-alone",
+      severity: "error",
+      comment:
+        "A notation's module of the validator (packages/validator/src/notations/) checks a model text of " +
+        "its own notation and imports no other notation's module, nor what sits above the notations: the " +
+        "dispatch (check.ts), the checks of the folder (folder.ts: discovery, duplicate ids, references " +
+        "between models), the CLI and the public entry. What they share sits below them (finding.ts, " +
+        "xml.ts, dsl.ts, schema.ts) and is held to the same rule, so that a notation's checks can move to " +
+        "its operations package alone (ADR 0011, S1). Naming a type is no exception.",
+      from: { path: "^packages/validator/src/(notations/|(finding|xml|dsl|schema)\\.ts$)" },
+      to: { path: "^packages/validator/src/(notations/|(check|folder|validate|cli)\\.ts$|cli/)" },
+    },
+    {
       name: "pure-modules-stay-pure",
       severity: "error",
       comment:

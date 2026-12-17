@@ -256,7 +256,7 @@ tests](#ci-tests)).
   id, line, column and element ids, at most 20 findings, then "+N more", and lose any quoted
   source, because parsers quote their input: on Node 24.23.0, `JSON.parse` of a broken file
   answers `Unexpected token 'D', "{"a": DIQ-CANARY"... is not valid JSON` (run 2026-12-03), and
-  the validator passes such messages on as `baseline/parse` (`packages/validator/src/validate.ts`).
+  the validator passes such messages on as `baseline/parse` (`packages/validator/src/check.ts`).
   A quote stays only where it holds a name the outline shows anyway. The element ids a finding
   keeps are the outline's (the model graph's ids). designIQ local reads them for a change's text
   before it and every text it hands the save gate, and for the text a BPMN outline read; a save,

@@ -63,8 +63,9 @@ const SHIMS: Record<string, string> = {
   "fs/promises": FS("node:fs/promises", false),
 };
 
-/** the modules that see Windows: designIQ's own, never a dependency's */
-const UNDER_TEST = /\/packages\/(?:notations|decisions|validator\/src)\/[\w.-]+\.ts$/;
+/** the modules that see Windows: designIQ's own (the validator's in the folders of its src too), never a
+ *  dependency's */
+const UNDER_TEST = /\/packages\/(?:notations|decisions|validator\/src(?:\/[\w-]+)?)\/[\w.-]+\.ts$/;
 
 const HOOKS = `
 import { registerHooks } from "node:module";

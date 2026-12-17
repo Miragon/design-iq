@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * CLI entry for the platform validator. A dedicated entry file (instead of an
- * is-this-the-main-module guard in validate.ts) because Node realpaths the ESM
- * entry while argv[1] keeps a bin shim's symlink path — a guard comparing the
- * two silently no-ops under `npx`/pnpm bin shims.
+ * CLI entry for the platform validator, on top of the CLI's module (cli/run.ts).
+ * A dedicated entry file (instead of an is-this-the-main-module guard in a
+ * module the library exports) because Node realpaths the ESM entry while
+ * argv[1] keeps a bin shim's symlink path — a guard comparing the two silently
+ * no-ops under `npx`/pnpm bin shims.
  *
  * Usage:  node src/cli.ts                     # validate this repo
  *         node src/cli.ts <process>           # one process id (file stem)
@@ -18,7 +19,7 @@
  * Exit code 0 = no errors (warnings allowed), 1 = errors found, 2 = wrong usage.
  */
 import manifest from "../package.json" with { type: "json" };
-import { runCli } from "./validate.ts";
+import { runCli } from "./cli/run.ts";
 
 // the version is the package's own: the build inlines it into dist/cli.js
 await runCli({ version: manifest.version });
