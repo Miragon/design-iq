@@ -60,6 +60,10 @@ In those packages `pnpm lint` refuses a `mkdtemp` of the system's temp folder an
 A PR is expected green on all seven. If you edit **content** — the models under
 `process-documentation/` — `pnpm validate` must pass before you finish; incomplete BPMNDI, a
 dangling `callActivity` or a failing decision test are caught here (hard rule 1 in `CLAUDE.md`).
+The validator's report on them is pinned too (`example*.txt` in
+`packages/validator/test/fixtures/cli-report/`, `cli-report.test.ts`):
+`DESIGNIQ_CLI_REPORT=write pnpm --filter @miragon/design-iq-validator test` rewrites it, and its
+diff is the change of the report your edit makes.
 
 CI runs these on Node 26, the Node of the live-host image, and the validator's and the MCP
 server's tests on Node 22 as well, the oldest Node their `engines` promise. For a change that
