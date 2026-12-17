@@ -3,6 +3,8 @@
  * notation's module checks a model text behind (src/notations/), and the helpers the messages of
  * several checks share.
  */
+
+/** a finding's weight: an ERROR fails the CLI's run (exit code 1), a WARN does not */
 export type Severity = "ERROR" | "WARN";
 export interface Finding {
   severity: Severity;
