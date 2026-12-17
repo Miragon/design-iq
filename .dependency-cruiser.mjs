@@ -423,7 +423,7 @@ export default {
         "an engine directly and assert its EngineRefusal (isEngineRefusal) and its goldens; a new model's text is a " +
         "literal, the bytes of designIQ's template, which engine-kit-<notation>.test.ts holds equal to templateFor. " +
         "What designIQ's host adds (the gate, its lint and checks, the AppError `<notation>-edit/<code>`, the " +
-        "change loop, the worker runner) stays in engine-kit.ts and engine-kit-<notation>.test.ts. The one " +
+        "change loop, the worker runner) stays in engine-kit.ts and engine-kit-<notation>*.test.ts. The one " +
         "exception is the Team Topology engine's: @designiq/notations/team-topology (TEAM_TOPOLOGY_ENDS), which " +
         "S1 moves into the schema model first, and which engine-level-tests-team-topology-ends-only keeps the " +
         "Team Topology tests' alone. Type-only imports count.",
