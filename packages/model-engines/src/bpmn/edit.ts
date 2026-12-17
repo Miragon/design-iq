@@ -70,6 +70,7 @@ const BPMN_WORDS: ToolWords = {
   edit: "edit_process",
   operations: "edit_process's description",
   layout: "layout_process",
+  validate: "validate_bpmn",
 };
 
 /** one change on the shared loop: bpmn-cli's result as the loop's attempt, its refusals as `bpmn-edit/<code>` */

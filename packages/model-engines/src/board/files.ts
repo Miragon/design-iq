@@ -5,18 +5,29 @@
  * file must be one of them, else `not-a-model` with the closest listed paths;
  * without them, its path alone decides. Either way a board is no model a board
  * shows (`nested-board`) and neither is a Markdown document (`cannot-show`, E16).
+ * Which notation a path is of, and so whether it names a model at all, is the
+ * host's rule (BoardFiles), handed to the engine when the host makes it
+ * (engine.ts boardEngine): designIQ's is its notation registry's.
  *
  * A path with backslashes (Windows, `processes\order.bpmn`) is the listed model
  * it names when exactly one listed path matches it, case aside, with a note; two
  * or none are `not-a-model`. The board stores the posix path.
  */
-import type { RefContext } from "@designiq/content-core";
-import { byExtension } from "@designiq/notations";
-import { shownNotation } from "@designiq/notations/refs";
-
-import { EngineRefusal } from "../core/contract.ts";
+import { EngineRefusal, type ModelRefs } from "../core/contract.ts";
 import { closestIds } from "../kit/address.ts";
 import { cut, idList, opAt, quoted } from "../kit/report.ts";
+
+/**
+ * The host's rule for the files of its models: which notation a file is of, by
+ * its path, and the stem of its name, a model's id. designIQ's is its notation
+ * registry's (byExtension, modelStem: src/engines.ts); the engine imports none.
+ */
+export interface BoardFiles {
+  /** the id of the notation whose model the file at `path` is, or undefined for a file of none */
+  notationOf(path: string): string | undefined;
+  /** the file stem of a model's path: its file name without its notation's extension */
+  stemOf(path: string): string;
+}
 
 /** the op a file stands in */
 export interface FileAt {
@@ -42,8 +53,8 @@ const notAModel = (at: FileAt, what: string, candidates: readonly string[] = [])
 const outside = (path: string): boolean =>
   path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.split("/").some((segment) => segment === "..");
 
-/** the file `file` names for a model node, or the refusal that says why it shows none */
-export function modelFile(file: string, refs: RefContext | undefined, at: FileAt): ModelFile {
+/** the file `file` names for a model node by the host's rule `files`, or the refusal that says why it shows none */
+export function modelFile(file: string, files: BoardFiles, refs: ModelRefs | undefined, at: FileAt): ModelFile {
   const where = opAt(at.op, at.verb);
   let path = file;
   let note: string | undefined;
@@ -65,7 +76,7 @@ export function modelFile(file: string, refs: RefContext | undefined, at: FileAt
     }
     note = `${quoted(file)} resolved to ${cut(path)}`;
   }
-  const notation = byExtension(path)?.id;
+  const notation = files.notationOf(path);
   if (notation === undefined || outside(path)) {
     throw notAModel(at, `${quoted(file)} is not a model file of a registered notation`);
   }
@@ -86,7 +97,11 @@ export function modelFile(file: string, refs: RefContext | undefined, at: FileAt
     );
   }
   if (listed !== undefined && !listed.some((m) => m.path === path)) {
-    const shown = listed.filter((m) => shownNotation(m.path) !== undefined && m.notation !== "markdown");
+    // a listed model of a notation other than the board's, a Markdown document aside: what a board shows
+    const shown = listed.filter((m) => {
+      const of = files.notationOf(m.path);
+      return of !== undefined && of !== "board" && m.notation !== "markdown";
+    });
     throw notAModel(
       at,
       `${quoted(file)} is not a model of this repository`,

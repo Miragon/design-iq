@@ -28,8 +28,8 @@ const LABEL = "Team Topology";
 const MODES: readonly ModelLayoutMode[] = ["tidy", "redraw", "repair"];
 
 /** a topology read, with the note its first write owes the file (a version, or the canonical form) */
-function read(text: string): { doc: TtDocument; notes: string[] } {
-  const { doc, version } = readTopology(text);
+function read(text: string, ctx: EngineContext): { doc: TtDocument; notes: string[] } {
+  const { doc, version } = readTopology(text, ctx.words);
   const note = versionNote(version) ?? (isCanonical(text, writeTopology(doc)) ? undefined : canonicalNote(LABEL));
   return { doc, notes: note === undefined ? [] : [note] };
 }
@@ -44,7 +44,7 @@ function written(text: string, doc: TtDocument, what: string): string {
 /** one batch on a text */
 function run(text: string, raw: readonly unknown[], ctx: EngineContext): EngineOutput {
   const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
-  const { doc, notes } = read(text);
+  const { doc, notes } = read(text, ctx);
   const batch = new TopologyBatch(doc);
   batch.apply(ops);
   batch.place();
@@ -74,7 +74,7 @@ function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): Engine
       "usage",
     );
   }
-  const { doc, notes } = read(text);
+  const { doc, notes } = read(text, ctx);
   const before = endsOf(doc);
   const done: LayoutResult =
     mode === "tidy" ? tidy(doc, before, ctx.words) : mode === "redraw" ? redraw(doc, before) : repair(doc, before);

@@ -1,17 +1,31 @@
 /**
  * An engine's catalog as text (docs/local-designiq-phase-2.md, PR 2): what a
  * host's describe-the-operations tool answers for a registered engine, in the
- * host's own tool words. The ops table in opsTable's layout (one line per op, its
- * documented keys, `*` = required), the kinds, the placement words, the id
- * patterns, two examples, the refusal codes and the notation's layout modes with
- * what each promises. Nothing in it is read from a model file: the catalog is the
- * engine's own data. The engine kit holds it to KIT_CATALOG_CAP characters (K14).
+ * host's own tool words and names (CatalogNames). The ops table in opsTable's
+ * layout (one line per op, its documented keys, `*` = required), the kinds, the
+ * placement words, the id patterns, two examples, the refusal codes and the
+ * notation's layout modes with what each promises. Nothing in it is read from a
+ * model file: the catalog is the engine's own data. The engine kit holds it to
+ * KIT_CATALOG_CAP characters (K14).
  *
- * Pure: no I/O, no thread, no engine imported.
+ * Pure: no I/O, no thread, no engine imported, nothing of designIQ (it goes to
+ * Miragon/modeler-suite with the kit, ADR 0011): designIQ's names come from its
+ * registry (core/registry.ts catalogNamesOf).
  */
-import { byId } from "@designiq/notations";
-
 import type { ModelEngine, ModelLayoutMode, ToolWords } from "./contract.ts";
+
+/**
+ * What the host calls a notation in the catalog text, by the key it registered
+ * the engine under rather than the engine's own id (ADR 0011, decision 7): the
+ * noun of one of its models and the prefix its refusal codes carry as the host
+ * answers them.
+ */
+export interface CatalogNames {
+  /** one model of the notation: "Context Map" */
+  readonly noun: string;
+  /** what the host's refusal codes start with: "context-map-edit" for `context-map-edit/not-found` */
+  readonly refusalPrefix: string;
+}
 
 /**
  * what each layout mode promises, for every notation that has it; repair's holds
@@ -44,12 +58,11 @@ function opsLines(engine: ModelEngine): string {
   return ops.map((o) => `${o.op.padEnd(width)}  ${o.doc}`).join("\n");
 }
 
-/** what `words.edit` takes for `engine`'s notation, and its layout modes */
-export function catalogText(engine: ModelEngine, words: ToolWords): string {
+/** what `words.edit` takes for `engine`'s notation, and its layout modes, in the host's `names` */
+export function catalogText(engine: ModelEngine, words: ToolWords, names: CatalogNames): string {
   const { catalog } = engine;
-  const descriptor = byId(engine.notation);
-  const model = withArticle(descriptor?.noun.singular ?? "model");
-  const prefix = `${engine.notation}-edit`;
+  const model = withArticle(names.noun);
+  const prefix = names.refusalPrefix;
   const kinds = Object.entries(catalog.kinds).map(([key, values]) => `${key}: ${values.join(", ")}`);
   return [
     `${words.edit} on ${model}: operations on the ids ${words.outline} shows, applied in their order as one ` +

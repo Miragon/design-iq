@@ -31,7 +31,7 @@ const RULE_FREE = new Set(["title", "move"]);
  */
 function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: boolean): EngineOutput {
   const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
-  const doc = readMap(text);
+  const doc = readMap(text, ctx.words);
   const canonical = isCanonical(text, writeMap(doc));
   const before = rulesOf(doc);
   const batch = new MapBatch(doc);
@@ -68,7 +68,7 @@ function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: b
 }
 
 function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): EngineOutput {
-  const doc = readMap(text);
+  const doc = readMap(text, ctx.words);
   const canonical = isCanonical(text, writeMap(doc));
   let format: string[];
   if (mode === "tidy") format = tidy(doc, ctx.words);

@@ -33,10 +33,10 @@ import {
   validateDocument,
 } from "@miragon/context-maps-schema-model";
 
-import { contextMapEngine } from "../src/context-map/engine.ts";
 import { writeChanged } from "../src/context-map/read.ts";
 import { ruleOutcome } from "../src/context-map/rules.ts";
-import { type Applied, EngineRefusal, type GateTask, type ModelLayoutMode } from "../src/index.ts";
+import { ENGINES } from "../src/engines.ts";
+import { type Applied, type GateTask, isEngineRefusal, type ModelLayoutMode } from "../src/index.ts";
 import {
   type Box,
   gate,
@@ -49,6 +49,9 @@ import {
   kitTook,
   type Ops,
 } from "./engine-kit.ts";
+
+/** the Context Map engine as designIQ registers it: with the validator's rules it words itself (src/engines.ts) */
+const contextMapEngine = ENGINES["context-map"]!;
 
 const PATH = "kit/map.cm.json";
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -557,7 +560,7 @@ test("the rule split follows the schema model: each of its errors refuses, each 
       ruleOutcome(validateDocument(base), after, { verb: () => "set", op: () => 0 });
       assert.fail(`${rule}: refused`);
     } catch (e) {
-      assert.ok(e instanceof EngineRefusal, `${rule}: an engine refusal`);
+      assert.ok(isEngineRefusal(e), `${rule}: an engine refusal`);
       assert.equal(e.code, "rule", `${rule}: the code`);
       assert.equal(e.details.rule, rule, `${rule}: the rule`);
     }
@@ -1332,7 +1335,7 @@ test("the engine reads back the text it writes: one the canvas would refuse is a
   doc.contexts[0]!.position = { x: 2 * MAX_COORDINATE, y: 0 };
   assert.throws(
     () => writeChanged(doc),
-    (e: unknown) => e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal",
+    (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
   );
   assert.equal(writeChanged(parsed(SMALL)), SMALL, "a map the canvas reads is written as the serializer writes it");
 });

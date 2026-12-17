@@ -23,19 +23,19 @@ import {
   type ValueChainDocument,
 } from "@miragon/value-chain-schema-model";
 
-import { EngineRefusal } from "../core/contract.ts";
+import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import type { Point } from "../kit/manhattan.ts";
 import { cut, opAt } from "../kit/report.ts";
 import type { VcRoute, VcShape } from "./layout.ts";
 
-/** the value chain a text holds, or the parse refusal */
-export function readChain(text: string): ValueChainDocument {
+/** the value chain a text holds, or the parse refusal, which points to the host's `words.validate` */
+export function readChain(text: string, words: ToolWords): ValueChainDocument {
   try {
     return parseDocumentJSON(text);
   } catch {
     throw new EngineRefusal(
       "parse",
-      "the file does not read as a Value Chain (validate names the problem); nothing was changed",
+      `the file does not read as a Value Chain (${words.validate} names the problem); nothing was changed`,
       "model",
     );
   }

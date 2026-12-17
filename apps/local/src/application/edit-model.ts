@@ -26,6 +26,7 @@
 import { AppError } from "@designiq/http-kit";
 import {
   type BpmnEngineRunner,
+  catalogNamesOf,
   catalogText,
   type ChangeRunner,
   editModel as dispatchEdit,
@@ -64,6 +65,7 @@ export const LOCAL_TOOL_WORDS: ToolWords = {
   edit: "edit_model",
   operations: "describe_operations",
   layout: "layout_model",
+  validate: "validate",
 };
 
 /** the engines the op lane runs: BPMN's worker, the runner of the registered engines, and the registry */
@@ -324,7 +326,7 @@ export function describeOperations(notation: string, registry: EngineRegistry): 
         insteadOf(notation, editNotationsOf(registry)),
     };
   }
-  return { notation, engine: true, layoutModes, text: catalogText(engine, LOCAL_TOOL_WORDS) };
+  return { notation, engine: true, layoutModes, text: catalogText(engine, LOCAL_TOOL_WORDS, catalogNamesOf(notation)) };
 }
 
 /** the BPMN operations, in the spirit of the Live Host's edit_process description, in local words */

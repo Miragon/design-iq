@@ -33,7 +33,7 @@ import { tableProblems } from "../src/dmn/cells.ts";
 import { redraw } from "../src/dmn/layout.ts";
 import { FORMATS, HINTS, SPECS } from "../src/dmn/ops.ts";
 import { type DefinitionsElement, moddle, readDmn } from "../src/dmn/read.ts";
-import { EngineRefusal } from "../src/index.ts";
+import { type EngineRefusal, isEngineRefusal } from "../src/index.ts";
 import { parseOps } from "../src/kit/ops.ts";
 import { cut } from "../src/kit/report.ts";
 
@@ -174,7 +174,7 @@ async function applied(
     try {
       batch.apply(parsed);
     } catch (e) {
-      if (!(e instanceof EngineRefusal)) throw e;
+      if (!isEngineRefusal(e)) throw e;
       refusal = e;
     }
   });

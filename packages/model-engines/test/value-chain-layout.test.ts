@@ -43,10 +43,10 @@ import {
   type Applied,
   type BpmnEngineRunner,
   editModel,
-  EngineRefusal,
   gatedApply,
   type GateTask,
   InlineRunner,
+  isEngineRefusal,
   layoutModel,
   type Lint,
   type ModelEditIo,
@@ -901,13 +901,13 @@ test("the engine reads back the text it writes: one the canvas would refuse is a
   const bad = { ...d, elements: d.elements.map((e, i) => (i === 0 ? { ...e, bounds: { ...e.bounds, x: 2e9 } } : e)) };
   assert.throws(
     () => writeChanged(bad),
-    (e: unknown) => e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal",
+    (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
   );
   assert.equal(writeChanged(d), PORTER, "a value chain the canvas reads is written as the serializer writes it");
 
   // a layout's read-back holds what a layout writes, positions and routes, to the schema model's rules for them
   const internal = (e: unknown): boolean =>
-    e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal";
+    isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal";
   const far = chainOf(d);
   far.shapes.get("step-service")!.x = 2e9;
   assert.throws(() => writeLaidOut(far), internal, "a position past the limit");

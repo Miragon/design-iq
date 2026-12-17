@@ -13,7 +13,7 @@
  */
 import { encodeBoard, parseBoardText } from "@miragon/board-schema-model";
 
-import { EngineRefusal } from "../core/contract.ts";
+import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 
 /** an element's attributes, as the file holds them (its id is the key it is filed under) */
 export type Attrs = Record<string, unknown>;
@@ -24,14 +24,15 @@ export interface Board {
   readonly meta: Record<string, unknown>;
 }
 
-/** the board a text holds, or the parse refusal */
-export function readBoard(text: string): Board {
+/** the board a text holds, or the parse refusal, which points to the host's `words.validate` */
+export function readBoard(text: string, words: ToolWords): Board {
   const parsed = parseBoardText(text);
   if (!parsed.ok) {
     const line = /^line (\d+) /.exec(parsed.reason)?.[1];
     throw new EngineRefusal(
       "parse",
-      `the file does not read as a board${line ? ` (line ${line})` : ""}; validate names the problem, nothing was changed`,
+      `the file does not read as a board${line ? ` (line ${line})` : ""}; ${words.validate} names the problem, ` +
+        "nothing was changed",
       "model",
     );
   }

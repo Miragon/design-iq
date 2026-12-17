@@ -41,7 +41,7 @@ export {
 } from "./bpmn/edit.ts";
 export type { BpmnEngineRunner, EngineLimits, EngineResults, EngineTask, ValidatorContext } from "./bpmn/tasks.ts";
 export { designIqValidator } from "./bpmn/validator.ts";
-export { catalogText, LAYOUT_PROMISES, layoutModesText } from "./core/catalog.ts";
+export { type CatalogNames, catalogText, LAYOUT_PROMISES, layoutModesText } from "./core/catalog.ts";
 export {
   type Attempt,
   type AttemptContext,
@@ -63,9 +63,11 @@ export {
   type EngineOutput,
   EngineRefusal,
   type EngineReport,
+  isEngineRefusal,
   type Lint,
   type ModelEngine,
   type ModelLayoutMode,
+  type ModelRefs,
   type OpCatalog,
   type OpSchema,
   type RefusalCategory,
@@ -83,5 +85,12 @@ export { type DroppedFields, droppedFields, droppedFieldsNote } from "./core/fie
 export { addedFindings, countedKey, sameProblem } from "./core/findings.ts";
 export { gatedApply, type GateRequest, type GateTask, lf, refusalError } from "./core/gate.ts";
 export { type GraphIds, graphIdsOf } from "./core/graph-ids.ts";
-export { editNotationsOf, engineFor, type EngineRegistry, layoutModesOf } from "./core/registry.ts";
+export {
+  catalogNamesOf,
+  editNotationsOf,
+  engineFor,
+  type EngineRegistry,
+  layoutModesOf,
+  type RegisteredEngine,
+} from "./core/registry.ts";
 export { type ChangeRunner, type ChangeTask, type GatedTask, InlineRunner } from "./core/runner.ts";

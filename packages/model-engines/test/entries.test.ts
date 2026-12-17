@@ -198,7 +198,7 @@ test("the change worker is the file next to its runner; a worker handed in is th
     notation: "context-map",
     text: templateFor("context-map", "kit", "Kit")!,
     ops: [{ op: "title", name: "Renamed" }],
-    ctx: { path: "maps/kit.cm.json", words: { outline: "o", edit: "e", operations: "d", layout: "l" } },
+    ctx: { path: "maps/kit.cm.json", words: { outline: "o", edit: "e", operations: "d", layout: "l", validate: "v" } },
   };
 
   const explicit = new WorkerRunner({ workerUrl: new URL("../src/worker/change-worker.ts", import.meta.url) });
@@ -242,7 +242,7 @@ test("stdout stays clean: a gated attempt and a save gate through the change wor
     // an idle runner lets the process go (its worker is unref'd): hold it until the task is done
     const hold = setInterval(() => {}, 1000);
     try {
-      const words = { outline: "o", edit: "e", operations: "d", layout: "l" };
+      const words = { outline: "o", edit: "e", operations: "d", layout: "l", validate: "v" };
       const out = await gatedApply(templateFor("value-chain", "kit", "Kit"), {
         notation: "value-chain",
         engine: ENGINES["value-chain"],

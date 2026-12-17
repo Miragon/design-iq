@@ -56,10 +56,11 @@ import {
   type Applied,
   type EngineContext,
   type EngineOutput,
-  EngineRefusal,
+  type EngineRefusal,
   gatedApply,
   type GateTask,
   InlineRunner,
+  isEngineRefusal,
   type Lint,
   type ModelEngine,
   type ModelLayoutMode,
@@ -149,7 +150,7 @@ function refused(fn: () => unknown): EngineRefusal {
   try {
     fn();
   } catch (e) {
-    assert.ok(e instanceof EngineRefusal, "refused with an EngineRefusal");
+    assert.ok(isEngineRefusal(e), "refused with an EngineRefusal");
     return e;
   }
   assert.fail("refused");
@@ -242,7 +243,7 @@ function pass(
   fresh: readonly Fresh[],
   requests: readonly PlaceRequest[],
 ): { format: string[]; doc: TtDocument } {
-  const { doc } = readTopology(text);
+  const { doc } = readTopology(text, KIT_WORDS);
   const ids = new Set<string>();
   for (const f of fresh) {
     if ("team" in f) {
@@ -260,7 +261,7 @@ function pass(
     }
   }
   const format = placeAll(doc, requests, { fresh: ids });
-  assertNamed("the placement", readTopology(text).doc, doc, format, ids);
+  assertNamed("the placement", readTopology(text, KIT_WORDS).doc, doc, format, ids);
   return { format, doc };
 }
 
@@ -527,6 +528,7 @@ test("a refused batch leaves the document as it was: a push the batch made befor
       { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
       { id: "team_c", type: "complicated-subsystem", x: 880, y: 173 },
     ]),
+    KIT_WORDS,
   );
   doc.nodes.push(freshTeam("team_d", "stream-aligned", "team_d"));
   doc.interactions.push(freshInteraction("int_cd", "x-as-a-service"));
@@ -1635,11 +1637,12 @@ test("bounds: an element past the engine's bounds is no-room for every mode and 
         ], interactions: [
           { id: "int_pa", mode: "x-as-a-service", position: { x: x + 76, y: 84 }, size: { width: 88, height: 78 } },
         ], flows: [], annotations: [] });
-        const ctx = { path: "kit/far.tt", words: { outline: "o", edit: "e", operations: "d", layout: "l" } };
+        const words = { outline: "o", edit: "e", operations: "d", layout: "l", validate: "v" };
+        const ctx = { path: "kit/far.tt", words };
         for (const mode of ["tidy", "redraw", "repair"]) codes[x + " " + mode] = await code(() => teamTopologyEngine.layout(text, mode, ctx));
         codes[x + " empty batch"] = await code(() => teamTopologyEngine.apply(text, [], ctx));
         codes[x + " placement"] = await code(() => {
-          const { doc } = readTopology(text);
+          const { doc } = readTopology(text, ctx.words);
           doc.nodes.push(freshTeam("team_new", "stream-aligned", "New"));
           placeAll(doc, [{ kind: "add", id: "team_new", op: 0 }], { fresh: new Set(["team_new"]) });
         });
@@ -1659,7 +1662,7 @@ test("bounds: an element past the engine's bounds is no-room for every mode and 
     { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
     { id: "team_far", type: "complicated-subsystem", x: 240, y: 2_000_000 },
   ]);
-  const e = refused(() => readTopology(far));
+  const e = refused(() => readTopology(far, KIT_WORDS));
   assert.equal(e.code, "no-room");
   assert.equal(e.category, "model");
   assert.match(e.message, /^team_far lies outside the area the engine works in/);
@@ -2111,8 +2114,8 @@ function spread(): string {
 function placing(fresh: readonly Fresh[], requests: readonly PlaceRequest[]): ModelEngine {
   return {
     ...teamTopologyEngine,
-    apply: async (text: string, _ops: readonly unknown[], _ctx: EngineContext): Promise<EngineOutput> => {
-      const { doc } = readTopology(text);
+    apply: async (text: string, _ops: readonly unknown[], ctx: EngineContext): Promise<EngineOutput> => {
+      const { doc } = readTopology(text, ctx.words);
       const ids: string[] = [];
       for (const f of fresh) {
         if ("team" in f) doc.nodes.push(freshTeam(f.team, f.type, f.label ?? f.team));

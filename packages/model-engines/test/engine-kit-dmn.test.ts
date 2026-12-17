@@ -42,7 +42,14 @@ import * as decisionFixtures from "../../decisions/test/fixtures.ts";
 import { addedFindings, analysisOf, findingWords } from "../src/dmn/analysis.ts";
 import { dmnEngine, runBatch } from "../src/dmn/engine.ts";
 import { readBack, readDmn, writeDmn } from "../src/dmn/read.ts";
-import { type Applied, type BehaviourDiff, editModel, EngineRefusal, type GateTask } from "../src/index.ts";
+import {
+  type Applied,
+  type BehaviourDiff,
+  editModel,
+  type EngineRefusal,
+  type GateTask,
+  isEngineRefusal,
+} from "../src/index.ts";
 import { cut, NAME_CAP } from "../src/kit/report.ts";
 import {
   type Box,
@@ -1815,7 +1822,7 @@ test("the engine reads back what it writes: a text dmn-moddle reads with warning
     await assert.rejects(
       readBack(text),
       (e: unknown) =>
-        e instanceof EngineRefusal &&
+        isEngineRefusal(e) &&
         e.code === "unexpected-change" &&
         e.category === "internal" &&
         e.message === "the engine wrote a DMN text the decision modeler would not read whole; nothing was written",
@@ -2679,7 +2686,7 @@ async function engineRefusal(text: string, ops: Ops): Promise<EngineRefusal> {
   try {
     await dmnEngine.apply(text, ops, { path: PATH, words: KIT_WORDS });
   } catch (e) {
-    assert.ok(e instanceof EngineRefusal, "an engine refusal");
+    assert.ok(isEngineRefusal(e), "an engine refusal");
     return e;
   }
   assert.fail("the batch is refused");
@@ -3089,7 +3096,7 @@ test("the DMN engine loads no inferno and prints nothing on stdout, also through
     const { templateFor } = await import("@designiq/notations/templates");
     const out = await dmnEngine.apply(templateFor("dmn", "kit", "Kit"), [{ op: "add", kind: "rule", decision: "kit" }], {
       path: "kit/decision.dmn",
-      words: { outline: "o", edit: "e", operations: "d", layout: "l" },
+      words: { outline: "o", edit: "e", operations: "d", layout: "l", validate: "v" },
     });
     process.stderr.write("\\n" + JSON.stringify({ urls, created: out.report.created }) + "\\n");
   `;

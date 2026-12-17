@@ -10,7 +10,11 @@
  *   team can sit over a platform that is wide enough.
  * - **The ends of the interactions.** A file names none: @designiq/notations'
  *   interactionEnds reads them from where each interaction sits (seated on two
- *   teams, in the corridor between two, or unresolved).
+ *   teams, in the corridor between two, or unresolved). The engine's one import
+ *   of designIQ, here and in place.ts, layout.ts and apply.ts: ADR 0011's S1
+ *   moves it into @miragon/team-topologies-schema-model first (decision 6), and
+ *   until then it is the named exception of the fence that keeps the engines
+ *   free of designIQ (pnpm arch: suite-set-imports-nothing-of-designiq).
  * - **The seat.** An interaction sits by the rule every modeler-made fixture
  *   follows (sample.tt, ride-hailing.tt, online-shop.tt, measured): centred on the
  *   middle of the gap between the two teams' facing edges and on the middle of

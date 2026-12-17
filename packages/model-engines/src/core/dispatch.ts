@@ -15,9 +15,9 @@ import { type ChangeOptions, editProcess, layoutProcess } from "../bpmn/edit.ts"
 import type { BpmnEngineRunner } from "../bpmn/tasks.ts";
 import { behaviourStep } from "./behaviour.ts";
 import { changeModel, type ChangeTool, type ModelEditIo, type ModelEditResult } from "./change.ts";
-import type { ModelEngine, ModelLayoutMode, ToolWords } from "./contract.ts";
+import type { ModelLayoutMode, ToolWords } from "./contract.ts";
 import { gatedApply, type GateTask, lf } from "./gate.ts";
-import { engineFor, type EngineRegistry, layoutModesOf } from "./registry.ts";
+import { engineFor, type EngineRegistry, layoutModesOf, type RegisteredEngine } from "./registry.ts";
 import { type ChangeRunner, InlineRunner } from "./runner.ts";
 
 export interface ModelChangeOptions extends ChangeOptions {
@@ -47,7 +47,7 @@ const labelOf = (notation: string): string => byId(notation)?.label ?? notation;
  * `path/not-a-model`, a notation without an engine `edit-model/no-engine`: the
  * codes designIQ local answers both with (its own words stay its own).
  */
-function registered(registry: EngineRegistry, path: string): { notation: string; engine: ModelEngine } {
+function registered(registry: EngineRegistry, path: string): { notation: string; engine: RegisteredEngine } {
   const notation = byExtension(path)?.id;
   if (notation === undefined) {
     throw new AppError("path/not-a-model", `${path} is not a model file of a registered notation`, {
@@ -74,7 +74,7 @@ async function changeWithEngine(
   io: ModelEditIo,
   path: string,
   tool: ChangeTool,
-  { notation, engine }: { notation: string; engine: ModelEngine },
+  { notation, engine }: { notation: string; engine: RegisteredEngine },
   task: GateTask,
   options: ModelChangeOptions,
 ): Promise<ModelEditResult> {

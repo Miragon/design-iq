@@ -19,7 +19,7 @@
  */
 import { FEEL_BUDGET } from "@designiq/decisions/feel-size";
 
-import { EngineRefusal } from "../core/contract.ts";
+import { EngineRefusal, isEngineRefusal } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, idList, joinWords, opAt, quoted } from "../kit/report.ts";
@@ -1497,7 +1497,7 @@ export class DmnBatch {
       try {
         entry = this.find(ref, op);
       } catch (e) {
-        if (v.ifExists === true && e instanceof EngineRefusal && e.code === "not-found") continue;
+        if (v.ifExists === true && isEngineRefusal(e) && e.code === "not-found") continue;
         throw e;
       }
       if (entry.kind === "rule") this.removeRule(op, entry);

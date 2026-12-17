@@ -31,6 +31,17 @@ const BOARD_HOST =
  *  them through lazyRouteComponent) */
 const EDITOR_HOST = "(routes/editor|components/(live-editor|history-diff-dialog)|lib/monaco-environment)";
 
+/** what Miragon/modeler-suite takes of @designiq/model-engines in S1 of ADR 0011: the engine kit, the four
+ *  Miragon engines and, of core/, the contract, the catalog text and the dropped-fields count */
+const SUITE_SET =
+  "^packages/model-engines/src/((kit|context-map|board|value-chain|team-topology)/|core/(contract|catalog|fields)\\.ts$)";
+/** what the S1 set may import of this workspace: itself, but of core/ the contract alone */
+const SUITE_SET_IMPORTS =
+  "^packages/model-engines/src/((kit|context-map|board|value-chain|team-topology)/|core/contract\\.ts$)";
+/** the S1 set's one designIQ import, until S1 moves it into @miragon/team-topologies-schema-model (ADR 0011,
+ *  decision 6): the ends of a Team Topology's interactions, which the Team Topology engine seats */
+const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
   forbidden: [
@@ -354,6 +365,44 @@ export default {
           "^packages/(live-client|mcp-kit|mcp|ui-kit|api-client)/",
         ],
       },
+    },
+    {
+      name: "suite-set-imports-nothing-of-designiq",
+      severity: "error",
+      comment:
+        "ADR 0011, S0: the engine kit (src/kit/), the Context Map, Board, Value Chain and Team Topology engines, " +
+        "and of src/core/ the contract, the catalog text and the dropped-fields count (SUITE_SET) go to " +
+        "Miragon/modeler-suite in S1, copied as they are but for their import paths, and the suite imports nothing " +
+        "of designIQ. So they import no workspace package or app (@designiq/*, @miragon/design-iq-*), and of " +
+        "@designiq/model-engines only each other and src/core/contract.ts: not the gate, the change loop, the " +
+        "registry, the worker, BPMN or DMN. What designIQ says to them comes in from the host: its tool words " +
+        "(ToolWords, `validate` included), its listed models (ModelRefs, content-core's RefContext by structure), " +
+        "its rule for a model's file (the Board engine's BoardFiles, src/engines.ts), its names in the catalog " +
+        "text (CatalogNames, core/registry.ts catalogNamesOf) and the validator rules an engine words itself " +
+        "(the registry's ownRules). The one exception is the Team Topology engine's import of " +
+        "@designiq/notations/team-topology (TEAM_TOPOLOGY_ENDS), which S1 moves into the schema model first; " +
+        "suite-set-team-topology-ends-only keeps it the Team Topology engine's alone. Type-only imports count.",
+      from: { path: SUITE_SET },
+      to: {
+        path: [
+          "^(apps|packages)/",
+          "^@designiq/",
+          "^@miragon/design-iq-",
+          "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
+        ],
+        pathNot: [SUITE_SET_IMPORTS, TEAM_TOPOLOGY_ENDS],
+      },
+    },
+    {
+      name: "suite-set-team-topology-ends-only",
+      severity: "error",
+      comment:
+        "The one designIQ import suite-set-imports-nothing-of-designiq lets through, " +
+        "@designiq/notations/team-topology (the ends of a Team Topology's interactions, which ADR 0011's S1 moves " +
+        "into @miragon/team-topologies-schema-model, decision 6), is the Team Topology engine's alone: the kit and " +
+        "the other engines take nothing of it.",
+      from: { path: SUITE_SET, pathNot: "^packages/model-engines/src/team-topology/" },
+      to: { path: TEAM_TOPOLOGY_ENDS },
     },
     {
       name: "one-bpmn-engine",

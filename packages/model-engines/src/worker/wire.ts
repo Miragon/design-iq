@@ -12,7 +12,7 @@
 import type { RefContext } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
 
-import { EngineRefusal, type RefusalCategory, type RefusalDetails } from "../core/contract.ts";
+import { EngineRefusal, isEngineRefusal, type RefusalCategory, type RefusalDetails } from "../core/contract.ts";
 import type { ChangeTask, GatedTask } from "../core/runner.ts";
 
 /**
@@ -97,7 +97,7 @@ export function errorData(e: unknown): ErrorData {
       ...(e.details !== undefined ? { details: e.details } : {}),
     };
   }
-  if (e instanceof EngineRefusal) {
+  if (isEngineRefusal(e)) {
     return { kind: "refusal", code: e.code, message: e.message, category: e.category, details: e.details };
   }
   const err = e instanceof Error ? e : undefined;
