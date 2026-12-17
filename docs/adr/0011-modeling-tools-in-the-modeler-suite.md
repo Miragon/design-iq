@@ -1,0 +1,623 @@
+# ADR 0011. Modeling tools in Miragon/modeler-suite: engines, readings, the local app, BPMN and DMN
+
+- **Status:** proposed (2026-12-16, revised 2026-12-17). The user's decisions of 2026-12-16 and
+  2026-12-17 stand below as decided; the
+  suite's part waits on its maintainer's agreement in [Miragon/modeler-suite#755 feat: operations, readings and a local MCP app for every modeler, moved from designIQ][ms755] ([preconditions](#preconditions-and-open-questions)). What it changes in ADR 0005, 0006,
+  0009 and 0010 ([below](#what-this-changes-in-adr-0010-0009-0006-and-0005)) is written into those ADRs when
+  this one is accepted.
+- **Context:** the user's decisions D1 to D14 in a conversation with Claude (2026-12-16 and
+  2026-12-17);
+  unpublished inventories of the code, three designs, a judged recommendation and its
+  verification of the same day, read at designIQ `3d924f7`, Miragon/modeler-suite (the suite)
+  `2ccf233` and Miragon/bpmn-modeler `8fe90b3`; the upstream issues named below.
+- **Related:** [0003](0003-module-architecture-and-shared-packages.md) (the `pnpm arch` fences,
+  retargeted here), [0005](0005-in-process-mcp-and-oidc-resource-server.md) (the Live Host's
+  `/mcp`, which becomes designIQ's only MCP server), [0006](0006-notation-plugins-and-structured-doc-shape.md) (the notation
+  registry; bpmn-js and dmn-js as the first two plugins),
+  [0009](0009-bpmn-editing-through-bpmn-cli.md) (bpmn-cli, which stays the BPMN engine),
+  [0010](0010-local-designiq.md) (designIQ local; its decision 8 is widened, and it is
+  superseded when S4 retires designIQ local)
+- **Evidence:** paths are designIQ's unless they start with `suite:` or `bm:`
+  (Miragon/bpmn-modeler). Facts are **verified** in the code at those commits unless marked
+  **reported**, **inferred** or **not verified**. Line counts are TypeScript without tests, all
+  lines; a count of "code lines" leaves out blank and comment lines, as the suite's lint does.
+
+## Context
+
+**What designIQ has today.** All modeling tools live in this monorepo:
+
+| Piece                                                                                        | Where                                                                                                               | Size (lines)                                                                                    |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Op engines for Context Map, Board, Team Topology, Value Chain, DMN; their kit, gate, worker  | `packages/model-engines/src` (`engines.ts:20-26`)                                                                   | kit 1,510, core 1,501, worker 505; CM 1,610, Board 2,142, TT 3,645, VC 2,688, DMN 5,972         |
+| BPMN engine                                                                                  | `@miragon/bpmn-cli` 0.10.0, exact pin (`packages/model-engines/package.json:27`), glue in `src/bpmn` (ADR 0009)     | glue 847                                                                                        |
+| Readings: registry, extract, derive, refs, templates, codecs, Team Topology interaction ends | `packages/notations`                                                                                                | 5,687                                                                                           |
+| The save gate's content checks, the version token, the atomic replace                        | `packages/content-core`                                                                                             | 375                                                                                             |
+| designIQ local: stdio server, Claude Code plugin with guard hook, `.mcpb` (ADR 0010)         | `apps/local`, private, not on npm (`apps/local/package.json:4`)                                                     | `src` 18,037; not counted: `scripts` 1,844 (`build-mcpb.ts` among them), the guard hook's 3,816 |
+| The Live Host's `/mcp` (ADR 0005, 0009)                                                      | `apps/live-host/src/http/mcp.ts`                                                                                    |                                                                                                 |
+| MCP-App widgets: the Live Host's seven, designIQ local's one                                 | `apps/web/src/mcp-app`; the local one stays under 4,000,000 bytes (`packages/mcp-kit/widgets.ts:103`)               | 17,538                                                                                          |
+| Decisions: simulation, analysis, test cases, gate                                            | `@designiq/decisions`, private (`packages/decisions/package.json:4`), on `@emaarco/dmn-js-simulation` 0.8.0 (`:25`) | 7,841                                                                                           |
+| Platform validator, bin `designiq-validate`                                                  | `@miragon/design-iq-validator`; content repos and five skills run `npx @miragon/design-iq-validator@5`              | `validate.ts` 1,903                                                                             |
+| BPMN and DMN canvases                                                                        | bpmn-js 18.33.1 and dmn-js 18.1.0, used directly (`apps/web/package.json:41`, `:46`; ADR 0006 decision 5)           |                                                                                                 |
+
+**What the suite and Miragon/bpmn-modeler have.**
+
+- **The suite** holds seven notations and the board on `@miragon/modeler-api` 2.0.0, the contract
+  designIQ's web client already hosts, its conformance kit included (`apps/web/package.json:29`,
+  `apps/web/test/browser/miragon-conformance.browser.test.ts`). Its stated purpose is "Strategy
+  and architecture diagrams as plain text, right next to your code" (`suite:README.md:6`). It has
+  no MCP server, op catalog or engine package; `suite:packages` holds `api`, `confluence`, `shell`.
+- **Confluence's Rovo tools** `list-models`, `get-model` and `save-model`
+  (`suite:extensions/confluence/manifest.yml:180-236`) sit on a notation-free core,
+  `@miragon/modeler-confluence`, private at 0.0.0 (`suite:packages/confluence/package.json:2-4`),
+  and a `ConfluenceNotation` per modeler (`suite:packages/confluence/src/core/notation.ts:8-23`).
+  `get` returns the model's whole text (`suite:packages/confluence/src/server/model-tools.ts:60-75`);
+  "a text that leaves out most of a model deletes it" (`suite:packages/confluence/README.md:66`).
+  Tracked in [Miragon/modeler-suite#724 feat(confluence): Miragon Modeler for Confluence, an
+  Atlassian Forge app for all modelers][ms724].
+- **The suite's Claude plugins** are five skill plugins: four per modeler (Wardley Maps, Event
+  Storming, Team Topologies, Business Model Canvas) and `modeler-kit` with the new-modeler skill
+  (`suite:CLAUDE.md:266-270`; `modeler-kit` at `suite:.claude-plugin/marketplace.json:11-22`); Value
+  Chain has a project skill only (`suite:CLAUDE.md:271`). None has an MCP server or a hook. Their skills tell Claude to write the
+  file itself, also in "Miragon AI Design" (`suite:CLAUDE.md:272-274`), which designIQ local's
+  guard denies inside a content repository (`apps/local/plugin/hooks/guard.mjs:8-10`).
+- **The board's BPMN adapter** (`suite:modelers/board/apps/editors/src/bpmn/collaborative-bpmn.ts`,
+  569 lines) implements the contract on `@miragon/bpmn-modeler` 1.13.0
+  (`suite:modelers/board/apps/editors/package.json:24`), opens a text without platform metadata
+  as Camunda 7 (`collaborative-bpmn.ts:23-24`) and carries ten pinned conformance skips
+  (`suite:modelers/board/CLAUDE.md:135-137`).
+- **Miragon/bpmn-modeler** publishes `@miragon/bpmn-modeler` 1.15.1 (with `./design` and
+  `./viewer`) and `@miragon/dmn-modeler` 0.12.0, both Apache-2.0
+  (`bm:packages/bpmn-modeler/package.json:4-5`, `:56-63`;
+  `bm:packages/dmn-modeler/package.json:4-5`).
+  The DMN modeler has a built-in simulation on `@emaarco/dmn-js-simulation` 0.7.0
+  (`bm:packages/dmn-modeler/package.json:65`); designIQ's DRD walk depends on 0.8.0
+  ([#590 fix(decisions): the DRD loop reads a string as its column's type as dmn-js-simulation
+  0.8.0 does][pr590]). [Miragon/bpmn-modeler#2008 [Epic] Collaborative BPMN modelling: VS Code
+  with designIQ, and the modeler-api contract][bm2008] plans its own contract adapter in Stage B
+  ("Editor first, viewer directly after. Then designIQ is offered the switch.");
+  [Miragon/bpmn-modeler#3100 [Epic] Collaborative DMN modelling][bm3100] is "Deferred until
+  #2008 Stage A is closed" (its words).
+
+**The duplication found.**
+
+| What                                        | designIQ                                                                                                                                                                                                                                                                              | The suite                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.storm` parsers (two)                      | its own in `packages/notations/extract.ts:746-959`, ids held to the canvas's by `storm-ids.test.ts`; the validator reads with the DSL (`packages/validator/src/validate.ts:49`)                                                                                                       | `@miragon/event-storming-dsl`, whose `IdAllocator` is not exported                                                                                                                                                                                                                                           |
+| Team Topology interactions (three readings) | `interactionEnds`: seated or corridor, the lower team is the provider (`packages/notations/team-topology.ts:341`)                                                                                                                                                                     | plain overlap (`suite:modelers/team-topologies/apps/confluence/src/topology-reading.ts:52-63`); overlap minus containing teams (`suite:modelers/team-topologies/plugins/team-topologies-modeler/skills/tt-format/scripts/check.mjs:515-521`)                                                                 |
+| Outline formats (two)                       | a header line, element ids, views and a byte budget (`apps/local/src/domain/outline/types.ts`)                                                                                                                                                                                        | Markdown sections without ids (`suite:packages/confluence/src/core/model-outline.ts`)                                                                                                                                                                                                                        |
+| Finding codes and severities                | rule ids; DSL findings sorted by regexes on English messages (`packages/validator/src/validate.ts:937-965`); DSL findings are WARN (`:1015`, `:1026`), Context Map semantic findings WARN (`:1211`), a Context Map schema failure ERROR (`:1207` through `schemaError`, `:1114-1117`) | `ParseDiagnostic` is `{line, message, text}` without a code (`suite:modelers/wardley-maps/packages/dsl/src/parser.ts:346-350`, `suite:modelers/event-storming/packages/dsl/src/parser.ts:97-101`); Confluence refuses a save on any finding (`suite:packages/confluence/src/core/agent-model-save.ts:36-37`) |
+| Templates                                   | written by hand (`packages/notations/templates.ts:113-159`); only the board's comes from upstream (`:12`)                                                                                                                                                                             | the schema models' serializers                                                                                                                                                                                                                                                                               |
+| Suffixes                                    | `.cm.json` and `.vc.json` only (`packages/notations/index.ts:137`, `:153`)                                                                                                                                                                                                            | also `.cm` and `.vc` (`suite:modelers/board/apps/editors/src/suffixes.ts:19-20`)                                                                                                                                                                                                                             |
+| Notation ids                                | `context-map`, `team-topology`                                                                                                                                                                                                                                                        | `context-maps`, `team-topologies` (`suite:modelers/context-maps/packages/renderer/src/collaborative/CollaborativeContextMaps.ts:29`, `suite:modelers/team-topologies/packages/renderer/src/collaborative/CollaborativeTeamTopologies.ts:36`)                                                                 |
+
+**What designIQ had decided.** ADR 0010 decision 8: "the engines go to a new
+`packages/model-engines` and, once real sessions settle the op vocabulary, to
+Miragon/modeler-suite (2026-12-03)" (`docs/adr/0010-local-designiq.md:249-250`). E21 (c) ported
+the VcLayouter and the board helpers "now, with no issue upstream: the user expects the model
+engines to move into Miragon/modeler-suite soon, and the port with them (2026-12-09)" (`:329-331`).
+A recommendation of 2026-12-16 moved only the engines and kept the MCP layer and designIQ local
+here; the user widened the move the same day (decisions 8 and 9) and on 2026-12-17 split the two
+products: the local app is the suite's alone, and designIQ's MCP is a web server of its own server
+(decisions 8 and 14).
+
+**What the Live Host's `/mcp` offers today.** Operations for BPMN only (`get_process_outline`,
+`edit_process`, `layout_process`), the decision tools, todos, presence, repositories and changes;
+every other notation is read and saved as a whole text (`get_model_content`, `save_model_content`;
+the tool names in `apps/live-host/src/http/mcp.ts`). The engines of designIQ local are not on it:
+ADR 0010 left "the generic tools on the Live Host" for a pull request of their own
+(`docs/adr/0010-local-designiq.md:349`).
+
+## Decision
+
+Decisions 1 to 14 are the user's D1 to D14, decided on 2026-12-16; decisions 2 and 8 were restated
+and decision 14 added on 2026-12-17.
+
+1. **The dependency rule: designIQ depends on the suite, never the reverse.** The AI and MCP
+   tooling of the modelers and the local app live in Miragon/modeler-suite. No `@designiq/*`
+   package appears anywhere in the suite. "Never the reverse" covers designIQ's packages published
+   under `@miragon` too (`@miragon/design-iq-validator`, `@miragon/design-iq-mcp`,
+   `@miragon/design-iq-local`): code that moves imports the validator today
+   (`packages/model-engines/src/core/gate.ts:39`, `core/findings.ts:13`, `bpmn/validator.ts:8`,
+   `bpmn/edit.ts:32`; `packages/content-core/src/index.ts:29`).
+2. **The suite defines the contracts; designIQ plugs in.** A notation contract for tools (codec,
+   template, reading, engine, an optional text lane and a widget spec), tool modules that take the
+   store and the transport as ports, and ports for the folder rule, the checks and extra tools per
+   notation. designIQ is a host of them, as it is of `@miragon/modeler-api` today. The same tool
+   modules run in the suite app (stdio, a folder on disk) and in designIQ's server (HTTP, its
+   repositories and live rooms).
+3. **Engines: a notation-free kit plus one operations package per modeler.**
+   `@miragon/modeler-operations` (`suite:packages/operations`, with `./conformance`) and
+   `@miragon/<modeler>-operations` under `suite:modelers/<modeler>/packages/operations`. The user
+   is code owner of these packages, to be agreed with the suite's maintainer in a suite issue.
+4. **The reading side moves with the engines:** outline, extract and findings per notation.
+5. **Start now, without a behaviour change:** the seam is cut in designIQ (the engines and their
+   kit import nothing of designIQ), the per-engine tests assert `EngineRefusal` codes, the missing
+   goldens are added (the board; the Context Map and Team Topology layout modes), Team Topology
+   goes from 0.23.0 to 0.24.1, the suite issue is filed and the small suite enablers land (stage
+   S0). Each notation moves only after its check of [section 9][plan9] passed: Context Map after
+   N1, Board after N2, Value Chain after N3, Team Topology after N4; N7 before the first swap. N0,
+   N5, N6 and N8 do not touch code that moves.
+6. **Team Topology interaction ends: designIQ's rule becomes canonical** (seated or corridor, the
+   lower team is the provider) and moves into `@miragon/team-topologies-schema-model`; the
+   suite's Confluence reading and the `tt-format` checker follow it.
+7. **Upstream uses the suite's notation ids** (`context-maps`, `team-topologies`; `value-chain`
+   is the same). designIQ maps them by registry key, so its refusal codes
+   (`<id>-edit/<code>`, E13 of ADR 0010) and catalog texts stay byte-identical.
+8. **The local app is the suite's alone:** one stdio MCP server with the modeler widget for
+   Claude Code and Claude Desktop, for the suite's notations, shown to users as "Miragon Design".
+   It carries no designIQ plug-ins: no `designiq.yml`, no Markdown or Mermaid, no designIQ
+   validator rules. designIQ local is retired once the suite app covers its notations (S4); until
+   then it runs on the suite's parts as they arrive.
+9. **BPMN and DMN become suite notations**, so the suite holds every modeling tool and designIQ is
+   the collaboration platform on top. Their modelers are Miragon's own, `@miragon/bpmn-modeler`
+   and `@miragon/dmn-modeler` from Miragon/bpmn-modeler, never bpmn-js or dmn-js directly. BPMN's
+   engine stays `@miragon/bpmn-cli`.
+10. **The `@miragon/modeler-api` adapters for both modelers live in the suite first** (the
+    board's BPMN adapter is the start) and move into Miragon/bpmn-modeler in a second step.
+11. **designIQ's web client switches to the Miragon BPMN and DMN modelers too**, after
+    [Miragon/bpmn-modeler#2957 [Feature] Restyle the BPMN and DMN modelers to the Miragon design
+    system][bm2957] and [Miragon/bpmn-modeler#3100 [Epic] Collaborative DMN modelling][bm3100].
+12. **`@designiq/decisions` moves to the suite first**, later probably next to
+    `@miragon/dmn-modeler` in Miragon/bpmn-modeler, whose DMN side has only the UI simulation and
+    an unpublished structural diff (`bm:libs/dmn-diff`) and whose
+    [Miragon/bpmn-modeler#1567 [Feature] Add DMN linting (dmnlint) on par with bpmnlint][bm1567]
+    is open. If that repository's maintainers agree early, it moves there directly.
+13. **No separate suite MCP product beside this:** the suite's local app is the MCP product.
+14. **designIQ's MCP is a web server of the designIQ server only.** designIQ packages the suite's
+    tool modules into an MCP server of its own, which only the Live Host offers, over HTTP at
+    `/mcp`, beside designIQ's own tools (repositories, live rooms, presence, todos, release as a
+    pull request, Markdown, the platform validator). designIQ ships no local MCP product.
+
+Everything from here to the end of this section (the target architecture, the ports, the cut
+list, the stages and how the copies are kept from drifting) is proposed here, not decided.
+
+**How the stages read decision 5.** Its last sentence holds for the engines of S1. With decisions
+8 and 9 more code moves, and three of those checks then touch it: N0 (a modeler open while Claude
+edits, `docs/local-designiq-phase-2.md:1951`) and N8 (the guard in Claude Code, `:2046`) check
+the widget and the guard that move in S3, N5 and N6 the DMN engine that moves in S4. They become
+gates of those stages.
+
+### Target architecture
+
+| Layer                         | Repository, path                                                            | Package (names other than D3's are working names)                | Holds                                                                                                                                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Notation packages per modeler | suite `modelers/<m>/packages/{schema-model,dsl,renderer}` (exist)           | `@miragon/<m>-schema-model`, `-dsl`, `-renderer`                 | formats, parsers, canvases; gain `newModelText`, diagnostic codes, source maps, interaction ends                                                                                                                                                                               |
+| Operations and reading        | suite `modelers/<m>/packages/operations`                                    | `@miragon/<m>-operations`                                        | the op engine and layout modes; the reading (graph, outline items with ids, findings with code, severity and line, summary); the notation's member of the contract                                                                                                             |
+| Kit                           | suite `packages/operations`                                                 | `@miragon/modeler-operations`, `./conformance`                   | engine contract, `EngineRefusal` with a `Symbol.for` brand, op, address, geometry and report helpers, catalog text, the engine conformance kit                                                                                                                                 |
+| Notation contract             | suite, a `./notation` entry of the kit or a package of its own (open)       | none yet                                                         | `ModelNotation` (D2) and a registry built from a list                                                                                                                                                                                                                          |
+| Server core                   | suite `packages/<core>`                                                     | working name `@miragon/modeler-mcp`                              | the tool modules over a store port and a transport port; gate order; change loop; worker runner; for the app a folder store (path gate, lock, compare-and-set, atomic replace) and stdio; `./protocol` for widgets. designIQ binds the same modules to HTTP and its live rooms |
+| Widget host                   | suite, `./widget` of the core or a package of its own (open)                | none yet                                                         | the suite app's one widget as an `IdeEditorHost` of `@miragon/modeler-shell/ide`, on the shell's chrome; no live sync, todos or presence                                                                                                                                       |
+| App                           | suite `extensions/<app>`                                                    | working name `@miragon/design`, a bin, a plugin, a `.mcpb`       | Miragon Design, one app for every suite notation, with no designIQ plug-ins; its own folder rule, guard hook and skill                                                                                                                                                         |
+| BPMN and DMN (from S4)        | suite `modelers/bpmn`, `modelers/dmn`; adapters later in bpmn-modeler (D10) | `@miragon/bpmn-operations`, `@miragon/dmn-operations`, decisions | bpmn-cli glue; the DMN engine; decisions; the contract adapters on the Miragon modelers                                                                                                                                                                                        |
+
+**What designIQ keeps:** the Live Host (rooms, REST, auth, multi-repo, release as a pull request)
+and on it designIQ's one MCP server, `/mcp` over HTTP, composed of the suite's tool modules and
+designIQ's own tools (decision 14), the web client, `@designiq/live-client`, the VS Code extension, the `designiq.yml`
+contract, the platform validator and its CLI as a composition of suite findings and designIQ's
+own rules, `packages/mcp` until its future is decided
+([open](#preconditions-and-open-questions)), designIQ's widget chrome and lifecycle (about 11,400 lines of
+`apps/web/src/mcp-app`, reported), which the Live Host's seven widgets keep running on
+(`packages/mcp-kit/widgets.ts:58-87`), and designIQ's notations and features without a suite
+counterpart (Markdown, Mermaid, the BPMN stickies, todos, presence).
+
+### Ports designIQ plugs into
+
+| Port                     | What the suite asks                                                                        | designIQ's part                                                                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Store                    | list models; read a text with its version; save against a base version, refused when stale | the Live Host's repositories and live rooms; the suite app has a folder store, and Confluence's `ModelRepository` has the same shape (`suite:packages/confluence/src/core/ports.ts:7-16`)                                                |
+| Transport                | how the tools reach a client                                                               | Streamable HTTP at the Live Host's `/mcp` with its OIDC resource server (ADR 0005); the suite app uses stdio                                                                                                                             |
+| Folder rule              | where the models are; how a model is found and a reference resolves                        | `designiq.yml` (legacy `bpmiq.yml`, `packages/notations/content.ts:36-171`) on designIQ's server; a model id is its file stem. The suite app has its own rule                                                                            |
+| Checks                   | the gate's check step and `validate`                                                       | `checkModel` (`packages/validator/src/validate.ts:1297`), rule ids `<designIQ id>/<code>`; the gate's mode `lint: "block"` or `"warn"` is the host's (`packages/content-core/src/index.ts:122`, `model-engines/src/core/contract.ts:18`) |
+| Extra tools per notation | more tools on the same server                                                              | on designIQ's server: the decision tools (until S4, when decisions moves), Markdown's text lane, todos, presence, repositories and changes                                                                                               |
+| Ids and words            | a host id per suite id; tool names                                                         | the registry key map (D7); the `open_*` names, which `packages/contracts/src/mcp-app.ts:13-20` derives from the id, pinned to today's (from the suite ids they would read `open_context_maps_modeler`, `open_team_topologies_modeler`)   |
+
+There is no widget port. The suite app's widget carries no designIQ code (decision 8), and the
+Live Host's seven widgets stay designIQ's own chrome with live binding, todos, presence, the
+conflict card and "Open in designIQ". designIQ's additions to a modeler's mount (the BPMN sticky
+module and colour picker, the DMN Checks card) stay in those widgets and in the web client.
+
+### Cut list
+
+| designIQ module                                                                                                                                                                                                                                                                                                                 | Target (repository: package)                                                                                                                 | Stage                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `model-engines/src/kit`, the generic half of `core/contract.ts`, `core/catalog.ts`, `core/fields.ts`; the engine half of `test/engine-kit.ts`                                                                                                                                                                                   | suite: `@miragon/modeler-operations`, `./conformance`                                                                                        | S1                        |
+| `model-engines/src/context-map`; the Context Map extract, derive and findings; its outline in `apps/local/src/domain/outline/graph-notations.ts`                                                                                                                                                                                | suite: `@miragon/context-maps-operations`                                                                                                    | S1, after N1              |
+| `model-engines/src/board`; the board reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                                                 | suite: `@miragon/board-operations`                                                                                                           | S1, after N2              |
+| `model-engines/src/value-chain`, its VcLayouter port; the Value Chain reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                | suite: `@miragon/value-chain-operations`                                                                                                     | S1, after N3              |
+| `packages/notations/team-topology.ts` (`interactionEnds`, `facing`)                                                                                                                                                                                                                                                             | suite: `@miragon/team-topologies-schema-model`                                                                                               | S1, before the TT engine  |
+| `model-engines/src/team-topology`; the Team Topology reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                                 | suite: `@miragon/team-topologies-operations`                                                                                                 | S1, after N4              |
+| Wardley and Event Storming readings (`packages/notations/extract.ts:616-659`, `:746-959`; `apps/local/src/domain/outline/{wardley,event-storming,dsl}.ts`; derive's `STORM_STICKY_KINDS`, which `outline/event-storming.ts:8` imports)                                                                                          | suite: `@miragon/{wardley-maps,event-storming}-operations`, reading only                                                                     | S1, last                  |
+| The engine goldens (`packages/model-engines/test/fixtures/engine-out/`) and their browser round trip into the renderers (`apps/web/test/browser/engine-output.browser.test.ts:41-44`)                                                                                                                                           | suite: with each operations package, beside its renderer; designIQ's test drops a notation with its swap                                     | S1, S4                    |
+| Templates per notation (`packages/notations/templates.ts:113-159`)                                                                                                                                                                                                                                                              | suite: `newModelText` per schema model                                                                                                       | S0, used from S1          |
+| The registry core and dispatch tables of `packages/notations` (extract, derive, refs, templates, codecs); `notations/graph.ts` (the flow analyses `packages/mcp` and designIQ local use)                                                                                                                                        | suite: the notation contract; `@designiq/notations` becomes a façade                                                                         | S2                        |
+| `content-core` (`baseVersionOf`, the size cap, the gate skeleton, `./replace`); the scan, walk and link guards of `notations/content.ts`; `notations/paths.ts`                                                                                                                                                                  | suite: the server core                                                                                                                       | S2                        |
+| `model-engines/src/core/{gate,change,dispatch,registry,runner,findings,behaviour,graph-ids}.ts`, `src/worker`                                                                                                                                                                                                                   | suite: the server core, the checks as a port                                                                                                 | S2                        |
+| The generic parts of `apps/local/src/{mcp,adapters/fs}`, `domain/outline/{outline,graph,budget,types,json-error}.ts`, `domain/text-edit`                                                                                                                                                                                        | suite: the server core (S2), the app (S3)                                                                                                    | S2, S3                    |
+| `mcp-kit`'s widget-side half, `json-bytes`, `testing`; `contracts`' `modeler.ts`, `mcp-app.ts` and the app-only wire                                                                                                                                                                                                            | suite: the server core's `./protocol`                                                                                                        | S2                        |
+| designIQ local's widget: the local-only part of `apps/web/src/mcp-app` (`core/{change-probe,local,modeler-memory,models-actions,open-gate,origin,restore,switch,tree}.ts`, `chrome/{origin,empty-card,visibility}.ts`, `models-panel.ts`, `local-kit.ts`, `local-main.ts` and their CSS: 3,517 lines)                           | suite: the widget host, on the shell's chrome                                                                                                | S3                        |
+| The model tools of the Live Host's `/mcp` (`get_model_content`, `save_model_content`, the BPMN tools `get_process_outline`, `edit_process`, `layout_process`, the decision tools)                                                                                                                                               | stay, rebuilt on the suite's tool modules over a store of the Live Host's rooms: outlines, operations and layout for every notation          | S2                        |
+| `apps/local` as a whole                                                                                                                                                                                                                                                                                                         | retired; its users move to Miragon Design                                                                                                    | S4                        |
+| `apps/local/plugin` (the guard hook and the `designiq-local` skill), `scripts/build-mcpb.ts`                                                                                                                                                                                                                                    | suite: the app; copied and generalised to the suite's notations and folder rule, leaving designIQ's notation table and `designiq.yml` behind | S3                        |
+| `model-engines/src/bpmn` (catalog text, wording, findings mapping); the BPMN reading, `bpmn-kinds.ts`, `xml-losses.ts`; the BPMN checks                                                                                                                                                                                         | suite: `@miragon/bpmn-operations` on bpmn-cli                                                                                                | S4                        |
+| `packages/decisions` with the DMN parse it needs                                                                                                                                                                                                                                                                                | suite: a decisions package under `modelers/dmn`; later bpmn-modeler                                                                          | S4, before the DMN engine |
+| `model-engines/src/dmn`; the DMN reading and checks; `apps/local/src/domain/outline/dmn.ts`                                                                                                                                                                                                                                     | suite: `@miragon/dmn-operations`                                                                                                             | S4, after N5 and N6       |
+| The board's BPMN adapter (suite) and a new DMN adapter                                                                                                                                                                                                                                                                          | suite: adapter packages; later bpmn-modeler                                                                                                  | S4; later                 |
+| The BPMN and DMN mounts of `apps/web`; `packages/live-client/src/bpmn-sync.ts`, `dmn-sync.ts`                                                                                                                                                                                                                                   | stay; switch to the Miragon modelers                                                                                                         | S5                        |
+| `designiq.yml` and the CLI bootstrap (`notations/cli.ts`), `notations/elements.ts` (todo anchors), `notations/retarget.ts` (renames, for now: see the folder checks below), Markdown, Mermaid, `bpmn-sticky.ts`, `counts.ts`, todos, designIQ's widget chrome and the Live Host's widget list, `mcp-kit`'s HTTP codec and mount | stay in designIQ                                                                                                                             | none                      |
+
+### Stages
+
+Each stage ends with something that pays off even if the program stops there. S0 cuts the seam
+for S1; S2, S3 and S4 each start with a designIQ pull request that cuts the seam for that stage's
+set, behind a fence like S0's, before the suite copies it, so that no copy carries `@designiq/*`
+into the suite.
+
+#### S0. The seam and the enablers (now)
+
+Gate: CI only. Every designIQ pull request changes no behaviour: the engine goldens
+(`packages/model-engines/test/fixtures/engine-out/`) and the browser round trip stay
+byte-identical.
+
+| Repository | Pull request (working title)                                                                | What it does                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| designIQ   | `refactor(model-engines): the Miragon engines and their kit import nothing of designIQ`     | a copy of `processIdFromName`; a structural `ModelRefs`; a board files factory; a host word for "validate" (`packages/model-engines/src/context-map/read.ts:20` and three more); noun and refusal prefix from the host (`src/core/catalog.ts:49-52`); `isEngineRefusal`; `ownRules` into the registry (`src/context-map/ops.ts:238`); a fence that forbids `@designiq/*` there |
+| designIQ   | `test(model-engines): the engine tests assert EngineRefusal codes`                          | today they assert `AppError` codes through the gate (`packages/model-engines/test/engine-kit-context-map.test.ts:300-303`) and take designIQ's templates; about 12,000 lines of tests of the four engines and the kit                                                                                                                                                          |
+| designIQ   | `test(model-engines): goldens for the board and the layout modes`                           | the board has none, Context Map and Team Topology none for `tidy`, `redraw` and `repair`                                                                                                                                                                                                                                                                                       |
+| designIQ   | `chore(deps): Team Topology family 0.23.0 to 0.24.1`                                        | the pin sits in four files: `packages/model-engines/package.json:30`, `packages/notations/package.json:46`, `packages/validator/package.json:56` and the renderer's in `apps/web/package.json:31`; the suite is at 0.24.1                                                                                                                                                      |
+| designIQ   | `refactor(validator): a module per notation, the folder checks and the CLI` (proposed here) | splits `validate.ts` behind a fence; a golden CLI report (text and JSON, with and without `--decisions` and `--sanitize`) and every rule id pinned                                                                                                                                                                                                                             |
+| suite      | the suite issue                                                                             | ownership (D3), names, ids (D7), the interaction-end rule (D6), moved as measured, the release cascade, the app's folder rule                                                                                                                                                                                                                                                  |
+| suite      | `feat(wardley-maps)`, `feat(event-storming)`: diagnostic codes, source maps, ids            | a `code` on `ParseDiagnostic`; the Wardley source map and the Event Storming `IdAllocator` exported                                                                                                                                                                                                                                                                            |
+| suite      | `feat(<modeler>): newModelText` per schema model; `feat(board)`: the board constants        | as `newBoardText` already is; the board's placement constants into `board-schema-model`                                                                                                                                                                                                                                                                                        |
+| suite      | `docs(team-topologies): tt-format names the host`                                           | `suite:modelers/team-topologies/plugins/team-topologies-modeler/skills/tt-format/SKILL.md:192-193` names `save_model_content`, which designIQ local registers app-only                                                                                                                                                                                                         |
+
+Pays off: designIQ's engines can be proven copies; the validator can read codes instead of
+regexes; templates come from upstream; the Team Topology pin is current.
+
+#### S1. Engines and readings, one notation at a time
+
+Gates: the suite maintainer's agreement before S1's first suite pull request (S0's enablers do
+not wait for it); N7 before the first swap; per notation N1 (Context Map), N2 (Board), N3 (Value
+Chain), N4 (Team Topology); Windows: the moved packages' tests run on Windows in the suite, or
+designIQ's `local-windows` keeps covering them through the published packages (it runs the tests
+of notations, content-core, model-engines and decisions there today,
+`.github/workflows/validate.yml:506-513`).
+
+| Repository      | Pull request                                                                            | Notes                                                                                                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| suite           | `feat: add @miragon/modeler-operations`                                                 | the kit, `./conformance` with the toy engine's saboteurs, the root scripts, a `no-notation` fence; the first publish by hand (`suite:docs/ci-and-releases.md:319-334`)                  |
+| designIQ        | `refactor(model-engines): the kit from npm`                                             | exact pin; one-copy test for `apps/local` and `apps/live-host`, whose BPMN path imports the kit (`packages/model-engines/src/bpmn/edit.ts:36`, `src/core/behaviour.ts:32`)              |
+| suite, designIQ | per notation, in the order Context Map, Board, Value Chain, Team Topology               | suite: `feat(<modeler>): add @miragon/<modeler>-operations` (engine, reading, findings); designIQ: the swap in two commits, the validator's findings for that notation from the package |
+| suite, designIQ | `feat(team-topologies): interaction ends in the schema model`; designIQ re-exports them | D6, before the Team Topology engine; `check.mjs` and the Confluence reading follow                                                                                                      |
+| suite, designIQ | Wardley and Event Storming readings                                                     | designIQ's `.storm` parser goes only once `storm-linear.test.ts` passes against `@miragon/event-storming-dsl`; no N check names these two                                               |
+
+Pays off, per notation: one copy of the engine, reading, findings and template; one Team
+Topology reading; one `.storm` parser; Confluence can build on the readings.
+
+#### S2. The notation contract and the server core; designIQ's server and designIQ local on them
+
+Gates: designIQ local's tool surface is byte-identical (tool names, descriptions, catalog and
+refusal texts, the codes of E13), and its leak test and canary sweep pass on the composition; the
+Live Host's error bodies and its `PutContentResultWire` results stay byte-identical, since its
+REST save and `/mcp` go through content-core (two imports of `@designiq/content-core` and four of
+`@designiq/content-core/replace` in `apps/live-host/src`); Windows as in S1, where the folder
+store, its lock and the atomic replace matter most.
+
+| Repository | Pull request                                                                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| designIQ   | `refactor(model-engines, content-core, local): the S2 set imports nothing of designIQ` | before the suite copy: `core/gate.ts:34-39` (content-core, `AppError`, notations, codecs, extract, the validator), `core/change.ts:21-23` (`contracts/live-host` wire types, `AppError`), `core/dispatch.ts:11-12`, `core/runner.ts:20`, `core/graph-ids.ts:12`, `worker/change-worker.ts:16-20` (`@designiq/decisions/analyze` among them), `worker/runner.ts:47-52`, `worker/wire.ts:12-13`, `content-core/src/index.ts:25-29`; `apps/local/src/{adapters,mcp}` (content-core, contracts, decisions, mcp-kit, model-engines, notations); `domain/text-edit/apply.ts:11-12` (`notations/markdown`, which stays) |
+| suite      | `feat: the notation contract`                                                          | each operations package exports its notation; a registry built from a list, where designIQ's is a module constant (`packages/notations/index.ts:79`)                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| suite      | `feat: add <server core>`                                                              | the ports, the generic tools, the gate order, the change loop, the worker runner, the folder store, the version token (byte-identical with `baseVersionOf`), stdio, `./protocol`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| designIQ   | `refactor(notations, content-core, model-engines): façades`                            | `@designiq/notations` composes the suite notations, Markdown and designIQ's own descriptor fields (`todos`, `monacoLanguage`, `docShape`); the gate takes the validator as its checks                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| designIQ   | `refactor(local): designIQ local on the suite core`                                    | for the time until S4 retires it, so that no second copy of the server code drifts: the suite core plus what designIQ local has today (the `designiq.yml` rule, the checks, BPMN, DMN, decisions, Markdown)                                                                                                                                                                                                                                                                                                                                                                                                      |
+| designIQ   | `feat(live-host): /mcp on the suite's tool modules`                                    | a store over the Live Host's rooms and repositories, the HTTP transport, designIQ's own tools beside them; outlines, `edit_model` and layout for every notation instead of whole-text saves; today's BPMN tool names kept or deprecated with a notice ([open](#preconditions-and-open-questions))                                                                                                                                                                                                                                                                                                                |
+| designIQ   | `refactor(mcp): readings through the façade`                                           | `packages/mcp` stays a designIQ server                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+The Live Host's MCP SDK pins (`apps/live-host/package.json:32-34`) follow the core's.
+
+Pays off: one gate and change loop for every host; designIQ's server edits every notation by
+operations instead of whole texts, which settles ADR 0010's "Later" for the Live Host's generic
+tools.
+
+#### S3. The widget host and the suite app
+
+Gates: the app's CI holds ADR 0010's hard rule (canary sweep, leak test, budgets); N0 and N8
+against the app; N7 against the app in Claude Desktop; the widget's size measured; the name of
+the suite app until S4 settled ([open](#preconditions-and-open-questions)).
+
+| Repository | Pull request                                                         | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| designIQ   | `refactor(web): designIQ local's widget imports nothing of designIQ` | before the suite rebuild; `apps/web/src/mcp-app` as a whole imports `@designiq/contracts` (21 imports), `notations` (10), `decisions` (8), `live-client` (7), `mcp-kit` (6) and the web client's `@/lib/todo-*`, `@/lib/comet`, `@/notations/bpmn-sticky`; the local-only part imports `contracts/live-host` (6), `contracts/modeler` (3), `mcp-kit/widgets` (3) and `notations` (3), and builds on the generic chrome that stays (`core/lifecycle.ts` 8 times, `core/widget.ts`, `bridge.ts`), so the suite rebuilds it on the shell's chrome rather than copying it as measured |
+| suite      | `feat(shell): an MCP-App editor host`                                | `IdeEditorHost.kind` is `"vscode" \| "orca" \| "confluence"` today (`suite:packages/shell/src/ide/editor.ts:93`); a shell minor                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| suite      | `feat: the MCP-App widget host`                                      | designIQ local's widget on `@miragon/modeler-shell/ide`, on the shell's chrome                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| suite      | `feat: add Miragon Design`                                           | `extensions/<app>`: a bin on npm, a Claude Code plugin with the guard and a skill, a `.mcpb` release asset, a CI path rule, a publish gate, a Windows job                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| suite      | C4 and Business Model Canvas, each once it has engine and reading    | C4 has no `apps/ide-editor`, which the other six modelers and the board have (its `apps` hold `vscode` and `webapp`); BMC's packages are private, so only the app bundles it                                                                                                                                                                                                                                                                                                                                                                                                      |
+| designIQ   | `refactor(web, local): the widget wire from the suite`               | reads both the `designiq/modeler` and `designiq/repo` `_meta` keys (`packages/contracts/src/modeler.ts:95-97`) and the suite's                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+Pays off: the suite's notations have an MCP product with their modelers, without designIQ.
+
+#### S4. BPMN and DMN in the suite; designIQ local retired
+
+Gates: Miragon/bpmn-modeler's maintainers agree on one adapter (bpmn-modeler#2008 plans its own);
+N5 and N6 pass against the DMN engine before it moves; N7; the validator's golden CLI report
+stays byte-identical; designIQ local's users move to Miragon Design, and the break is announced
+with a way across: the tool names (`open_*` included), the plugin `design-iq-local` and its `npx` start
+(`apps/local/plugin/.mcp.json`), the `.mcpb`'s extension id, on which an in-place update depends
+(`docs/designiq-local.md:345`), and its one link
+`releases/latest/download/miragon-design.mcpb` (`apps/local/README.md:23-27`,
+`docs/designiq-local.md:57-58`). There is no update check (`docs/designiq-local.md:343-344`), so
+an install stays on its last designIQ build until its user downloads the new file, and
+organisations that uploaded the file roll it out again (`:468`).
+
+| Repository   | Pull request                                                                 | Notes                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| bpmn-modeler | a comment on bpmn-modeler#2008                                               | one adapter, where it starts, who owns it, when it moves                                                                                                                                                                                                                                                                                                                                      |
+| designIQ     | `refactor(model-engines, decisions): the S4 set imports nothing of designIQ` | before the suite copy: `bpmn/edit.ts:18-32`, `bpmn/engine.ts:16`; `dmn/*` imports `@designiq/decisions/analyze` and `/feel-size` and `notations/{derive,extract,xml-losses}`; `packages/decisions` imports `notations/derive` in eight files (`analyze.ts:21`, `feel-size.ts:63`, `gate.ts:13-14`, `model.ts:17`, `overlap.ts:90`, `sidecar.ts:13`, `simulate.ts:25`, `tests.ts:33`)          |
+| suite        | `feat(bpmn): the BPMN modeler`                                               | `@miragon/bpmn-operations` (the bpmn-cli glue, the reading, the BPMN checks with the shared XML ones, `packages/validator/src/validate.ts:72-715`); the board's adapter as a package of its own on 1.15.1: the Designer for untagged text, viewer, modules passed through                                                                                                                     |
+| suite        | `feat(dmn): decisions`                                                       | with the DMN parse it imports today (`packages/decisions/gate.ts:13-14`); designIQ keeps a re-export shim                                                                                                                                                                                                                                                                                     |
+| suite        | `feat(dmn): @miragon/dmn-operations and the DMN adapter`                     | the DMN engine and its checks (`packages/validator/src/validate.ts:717-880`); an adapter on `@miragon/dmn-modeler`                                                                                                                                                                                                                                                                            |
+| suite        | `feat: BPMN and DMN in Miragon Design`                                       | the widget host and the app gain both                                                                                                                                                                                                                                                                                                                                                         |
+| suite        | the app's distribution                                                       | a release-asset channel, which the suite lacks (its channels are npm, VS Code, Orca and Forge, `suite:docs/ci-and-releases.md:260-292`); a stable `latest` link despite per-component tags (`suite:release-please-config.json:5`; unlikely, inferred); provenance that names Miragon/modeler-suite (today `--repo Miragon/design-iq`, `docs/designiq-local.md:481`); the plugin's marketplace |
+| designIQ     | the swaps: BPMN glue, decisions, DMN engine, validator checks                | fences `one-bpmn-reader`, `bpmn-cli-core-only`, `one-bpmn-engine` (`.dependency-cruiser.mjs:155`, `:165`, `:359`) retargeted                                                                                                                                                                                                                                                                  |
+| designIQ     | designIQ local retired                                                       | its plugin (`design-iq-local` in Miragon/skills, ADR 0010 `:254-255`) and `.mcpb` point to Miragon Design; release-please's `apps/local` extra-files (`release-please-config.json:34-51`) go, and so does the `@5` in `apps/local/plugin/.mcp.json`, which a test holds to the package's major (`apps/local/test/plugin.test.ts:81-86`); what its users lose is under Consequences            |
+
+Pays off: every modeling tool lives in the suite; designIQ is the collaboration platform.
+
+#### S5. designIQ's web client on the Miragon BPMN and DMN modelers
+
+Gates: [Miragon/bpmn-modeler#2957 [Feature] Restyle the BPMN and DMN modelers to the Miragon
+design system][bm2957] and [Miragon/bpmn-modeler#3100 [Epic] Collaborative DMN modelling][bm3100]
+closed; for BPMN likely also the contract work of
+[Miragon/bpmn-modeler#2008 [Epic] Collaborative BPMN modelling: VS Code with designIQ, and the
+modeler-api contract][bm2008] (inferred); `/design` and `/viewer` measured against the widget
+budget.
+
+| Repository   | Pull request                                         | Notes                                                                                                                                                                                                                                                                               |
+| ------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| designIQ     | `feat(live-client): what bindMiragon passes for XML` | an XML gate, the parse problems, the export losses and the table's undo keys, which the BPMN and DMN bindings pass today (reported)                                                                                                                                                 |
+| designIQ     | `feat(web): BPMN on @miragon/bpmn-modeler`           | web editor, board nodes, the Live Host's widgets, the history diff; `bpmn-sync.ts` retired; stickies and colour picker through the adapter's port                                                                                                                                   |
+| designIQ     | `feat(web): DMN on @miragon/dmn-modeler`             | `dmn-sync.ts` and `apps/web`'s direct `dmn-js` and `@emaarco/dmn-js-simulation` retired; the Checks panel stays on decisions; the dmn-moddle pin test keys on `@miragon/dmn-modeler` instead of `apps/web`'s `dmn-js` (`packages/validator/test/schema-model-pins.test.ts:101-108`) |
+| bpmn-modeler | asks, no issue found yet                             | a DMN viewer, a synchronous export, DRD SVG export, a view-state API, rejecting a bad text before the canvas clears, the simulation at 0.8.0 with a host hook (reported)                                                                                                            |
+
+Pays off: one BPMN and one DMN modeler across Miragon; designIQ imports neither bpmn-js nor dmn-js.
+
+**Later:** the adapters into Miragon/bpmn-modeler (BPMN under bpmn-modeler#2008 Stage B, DMN under
+bpmn-modeler#3100); decisions into Miragon/bpmn-modeler, perhaps as the engine of the DMN lint of
+bpmn-modeler#1567. That needs a deliberately
+published Node package against "Do not publish each private library as an independently
+versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Yarn 4
+(`bm:AGENTS.md:5`), and the DMN modeler on dmn-js-simulation 0.8.0 first.
+
+### Keeping the copies from drifting
+
+- **A swap pull request has two commits.** The first switches designIQ to the npm package and
+  keeps designIQ's tests running against the published build (a packed tarball first, as a dry
+  run). The second deletes the moved source, tests and fixtures.
+- **A frozen-for-upstream test** in designIQ hashes the folder a suite pull request copies, from
+  the day that pull request opens until the swap merges, and fails with "fix it in
+  modeler-suite". A fix that cannot wait lands in both repositories the same day, linked.
+- **Moved as measured** (`suite:modelers/board/CLAUDE.md:428-461`): a suite pull request copies
+  from a recorded designIQ commit and changes lines only for that rule's reasons. It is titled
+  `feat`, since release-please releases no `refactor`.
+- **Exact pins everywhere.** `packages/validator/test/schema-model-pins.test.ts` asserts that the
+  schema model and zod each operations package resolves equal the renderer's. `path-intersection`
+  4.2.1 (`packages/model-engines/package.json:34`) is pinned with the diagram-js the renderers crop
+  a connection with and goes with the kit. The dmn-moddle pin changes its key in S5.
+- **One-copy tests.** The lockfile holds exactly one `@miragon/modeler-operations`, because
+  `instanceof EngineRefusal` decides in nine places.
+- **Retargeted fences.** `model-engines-index-loads-no-engine` and `live-host-loads-no-engines`
+  (`.dependency-cruiser.mjs:311`, `:332`) match only `packages/model-engines/src` paths and
+  would stop guarding without an error; the second commit points them at the npm packages and
+  adds a rule like `one-bpmn-engine` for them.
+- **Goldens decide:** the engine outputs, the validator's CLI report and designIQ local's tool
+  surface, byte for byte.
+- **The docs follow each swap:** the CLAUDE.md map rows of model-engines, content-core,
+  notations, decisions, the validator, `apps/local` and live-client; `.dependency-cruiser.mjs`;
+  `docs/local-designiq-design.md`; `docs/local-designiq-phase-2.md` (its checks then target
+  Miragon Design); `docs/designiq-local.md` (download, update, admin); `apps/local/README.md`;
+  `docs/mcp-integration.md`.
+
+## Consequences
+
+- One copy of each engine, reading, finding code and template; the drift above ends. The
+  suite's other hosts can edit by operations, which could close Confluence's whole-text gap.
+- designIQ shrinks to the collaboration platform, and Miragon has one MCP product for every
+  notation, C4 and Business Model Canvas included once they have engine and reading.
+- **designIQ local's users lose what is designIQ's** when S4 retires it (decisions 8 and 14):
+  `designiq.yml` discovery and `init_content_repo` (ADR 0010 decision 1), designIQ's validator
+  rules (cross-model references, a board's strict read, decision tests as a gate), Markdown and
+  Mermaid. They keep it on designIQ's server, over `/mcp` with a sign-in, not offline on a folder.
+  The suite app edits the same files by their suite notations.
+- **Release hops and the suite's release cascade:** each fix becomes a suite pull request, a
+  release, npm and a designIQ pull request. On 2026-12-08 and 2026-12-09, besides the commits that
+  added them, seven changes reached the four Miragon engines and their kit (six fixes and one feat:
+  f9cedf2, 26be14b, 5116b3e, 7cbd9c0, 206288f, ecd258b, 146639a). The suite's `node-workspace`
+  plugin releases every dependent of a released package (`suite:docs/ci-and-releases.md:186-188`),
+  so a kit fix releases every operations package. Every new npm name needs a first publish by hand.
+- **Team Topologies lockstep:** its operations package joins the component
+  `modelers/team-topologies` (`suite:release-please-config.json:832`), so an engine fix releases
+  its extension and web app, and a shell-only release produces a new operations version.
+- **Tests to rewrite:** about 12,000 lines of engine tests, 9,464 of decisions and about 6,100 of
+  the DMN engine, from `node:test` to Vitest.
+- **Tooling conversion:** `.ts` to `.js` specifiers. The suite compiles against `lib: ES2022`
+  (`suite:packages/api/tsconfig.json:6`), while `packages/model-engines/src/kit/ops.ts:113` uses
+  `findLast`. Prettier wraps at 100 there and at 120 here (`suite:.prettierrc.json:2`,
+  `.prettierrc.json:2`). The suite caps a function at 150 lines and a file at 1,000 code lines
+  (`suite:CLAUDE.md:294-296`). Four files that move exceed the file cap: `value-chain/apply.ts`
+  (1,017 code lines) and `team-topology/place.ts` (1,075) in S1, `dmn/apply.ts` (1,860) and
+  `packages/decisions/analyze.ts` (1,091) in S4 (counted with grep, ESLint not run). The suite
+  lets a file that was over a limit when it came keep a ceiling of its own and otherwise asks for
+  a split (`suite:CLAUDE.md:296-299`); which applies to a moved file is a question in the suite
+  issue.
+- **Windows:** the suite has no Windows CI; designIQ local has `local-windows`
+  (`.github/workflows/validate.yml:430`), which also runs the tests of the packages that leave in
+  S1, S2 and S4 (`:506-513`). Hence the Windows gates above.
+- **Licences:** `packages/model-engines/src/kit/manhattan.ts:1-19` ports diagram-js 15.30.1
+  without a licence header and needs diagram-js's MIT notice. Decisions goes from MIT to
+  Apache-2.0 if it moves to Miragon/bpmn-modeler (whether Miragon holds every author's copyright:
+  not verified). The MCP SDK is Apache-2.0 (npm) in an MIT suite, and from S4 the app bundles the
+  Apache-2.0 BPMN and DMN modelers. The owner's word on bpmn.io's licence and CC0-1.0 is still
+  open (`suite:modelers/board/CLAUDE.md:133-134`).
+- **Bundle size:** the BPMN modeler is about 3.9 of the board's 6.7 MB of script
+  (`suite:modelers/board/CLAUDE.md:137-139`); designIQ local's one widget must stay under
+  4,000,000 bytes and measured 3,582,012 with bpmn-js (ADR 0010). One page with both Miragon
+  modelers may not fit (inferred); `/design` alone is not measured.
+- **The validator CLI stays stable:** name, bin, flags, exit codes, JSON, rule ids and messages.
+  "Within a major, a check that fails content an earlier release passed arrives as a `WARN`
+  first" (`packages/validator/README.md:275-276`), so severity stays host policy. Every suite
+  package it inlines must be declared, or tsdown copies it silently
+  (`packages/validator/package.json:51`). Today tsdown copies `@emaarco/dmn-js-simulation` on
+  purpose, so the published gate runs the exact simulator the Live Host runs (`:51`); once
+  decisions comes from npm, that guarantee needs decisions' own exact pin. designIQ releases one
+  component, `.` (`release-please-config.json:5-6`), whose extra-files carry the validator's
+  version, the `design-iq` plugin, CLAUDE.md and the skills' `@5` marker (`:8-80`;
+  `CLAUDE.md:129`): a breaking change in designIQ in any stage raises the major that content
+  repositories run. So no stage lands a breaking change in designIQ, or a validator major is
+  planned with it.
+- **Consumers that follow:** the Live Host (`/mcp`, the content gate, the BPMN path); `apps/web`
+  (widgets, the Checks panel, `test/browser/engine-output.browser.test.ts:41-44`, which reads the
+  engine goldens); `apps/vscode`, which imports `@designiq/notations` and its codecs and so takes
+  the S2 façade into its VSIX, while S5 changes nothing for it (BPMN already opens in Miragon's
+  extension, `apps/vscode/src/extension.ts:6-7`, and it bundles neither bpmn-js nor dmn-js);
+  `packages/mcp`; the five `process-documentation` skills that run the validator; the
+  collaborative-modeling skill, which recognises designIQ local by its tool names (`whereami`,
+  `edit_text`, `edit_model`, `describe_operations`;
+  `process-documentation/.claude/skills/collaborative-modeling/SKILL.md:82-85`), ships in the
+  `design-iq` plugin and is mirrored to process-documentation-starter; the `design-iq` plugin.
+- **Decisions move twice**, and the program takes months, which is why each stage pays off alone.
+- **Pins and Node:** the suite's Dependabot ignores every `@miragon/*` package
+  (`suite:.github/dependabot.yml:33-37`), and the board still pins `@miragon/bpmn-modeler` 1.13.0
+  against 1.15.1, so BPMN, DMN and bpmn-cli need an exception there. bpmn-cli 0.10.0 declares Node
+  `>=24` (npm); the suite still supports Node 22 (`^22.22.2 || >=24.15.0`, `suite:package.json:6`).
+  The mismatch is not new: the `.mcpb` declares a floor of Node 20 today
+  (`apps/local/scripts/build-mcpb.ts:306`). Whether bpmn-cli runs on Node 22: not verified.
+
+**Effort** (person-days, inferred from line counts and the earlier designs; nothing measured; the
+suite maintainer's review time comes on top; C4 and Business Model Canvas are outside it):
+
+| Stage                                                    | Estimate       |
+| -------------------------------------------------------- | -------------- |
+| S0: seam, tests, goldens, pin, validator split, enablers | 12 to 18       |
+| S1: kit, four engines, readings of six notations         | 25 to 35       |
+| S2: notation contract, server core, designIQ local on it | 15 to 25       |
+| S3: widget host, Miragon Design, CI and release          | 15 to 25       |
+| S4: BPMN, decisions, DMN engine, adapters, replacement   | 35 to 50       |
+| S5: the web client on the Miragon modelers               | 20 to 30       |
+| The seams before the S2, S3 and S4 copies                | 8 to 14        |
+| Later: adapters and decisions into Miragon/bpmn-modeler  | 10 to 20       |
+| **In all**                                               | **140 to 217** |
+
+## What this changes in ADR 0010, 0009, 0006 and 0005
+
+- **ADR 0010, decision 8** is widened: not only the engines go, but their readings, the gate,
+  the change loop, the server and the app (decisions 3, 4 and 8 here). Its alternative "A
+  separate repository: the user leaned towards an app in this monorepo (2026-12-03)" (`:410-411`)
+  is reversed for the app; its "Later: engines upstream" (`:349`) is scheduled; its open
+  question "Where the moved modules live" (`:429`) is answered. In S4 designIQ local is retired
+  and ADR 0010 is superseded: decision 9 (distribution) passes to the suite app, and decision 1
+  (`designiq.yml`) holds only for designIQ's server, while the suite app has a folder rule of its
+  own. ADR 0010's "Later" for the generic tools on the Live Host is settled by S2 (decision 14).
+- **ADR 0005:** the Live Host's `/mcp` becomes designIQ's only MCP server (decision 14), built on
+  the suite's tool modules; its transport, sign-in and resource server stay as ADR 0005 decided.
+- **ADR 0009:** bpmn-cli stays the BPMN engine, exactly pinned. Decision 1 declined a package
+  `@designiq/bpmn-edit` for the Live Host's glue (`0009:53-56`); its amendment of 2026-12-04 put
+  the glue into `@designiq/model-engines` (`0009:60-66`). In S4 the glue moves on to
+  `@miragon/bpmn-operations` in the suite, and the fence `one-bpmn-engine` follows it.
+- **ADR 0006, decision 5:** bpmn-js and dmn-js, the first two plugins, give way to Miragon's
+  modelers in S5.
+
+ADR 0003 keeps its text: its mechanism holds, and only the fences that guard moved code are
+retargeted ([above](#keeping-the-copies-from-drifting)).
+
+## Alternatives considered
+
+- **Engines only, the MCP layer and designIQ local stay here** (the recommendation of
+  2026-12-16): the least friction, but the suite's notations get no MCP product and the server
+  stays designIQ's. Overruled by the user, 2026-12-16 (decision 8).
+- **Two local apps for good,** designIQ local and Miragon Design side by side: two tool layers
+  with the same tool names, two plugins and two guards on one folder. Rejected, 2026-12-16
+  (decision 8: designIQ local is retired).
+- **designIQ's plug-ins in the suite app** (the `designiq.yml` rule, the validator's rules,
+  Markdown, the decision tools), by a plug-in mechanism in the app or a bundle of the app that
+  designIQ builds (the proposal of 2026-12-16): rejected, 2026-12-17 (decision 8). The local
+  bundle needs none of it.
+- **A local designIQ MCP product beside the server** (designIQ local kept as a composition):
+  rejected, 2026-12-17 (decision 14).
+- **Moving `apps/local` whole, with its designIQ dependencies:** the suite would import
+  `@designiq/*`. Rejected by the dependency rule (decision 1).
+- **A repository of its own, as bpmn-cli has:** a third release line beside the suite's modelers,
+  their conformance kits and release plumbing. The earlier recommendation named it the fallback if
+  the suite's maintainer declines; the user has not decided it, and the suite issue says the same.
+- **BPMN and DMN stay designIQ plug-ins** (option a): the suite app would lack both and designIQ
+  would keep bpmn-js and dmn-js. The user chose decision 9.
+- **Decisions straight into Miragon/bpmn-modeler:** preferred if its maintainers agree early
+  (decision 12); otherwise blocked by the points under "Later".
+- **A suite MCP product next to designIQ local** (a design of 2026-12-16: a suite server and plugin
+  of their own while designIQ local stays whole): rejected, 2026-12-16 (decision 13).
+
+## Preconditions and open questions
+
+**Preconditions:**
+
+- **The suite's maintainer agrees**, in [Miragon/modeler-suite#755][ms755], before S1's first suite pull
+  request: the purpose widens beyond strategy and architecture diagrams, the user owns the
+  operations packages (D3), the notation ids (D7), the interaction-end rule (D6), moved as
+  measured, the release cascade. The issue also asks for ownership of the server core, the widget
+  host if it is a package of its own, the app and, from S4, `modelers/bpmn` and `modelers/dmn`:
+  proposed here, beyond D3. The user is already the only code owner of the whole suite
+  (`suite:.github/CODEOWNERS:1-2`), as a stopgap until [Miragon/modeler-suite#327 chore: define
+  long-term code ownership for the modeler suite][ms327] decides ownership per area, while most of
+  the suite's recent commits are another author's (30 and 6 of the 50 in the clone). The agreement
+  is therefore with the suite's main author, and the ownership lands in #327's lasting terms.
+- **Miragon/bpmn-modeler's maintainers agree** before S4: one adapter rather than two
+  (bpmn-modeler#2008 Stage B), the DMN asks, and where decisions lands (bpmn-modeler#1567).
+- **The checks of [section 9][plan9]:** N7 before the first swap; N1 to N4 per notation in S1; N0
+  and N8 in S3; N5 and N6 in S4. They are open today (`apps/local/README.md:19-21`).
+- **bpmn-modeler#2957 and bpmn-modeler#3100 closed** before S5; the latter waits on
+  bpmn-modeler#2008 Stage A.
+
+**Open questions:**
+
+- **The Live Host's tool names after S2:** `get_process_outline`, `edit_process` and
+  `layout_process` kept beside the generic `edit_model` and `layout_model`, or deprecated with a
+  notice; and whether `save_model_content` stays for notations without an engine or gives way to
+  the text lane (`edit_text`), as in designIQ local.
+- **The suite app's name until S4.** From S3 to S4 the suite app and designIQ local would both be
+  called "Miragon Design" (`apps/local/src/domain/names.ts:10`), with two guards and overlapping
+  tools on one folder. A preview name for the suite app, no public release of it before S4, or
+  designIQ local switching to it in S3: not decided. The suite's skills name a "Miragon AI Design"
+  in which Claude writes the file itself (`suite:CLAUDE.md:272-274`,
+  `suite:modelers/wardley-maps/plugins/wardley-maps-modeler/skills/wardley-mapping/SKILL.md:23`),
+  the opposite of designIQ local's rule; whether it is the same product: not verified.
+- **If the suite agrees only in part,** for example to the operations but not to the app or to
+  BPMN and DMN: decisions 3, 4, 6 and 7 need only the operations packages, decisions 8 to 10, 12
+  and 13 need the app or BPMN and DMN in the suite (inferred). Decision 14 needs only the tool
+  modules over their ports. Which of them the user keeps then,
+  and whether a repository of its own becomes the fallback, is open.
+- **If bpmn-modeler#2008 Stage B ships its adapter before S4:** the suite adopts it, so that D10's
+  second step comes first (proposed here, for the user to confirm).
+- **The suite app's folder rule,** and its text policy: the suite's skills let Claude write the
+  file, designIQ's guard does not.
+- **Reference checks in the suite app:** designIQ's folder checks (`refs/dangling`,
+  `refs/stale-path`, `content/duplicate-id`) and the renames that rewrite references
+  (`notations/retarget.ts`) stay designIQ's; whether the suite app checks references across its
+  folder is the suite's to decide.
+- **Names:** the app's npm package, bin and plugin (a plugin's name is permanent,
+  `suite:CLAUDE.md:272-273`); the server core; the notation contract as a kit entry or a package.
+- **What C4 and Business Model Canvas need:** an engine and a reading each (C4's DSL has
+  `applyEdit`, `suite:modelers/c4/packages/dsl/src/index.ts:27`), an IDE editor for C4, and BMC
+  published or bundled. Who builds them is open, and they are outside the estimate.
+- **`packages/mcp` after decision 14** (a question for the user): `@miragon/design-iq-mcp` is a
+  read-only MCP server on a checkout, over stdio and HTTP, on npm and in the getting-started guide
+  (`docs/getting-started.md:31`). If designIQ's MCP is offered only by its server, it is
+  deprecated and later retired; otherwise it stays as a read-only exception
+  (ADR 0010's open question, `:430`).
+
+[plan9]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-phase-2.md#9-checks-only-the-user-can-do
+[pr590]: https://github.com/Miragon/design-iq/pull/590
+[ms327]: https://github.com/Miragon/modeler-suite/issues/327
+[ms724]: https://github.com/Miragon/modeler-suite/issues/724
+[ms755]: https://github.com/Miragon/modeler-suite/issues/755
+[bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
+[bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008
+[bm2957]: https://github.com/Miragon/bpmn-modeler/issues/2957
+[bm3100]: https://github.com/Miragon/bpmn-modeler/issues/3100
