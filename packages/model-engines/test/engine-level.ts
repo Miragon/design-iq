@@ -13,8 +13,8 @@
  * A new model's text is a literal there, the bytes of designIQ's template. What
  * designIQ's host adds around an engine (the gate with its checks and its lint,
  * the AppError `<notation>-edit/<code>` a refusal becomes, the change loop, the
- * worker runner) is tested by designIQ's engine kit (engine-kit.ts, K1 to K18)
- * and test/engine-kit-<notation>.test.ts, which re-exports what is here.
+ * worker runner) is tested by designIQ's engine kit (engine-kit.ts, K1 to K18,
+ * which re-exports what is here) and test/engine-kit-<notation>*.test.ts.
  */
 import assert from "node:assert/strict";
 
