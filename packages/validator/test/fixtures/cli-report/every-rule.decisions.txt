@@ -147,6 +147,7 @@ exit code 1
 [WARN] models/other/seating.tt: interaction "gap" sits in the gap between "left" and "right" without overlapping either: place it over the edges of both
 [WARN] models/other/seating.tt: interaction "alone" is not seated on two teams (it overlaps only "left"), so the teams it connects are unknown
 [WARN] models/other/seating.tt: interaction "loose" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown
+[WARN] models/other/seating.tt: interaction "crowd" is not seated on two teams (it overlaps 7 teams: "t1", "t2", "t3", "t4", "t5" and 2 more), so the teams it connects are unknown
 [WARN] models/other/semantics.cm.json: relationship "r": References unknown context "a". (endpoints-on-map)
 [WARN] models/other/semantics.cm.json: relationship "r": References unknown context "b". (endpoints-on-map)
 [WARN] models/other/wall.board: board node n_board shows the board 'models/other/broken.board', and a board cannot be shown on a board
@@ -154,6 +155,6 @@ exit code 1
 [WARN] models/other/wall.board: board node n_moved shows 'models/old/crowded.bpmn', which moved to 'models/bpmn/crowded.bpmn'
 [WARN] models/other/wall.board: board node n_outside shows 'docs/outside.md', which is outside the models folder 'models' (only the files there are models of this repo)
 
-69 error(s), 83 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked, 2 decision test case(s) run, 1 failed, 1 not run)
+69 error(s), 84 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked, 2 decision test case(s) run, 1 failed, 1 not run)
 --- stderr
 Inferno is in development mode.

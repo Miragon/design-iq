@@ -113,6 +113,7 @@ exit code 1
 [WARN] models/other/seating.tt: team-topology/interaction-ends
 [WARN] models/other/seating.tt: team-topology/interaction-ends
 [WARN] models/other/seating.tt: team-topology/interaction-ends
+[WARN] models/other/seating.tt: team-topology/interaction-ends
 [WARN] models/other/semantics.cm.json: context-map/semantics
 [WARN] models/other/semantics.cm.json: context-map/semantics
 [WARN] models/other/wall.board: board/nested-board
@@ -120,5 +121,5 @@ exit code 1
 [WARN] models/other/wall.board: refs/stale-path
 [WARN] models/other/wall.board: refs/dangling
 
-54 error(s), 64 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked)
+54 error(s), 65 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked)
 --- stderr

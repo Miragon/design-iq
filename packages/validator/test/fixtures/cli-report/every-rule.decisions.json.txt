@@ -5,7 +5,7 @@ exit code 1
   "ok": false,
   "root": "<root>",
   "errors": 69,
-  "warnings": 83,
+  "warnings": 84,
   "checked": {
     "processes": 12,
     "decisions": 8,
@@ -892,6 +892,12 @@ exit code 1
       "ruleId": "team-topology/interaction-ends",
       "file": "models/other/seating.tt",
       "message": "interaction \"loose\" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt",
+      "message": "interaction \"crowd\" is not seated on two teams (it overlaps 7 teams: \"t1\", \"t2\", \"t3\", \"t4\", \"t5\" and 2 more), so the teams it connects are unknown"
     },
     {
       "severity": "WARN",

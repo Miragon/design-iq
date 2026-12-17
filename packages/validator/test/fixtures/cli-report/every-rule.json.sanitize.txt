@@ -5,7 +5,7 @@ exit code 1
   "ok": false,
   "root": "<root>",
   "errors": 54,
-  "warnings": 64,
+  "warnings": 65,
   "checked": {
     "processes": 12,
     "decisions": 8,
@@ -603,6 +603,11 @@ exit code 1
     {
       "severity": "WARN",
       "ruleId": "team-topology/interaction-duplicate",
+      "file": "models/other/seating.tt"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
       "file": "models/other/seating.tt"
     },
     {
