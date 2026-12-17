@@ -886,8 +886,8 @@ importers:
         specifier: 8.2.2
         version: 8.2.2
       moddle-xml:
-        specifier: 12.3.2
-        version: 12.3.2(moddle@8.2.1)
+        specifier: 13.0.0
+        version: 13.0.0(moddle@8.2.1)
       yaml:
         specifier: 2.9.1
         version: 2.9.1
