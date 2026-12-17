@@ -28,12 +28,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import {
-  type ChainConnection,
-  COORDINATE_LIMIT,
-  type DiagramElement,
-  type ValueChainDocument,
-} from "@miragon/value-chain-schema-model";
+import { COORDINATE_LIMIT, type ValueChainDocument } from "@miragon/value-chain-schema-model";
 
 import { type EngineOutput, type EngineRefusal, isEngineRefusal, type ModelLayoutMode } from "../src/core/contract.ts";
 import { cut } from "../src/kit/report.ts";
@@ -57,6 +52,7 @@ import {
   LONG_PARENT,
   org,
   PORTER,
+  seededChains,
   step,
   TAIL,
   TEMPLATE,
@@ -654,41 +650,8 @@ test("redraw: a head taller than the bodies before it in its row starts right of
 });
 
 test("redraw: no element on another and a fixed point, over seeded random value chains", async () => {
-  // a seeded linear congruential generator: the same chains on every run
-  let seed = 7;
-  const random = (): number => {
-    seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff;
-    return seed / 0x7fffffff;
-  };
-  const int = (lo: number, hi: number): number => lo + Math.floor(random() * (hi - lo + 1));
-  const box = (): DiagramElement["bounds"] => ({
-    x: int(-500, 2000),
-    y: int(-500, 2000),
-    width: int(20, 400),
-    height: int(10, 300),
-  });
   const problems: string[] = [];
-  for (let round = 0; round < 200; round++) {
-    const steps = int(1, 12);
-    const orgs = int(0, 6);
-    const elements: DiagramElement[] = [
-      ...Array.from({ length: steps }, (_, i) => step(`step-${i}`, 0, 0, { bounds: box() })),
-      ...Array.from({ length: orgs }, (_, i) => ({ ...org(`org-${i}`, 0, 0), bounds: box() })),
-    ];
-    const connections: ChainConnection[] = [];
-    const pairs = new Set<string>();
-    for (let i = int(0, steps * 2); i > 0; i--) {
-      const type = (["sequence", "hierarchy", "assignment"] as const)[int(0, 2)]!;
-      let a = `step-${int(0, steps - 1)}`;
-      let b = type === "assignment" ? `org-${int(0, orgs - 1)}` : `step-${int(0, steps - 1)}`;
-      if ((type === "assignment" && orgs === 0) || a === b) continue;
-      if (type === "assignment" && random() < 0.3) [a, b] = [b, a];
-      const pair = `${type} ${[a, b].sort().join(" ")}`;
-      if (pairs.has(pair)) continue;
-      pairs.add(pair);
-      connections.push(conn(`c-${connections.length}`, type, a, b));
-    }
-    const text = chain(elements, connections);
+  for (const [round, text] of seededChains().entries()) {
     const out = await layout(text, "redraw");
     const on = overlapsOf(out.text);
     if (on.length > 0) problems.push(`round ${round}: ${on.slice(0, 3).join(", ")}`);

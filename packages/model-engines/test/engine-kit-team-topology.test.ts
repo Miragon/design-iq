@@ -14,7 +14,8 @@
  * lint says; the gate's answer to the batches whose report the engine-level
  * tests read, with no line added; the validator finding nothing on the N4
  * golden and its redraw; the change loop writing nothing where a move changes
- * nothing; the dropped-fields note (core/fields.ts) on the outline-leak document
+ * nothing; the engine-level tests' seeded walks through the gate, its safety net
+ * holding on every batch and redraw; the dropped-fields note (core/fields.ts) on the outline-leak document
  * and none where a remove empties a list; the template the engine-level tests
  * write as a literal, equal to templateFor's; and K13's gated attempts by what
  * an attempt runs. What the engine answers itself, run directly, and the browser
@@ -51,6 +52,7 @@ import {
   AT_THE_BOUND,
   boxes,
   BROKEN,
+  EVERY_OP_WALK,
   firstTeam,
   FIXTURES,
   LEAK,
@@ -63,6 +65,7 @@ import {
   parsed,
   PATH,
   SAMPLE,
+  SEATED_WALK,
   SMALL,
   TAIL,
   TEMPLATE,
@@ -71,6 +74,7 @@ import {
   UNREADABLES,
   UPSIDE_DOWN,
   VERSION_1,
+  walkBatches,
 } from "./engine-team-topology-fixtures.ts";
 import { assertClean } from "./engine-team-topology-place-fixtures.ts";
 
@@ -353,6 +357,49 @@ test("the change loop writes nothing where a move changes nothing: N4.3 after N4
       assert.equal(out.change.format, undefined, `${where}, ${dryRun ? "a dry run" : "an edit"}: no drawing line`);
       assert.equal(io.writes, 0, `${where}: nothing written`);
     }
+  }
+});
+
+/**
+ * The seeded walks engine-team-topology.test.ts redraws after every answered
+ * batch, here through the gate as they ran before ADR 0011's S0: every batch and
+ * its redraw under lint "warn", the redraw of an answered redraw under "block".
+ * Each is answered or refused, never a bug: the gate's safety net (what changed
+ * is what the operations declare) and its read of both texts hold on every one.
+ * The gate answers with the engine's text, so the walks are the engine-level
+ * tests' own, batch for batch.
+ */
+test("the seeded walks through the gate: every batch, its redraw and the redraw of that answered or refused, never a bug", async (t) => {
+  for (const [name, walk] of [
+    ["columns, platforms and x-as-a-service", SEATED_WALK],
+    ["every operation", EVERY_OP_WALK],
+  ] as const) {
+    let redrawn = 0;
+    const walked = await walkBatches(walk, async (where, text, ops) => {
+      let out: Applied;
+      try {
+        out = await apply(text, ops, "warn");
+      } catch (e) {
+        assert.ok(
+          e instanceof AppError && e.status < 500,
+          `${name}, ${where}: the batch answered or refused, never a bug`,
+        );
+        return undefined;
+      }
+      try {
+        const once = await gate(SUBJECT, out.text, { kind: "layout", mode: "redraw" }, "warn");
+        redrawn++;
+        await gate(SUBJECT, once.text, { kind: "layout", mode: "redraw" });
+      } catch (e) {
+        assert.ok(
+          e instanceof AppError && e.status < 500,
+          `${name}, ${where}: a redraw answered or refused, never a bug`,
+        );
+      }
+      return out.text;
+    });
+    t.diagnostic(`${name} through the gate: ${JSON.stringify({ ...walked, redrawn })}`);
+    assert.ok(redrawn > 300, `${name}: many batches end in a redraw through the gate`);
   }
 });
 

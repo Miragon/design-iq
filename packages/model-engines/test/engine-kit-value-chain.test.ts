@@ -11,9 +11,10 @@
  * Beside the kit, what designIQ's host adds to the engine: the AppError
  * `value-chain-edit/<code>` each refusal becomes (ADR 0010, E13), whatever lint
  * says; the gate's answer to the batches and layouts whose report the
- * engine-level tests read, with no line added; the template the engine-level
- * tests write as a literal, equal to templateFor's; and K13's gated attempts by
- * what an attempt runs, the move budget and the bridge cap near the size cap.
+ * engine-level tests read, with no line added; the gate taking every redraw of
+ * their seeded random value chains; the template the engine-level tests write
+ * as a literal, equal to templateFor's; and K13's gated attempts by what an
+ * attempt runs, the move budget and the bridge cap near the size cap.
  * What the engine answers itself, run directly, and the browser layouter check's
  * inputs are engine-value-chain.test.ts's and engine-value-chain-layout.test.ts's.
  *
@@ -65,6 +66,7 @@ import {
   OUTLINE_LEAK,
   PATH,
   PORTER,
+  seededChains,
   SMALL,
   step,
   TAIL,
@@ -378,6 +380,21 @@ test("the gate adds no line where the engine-level tests read a report: no findi
     [LAYOUT_PORTER, { kind: "layout", mode: "redraw" }],
   ];
   for (const [text, task] of cases) await kitGateAddsNothing(SUBJECT, text, task);
+});
+
+test("the seeded random value chains through the gate: it takes each redraw and the redraw of it under lint block", async () => {
+  // engine-value-chain.test.ts holds the redraws to no overlap and a fixed point; the gate refuses one that adds an
+  // error or changes what no id declares
+  const problems: string[] = [];
+  for (const [round, text] of seededChains().entries()) {
+    try {
+      const out = await gate(SUBJECT, text, { kind: "layout", mode: "redraw" });
+      await gate(SUBJECT, out.text, { kind: "layout", mode: "redraw" });
+    } catch (e) {
+      problems.push(`round ${round}: ${e instanceof AppError ? `${e.code}: ${e.message}` : String(e)}`);
+    }
+  }
+  assert.deepEqual(problems, []);
 });
 
 // ── K13 ─────────────────────────────────────────────────────────────────────

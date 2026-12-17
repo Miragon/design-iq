@@ -22,7 +22,8 @@ import {
 
 import { BOUND, rectOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
-import { engineRun, KIT_WORDS } from "./engine-level.ts";
+import { TEAM_KINDS } from "../src/team-topology/ops.ts";
+import { engineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 export const PATH = "kit/topology.tt";
 export const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -271,3 +272,209 @@ export const TEMPLATE = `{
 
 /** the Team Topology engine, run directly on texts under PATH with designIQ local's tool words */
 export const TOPOLOGY = engineRun(teamTopologyEngine, { path: PATH, words: KIT_WORDS });
+
+// ── the seeded walks ────────────────────────────────────────────────────────
+
+/** what a walk draws its batches with: an int from `lo` to `hi`, one of `ids` ("nothing" of none) */
+export interface Seeded {
+  readonly int: (lo: number, hi: number) => number;
+  readonly pick: (ids: readonly string[]) => string;
+}
+
+/** mulberry32 from `seed`: the same numbers on every run, in 32-bit steps that never lose a digit */
+export function seeded(seed: number): Seeded {
+  let state = seed;
+  const random = (): number => {
+    state = (state + 0x6d2b79f5) | 0;
+    let r = Math.imul(state ^ (state >>> 15), 1 | state);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  const int = (lo: number, hi: number): number => lo + Math.floor(random() * (hi - lo + 1));
+  return { int, pick: (ids) => ids[int(0, ids.length - 1)] ?? "nothing" };
+}
+
+/**
+ * Seeded random topologies the operations build: `rounds` walks of ten batches
+ * each (`batchOf`, which names what it adds with `name`), from `starts` in turn,
+ * each batch on the text the last answered one left. engine-team-topology.test.ts
+ * redraws after every answered batch; designIQ's engine kit takes the same batches
+ * through the gate (engine-kit-team-topology.test.ts).
+ */
+export interface Walk {
+  readonly seed: number;
+  readonly rounds: number;
+  readonly starts: readonly (readonly [string, string])[];
+  readonly batchOf: (doc: TtDocument, name: (k: number) => string, random: Seeded) => Ops;
+}
+
+/**
+ * every batch of `walk` in turn, with where it is: `answer` gives the text the
+ * batch leaves, or undefined where it is refused, and the walk goes on from there
+ */
+export async function walkBatches(
+  walk: Walk,
+  answer: (where: string, text: string, ops: Ops) => Promise<string | undefined>,
+): Promise<{ batches: number; answered: number }> {
+  const random = seeded(walk.seed);
+  const counts = { batches: 0, answered: 0 };
+  for (let round = 0; round < walk.rounds; round++) {
+    const [startName, start] = walk.starts[round % walk.starts.length]!;
+    let text = start;
+    for (let step = 0; step < 10; step++) {
+      const where = `round ${round} (${startName}) step ${step}`;
+      counts.batches++;
+      const ops = walk.batchOf(parsed(text), (k) => `T${round * 100 + step}x${k}`, random);
+      const next = await answer(where, text, ops);
+      if (next === undefined) continue;
+      counts.answered++;
+      text = next;
+    }
+  }
+  return counts;
+}
+
+/** the template, two columns and sample.tt: where the walks start */
+const WALK_STARTS: readonly (readonly [string, string])[] = [
+  ["the template", TEMPLATE],
+  ["two columns", SMALL],
+  ["sample.tt", SAMPLE],
+];
+
+/**
+ * columns, platforms, x-as-a-service from a platform to a column, a new column
+ * served at once (N4's batch), notes, flows, names and removals of any element,
+ * from the template, two columns and sample.tt: a family where every pair has a
+ * seat in redraw's drawing (engine-team-topology.test.ts says why)
+ */
+export const SEATED_WALK: Walk = {
+  seed: 23,
+  rounds: 120,
+  starts: WALK_STARTS,
+  batchOf: (doc, name, { int, pick }) => {
+    const streams = doc.nodes.filter((x) => x.type === "stream-aligned").map((x) => x.id);
+    const platforms = doc.nodes.filter((x) => x.type === "platform").map((x) => x.id);
+    const teams = doc.nodes.map((x) => x.id);
+    const all = [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations].map((e) => e.id);
+    const ops: Ops[number][] = [];
+    for (let k = int(1, 2); k > 0; k--) {
+      switch (int(0, 9)) {
+        case 0:
+        case 1:
+          ops.push({ op: "add", kind: "stream-aligned", name: name(k) });
+          break;
+        case 2:
+          ops.push({ op: "add", kind: "platform", name: name(k) });
+          break;
+        case 3:
+        case 4:
+          ops.push({ op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: pick(streams) });
+          break;
+        case 5:
+          ops.push(
+            { op: "add", kind: "stream-aligned", name: name(k), as: `$s${k}` },
+            { op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: `$s${k}` },
+          );
+          break;
+        case 6:
+          ops.push({ op: "add", kind: "annotation", text: `Note ${name(k)}`, on: pick(all) });
+          break;
+        case 7:
+          ops.push({ op: "add", kind: "flow", name: name(k) });
+          break;
+        case 8:
+          ops.push({ op: "set", id: pick(teams), set: { name: `${name(k)} renamed` } });
+          break;
+        default:
+          ops.push({ op: "remove", ids: [pick(all)] });
+      }
+    }
+    return ops;
+  },
+};
+
+/**
+ * every operation of the engine: every team kind, every interaction mode between
+ * any two teams, set, retype, move, remove and title, from the fixtures as well
+ * (the lanes of ride-hailing.tt, online-shop.tt, the corridor fixture)
+ */
+export const EVERY_OP_WALK: Walk = {
+  seed: 37,
+  rounds: 150,
+  starts: [
+    ...WALK_STARTS,
+    ["ride-hailing.tt", RIDE_HAILING],
+    ["online-shop.tt", ONLINE_SHOP],
+    ["the corridor fixture", read("../../notations/test/fixtures/team-topology.corridor.tt")],
+  ],
+  batchOf: (doc, name, { int, pick }) => {
+    const of = (type: TeamType): string[] => doc.nodes.filter((x) => x.type === type).map((x) => x.id);
+    const [streams, platforms, enabling, subsystems] = [
+      of("stream-aligned"),
+      of("platform"),
+      of("enabling"),
+      of("complicated-subsystem"),
+    ];
+    const teams = doc.nodes.map((x) => x.id);
+    const all = [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations].map((e) => e.id);
+    const ops: Ops[number][] = [];
+    for (let k = int(1, 2); k > 0; k--) {
+      switch (int(0, 16)) {
+        case 0:
+        case 1:
+          ops.push({ op: "add", kind: "stream-aligned", name: name(k) });
+          break;
+        case 2:
+          ops.push({ op: "add", kind: "platform", name: name(k) });
+          break;
+        case 3:
+          ops.push({ op: "add", kind: pick(["enabling", "complicated-subsystem"]), name: name(k) });
+          break;
+        case 4:
+        case 5:
+          ops.push({ op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: pick(streams) });
+          break;
+        case 6:
+          ops.push(
+            { op: "add", kind: "stream-aligned", name: name(k), as: `$s${k}` },
+            { op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: `$s${k}` },
+          );
+          break;
+        case 7:
+          ops.push({
+            op: "connect",
+            mode: pick(["collaboration", "facilitating"]),
+            between: [pick(teams), pick(teams)],
+          });
+          break;
+        case 8:
+          ops.push({ op: "connect", mode: "facilitating", between: [pick(enabling), pick(streams)] });
+          break;
+        case 9:
+          ops.push({ op: "connect", mode: "collaboration", between: [pick(streams), pick(subsystems)] });
+          break;
+        case 10:
+          ops.push({ op: "move", ids: [pick(teams)], [pick(["below", "above", "leftOf", "rightOf"])]: pick(teams) });
+          break;
+        case 11:
+          ops.push({ op: "retype", id: pick(teams), kind: pick(TEAM_KINDS) });
+          break;
+        case 12:
+          ops.push({ op: "add", kind: "annotation", text: `Note ${name(k)}`, on: pick(all) });
+          break;
+        case 13:
+          ops.push({ op: "add", kind: "flow", name: name(k) });
+          break;
+        case 14:
+          ops.push({ op: "set", id: pick(teams), set: { name: `${name(k)} renamed` } });
+          break;
+        case 15:
+          ops.push({ op: "title", name: `Topology ${name(k)}` });
+          break;
+        default:
+          ops.push({ op: "remove", ids: [pick(all)] });
+      }
+    }
+    return ops;
+  },
+};

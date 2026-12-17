@@ -222,3 +222,49 @@ export function bowtie(preds: number, succs: number, hubs: readonly string[] = [
   }
   return chain(elements, connections, "Bowtie");
 }
+
+/**
+ * `rounds` seeded random value chains, the same on every run (a linear
+ * congruential generator from 7): 1 to 12 steps and up to 6 org units, each in a
+ * random box, and sequences, hierarchies and assignments between random ends, no
+ * pair twice. engine-value-chain.test.ts redraws each; designIQ's engine kit
+ * redraws them through the gate (engine-kit-value-chain.test.ts).
+ */
+export function seededChains(rounds = 200): string[] {
+  let seed = 7;
+  const random = (): number => {
+    seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  const int = (lo: number, hi: number): number => lo + Math.floor(random() * (hi - lo + 1));
+  const box = (): DiagramElement["bounds"] => ({
+    x: int(-500, 2000),
+    y: int(-500, 2000),
+    width: int(20, 400),
+    height: int(10, 300),
+  });
+  const chains: string[] = [];
+  for (let round = 0; round < rounds; round++) {
+    const steps = int(1, 12);
+    const orgs = int(0, 6);
+    const elements: DiagramElement[] = [
+      ...Array.from({ length: steps }, (_, i) => step(`step-${i}`, 0, 0, { bounds: box() })),
+      ...Array.from({ length: orgs }, (_, i) => ({ ...org(`org-${i}`, 0, 0), bounds: box() })),
+    ];
+    const connections: ChainConnection[] = [];
+    const pairs = new Set<string>();
+    for (let i = int(0, steps * 2); i > 0; i--) {
+      const type = (["sequence", "hierarchy", "assignment"] as const)[int(0, 2)]!;
+      let a = `step-${int(0, steps - 1)}`;
+      let b = type === "assignment" ? `org-${int(0, orgs - 1)}` : `step-${int(0, steps - 1)}`;
+      if ((type === "assignment" && orgs === 0) || a === b) continue;
+      if (type === "assignment" && random() < 0.3) [a, b] = [b, a];
+      const pair = `${type} ${[a, b].sort().join(" ")}`;
+      if (pairs.has(pair)) continue;
+      pairs.add(pair);
+      connections.push(conn(`c-${connections.length}`, type, a, b));
+    }
+    chains.push(chain(elements, connections));
+  }
+  return chains;
+}

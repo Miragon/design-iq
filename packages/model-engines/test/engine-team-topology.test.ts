@@ -41,6 +41,7 @@ import {
   AT_THE_BOUND,
   boxes,
   BROKEN,
+  EVERY_OP_WALK,
   FIXTURES,
   LONG_A,
   LONG_B,
@@ -48,11 +49,11 @@ import {
   LONG_IDS,
   LONG_P,
   MODE_SIZE,
-  ONLINE_SHOP,
   parsed,
   read,
   RIDE_HAILING,
   SAMPLE,
+  SEATED_WALK,
   SMALL,
   TAIL,
   TEMPLATE,
@@ -63,6 +64,8 @@ import {
   UNREADABLE,
   UPSIDE_DOWN,
   VERSION_1,
+  type Walk,
+  walkBatches,
 } from "./engine-team-topology-fixtures.ts";
 
 /** the EngineRefusal a batch is refused with */
@@ -228,19 +231,6 @@ test("redraw widens no platform whose width would not seat the column it serves:
 
 // ── redraw over seeded topologies the operations build ──────────────────────
 
-/** mulberry32 from `seed`: the same numbers on every run, in 32-bit steps that never lose a digit */
-function seeded(seed: number): { int: (lo: number, hi: number) => number; pick: (ids: readonly string[]) => string } {
-  let state = seed;
-  const random = (): number => {
-    state = (state + 0x6d2b79f5) | 0;
-    let r = Math.imul(state ^ (state >>> 15), 1 | state);
-    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
-    return ((r ^ (r >>> 14)) >>> 0) / 4_294_967_296;
-  };
-  const int = (lo: number, hi: number): number => lo + Math.floor(random() * (hi - lo + 1));
-  return { int, pick: (ids) => ids[int(0, ids.length - 1)] ?? "nothing" };
-}
-
 /** `id` as a word of `line` */
 const named = (line: string, id: string): boolean =>
   new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
@@ -303,56 +293,34 @@ async function redrawBreaks(
 }
 
 /**
- * `rounds` walks of ten seeded batches each (`batchOf`), from `starts` in turn,
- * every answered batch redrawn: `each` gets the redraw's answer, or its refusal
- * (never a bug), with where it happened
+ * `walk` (engine-team-topology-fixtures.ts), every answered batch redrawn: `each`
+ * gets the redraw's answer, or its refusal (never a bug), with where it happened
  */
 async function redrawWalk(
-  seed: number,
-  rounds: number,
-  starts: readonly (readonly [string, string])[],
-  batchOf: (doc: TtDocument, name: (k: number) => string, random: ReturnType<typeof seeded>) => Ops,
+  walk: Walk,
   each: (where: string, text: string, redrawn: EngineOutput | EngineRefusal) => Promise<void>,
 ): Promise<{ batches: number; answered: number }> {
-  const random = seeded(seed);
-  const counts = { batches: 0, answered: 0 };
-  for (let round = 0; round < rounds; round++) {
-    const [startName, start] = starts[round % starts.length]!;
-    let text = start;
-    for (let step = 0; step < 10; step++) {
-      const where = `round ${round} (${startName}) step ${step}`;
-      counts.batches++;
-      const ops = batchOf(parsed(text), (k) => `T${round * 100 + step}x${k}`, random);
-      try {
-        text = (await apply(text, ops)).text;
-        counts.answered++;
-      } catch (e) {
-        assert.ok(
-          isEngineRefusal(e) && e.category !== "internal",
-          `${where}: the batch answered or refused, never a bug`,
-        );
-        continue;
-      }
-      let redrawn: EngineOutput | EngineRefusal;
-      try {
-        redrawn = await laid(text, "redraw");
-      } catch (e) {
-        assert.ok(isEngineRefusal(e) && e.category !== "internal", `${where}: redraw answered or refused, never a bug`);
-        redrawn = e;
-      }
-      await each(where, text, redrawn);
+  return walkBatches(walk, async (where, before, ops) => {
+    let text: string;
+    try {
+      text = (await apply(before, ops)).text;
+    } catch (e) {
+      assert.ok(
+        isEngineRefusal(e) && e.category !== "internal",
+        `${where}: the batch answered or refused, never a bug`,
+      );
+      return undefined;
     }
-  }
-  return counts;
-}
-
-/** the template, two columns and sample.tt: where the walks start */
-async function walkStarts(): Promise<[string, string][]> {
-  return [
-    ["the template", TEMPLATE],
-    ["two columns", SMALL],
-    ["sample.tt", SAMPLE],
-  ];
+    let redrawn: EngineOutput | EngineRefusal;
+    try {
+      redrawn = await laid(text, "redraw");
+    } catch (e) {
+      assert.ok(isEngineRefusal(e) && e.category !== "internal", `${where}: redraw answered or refused, never a bug`);
+      redrawn = e;
+    }
+    await each(where, text, redrawn);
+    return text;
+  });
 }
 
 /**
@@ -369,50 +337,9 @@ async function walkStarts(): Promise<[string, string][]> {
  * pair-broken is a failure here. The next test takes every operation.
  */
 test("redraw after any answered batch of columns, platforms and x-as-a-service: every pair seated, no overlap, a fixed point, never pair-broken (seeded topologies, each pair with a seat)", async (t) => {
-  const batchOf = (doc: TtDocument, name: (k: number) => string, { int, pick }: ReturnType<typeof seeded>): Ops => {
-    const streams = doc.nodes.filter((x) => x.type === "stream-aligned").map((x) => x.id);
-    const platforms = doc.nodes.filter((x) => x.type === "platform").map((x) => x.id);
-    const teams = doc.nodes.map((x) => x.id);
-    const all = [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations].map((e) => e.id);
-    const ops: Ops[number][] = [];
-    for (let k = int(1, 2); k > 0; k--) {
-      switch (int(0, 9)) {
-        case 0:
-        case 1:
-          ops.push({ op: "add", kind: "stream-aligned", name: name(k) });
-          break;
-        case 2:
-          ops.push({ op: "add", kind: "platform", name: name(k) });
-          break;
-        case 3:
-        case 4:
-          ops.push({ op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: pick(streams) });
-          break;
-        case 5:
-          ops.push(
-            { op: "add", kind: "stream-aligned", name: name(k), as: `$s${k}` },
-            { op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: `$s${k}` },
-          );
-          break;
-        case 6:
-          ops.push({ op: "add", kind: "annotation", text: `Note ${name(k)}`, on: pick(all) });
-          break;
-        case 7:
-          ops.push({ op: "add", kind: "flow", name: name(k) });
-          break;
-        case 8:
-          ops.push({ op: "set", id: pick(teams), set: { name: `${name(k)} renamed` } });
-          break;
-        default:
-          ops.push({ op: "remove", ids: [pick(all)] });
-      }
-    }
-    return ops;
-  };
-
   const problems: string[] = [];
   const counts = { redrawn: 0, widened: 0, noRoom: 0 };
-  const walked = await redrawWalk(23, 120, await walkStarts(), batchOf, async (where, text, redrawn) => {
+  const walked = await redrawWalk(SEATED_WALK, async (where, text, redrawn) => {
     if (isEngineRefusal(redrawn)) {
       if (redrawn.code === "no-room") counts.noRoom++;
       else problems.push(`${where}: redraw refused ${redrawn.code}: ${redrawn.message}`);
@@ -476,87 +403,10 @@ function notDrawnWhole(doc: TtDocument): string | undefined {
  * where every pair has a seat.
  */
 test("redraw after any answered batch of every operation: every pair kept, no overlap, no team resized but a platform widened; drawn whole but where 3.5 says it does not yet (seeded topologies)", async (t) => {
-  const batchOf = (doc: TtDocument, name: (k: number) => string, { int, pick }: ReturnType<typeof seeded>): Ops => {
-    const of = (type: TeamType): string[] => doc.nodes.filter((x) => x.type === type).map((x) => x.id);
-    const [streams, platforms, enabling, subsystems] = [
-      of("stream-aligned"),
-      of("platform"),
-      of("enabling"),
-      of("complicated-subsystem"),
-    ];
-    const teams = doc.nodes.map((x) => x.id);
-    const all = [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations].map((e) => e.id);
-    const ops: Ops[number][] = [];
-    for (let k = int(1, 2); k > 0; k--) {
-      switch (int(0, 16)) {
-        case 0:
-        case 1:
-          ops.push({ op: "add", kind: "stream-aligned", name: name(k) });
-          break;
-        case 2:
-          ops.push({ op: "add", kind: "platform", name: name(k) });
-          break;
-        case 3:
-          ops.push({ op: "add", kind: pick(["enabling", "complicated-subsystem"]), name: name(k) });
-          break;
-        case 4:
-        case 5:
-          ops.push({ op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: pick(streams) });
-          break;
-        case 6:
-          ops.push(
-            { op: "add", kind: "stream-aligned", name: name(k), as: `$s${k}` },
-            { op: "connect", mode: "x-as-a-service", provider: pick(platforms), consumer: `$s${k}` },
-          );
-          break;
-        case 7:
-          ops.push({
-            op: "connect",
-            mode: pick(["collaboration", "facilitating"]),
-            between: [pick(teams), pick(teams)],
-          });
-          break;
-        case 8:
-          ops.push({ op: "connect", mode: "facilitating", between: [pick(enabling), pick(streams)] });
-          break;
-        case 9:
-          ops.push({ op: "connect", mode: "collaboration", between: [pick(streams), pick(subsystems)] });
-          break;
-        case 10:
-          ops.push({ op: "move", ids: [pick(teams)], [pick(["below", "above", "leftOf", "rightOf"])]: pick(teams) });
-          break;
-        case 11:
-          ops.push({ op: "retype", id: pick(teams), kind: pick(TEAM_KINDS) });
-          break;
-        case 12:
-          ops.push({ op: "add", kind: "annotation", text: `Note ${name(k)}`, on: pick(all) });
-          break;
-        case 13:
-          ops.push({ op: "add", kind: "flow", name: name(k) });
-          break;
-        case 14:
-          ops.push({ op: "set", id: pick(teams), set: { name: `${name(k)} renamed` } });
-          break;
-        case 15:
-          ops.push({ op: "title", name: `Topology ${name(k)}` });
-          break;
-        default:
-          ops.push({ op: "remove", ids: [pick(all)] });
-      }
-    }
-    return ops;
-  };
-  const starts: [string, string][] = [
-    ...(await walkStarts()),
-    ["ride-hailing.tt", RIDE_HAILING],
-    ["online-shop.tt", ONLINE_SHOP],
-    ["the corridor fixture", read("../../notations/test/fixtures/team-topology.corridor.tt")],
-  ];
-
   const problems: string[] = [];
   const counts = { redrawn: 0, widened: 0, drawnWhole: 0, pairBroken: 0, noRoom: 0 };
   const notWhole: Record<string, number> = {};
-  const walked = await redrawWalk(37, 150, starts, batchOf, async (where, text, redrawn) => {
+  const walked = await redrawWalk(EVERY_OP_WALK, async (where, text, redrawn) => {
     if (isEngineRefusal(redrawn)) {
       if (redrawn.code === "pair-broken") counts.pairBroken++;
       else if (redrawn.code === "no-room") counts.noRoom++;
