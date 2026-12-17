@@ -1443,3 +1443,10 @@ test("the engine's output of every layout mode is in engine-out, current", async
   }
   heldCurrent(LAYOUT_FILE, expected, "layout");
 });
+
+test("engine-out holds the examples' and the layouts' files, no other", () => {
+  const other = readdirSync(fileURLToPath(ENGINE_OUT)).filter(
+    (name) => !EXAMPLE_FILE.test(name) && !LAYOUT_FILE.test(name),
+  );
+  assert.deepEqual(other, [], "no file the two tests above do not write and hold current");
+});

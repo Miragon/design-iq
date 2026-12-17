@@ -1986,6 +1986,8 @@ test("K13: tidy near the cap on teams far larger than the index's cells, none ov
 const ENGINE_OUT = new URL("fixtures/engine-out/team-topology/", import.meta.url);
 /** the files of engine-out this test writes; team-topology-place.test.ts writes the layouts' */
 const EXAMPLE_FILE = /^example-\d+\.tt$/;
+/** the layouts' files, as team-topology-place.test.ts names them */
+const LAYOUT_FILE = /^(tidy|redraw|repair)-.+\.tt$/;
 
 test("R: the engine's output for every catalog example is in engine-out, current", async () => {
   // a path, not the URL's pathname: on Windows that is "/D:/...", which node:fs reads as D:\D:\...
@@ -2014,6 +2016,17 @@ test("R: the engine's output for every catalog example is in engine-out, current
   for (const [name, text] of expected) {
     assert.equal(readFileSync(join(dir, name), "utf8"), text, `${name} is current (DESIGNIQ_ENGINE_OUT=write)`);
   }
+});
+
+test("engine-out holds the examples' and the layouts' files, no other", () => {
+  const other = readdirSync(fileURLToPath(ENGINE_OUT)).filter(
+    (name) => !EXAMPLE_FILE.test(name) && !LAYOUT_FILE.test(name),
+  );
+  assert.deepEqual(
+    other,
+    [],
+    "no file the R: test above and team-topology-place.test.ts do not write and hold current",
+  );
 });
 
 test("the catalog's kinds are the schema model's team types and interaction modes", () => {
