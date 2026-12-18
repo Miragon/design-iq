@@ -366,8 +366,8 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
       '@miragon/modeler-shell':
-        specifier: 0.15.0
-        version: 0.15.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.1)
+        specifier: 0.17.0
+        version: 0.17.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.1)
       '@miragon/team-topologies-renderer':
         specifier: 0.24.1
         version: 0.24.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
@@ -1957,8 +1957,8 @@ packages:
   '@miragon/modeler-api@2.0.0':
     resolution: {integrity: sha512-VfEKJvvWZVFCEHf1lNHp1cAXhkbG+b/CkzYjbozC68CFL05CjR4Wskn5bh30LsAZu0N+tQo99fP0BUivx242VA==}
 
-  '@miragon/modeler-shell@0.15.0':
-    resolution: {integrity: sha512-Dv5fwMEXtZVsAZKhzCMx2gBr4MTcx8zl3rhTck1EFbEjeZog7RcfpwmvUMOap6O9EzcIpNflBwXnid/MpteG4Q==}
+  '@miragon/modeler-shell@0.17.0':
+    resolution: {integrity: sha512-2yxj+valSSP0DbhhC6YTVek/AtBEUU1mOfOQd+8eNTsgp4o7kbMf3kIuChvNuZRX/Sv2vedArGxvwtSbqdlzyA==}
     engines: {node: '>=20'}
     hasBin: true
     peerDependencies:
@@ -8107,7 +8107,7 @@ snapshots:
 
   '@miragon/modeler-api@2.0.0': {}
 
-  '@miragon/modeler-shell@0.15.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.1)':
+  '@miragon/modeler-shell@0.17.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.1)':
     optionalDependencies:
       '@vscode/test-electron': 3.1.0
       playwright-core: 1.66.1
