@@ -235,5 +235,4 @@ export const CATALOG: OpCatalog = {
     },
   ],
   refusals: ["usage", "not-found", "ambiguous", "exists", "rule", "no-room", "parse"],
-  ownRules: ["context-map/semantics"],
 };

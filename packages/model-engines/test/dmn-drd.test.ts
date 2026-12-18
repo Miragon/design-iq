@@ -52,10 +52,10 @@ import {
   type Applied,
   type BehaviourDiff,
   editModel,
-  EngineRefusal,
   gatedApply,
   type GateTask,
   InlineRunner,
+  isEngineRefusal,
   type Lint,
   type ModelLayoutMode,
 } from "../src/index.ts";
@@ -736,7 +736,7 @@ test("the read-back refuses a reference to an element the written text does not 
   const dangling = POSTAGE.replace('dmnElementRef="InputData_express"', 'dmnElementRef="InputData_gone"');
   await assert.rejects(
     readBack(dangling),
-    (e: unknown) => e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal",
+    (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
   );
 });
 

@@ -8,18 +8,30 @@
  *
  * BPMN is no ModelEngine (bpmn-cli, its gate inside, its worker thread): it is
  * never in ENGINES, and the dispatch (core/dispatch.ts) sends it to its own use-cases.
+ *
+ * What designIQ says of the Miragon engines beyond the engines themselves is
+ * said here, so that they import nothing of designIQ (ADR 0011, S0): the Board
+ * engine is made with designIQ's rule for a model's file, and the rules of
+ * designIQ's validator an engine words itself are named with its entry.
  */
+import { byExtension, modelStem } from "@designiq/notations";
+
 import { boardEngine } from "./board/engine.ts";
+import type { BoardFiles } from "./board/files.ts";
 import { contextMapEngine } from "./context-map/engine.ts";
 import { editNotationsOf, type EngineRegistry } from "./core/registry.ts";
 import { dmnEngine } from "./dmn/engine.ts";
 import { teamTopologyEngine } from "./team-topology/engine.ts";
 import { valueChainEngine } from "./value-chain/engine.ts";
 
+/** designIQ's rule for the file a board's model node names: a registered notation's by extension, its stem the id */
+const MODEL_FILES: BoardFiles = { notationOf: (path) => byExtension(path)?.id, stemOf: modelStem };
+
 /** the registered engines, by notation id */
 export const ENGINES: EngineRegistry = {
-  "context-map": contextMapEngine,
-  board: boardEngine,
+  // context-map/semantics is the schema model's rules (validateDocument), which the engine reports itself
+  "context-map": { ...contextMapEngine, ownRules: ["context-map/semantics"] },
+  board: boardEngine(MODEL_FILES),
   "team-topology": teamTopologyEngine,
   "value-chain": valueChainEngine,
   dmn: dmnEngine,

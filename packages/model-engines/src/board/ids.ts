@@ -7,9 +7,8 @@
  * letter or digit numbered (`n_note_1`). The id the board's format refuses
  * (`__proto__`, which its strict reader turns down) is never taken.
  */
-import { byExtension, modelStem } from "@designiq/notations";
-
 import { freeId, slugOf } from "../kit/ids.ts";
+import type { BoardFiles } from "./files.ts";
 
 /**
  * the most of a name, a file stem or an end's id a new id carries: two parts and
@@ -34,10 +33,10 @@ function fromWords(prefix: string, words: string, taken: (id: string) => boolean
   }
 }
 
-/** a model node's id: its file's stem and its notation's id */
-export function modelNodeId(file: string, taken: (id: string) => boolean): string {
-  const notation = part(byExtension(file)?.id ?? "model");
-  const stem = part(modelStem(file)) || "model";
+/** a model node's id: its file's stem and its notation's id, by the host's rule `files` */
+export function modelNodeId(file: string, files: BoardFiles, taken: (id: string) => boolean): string {
+  const notation = part(files.notationOf(file) ?? "model");
+  const stem = part(files.stemOf(file)) || "model";
   return freeId(`n_${stem}_${notation}`, taken, isReservedId);
 }
 

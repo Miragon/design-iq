@@ -20,7 +20,7 @@ import { DmnModdle } from "dmn-moddle";
 import { unaryTest } from "feelin";
 
 import * as decisionFixtures from "../../decisions/test/fixtures.ts";
-import { EngineRefusal } from "../src/core/contract.ts";
+import { isEngineRefusal } from "../src/core/contract.ts";
 import { refusalError } from "../src/core/gate.ts";
 import {
   type CellProblem,
@@ -599,7 +599,7 @@ test("a problem is refused as the engine's EngineRefusal, dmn-edit/<code> with 4
   assert.ok(first);
 
   const refusal = cellRefusal(first, { op: 2, verb: "set" });
-  assert.ok(refusal instanceof EngineRefusal);
+  assert.ok(isEngineRefusal(refusal));
   assert.equal(refusal.code, "feel-syntax");
   assert.equal(refusal.category, "model");
   assert.deepEqual(refusal.details, { op: 2, ids: ["credit-limit-check", "Rule_key_account", "Input_segment"] });

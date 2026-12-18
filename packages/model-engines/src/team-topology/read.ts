@@ -15,7 +15,7 @@
  */
 import { parseDocument, serializeDocument, type TtDocument } from "@miragon/team-topologies-schema-model";
 
-import { EngineRefusal } from "../core/contract.ts";
+import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import { cut } from "../kit/report.ts";
 import { outside } from "./arrange.ts";
 
@@ -31,10 +31,10 @@ export interface ReadTopology {
   readonly version: unknown;
 }
 
-const parseRefusal = (): EngineRefusal =>
+const parseRefusal = (words: ToolWords): EngineRefusal =>
   new EngineRefusal(
     "parse",
-    "the file does not read as a Team Topology (validate names the problem); nothing was changed",
+    `the file does not read as a Team Topology (${words.validate} names the problem); nothing was changed`,
     "model",
   );
 
@@ -52,13 +52,13 @@ export const outsideRefusal = (id: string, what?: string): EngineRefusal =>
     { ids: [cut(id)] },
   );
 
-/** the topology a text holds, or the parse, would-drop or no-room refusal */
-export function readTopology(text: string): ReadTopology {
+/** the topology a text holds, or the parse refusal (pointing to the host's `words.validate`), would-drop or no-room */
+export function readTopology(text: string, words: ToolWords): ReadTopology {
   let raw: unknown;
   try {
     raw = JSON.parse(text) as unknown;
   } catch {
-    throw parseRefusal();
+    throw parseRefusal(words);
   }
   const version = raw !== null && typeof raw === "object" ? (raw as { version?: unknown }).version : undefined;
   const interactions = raw !== null && typeof raw === "object" ? (raw as { interactions?: unknown }).interactions : [];
@@ -75,7 +75,7 @@ export function readTopology(text: string): ReadTopology {
     }
   }
   const parsed = parseDocument(raw);
-  if (!parsed.ok) throw parseRefusal();
+  if (!parsed.ok) throw parseRefusal(words);
   const far = outside(parsed.document);
   if (far !== undefined) throw outsideRefusal(far);
   return { doc: parsed.document, version };

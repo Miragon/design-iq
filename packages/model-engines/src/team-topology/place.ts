@@ -78,7 +78,7 @@ import {
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
 
-import { EngineRefusal, type RefusalDetails } from "../core/contract.ts";
+import { EngineRefusal, isEngineRefusal, type RefusalDetails } from "../core/contract.ts";
 import {
   beside,
   NEAR,
@@ -528,7 +528,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       try {
         tried(fork, other);
       } catch (e) {
-        if (e instanceof EngineRefusal) continue;
+        if (isEngineRefusal(e)) continue;
         throw e;
       }
       // a side where what it moves stands already changes nothing

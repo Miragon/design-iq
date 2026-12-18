@@ -45,7 +45,7 @@ import {
   type ValueChainDocument,
 } from "@miragon/value-chain-schema-model";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
+import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import { overlaps, type Rect, RectIndex, within } from "../kit/geometry.ts";
 import { explicitIdProblem } from "../kit/ids.ts";
@@ -1047,7 +1047,7 @@ export class ChainBatch implements AddressSpace<Named> {
       try {
         item = this.#item(ref, at);
       } catch (e) {
-        if (e instanceof EngineRefusal && e.code === "not-found" && v.ifExists === true) continue;
+        if (isEngineRefusal(e) && e.code === "not-found" && v.ifExists === true) continue;
         throw e;
       }
       if (item.kind === "element" && !elements.includes(item.shape)) elements.push(item.shape);

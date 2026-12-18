@@ -18,9 +18,7 @@
  * ids stay taken, and so do the ids an element names (a parent, an arrow's ends)
  * that no element has.
  */
-import type { RefContext } from "@designiq/content-core";
-
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
+import { EngineRefusal, isEngineRefusal, type ModelRefs, type ToolWords } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { Rect, Size } from "../kit/geometry.ts";
 import { NEAR, overlaps } from "../kit/geometry.ts";
@@ -28,7 +26,7 @@ import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
 import { type BoardDoc, firstLine, typeWord } from "./doc.ts";
-import { modelFile } from "./files.ts";
+import { type BoardFiles, modelFile } from "./files.ts";
 import { arrowId, groupId, isReservedId, modelNodeId, noteId } from "./ids.ts";
 import { ADD_HINTS, CATALOG, MOVE_HINTS, type NodeKind, type SideHint } from "./ops.ts";
 import {
@@ -101,7 +99,8 @@ export class BoardBatch implements AddressSpace<Named> {
   readonly newIds = CATALOG.ids;
   /** the arrows the batch made: the facing pass turns them without a line */
   readonly freshArrows = new Set<string>();
-  readonly #refs: RefContext | undefined;
+  readonly #files: BoardFiles;
+  readonly #refs: ModelRefs | undefined;
   readonly #words: ToolWords;
   readonly #taken = new Set<string>();
   readonly out: BatchResult = {
@@ -114,8 +113,9 @@ export class BoardBatch implements AddressSpace<Named> {
     ids: { created: [], changed: [], removed: [] },
   };
 
-  constructor(doc: BoardDoc, refs: RefContext | undefined, words: ToolWords) {
+  constructor(doc: BoardDoc, files: BoardFiles, refs: ModelRefs | undefined, words: ToolWords) {
     this.doc = doc;
+    this.#files = files;
     this.#refs = refs;
     this.#words = words;
     for (const [id, a] of doc.elements) {
@@ -429,14 +429,15 @@ export class BoardBatch implements AddressSpace<Named> {
       throw this.#usage(op, `${withArticle(typeWord(TYPE_OF[kind]))} takes ${keys.takes}, not ${joinWords(foreign)}`);
     const where = this.#where(op, ADD_HINTS) ?? { kind: "default" };
     if (kind === "group") this.#notNested(op, where);
-    const file = kind === "model" ? modelFile(own, this.#refs, { op: op.index, verb: op.verb }) : undefined;
+    const file =
+      kind === "model" ? modelFile(own, this.#files, this.#refs, { op: op.index, verb: op.verb }) : undefined;
     if (file?.note !== undefined) this.out.notes.push(file.note);
     const id =
       typeof v.id === "string"
         ? this.#explicitId(op, v.id)
         : this.#take(
             kind === "model"
-              ? modelNodeId(file!.path, this.#isTaken)
+              ? modelNodeId(file!.path, this.#files, this.#isTaken)
               : kind === "note"
                 ? noteId(own, this.#isTaken)
                 : groupId(own, this.#isTaken),
@@ -547,7 +548,7 @@ export class BoardBatch implements AddressSpace<Named> {
       }
     }
     if (set.file !== undefined) {
-      const file = modelFile(set.file, this.#refs, { op: op.index, verb: op.verb });
+      const file = modelFile(set.file, this.#files, this.#refs, { op: op.index, verb: op.verb });
       if (file.note !== undefined) this.out.notes.push(file.note);
       if (a.file !== file.path) {
         a.file = file.path;
@@ -678,7 +679,7 @@ export class BoardBatch implements AddressSpace<Named> {
       try {
         id = this.#resolve(ref, op);
       } catch (err) {
-        if (err instanceof EngineRefusal && err.code === "not-found" && op.value.ifExists === true) continue;
+        if (isEngineRefusal(err) && err.code === "not-found" && op.value.ifExists === true) continue;
         throw err;
       }
       if (this.doc.isArrow(id)) {

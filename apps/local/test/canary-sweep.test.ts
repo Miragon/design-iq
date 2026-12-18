@@ -525,6 +525,8 @@ test("edit_model and layout_model on a broken file of an engine notation are ref
           `${notation}-edit/parse`,
           `${label} edit_model: the engine cannot read it`,
         );
+        // the Miragon engines take the tool the refusal points to from the host: designIQ local's validate
+        assert.match(edited.text, /\bvalidate names the problem\b/, `${label} edit_model: it points to validate`);
       }
       for (const mode of layoutModesOf(ENGINES, notation)) {
         const laid = await plugin.call("layout_model", { path, mode });

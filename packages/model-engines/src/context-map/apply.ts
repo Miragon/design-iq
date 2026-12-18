@@ -17,7 +17,7 @@ import {
   type ValidationReport,
 } from "@miragon/context-maps-schema-model";
 
-import { EngineRefusal } from "../core/contract.ts";
+import { EngineRefusal, isEngineRefusal } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
@@ -485,7 +485,7 @@ export class MapBatch implements AddressSpace<Named> {
       try {
         e = this.#resolve(ref, op);
       } catch (err) {
-        if (err instanceof EngineRefusal && err.code === "not-found" && op.value.ifExists === true) continue;
+        if (isEngineRefusal(err) && err.code === "not-found" && op.value.ifExists === true) continue;
         throw err;
       }
       if (e.kind === "context") {

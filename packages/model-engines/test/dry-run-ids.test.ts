@@ -18,7 +18,7 @@ import { templateFor } from "@designiq/notations/templates";
 import { BpmnError } from "@miragon/bpmn-cli";
 
 import { engineError } from "../src/bpmn/edit.ts";
-import { EngineRefusal } from "../src/core/contract.ts";
+import { type EngineRefusal, isEngineRefusal } from "../src/core/contract.ts";
 import { ENGINES } from "../src/engines.ts";
 import { oneOff } from "../src/kit/address.ts";
 import { kitTimed, kitTook } from "./engine-kit.ts";
@@ -27,7 +27,13 @@ const CLAUSE = "ids a dry run answered were never saved";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 
-const WORDS = { outline: "get_outline", edit: "edit_model", operations: "describe_operations", layout: "layout_model" };
+const WORDS = {
+  outline: "get_outline",
+  edit: "edit_model",
+  operations: "describe_operations",
+  layout: "layout_model",
+  validate: "validate",
+};
 
 /** the models a board's model node may name */
 const REFS: RefContext = {
@@ -45,7 +51,7 @@ async function refusal(notation: string, text: string, ops: readonly unknown[]):
   try {
     await engine.apply(text, ops, { path, refs: REFS, words: WORDS });
   } catch (e) {
-    assert.ok(e instanceof EngineRefusal, `${notation}: an engine refusal, not ${String(e)}`);
+    assert.ok(isEngineRefusal(e), `${notation}: an engine refusal, not ${String(e)}`);
     return e;
   }
   return assert.fail(`${notation}: refused`);

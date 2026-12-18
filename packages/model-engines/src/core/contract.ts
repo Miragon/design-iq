@@ -10,9 +10,11 @@
  * 0010). BPMN is no ModelEngine: its gate runs inside bpmn-cli, in a worker thread
  * (bpmn/edit.ts); it shares the loop and the report's shape.
  *
- * Types and one error class: no I/O, no thread, no engine.
+ * Types, one error class and its check: no I/O, no thread, no engine. Like the
+ * kit and the Miragon engines (Context Map, Board, Value Chain, Team Topology),
+ * it imports nothing of designIQ, so that Miragon/modeler-suite can take it as it
+ * is (ADR 0011, S0; pnpm arch: suite-set-imports-nothing-of-designiq).
  */
-import type { RefContext } from "@designiq/content-core";
 
 /** the save gate's mode: "block" refuses errors, "warn" reports them */
 export type Lint = "block" | "warn";
@@ -30,13 +32,27 @@ export interface ToolWords {
   readonly operations: string;
   /** the tool that lays a model out (layout_process) */
   readonly layout: string;
+  /** the tool that names what is wrong with a file, which a refusal of an unreadable file points to (validate) */
+  readonly validate: string;
+}
+
+/**
+ * The repository's models as the host lists them, and the folder they lie in
+ * (designIQ: content-core's RefContext, which checkModel takes): what a model a
+ * board shows is checked against. Structural, so the host passes its own.
+ */
+export interface ModelRefs {
+  /** every listed model: its repository-relative path, its notation's id and its id */
+  readonly models?: ReadonlyArray<{ readonly path: string; readonly notation: string; readonly id: string }>;
+  /** the folder the models lie in, as the host names it ("." for the root) */
+  readonly modelsFolder?: string;
 }
 
 /** what an engine is handed besides the text: plain data, structured-clone safe, so a worker needs no change */
 export interface EngineContext {
   readonly path: string;
   /** the listed models and the models folder: the board checks its model nodes against them */
-  readonly refs?: RefContext;
+  readonly refs?: ModelRefs;
   readonly words: ToolWords;
 }
 
@@ -68,9 +84,10 @@ export type BpmnChangeWire = ChangeReport & { layout: { score: number; before?: 
 
 /**
  * An engine's report: a ChangeReport without the lines the host adds (tests,
- * layout). `warnings` are the findings of the engine's own rules (catalog.ownRules)
- * the change added, in its own words; the gate puts the validator's other added
- * findings after them.
+ * layout). `warnings` are the findings of the engine's own rules the change
+ * added, in its own words; the host's gate puts its checks' other added findings
+ * after them (designIQ: the validator's, but those of the rules its registry
+ * names as the engine's own, core/registry.ts RegisteredEngine.ownRules).
  */
 export type EngineReport = Omit<ChangeReport, "warnings" | "tests" | "layout"> & { warnings?: string[] };
 
@@ -117,9 +134,18 @@ export interface RefusalDetails {
 }
 
 /**
+ * The mark every EngineRefusal carries, by a key of the global symbol registry:
+ * the same in every copy of this module, so that a host whose engines come from
+ * two copies of the kit (designIQ's and Miragon/modeler-suite's, while one
+ * replaces the other) still tells a refusal of either by isEngineRefusal.
+ */
+const REFUSAL_BRAND = Symbol.for("miragon.modeler-operations.EngineRefusal");
+
+/**
  * An engine's refusal. The host answers it as AppError `<notation>-edit/<code>`
  * with the category's status (core/gate.ts). The message names op indexes, verbs,
- * ids, kinds, names and key names only.
+ * ids, kinds, names and key names only. Tell one by isEngineRefusal, never by
+ * `instanceof` alone, which knows this copy's class only.
  */
 export class EngineRefusal extends Error {
   /** kebab: "not-found", "not-facing", ... */
@@ -135,6 +161,19 @@ export class EngineRefusal extends Error {
     this.category = category;
     this.details = details;
   }
+
+  /** the brand, on the prototype: an instance's own keys and fields stay its four */
+  get [REFUSAL_BRAND](): true {
+    return true;
+  }
+}
+
+/** whether `e` is an EngineRefusal of this copy of the class or of another one (REFUSAL_BRAND) */
+export function isEngineRefusal(e: unknown): e is EngineRefusal {
+  return (
+    e instanceof EngineRefusal ||
+    (e instanceof Error && (e as Error & { readonly [REFUSAL_BRAND]?: unknown })[REFUSAL_BRAND] === true)
+  );
 }
 
 /**
@@ -155,11 +194,9 @@ export interface OpCatalog {
   /** each applies to templateFor(notation) or to a named fixture; the engine kit runs every one */
   readonly examples: readonly { on: "template" | string; ops: readonly Record<string, unknown>[] }[];
   readonly refusals: readonly string[];
-  /** validator rules the engine reports in its own words (Context Map: context-map/semantics): the gate adds no line for them */
-  readonly ownRules?: readonly string[];
 }
 
-/** one notation's engine; `notation` is its @designiq/notations descriptor id */
+/** one notation's engine; `notation` is its notation's id (designIQ: the @designiq/notations descriptor's) */
 export interface ModelEngine {
   readonly notation: string;
   readonly catalog: OpCatalog;

@@ -9,15 +9,15 @@
  */
 import { type CmDocument, parseDocumentText, serializeDocumentText } from "@miragon/context-maps-schema-model";
 
-import { EngineRefusal } from "../core/contract.ts";
+import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 
-/** the map a text holds, or the parse refusal */
-export function readMap(text: string): CmDocument {
+/** the map a text holds, or the parse refusal, which points to the host's `words.validate` */
+export function readMap(text: string, words: ToolWords): CmDocument {
   const parsed = parseDocumentText(text);
   if (!parsed.ok) {
     throw new EngineRefusal(
       "parse",
-      "the file does not read as a Context Map (validate names the problem); nothing was changed",
+      `the file does not read as a Context Map (${words.validate} names the problem); nothing was changed`,
       "model",
     );
   }

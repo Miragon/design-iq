@@ -38,6 +38,7 @@ import {
   gatedApply,
   type GateRequest,
   InlineRunner,
+  isEngineRefusal,
   type ToolWords,
 } from "../src/index.ts";
 import { WorkerRunner } from "../src/node.ts";
@@ -48,6 +49,7 @@ const WORDS: ToolWords = {
   edit: "edit_model",
   operations: "describe_operations",
   layout: "layout_model",
+  validate: "validate",
 };
 const PATH = "maps/kit.cm.json";
 const MAP = templateFor("context-map", "kit", "Kit")!;
@@ -129,6 +131,7 @@ test("a refusal in the thread is the inline one: the gate's AppError, the engine
     const refusal = await thrown(() => runner.run(engineTask(ops)));
     const expected = await thrown(() => inline.run(engineTask(ops)));
     assert.ok(refusal instanceof EngineRefusal && expected instanceof EngineRefusal, "an EngineRefusal both ways");
+    assert.ok(isEngineRefusal(refusal), "and one isEngineRefusal tells, as every host and engine does");
     assert.deepStrictEqual(
       { code: refusal.code, message: refusal.message, category: refusal.category, details: refusal.details },
       { code: expected.code, message: expected.message, category: expected.category, details: expected.details },

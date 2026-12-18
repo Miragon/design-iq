@@ -29,8 +29,8 @@ const LAYOUT_MODES: readonly ModelLayoutMode[] = ["tidy", "redraw", "repair"];
  * the pass's lines and the rounding's. A pass that named nothing changed nothing
  * but the rounding: its text is the canonical text of what was read.
  */
-function written(text: string, run: (chain: Chain) => Pass): EngineOutput {
-  const doc = readChain(text);
+function written(text: string, ctx: EngineContext, run: (chain: Chain) => Pass): EngineOutput {
+  const doc = readChain(text, ctx.words);
   const chain = chainOf(doc);
   const pass = run(chain);
   const format = [...pass.format, ...rounded(doc, pass.named)];
@@ -57,7 +57,7 @@ function written(text: string, run: (chain: Chain) => Pass): EngineOutput {
  */
 function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: boolean): EngineOutput {
   const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
-  const doc = readChain(text);
+  const doc = readChain(text, ctx.words);
   const canonical = isCanonical(text, writeChain(doc));
   const passes = (send: Record<string, unknown>, op: number): boolean => {
     try {
@@ -90,9 +90,9 @@ function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: b
 }
 
 function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): EngineOutput {
-  if (mode === "tidy") return written(text, (chain) => tidy(chain, ctx.words));
-  if (mode === "redraw") return written(text, (chain) => redraw(chain, ctx.words));
-  if (mode === "repair") return written(text, (chain) => repair(chain, ctx.words));
+  if (mode === "tidy") return written(text, ctx, (chain) => tidy(chain, ctx.words));
+  if (mode === "redraw") return written(text, ctx, (chain) => redraw(chain, ctx.words));
+  if (mode === "repair") return written(text, ctx, (chain) => repair(chain, ctx.words));
   throw new EngineRefusal(
     "usage",
     `the ${LABEL} has no layout mode ${mode}; its modes: ${LAYOUT_MODES.join(", ")}`,

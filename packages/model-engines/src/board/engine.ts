@@ -7,9 +7,11 @@
  * moved are turned to the sides their ends face. The text it answers is the
  * strict reader's canonical form (read.ts), and a file that was not in it is
  * normalized with a note. The repository's models a model node may show come
- * from EngineContext.refs. Before the text is written, every node the canvas
- * drew, and every one the change made, is checked to be one it still draws and
- * to lie inside the board's bounds (checkWritten).
+ * from EngineContext.refs, which notation a file is of from the host's rule
+ * (files.ts BoardFiles), which the host makes its engine with (boardEngine:
+ * designIQ's registry, src/engines.ts). Before the text is written, every node
+ * the canvas drew, and every one the change made, is checked to be one it still
+ * draws and to lie inside the board's bounds (checkWritten).
  *
  * Layout: `tidy` and `repair`. No `redraw` (E22): a board's arrangement is its
  * author's.
@@ -21,6 +23,7 @@ import { parseOps } from "../kit/ops.ts";
 import { cut } from "../kit/report.ts";
 import { BoardBatch } from "./apply.ts";
 import { BoardDoc } from "./doc.ts";
+import type { BoardFiles } from "./files.ts";
 import { CATALOG, FORMATS, MOVE_HINTS, SPECS } from "./ops.ts";
 import { inBounds, outOfBounds, tidy, turnArrows } from "./place.ts";
 import { readBoard, writeBoard } from "./read.ts";
@@ -50,12 +53,12 @@ function checkWritten(doc: BoardDoc, before: ReadonlySet<string>, created: reado
   if (out.length > 0) throw outOfBounds(undefined, `for ${cut(out[0]!)}`, out[0]!);
 }
 
-function run(text: string, raw: readonly unknown[], ctx: EngineContext): EngineOutput {
+function run(text: string, raw: readonly unknown[], ctx: EngineContext, files: BoardFiles): EngineOutput {
   const ops = parseOps(raw, SPECS, MOVE_HINTS, ctx.words.operations, FORMATS);
-  const doc = new BoardDoc(readBoard(text));
+  const doc = new BoardDoc(readBoard(text, ctx.words));
   const canonical = isCanonical(text, writeBoard(doc.board));
   const drawn = drawnIds(doc);
-  const batch = new BoardBatch(doc, ctx.refs, ctx.words);
+  const batch = new BoardBatch(doc, files, ctx.refs, ctx.words);
   batch.apply(ops);
   const r = batch.out;
   r.format.push(...turnArrows(doc, doc.moved(), batch.freshArrows));
@@ -76,7 +79,7 @@ function run(text: string, raw: readonly unknown[], ctx: EngineContext): EngineO
   };
 }
 
-function layout(text: string, mode: ModelLayoutMode): EngineOutput {
+function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): EngineOutput {
   if (mode === "redraw") {
     throw new EngineRefusal(
       "unsupported",
@@ -85,7 +88,7 @@ function layout(text: string, mode: ModelLayoutMode): EngineOutput {
       "usage",
     );
   }
-  const doc = new BoardDoc(readBoard(text));
+  const doc = new BoardDoc(readBoard(text, ctx.words));
   const canonical = isCanonical(text, writeBoard(doc.board));
   const drawn = drawnIds(doc);
   let format: string[];
@@ -111,10 +114,17 @@ function layout(text: string, mode: ModelLayoutMode): EngineOutput {
   };
 }
 
-export const boardEngine: ModelEngine = {
-  notation: "board",
-  catalog: CATALOG,
-  layoutModes: ["tidy", "repair"],
-  apply: async (text, ops, ctx) => run(text, ops, ctx),
-  layout: async (text, mode) => layout(text, mode),
-};
+/**
+ * The Board engine of a host whose model files `files` tells apart: which
+ * notation a file a model node names is of, and its stem, the new node's id.
+ * The host makes it once, with its registry (designIQ: src/engines.ts).
+ */
+export function boardEngine(files: BoardFiles): ModelEngine {
+  return {
+    notation: "board",
+    catalog: CATALOG,
+    layoutModes: ["tidy", "repair"],
+    apply: async (text, ops, ctx) => run(text, ops, ctx, files),
+    layout: async (text, mode, ctx) => layout(text, mode, ctx),
+  };
+}

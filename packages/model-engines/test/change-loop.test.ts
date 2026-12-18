@@ -39,6 +39,7 @@ import {
   type ModelEditIo,
   type ModelEngine,
   type RefusalCategory,
+  type RegisteredEngine,
   type ToolWords,
 } from "../src/index.ts";
 
@@ -48,6 +49,7 @@ const WORDS: ToolWords = {
   edit: "edit_model",
   operations: "describe_operations",
   layout: "layout_model",
+  validate: "validate",
 };
 
 interface Context {
@@ -90,7 +92,7 @@ function map(contexts: Context[] = [context("ctx_payments", "Payments")], title 
 /** what the toy saw on its last call */
 let seen: EngineContext | undefined;
 
-function toy(ownRules?: string[]): ModelEngine {
+function toy(ownRules?: string[]): RegisteredEngine {
   const run = (text: string, ops: readonly unknown[], ctx: EngineContext): EngineOutput => {
     seen = ctx;
     const doc = JSON.parse(text) as CmDoc;
@@ -148,11 +150,11 @@ function toy(ownRules?: string[]): ModelEngine {
       ids: [],
       examples: [],
       refusals: [],
-      ...(ownRules ? { ownRules } : {}),
     },
     layoutModes: ["tidy"],
     apply: async (text, ops, ctx) => run(text, ops, ctx),
     layout: async (text, _mode, ctx) => run(text, [], ctx),
+    ...(ownRules ? { ownRules } : {}),
   };
 }
 
@@ -495,7 +497,7 @@ test("an engine's own warnings come first, in its words, and the gate's lines fo
   const self = [{ op: "relate", id: "rel_self", from: "ctx_payments", to: "ctx_payments" }];
   const said = "no-self-relationship: rel_self: a context related to itself";
   const base = toy(["context-map/semantics"]);
-  const wording: ModelEngine = {
+  const wording: RegisteredEngine = {
     ...base,
     apply: async (text, ops, ctx) => {
       const out = await base.apply(text, ops, ctx);
@@ -506,7 +508,7 @@ test("an engine's own warnings come first, in its words, and the gate's lines fo
   assert.ok(own.ok && own.written);
   assert.deepEqual(own.change.warnings, [said], "the engine's line, and none of the gate's for its own rules");
   const both = await editModel(memoryIo(map()), PATH, self, {
-    registry: { "context-map": { ...wording, catalog: { ...wording.catalog, ownRules: [] } } },
+    registry: { "context-map": { ...wording, ownRules: [] } },
     words: WORDS,
   });
   assert.ok(both.ok && both.written);

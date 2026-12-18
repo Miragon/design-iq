@@ -41,6 +41,7 @@ import {
   type Applied,
   type BehaviourDiff,
   type BpmnEngineRunner,
+  catalogNamesOf,
   catalogText,
   type ChangeRunner,
   type ChangeTask,
@@ -48,12 +49,12 @@ import {
   type EngineContext,
   engineFor,
   type EngineOutput,
-  EngineRefusal,
   type EngineRegistry,
   gatedApply,
   type GateTask,
   graphIdsOf,
   InlineRunner,
+  isEngineRefusal,
   lf,
   type Lint,
   MAX_ATTEMPTS,
@@ -156,6 +157,7 @@ export const KIT_WORDS: ToolWords = {
   edit: "edit_model",
   operations: "describe_operations",
   layout: "layout_model",
+  validate: "validate",
 };
 
 /** designIQ local's size cap (apps/local/src/adapters/fs/store.ts MAX_DOC_BYTES) */
@@ -898,7 +900,7 @@ const K14: Check = async (s) => {
       if (optional !== undefined) assert.equal(d.required, !optional, `K14 ${o.op}: ${d.key} required as documented`);
     }
   }
-  const text = catalogText(s.engine, KIT_WORDS);
+  const text = catalogText(s.engine, KIT_WORDS, catalogNamesOf(notationOf(s)));
   assert.ok(text.length <= KIT_CATALOG_CAP, `K14: the catalog renders in ${text.length} characters`);
   for (const o of ops) assert.ok(text.includes(o.op), `K14: the rendered catalog names ${o.op}`);
   for (const mode of s.engine.layoutModes) assert.ok(text.includes(mode), `K14: it names the layout mode ${mode}`);
@@ -927,7 +929,7 @@ async function outcome(fn: () => Promise<unknown>): Promise<unknown> {
     if (e instanceof AppError) {
       return { appError: { code: e.code, message: e.message, status: e.status, expose: e.expose, details: e.details } };
     }
-    if (e instanceof EngineRefusal) {
+    if (isEngineRefusal(e)) {
       return { refusal: { code: e.code, message: e.message, category: e.category, details: e.details } };
     }
     const err = e as Error;

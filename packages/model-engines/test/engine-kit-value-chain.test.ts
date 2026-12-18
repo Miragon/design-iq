@@ -36,7 +36,7 @@ import {
   type ValueChainDocument,
 } from "@miragon/value-chain-schema-model";
 
-import { type Applied, EngineRefusal, type GateTask, type ModelLayoutMode } from "../src/index.ts";
+import { type Applied, type GateTask, isEngineRefusal, type ModelLayoutMode } from "../src/index.ts";
 import { cut } from "../src/kit/report.ts";
 import { valueChainEngine } from "../src/value-chain/engine.ts";
 import { writeChecked } from "../src/value-chain/read.ts";
@@ -1126,7 +1126,7 @@ test("the engine reads back the text it writes: a finding there names the op tha
   assert.throws(
     () => writeChecked(selfLoop, (id) => (id === "seq-loop" ? { op: 2, verb: "connect" } : undefined)),
     (e: unknown) =>
-      e instanceof EngineRefusal &&
+      isEngineRefusal(e) &&
       e.code === "not-allowed" &&
       e.category === "model" &&
       e.message ===
@@ -1134,7 +1134,7 @@ test("the engine reads back the text it writes: a finding there names the op tha
   );
   assert.throws(
     () => writeChecked(selfLoop, () => undefined),
-    (e: unknown) => e instanceof EngineRefusal && e.code === "unexpected-change" && e.category === "internal",
+    (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
   );
   assert.equal(
     writeChecked(d, () => undefined),

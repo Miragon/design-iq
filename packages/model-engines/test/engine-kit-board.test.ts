@@ -40,8 +40,8 @@ import {
   projectBoard,
 } from "@miragon/board-schema-model";
 
-import { boardEngine } from "../src/board/engine.ts";
-import { type Applied, catalogText, type GateTask } from "../src/index.ts";
+import { ENGINES } from "../src/engines.ts";
+import { type Applied, catalogNamesOf, catalogText, type GateTask } from "../src/index.ts";
 import { cut } from "../src/kit/report.ts";
 import {
   type Box,
@@ -57,6 +57,9 @@ import {
   kitTook,
   type Ops,
 } from "./engine-kit.ts";
+
+/** the Board engine as designIQ registers it: made with designIQ's rule for a model's file (src/engines.ts) */
+const boardEngine = ENGINES["board"]!;
 
 const PATH = "processes/kit.board";
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -918,16 +921,16 @@ test("a group that grows and pushes a neighbour answers at once beside a note of
     { op: "add", kind: "note", text: "Third", in: "n_g" },
     { op: "add", kind: "note", text: "Fourth", in: "n_g" },
   ];
-  const engine = JSON.stringify(new URL("../src/board/engine.ts", import.meta.url).href);
+  const engines = JSON.stringify(new URL("../src/engines.ts", import.meta.url).href);
   const child = spawnSync(
     process.execPath,
     [
       "--input-type=module",
       "--eval",
       `
-      const { boardEngine } = await import(${engine});
+      const { ENGINES } = await import(${engines});
       const ctx = { path: ${JSON.stringify(PATH)}, words: ${JSON.stringify(KIT_WORDS)} };
-      const out = await boardEngine.apply(${JSON.stringify(text)}, ${JSON.stringify(ops)}, ctx);
+      const out = await ENGINES.board.apply(${JSON.stringify(text)}, ${JSON.stringify(ops)}, ctx);
       process.stderr.write(JSON.stringify(out.report.format));
       `,
     ],
@@ -1160,7 +1163,7 @@ test("layout: tidy separates siblings bottom-up and groups grow; repair turns ar
   assert.deepEqual(boardEngine.layoutModes, ["tidy", "repair"], "no redraw (E22)");
   // repair turned e_ab, whose sides the file set: what describe_operations promises of repair says it may
   assert.match(
-    catalogText(boardEngine, KIT_WORDS),
+    catalogText(boardEngine, KIT_WORDS, catalogNamesOf("board")),
     /Layout modes \(layout_model\): tidy \([^)]*\); repair \(moves no node that has a place; [^)]*\bturns\b[^)]*\)\.$/,
     "describe_operations: repair's promise names the arrows it turns",
   );

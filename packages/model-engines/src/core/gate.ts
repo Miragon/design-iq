@@ -12,8 +12,9 @@
  * 4. checkModel before and after: an ERROR the change ADDED refuses
  *    `<notation>-edit/invalid-model` under lint "block" and is reported under
  *    "warn"; added findings become `[design-iq] <rule>: <message>` lines, except
- *    the rules the engine reports in its own words (catalog.ownRules), whose
- *    lines the engine's report carries as its `warnings` (they come first);
+ *    the rules the engine reports in its own words (the registry's ownRules,
+ *    core/registry.ts), whose lines the engine's report carries as its
+ *    `warnings` (they come first);
  * 5. the safety net: the model graphs before and after differ by exactly the ids
  *    the operations declare; any other difference is `unexpected-change`;
  * 6. a JSON notation's write that drops fields the operations did not ask for is
@@ -43,15 +44,16 @@ import type {
   ChangeReport,
   EngineContext,
   EngineOutput,
+  EngineRefusal,
   Lint,
-  ModelEngine,
   ModelLayoutMode,
   RefusalCategory,
   ToolWords,
 } from "./contract.ts";
-import { EngineRefusal } from "./contract.ts";
+import { isEngineRefusal } from "./contract.ts";
 import { droppedFields, droppedFieldsNote } from "./fields.ts";
 import { addedFindings } from "./findings.ts";
+import type { RegisteredEngine } from "./registry.ts";
 import type { ChangeRunner } from "./runner.ts";
 
 /** an engine's work in one attempt: a batch of operations or a layout mode */
@@ -60,7 +62,8 @@ export type GateTask = { kind: "apply"; ops: readonly unknown[] } | { kind: "lay
 export interface GateRequest {
   /** the notation's descriptor id: the runner's key and the refusals' `<notation>-edit` */
   notation: string;
-  engine: ModelEngine;
+  /** the engine registered for `notation`, with the rules it reports in its own words */
+  engine: RegisteredEngine;
   runner: ChangeRunner;
   task: GateTask;
   path: string;
@@ -180,7 +183,7 @@ export async function gatedApply(text: string, request: GateRequest): Promise<Ap
       request.owner,
     );
   } catch (e) {
-    if (e instanceof EngineRefusal) throw refusalError(notation, e);
+    if (isEngineRefusal(e)) throw refusalError(notation, e);
     throw e;
   }
   if (lf(out.text) === input) {
@@ -209,7 +212,7 @@ export async function gatedApply(text: string, request: GateRequest): Promise<Ap
   const addedErrors = added.filter((f) => f.severity === "ERROR");
   const preexisting = after.filter((f) => f.severity === "ERROR" && !addedErrors.includes(f));
   if (addedErrors.length > 0 && request.lint !== "warn") throw invalidModel(request, addedErrors, preexisting);
-  const own = new Set(request.engine.catalog.ownRules ?? []);
+  const own = new Set(request.engine.ownRules ?? []);
   const warnings = added.filter((f) => !own.has(f.ruleId)).map((f) => `[design-iq] ${f.ruleId}: ${f.message}`);
 
   // the safety net: what changed in the model is what the operations declare

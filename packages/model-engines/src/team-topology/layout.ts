@@ -39,7 +39,7 @@
 import type { Arrangement, InteractionEnds } from "@designiq/notations/team-topology";
 import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-schema-model";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
+import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
 import { overlaps, type Rect, RectIndex, type Size, SWEEP_TRIES, within } from "../kit/geometry.ts";
 import { cut, idList } from "../kit/report.ts";
 import {
@@ -428,7 +428,7 @@ export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionE
   try {
     return draw(doc, before, false);
   } catch (e) {
-    if (!(e instanceof EngineRefusal) || e.code !== "pair-broken") throw e;
+    if (!isEngineRefusal(e) || e.code !== "pair-broken") throw e;
     restore();
     if (arrangementOf(doc.nodes).orientation !== "columns" || columnWorks(doc, before).size === 0) throw e;
     return draw(doc, before, true);
