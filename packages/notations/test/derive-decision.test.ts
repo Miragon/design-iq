@@ -150,3 +150,48 @@ test("deriveDecision: a non-DMN graph yields an empty decision", () => {
   assert.deepEqual(d.decisions, []);
   assert.deepEqual(d.inputData, []);
 });
+
+test("deriveDecision: an element without an id reads as one whose id is empty, and none is made up", () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Defs" name="t" namespace="http://designiq.example/dmn/t">
+  <inputData name="Amount"><variable name="amount" typeRef="number" /></inputData>
+  <decision name="Size">
+    <informationRequirement><requiredInput href="#" /></informationRequirement>
+    <decisionTable>
+      <input label="Amount"><inputExpression typeRef="number"><text>amount</text></inputExpression></input>
+      <output name="size" typeRef="string" />
+      <rule><inputEntry><text>&gt; 100</text></inputEntry><outputEntry><text>"big"</text></outputEntry></rule>
+      <rule id="Rule_1"><inputEntry><text>&lt;= 100</text></inputEntry><outputEntry><text>"small"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+  <decision><literalExpression><text>1</text></literalExpression></decision>
+</definitions>`;
+  const graph = extractModelGraph(".dmn", xml);
+  assert.ok(graph);
+  // the decision's id was undefined, and the end of its requirement; a rule without one was Rule_1, beside the file's
+  assert.deepEqual(
+    graph.edges.map((e) => [e.from, e.to, e.kind]),
+    [["", "", "informationRequirement"]],
+  );
+  const view = deriveDecision(graph);
+  assert.deepEqual(
+    view.decisions.map((d) => [
+      d.id,
+      d.name,
+      d.variable,
+      d.requires,
+      d.inputs.map((i) => i.id),
+      d.outputs.map((o) => o.id),
+      d.rules.map((r) => r.id),
+    ]),
+    [
+      ["", "Size", "Size", { inputData: [""], decisions: [] }, [""], [""], ["", "Rule_1"]],
+      // the requirement into the empty id is both decisions', as of two decisions that share an id
+      ["", null, "", { inputData: [""], decisions: [] }, [], [], []],
+    ],
+  );
+  assert.deepEqual(
+    view.inputData.map((i) => [i.id, i.variable]),
+    [["", "amount"]],
+  );
+});

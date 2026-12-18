@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Defs_anonymous_table" name="Anonymous table" namespace="http://designiq.example/dmn/anonymous-table">
+  <inputData name="Amount">
+    <variable name="amount" typeRef="number" />
+  </inputData>
+  <decision name="Size">
+    <informationRequirement>
+      <requiredInput href="#" />
+    </informationRequirement>
+    <decisionTable hitPolicy="UNIQUE">
+      <input label="Amount">
+        <inputExpression typeRef="number">
+          <text>amount</text>
+        </inputExpression>
+      </input>
+      <output name="size" typeRef="string" />
+      <rule>
+        <inputEntry>
+          <text>&gt; 100</text>
+        </inputEntry>
+        <outputEntry>
+          <text>"big"</text>
+        </outputEntry>
+      </rule>
+      <rule>
+        <inputEntry>
+          <text>&gt; 100</text>
+        </inputEntry>
+        <outputEntry>
+          <text>"big"</text>
+        </outputEntry>
+      </rule>
+      <rule id="Rule_1">
+        <inputEntry>
+          <text>&lt;= 100</text>
+        </inputEntry>
+        <outputEntry>
+          <text>"small"</text>
+        </outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>

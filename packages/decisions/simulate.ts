@@ -26,7 +26,7 @@ import type { DerivedDecision } from "@designiq/notations/derive";
 
 import { drdEvaluator, plainValue, type RawValue } from "./engine.ts";
 import { feelPlan, inputRefusal, planRefusal } from "./feel-size.ts";
-import { type DecisionVariable, decisionVariables, drdModelFor } from "./model.ts";
+import { type DecisionVariable, decisionVariables, drdModelFor, ruleKeyOf } from "./model.ts";
 
 /** input values keyed by variable name (InputData name or a free variable) */
 export type Scenario = Record<string, RawValue>;
@@ -38,7 +38,7 @@ export interface DecisionOutcome {
   variable: string;
   /** the decision's value: scalar, list or object (null = no rule matched) */
   value: unknown;
-  /** rule ids that matched, in table order */
+  /** rule ids that matched, in table order; a rule without an id by its place, `(rule 3)` (ruleKeyOf) */
   matchedRules: string[];
   /** the subset the hit policy actually reports (FIRST: one; COLLECT: all) */
   reportedRules: string[];
@@ -112,10 +112,11 @@ function simulator(view: DerivedDecision, variables: DecisionVariable[]): (scena
   const modelFor = drdModelFor(view, variables);
   const evaluate = drdEvaluator(modelFor());
   // each decision by its id, the first of an id where two share it, as a search of the list finds it: a search for
-  // each result cost the square of the decisions
+  // each result cost the square of the decisions. Its rules as a result names them (ruleKeyOf: one without an id by
+  // its place)
   const byId = new Map<string, { source: DerivedDecision["decisions"][number]; ruleIds: string[] }>();
   for (const decision of view.decisions) {
-    if (!byId.has(decision.id)) byId.set(decision.id, { source: decision, ruleIds: decision.rules.map((r) => r.id) });
+    if (!byId.has(decision.id)) byId.set(decision.id, { source: decision, ruleIds: decision.rules.map(ruleKeyOf) });
   }
 
   return (scenario) => {

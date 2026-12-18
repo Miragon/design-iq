@@ -235,7 +235,7 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
   says so; the gate leaves that note out. A finding's line starts with where it sits,
   `(credit-limit-check/Rule_small_order/Order value)`: the decision, the rule and the column
   by their ids, one longer than 40 characters by its place (`rule 3`, `input 2`), since its
-  message writes it once, cut after 40 characters;
+  message writes it once, cut after 40 characters, and one without an id by its place too;
 - its test cases, `<decision>.tests.yaml` next to it: a failing case is an ERROR
   (`decision/test-failed`) that names the case and both values, a case without an expectation
   a WARN with the value it gives today (`decision/test-pending`), and so are a rule no case
@@ -244,7 +244,7 @@ pull request. For every `.dmn` it reports what needs the FEEL engine, as rules o
   lines at most, each cut after 300 characters, and how many more, at least three of them about
   its expectations where it has as many; a pending case its value cut after 200 characters; an
   uncovered rule its decision and its id, one longer than 40 characters cut and named by its
-  place (`decision 2`, `rule 3`).
+  place (`decision 2`, `rule 3`), one without an id by its place alone (`(decision 1)/(rule 2)`).
   A test file that is no suite is an ERROR (`decision/tests-invalid`), and so is one that is a
   link: no link leads out of a content repository, so the gate reads no file through one.
   Cases the engine does not run are one ERROR on the test file (`decision/tests-not-run`): the

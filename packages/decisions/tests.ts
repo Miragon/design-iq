@@ -48,6 +48,7 @@ import {
 import { runId } from "./analyze.ts";
 import { plainValue, type RawValue } from "./engine.ts";
 import { DecisionTooLarge, type DecisionTooLargeReason } from "./feel-size.ts";
+import { ruleKeyOf } from "./model.ts";
 import { decisionSimulator, type Scenario } from "./simulate.ts";
 
 /** the sidecar's file suffix — `rabatt.dmn` → `rabatt.tests.yaml` */
@@ -117,7 +118,8 @@ export interface SuiteOutcome {
   coverage: Array<{ decision: string; rule: string; matchedBy: string[]; decidedBy: string[] }>;
   /** rules whose result no case ever observed — "<decision>/<rule>". Here and in `coverage` a decision id
    *  longer than 200 characters is cut and named by its place, `<first 200>... (decision 2)` (runId): whole, it was
-   *  written once for each of its rules */
+   *  written once for each of its rules. A decision or a rule without an id is named by its place alone,
+   *  `(decision 1)/(rule 2)` */
   uncoveredRules: string[];
   /** true when nothing failed (pending cases do not fail a suite) and the cases ran */
   ok: boolean;
@@ -583,8 +585,12 @@ const UNREAD_MISSING = 6;
 export const unknownInputLines = (unknown: number): number =>
   Math.min(unknown, UNKNOWN_LINES) + (unknown > UNKNOWN_LINES ? 1 : 0);
 
-/** an id as a run writes it (runId), and where runId cuts it its `place` (0-based) where it has one: `<cut> (rule 3)` */
+/**
+ * an id as a run writes it (runId), and where runId cuts it its `place` (0-based) where it has one: `<cut> (rule 3)`;
+ * an element without an id (an empty one) by its place alone, `(rule 3)`, as the analysis names it
+ */
 const placed = (id: string, what: "decision" | "rule", place: number | undefined): string => {
+  if (id === "" && place !== undefined) return `(${what} ${place + 1})`;
   const shown = runId(id);
   return shown === id || place === undefined ? shown : `${shown} (${what} ${place + 1})`;
 };
@@ -652,9 +658,11 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
     let places = rulesAt.get(decision);
     if (places === undefined) {
       places = new Map();
-      view.decisions[decisionAt.get(decision) ?? -1]?.rules.forEach(
-        (r, n) => places!.has(r.id) || places!.set(r.id, n),
-      );
+      view.decisions[decisionAt.get(decision) ?? -1]?.rules.forEach((r, n) => {
+        // by the rule's name in a result (ruleKeyOf): one without an id is named by its place
+        const key = ruleKeyOf(r, n);
+        if (!places!.has(key)) places!.set(key, n);
+      });
       rulesAt.set(decision, places);
     }
     return places.get(rule);
@@ -708,7 +716,9 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
       const check = (id: string, want: { value?: unknown; rules?: string[] }, label: string): void => {
         const got = byId.get(id);
         if (!got) {
-          failures.push(`${label} did not evaluate (is '${runId(id)}' a decision in this file?)`);
+          // a decision without an id is one of the file: a cycle left it out
+          const ask = id === "" && decisionAt.has(id) ? "" : ` (is '${runId(id)}' a decision in this file?)`;
+          failures.push(`${label} did not evaluate${ask}`);
           return;
         }
         // both sides as plain data: an expectation is YAML (a date is its
@@ -725,11 +735,12 @@ export function runDecisionTests(view: DerivedDecision, suite: TestSuite): Suite
           }
         }
       };
-      // a decision by its id as a run writes it (runId, its place after a cut id): whole, a decision id of any length
-      // was written in each line of each case
+      // a decision by its id as a run writes it (runId, its place after a cut id, and one without an id by its place
+      // alone): whole, a decision id of any length was written in each line of each case
       const label = (id: string): string => {
         const shown = runId(id);
         const at = decisionAt.get(id);
+        if (id === "" && at !== undefined) return `decision (decision ${at + 1})`;
         return `decision '${shown}'${shown === id || at === undefined ? "" : ` (decision ${at + 1})`}`;
       };
       if ("value" in expectation || expectation.rules) {
@@ -771,12 +782,16 @@ function casesRun(
   const casesOf = (of: CasesByRule, decision: string, rule: string): string[] => of.get(decision)?.get(rule) ?? [];
   const coverage = view.decisions.flatMap((decision, n) => {
     const shown = placed(decision.id, "decision", n);
-    return decision.rules.map((rule) => ({
-      decision: shown,
-      rule: rule.id,
-      matchedBy: casesOf(matched, decision.id, rule.id),
-      decidedBy: casesOf(decided, decision.id, rule.id),
-    }));
+    return decision.rules.map((rule, r) => {
+      // as the simulation names the rule: one without an id by its place
+      const key = ruleKeyOf(rule, r);
+      return {
+        decision: shown,
+        rule: key,
+        matchedBy: casesOf(matched, decision.id, key),
+        decidedBy: casesOf(decided, decision.id, key),
+      };
+    });
   });
 
   return {

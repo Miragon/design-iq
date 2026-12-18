@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Defs" name="Anonymous" namespace="http://designiq.example/dmn/anonymous">
+  <decision name="Anonymous">
+    <literalExpression id="Literal_anonymous"><text>1</text></literalExpression>
+  </decision>
+</definitions>

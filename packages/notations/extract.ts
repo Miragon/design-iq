@@ -434,6 +434,17 @@ function drawnDmnRefs(di: unknown): Set<string> {
  * variable, an input column and an output column without a typeRef read as
  * "string" (what the simulation compares them as); `typeRefDeclared` says
  * whether the file declares the type, as an absent typeRef declares none.
+ *
+ * A decision, a rule, an input or an output column, an InputData, a
+ * knowledge source or a business knowledge model without an id reads as one
+ * whose id is empty, as one with `id=""` does: the parse is untyped, and a
+ * decision's missing id, passed on as undefined, crashed every reader of the
+ * view that takes it for a string (the decision analysis, a test run). No id
+ * is made up for one: the validator reports a decision without an id
+ * (`dmn/structure`), and the `Rule_2` or `Input_1` such an element was given
+ * named one the file does not have, or another one of that id. A decision
+ * without a variable, a name or an id binds its result to no name ("", where
+ * it read "undefined").
  */
 function extractDmn(raw: string): ModelGraph {
   // the tree parseXml gives, of the DMN parse
@@ -463,39 +474,40 @@ function extractDmn(raw: string): ModelGraph {
   for (const decision of decisions) {
     const table = decision.decisionTable;
     const literal = decision.literalExpression;
+    const id = attributeOf(decision, "id");
     nodes.push({
-      id: decision["@_id"],
+      id,
       type: "decision",
       name: decision["@_name"],
       extra: {
         // downstream decisions reference THIS name, not the decision id
-        variable: decision.variable?.["@_name"] ?? decision["@_name"] ?? decision["@_id"],
+        variable: decision.variable?.["@_name"] ?? decision["@_name"] ?? id,
         typeRef: decision.variable?.["@_typeRef"] ?? "string",
         typeRefDeclared: decision.variable?.["@_typeRef"] !== undefined,
-        drawn: drawn(decision["@_id"]),
+        drawn: drawn(id),
         ...(table
           ? {
               kind: "decisionTable",
               hitPolicy: table["@_hitPolicy"] ?? "UNIQUE",
               ...(table["@_aggregation"] ? { aggregation: table["@_aggregation"] } : {}),
-              inputs: asArray(table.input as Record<string, any>[]).map((i, n) => ({
-                id: i["@_id"] ?? `Input_${n + 1}`,
+              inputs: asArray(table.input as Record<string, any>[]).map((i) => ({
+                id: attributeOf(i, "id"),
                 label: i["@_label"] ?? textOf(i.inputExpression?.text),
                 expression: textOf(i.inputExpression?.text),
                 typeRef: i.inputExpression?.["@_typeRef"] ?? "string",
                 typeRefDeclared: i.inputExpression?.["@_typeRef"] !== undefined,
                 inputValues: splitFeelList(textOf(i.inputValues?.text)),
               })),
-              outputs: asArray(table.output as Record<string, any>[]).map((o, n) => ({
-                id: o["@_id"] ?? `Output_${n + 1}`,
+              outputs: asArray(table.output as Record<string, any>[]).map((o) => ({
+                id: attributeOf(o, "id"),
                 name: o["@_name"] ?? o["@_label"] ?? "",
                 label: o["@_label"] ?? o["@_name"] ?? "",
                 typeRef: o["@_typeRef"] ?? "string",
                 typeRefDeclared: o["@_typeRef"] !== undefined,
                 outputValues: splitFeelList(textOf(o.outputValues?.text)),
               })),
-              rules: asArray(table.rule as Record<string, any>[]).map((r, n) => ({
-                id: r["@_id"] ?? `Rule_${n + 1}`,
+              rules: asArray(table.rule as Record<string, any>[]).map((r) => ({
+                id: attributeOf(r, "id"),
                 description: textOf(r.description) || undefined,
                 inputEntries: asArray(r.inputEntry as Record<string, any>[]).map((e) => textOf(e.text)),
                 outputEntries: asArray(r.outputEntry as Record<string, any>[]).map((e) => textOf(e.text)),
@@ -512,7 +524,7 @@ function extractDmn(raw: string): ModelGraph {
         edges.push({
           id: req["@_id"] ?? `req-${edges.length}`,
           from: target.href.replace(/^#/, ""),
-          to: decision["@_id"],
+          to: id,
           kind: "informationRequirement",
           extra: { drawn: drawn(req["@_id"]) },
         });
