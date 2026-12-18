@@ -4,8 +4,8 @@ exit code 1
 {
   "ok": false,
   "root": "<root>",
-  "errors": 69,
-  "warnings": 84,
+  "errors": 68,
+  "warnings": 85,
   "checked": {
     "processes": 12,
     "decisions": 8,
@@ -245,8 +245,8 @@ exit code 1
       "file": "models/dmn/anonymous.dmn"
     },
     {
-      "severity": "ERROR",
-      "ruleId": "decision/unreadable",
+      "severity": "WARN",
+      "ruleId": "decision/no-tests",
       "file": "models/dmn/anonymous.dmn"
     },
     {

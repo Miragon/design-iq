@@ -4,8 +4,8 @@ exit code 1
 {
   "ok": false,
   "root": "<root>",
-  "errors": 69,
-  "warnings": 84,
+  "errors": 68,
+  "warnings": 85,
   "checked": {
     "processes": 12,
     "decisions": 8,
@@ -282,10 +282,10 @@ exit code 1
       "message": "no DMNDI section — the DRD opens empty in the visual editor"
     },
     {
-      "severity": "ERROR",
-      "ruleId": "decision/unreadable",
+      "severity": "WARN",
+      "ruleId": "decision/no-tests",
       "file": "models/dmn/anonymous.dmn",
-      "message": "Cannot read properties of undefined (reading 'slice')"
+      "message": "no test cases (models/dmn/anonymous.tests.yaml does not exist)"
     },
     {
       "severity": "ERROR",

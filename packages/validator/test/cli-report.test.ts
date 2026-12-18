@@ -2,12 +2,12 @@
  * The CLI's report, byte for byte (ADR 0011, S0): what `designiq-validate` writes on stdout and
  * on stderr, and its exit code, for the example content repo, this package's fixture repos and
  * those under test/fixtures/report-repos, whose models together trigger every rule the validator
- * emits on a model (rule-ids.test.ts holds the goldens to the rule ids in the code), in text and
- * in JSON, with and without --decisions and --sanitize; and the runs that refuse: no content
- * repo, an unknown model, a models folder linked out of the checkout, a file the CLI cannot read,
- * a report too large for one JSON string, wrong usage. Content repositories run the published
- * CLI in their CI (`npx @miragon/design-iq-validator@5`), so none of it may change within a
- * major unless on purpose.
+ * emits on a model (rule-ids.test.ts holds the goldens to the rule ids in the code and names the
+ * few no golden has), in text and in JSON, with and without --decisions and --sanitize; and the
+ * runs that refuse: no content repo, an unknown model, a models folder linked out of the
+ * checkout, a file the CLI cannot read, a report too large for one JSON string, wrong usage.
+ * Content repositories run the published CLI in their CI (`npx @miragon/design-iq-validator@5`),
+ * so none of it may change within a major unless on purpose.
  *
  * One golden per run in test/fixtures/cli-report/, the root written `<root>`:
  * DESIGNIQ_CLI_REPORT=write rewrites them. A run takes the environment of the test without

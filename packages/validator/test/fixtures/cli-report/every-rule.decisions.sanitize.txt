@@ -45,7 +45,7 @@ exit code 1
 [WARN] models/bpmn/undrawn-process.bpmn: bpmn/di
 [ERROR] models/dmn/anonymous.dmn: dmn/structure
 [WARN] models/dmn/anonymous.dmn: dmn/di
-[ERROR] models/dmn/anonymous.dmn: decision/unreadable
+[WARN] models/dmn/anonymous.dmn: decision/no-tests
 [ERROR] models/dmn/bad-tests.tests.yaml: decision/tests-invalid
 [ERROR] models/dmn/checks.dmn: dmn/requirements
 [WARN] models/dmn/checks.dmn: dmn/di
@@ -155,6 +155,6 @@ exit code 1
 [WARN] models/other/wall.board: refs/stale-path
 [WARN] models/other/wall.board: refs/dangling
 
-69 error(s), 84 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked, 2 decision test case(s) run, 1 failed, 1 not run)
+68 error(s), 85 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked, 2 decision test case(s) run, 1 failed, 1 not run)
 --- stderr
 Inferno is in development mode.

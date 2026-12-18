@@ -45,7 +45,7 @@ exit code 1
 [WARN] models/bpmn/undrawn-process.bpmn: the diagram shows process Shown, not Hidden: the visual editor draws none of Hidden's elements (Hidden_start) and drops their 1 shape or edge with its next save. Move the elements into Shown, or give each process a pool
 [ERROR] models/dmn/anonymous.dmn: a <decision> has no id
 [WARN] models/dmn/anonymous.dmn: no DMNDI section — the DRD opens empty in the visual editor
-[ERROR] models/dmn/anonymous.dmn: Cannot read properties of undefined (reading 'slice')
+[WARN] models/dmn/anonymous.dmn: no test cases (models/dmn/anonymous.tests.yaml does not exist)
 [ERROR] models/dmn/bad-tests.tests.yaml: models/dmn/bad-tests.tests.yaml: 'cases' must be a list
 [ERROR] models/dmn/checks.dmn: decision chain requires 'missing', which does not exist in this file
 [WARN] models/dmn/checks.dmn: no DMNDI section — the DRD opens empty in the visual editor
@@ -155,6 +155,6 @@ exit code 1
 [WARN] models/other/wall.board: board node n_moved shows 'models/old/crowded.bpmn', which moved to 'models/bpmn/crowded.bpmn'
 [WARN] models/other/wall.board: board node n_outside shows 'docs/outside.md', which is outside the models folder 'models' (only the files there are models of this repo)
 
-69 error(s), 84 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked, 2 decision test case(s) run, 1 failed, 1 not run)
+68 error(s), 85 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked, 2 decision test case(s) run, 1 failed, 1 not run)
 --- stderr
 Inferno is in development mode.
