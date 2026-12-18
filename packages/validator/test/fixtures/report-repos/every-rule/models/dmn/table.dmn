@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="Defs" name="Table" namespace="http://designiq.example/dmn/table">
+  <!-- a note the DRD drops -->
+  <decision id="table" name="Table">
+    <informationRequirement id="Req_missing"><requiredInput href="#InputData_missing" /></informationRequirement>
+    <decisionTable id="Table_1" hitPolicy="FIRST">
+      <input id="Input_1" label="Amount"><inputExpression id="InputExpression_1" typeRef="number"><text>amount</text></inputExpression></input>
+      <output id="Output_1" name="result" typeRef="string" />
+      <rule id="Rule_short">
+        <outputEntry id="Out_short"><text>"short"</text></outputEntry>
+      </rule>
+      <rule id="Rule_long">
+        <inputEntry id="In_long_1"><text>&gt; 1</text></inputEntry>
+        <inputEntry id="In_long_2"><text>&gt; 2</text></inputEntry>
+        <outputEntry id="Out_long_1"><text>"a"</text></outputEntry>
+        <outputEntry id="Out_long_2"><text>"b"</text></outputEntry>
+      </rule>
+      <rule id="Rule_twice">
+        <inputEntry id="In_twice"><text>-</text></inputEntry>
+        <outputEntry id="In_twice"><text>"twice"</text></outputEntry>
+      </rule>
+    </decisionTable>
+    <inputData id="Misplaced" name="out of place" />
+  </decision>
+  <decision id="literal" name="Literal">
+    <literalExpression id="Literal_1">stray text<text>1</text></literalExpression>
+  </decision>
+  <decision id="no-logic" name="No logic" />
+  <decision id="no-output" name="No output">
+    <decisionTable id="Table_2">
+      <input id="Input_2" label="x"><inputExpression id="InputExpression_2" typeRef="number"><text>x</text></inputExpression></input>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="Diagram">
+      <dmndi:DMNShape id="Shape_table" dmnElementRef="table"><dc:Bounds height="80" width="180" x="100" y="100" /></dmndi:DMNShape>
+      <dmndi:DMNShape id="Shape_no_logic" dmnElementRef="no-logic" />
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>

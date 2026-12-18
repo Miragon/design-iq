@@ -1,0 +1,16 @@
+designiq-validate --root <root> --format json --sanitize
+exit code 0
+--- stdout
+{
+  "ok": true,
+  "root": "<root>",
+  "errors": 0,
+  "warnings": 0,
+  "checked": {
+    "processes": 2,
+    "decisions": 1,
+    "others": 1
+  },
+  "findings": []
+}
+--- stderr

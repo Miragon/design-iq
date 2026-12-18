@@ -1,0 +1,5 @@
+designiq-validate --root <root> --format xml
+exit code 2
+--- stdout
+--- stderr
+--format takes text or json, got 'xml'

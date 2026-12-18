@@ -1,0 +1,3 @@
+# Not a test suite: its cases are no list
+decision: bad-tests
+cases: none

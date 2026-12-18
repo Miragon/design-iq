@@ -1,0 +1,8 @@
+designiq-validate --root <root> --decisions
+exit code 1
+--- stdout
+[ERROR] processes/linked.tests.yaml: is no regular file (a symlink?): the test cases are not read through it
+
+1 error(s), 0 warning(s) — FAIL (0 process(es), 1 decision(s) checked, 0 decision test case(s) run)
+--- stderr
+Inferno is in development mode.

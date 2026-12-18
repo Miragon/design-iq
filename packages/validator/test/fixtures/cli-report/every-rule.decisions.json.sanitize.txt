@@ -1,0 +1,836 @@
+designiq-validate --root <root> --decisions --format json --sanitize
+exit code 1
+--- stdout
+{
+  "ok": false,
+  "root": "<root>",
+  "errors": 68,
+  "warnings": 85,
+  "checked": {
+    "processes": 12,
+    "decisions": 8,
+    "others": 12
+  },
+  "decisionCases": {
+    "run": 2,
+    "failed": 1,
+    "notRun": 1
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "ruleId": "content/duplicate-id",
+      "file": "models/b/twin.bpmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/bpmn/calls.bpmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/bpmn/calls.bpmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/bpmn/calls.bpmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/complexity",
+      "file": "models/bpmn/crowded.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/xml",
+      "file": "models/bpmn/doctype.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/lanes",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/lanes",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/lanes",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/lanes",
+      "file": "models/bpmn/flow.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/ids",
+      "file": "models/bpmn/ids.bpmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/schema",
+      "file": "models/bpmn/ids.bpmn",
+      "line": 20
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/ids",
+      "file": "models/bpmn/ids.bpmn",
+      "line": 21
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/ids",
+      "file": "models/bpmn/ids.bpmn",
+      "line": 30
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/schema",
+      "file": "models/bpmn/ids.bpmn",
+      "line": 33
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/comment",
+      "file": "models/bpmn/ids.bpmn",
+      "line": 8
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/workshop-residue",
+      "file": "models/bpmn/ids.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/ids.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/ids.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/structure",
+      "file": "models/bpmn/no-process.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/xml",
+      "file": "models/bpmn/not-xml.bpmn",
+      "line": 3
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/xml",
+      "file": "models/bpmn/undeclared.bpmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/comment",
+      "file": "models/bpmn/undeclared.bpmn",
+      "line": 7
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/undrawn-pool.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/undrawn-process.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/undrawn-process.bpmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/undrawn-process.bpmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/structure",
+      "file": "models/dmn/anonymous.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/anonymous.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/no-tests",
+      "file": "models/dmn/anonymous.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/tests-invalid",
+      "file": "models/dmn/bad-tests.tests.yaml"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/requirements",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/duplicate-rule",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/rules-overlap",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/rules-overlap",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/hit-policy-unknown",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/aggregation-without-collect",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/output-unnamed",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/input-expression-missing",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/requirement-dangling",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/requirement-unused",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/requirement-unused",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/requirement-cycle",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/no-tests",
+      "file": "models/dmn/checks.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/feel-exponent",
+      "file": "models/dmn/gate.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/feel-syntax",
+      "file": "models/dmn/gate.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/output-value-not-allowed",
+      "file": "models/dmn/gate.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/output-empty",
+      "file": "models/dmn/gate.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/rule-shadowed",
+      "file": "models/dmn/gate.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/uncovered-rule",
+      "file": "models/dmn/gate.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/test-failed",
+      "file": "models/dmn/gate.tests.yaml"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/test-pending",
+      "file": "models/dmn/gate.tests.yaml"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/feel-size",
+      "file": "models/dmn/huge.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/feel-too-long",
+      "file": "models/dmn/huge.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/tests-not-run",
+      "file": "models/dmn/huge.tests.yaml"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/structure",
+      "file": "models/dmn/no-decision.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/no-decisions",
+      "file": "models/dmn/no-decision.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/no-tests",
+      "file": "models/dmn/no-decision.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/xml",
+      "file": "models/dmn/not-xml.dmn",
+      "line": 3
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/ids",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/schema",
+      "file": "models/dmn/table.dmn",
+      "line": 23
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/schema",
+      "file": "models/dmn/table.dmn",
+      "line": 26
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/comment",
+      "file": "models/dmn/table.dmn",
+      "line": 3
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/rules",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/rules",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/rules",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/requirements",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/structure",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/structure",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/entry-arity",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/entry-arity",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/entry-arity",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/decision-without-logic",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/no-rules",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/no-outputs",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/requirement-dangling",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/no-tests",
+      "file": "models/dmn/table.dmn"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "board/parse",
+      "file": "models/other/broken.board",
+      "line": 2
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "baseline/parse",
+      "file": "models/other/broken.tt"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "event-storming/parse",
+      "file": "models/other/flow.storm",
+      "line": 3
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "event-storming/parse",
+      "file": "models/other/flow.storm",
+      "line": 4
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "event-storming/parse",
+      "file": "models/other/flow.storm",
+      "line": 5
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "event-storming/parse",
+      "file": "models/other/flow.storm",
+      "line": 6
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 1
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 2
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 3
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 4
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 5
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 6
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 7
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 8
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 9
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 10
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 11
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 12
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 13
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 14
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 15
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 16
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 17
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 18
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 19
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 20
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 21
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 22
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 23
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 24
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "line": 25
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "line": 2
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "line": 4
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "line": 5
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "line": 6
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "line": 7
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "mermaid/diagram-type",
+      "file": "models/other/notes.md",
+      "line": 3
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "mermaid/diagram-type",
+      "file": "models/other/notes.md",
+      "line": 10
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "context-map/schema",
+      "file": "models/other/schema.cm.json"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "team-topology/schema",
+      "file": "models/other/schema.tt"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "team-topology/schema",
+      "file": "models/other/schema.tt"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "team-topology/schema",
+      "file": "models/other/schema.tt"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "team-topology/schema",
+      "file": "models/other/schema.tt"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "value-chain/schema",
+      "file": "models/other/schema.vc.json"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-direction",
+      "file": "models/other/seating.tt"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-duplicate",
+      "file": "models/other/seating.tt"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "context-map/semantics",
+      "file": "models/other/semantics.cm.json"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "context-map/semantics",
+      "file": "models/other/semantics.cm.json"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "board/nested-board",
+      "file": "models/other/wall.board"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/other/wall.board"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/stale-path",
+      "file": "models/other/wall.board"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/other/wall.board"
+    }
+  ]
+}
+--- stderr
+Inferno is in development mode.

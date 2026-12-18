@@ -1,0 +1,7 @@
+designiq-validate --root <root>
+exit code 1
+--- stdout
+[ERROR] processes/locked.bpmn: EACCES: permission denied, open '<root>/processes/locked.bpmn'
+
+1 error(s), 0 warning(s) — FAIL (2 process(es) checked)
+--- stderr

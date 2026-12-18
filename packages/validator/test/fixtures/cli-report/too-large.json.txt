@@ -1,0 +1,25 @@
+designiq-validate --root <root> --format json
+(JSON.stringify throws RangeError on the report, as past 512 MiB)
+exit code 1
+--- stdout
+{
+  "ok": false,
+  "root": "<root>",
+  "errors": 2,
+  "warnings": 0,
+  "checked": {
+    "processes": 1,
+    "decisions": 0,
+    "others": 0
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "ruleId": "report/too-large",
+      "file": ".",
+      "message": "the report is too large for one JSON string (1 error(s), 0 warning(s)); run with --format text, which writes it line by line"
+    }
+  ]
+}
+--- stderr
+designiq-validate: the report is too large for one JSON string (1 error(s), 0 warning(s)); run with --format text, which writes it line by line

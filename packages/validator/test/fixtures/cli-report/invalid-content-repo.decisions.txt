@@ -1,0 +1,7 @@
+designiq-validate --root <root> --decisions
+exit code 1
+--- stdout
+[ERROR] processes/ship-order.bpmn: Task_ship has no BPMNDI shape/edge (breaks the visual editor)
+
+1 error(s), 0 warning(s) — FAIL (1 process(es) checked, 0 decision test case(s) run)
+--- stderr

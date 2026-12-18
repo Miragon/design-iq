@@ -1,0 +1,160 @@
+designiq-validate --root <root> --decisions --sanitize
+exit code 1
+--- stdout
+[ERROR] models/b/twin.bpmn: content/duplicate-id
+[WARN] models/bpmn/calls.bpmn: refs/dangling
+[WARN] models/bpmn/calls.bpmn: refs/dangling
+[WARN] models/bpmn/calls.bpmn: refs/dangling
+[WARN] models/bpmn/crowded.bpmn: bpmn/complexity
+[ERROR] models/bpmn/doctype.bpmn: bpmn/xml
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/flow
+[ERROR] models/bpmn/flow.bpmn: bpmn/di
+[ERROR] models/bpmn/flow.bpmn: bpmn/di
+[ERROR] models/bpmn/flow.bpmn: bpmn/di
+[ERROR] models/bpmn/flow.bpmn: bpmn/di
+[ERROR] models/bpmn/flow.bpmn: bpmn/lanes
+[ERROR] models/bpmn/flow.bpmn: bpmn/lanes
+[ERROR] models/bpmn/flow.bpmn: bpmn/lanes
+[ERROR] models/bpmn/flow.bpmn: bpmn/lanes
+[ERROR] models/bpmn/ids.bpmn: bpmn/ids
+[WARN] models/bpmn/ids.bpmn line 20: bpmn/schema
+[ERROR] models/bpmn/ids.bpmn line 21: bpmn/ids
+[ERROR] models/bpmn/ids.bpmn line 30: bpmn/ids
+[ERROR] models/bpmn/ids.bpmn line 33: bpmn/schema
+[WARN] models/bpmn/ids.bpmn line 8: bpmn/comment
+[WARN] models/bpmn/ids.bpmn: bpmn/workshop-residue
+[ERROR] models/bpmn/ids.bpmn: bpmn/flow
+[ERROR] models/bpmn/ids.bpmn: bpmn/flow
+[ERROR] models/bpmn/no-process.bpmn: bpmn/structure
+[ERROR] models/bpmn/not-xml.bpmn line 3: bpmn/xml
+[ERROR] models/bpmn/undeclared.bpmn: bpmn/xml
+[WARN] models/bpmn/undeclared.bpmn line 7: bpmn/comment
+[WARN] models/bpmn/undrawn-pool.bpmn: bpmn/di
+[ERROR] models/bpmn/undrawn-process.bpmn: bpmn/flow
+[ERROR] models/bpmn/undrawn-process.bpmn: bpmn/flow
+[WARN] models/bpmn/undrawn-process.bpmn: bpmn/di
+[ERROR] models/dmn/anonymous.dmn: dmn/structure
+[WARN] models/dmn/anonymous.dmn: dmn/di
+[WARN] models/dmn/anonymous.dmn: decision/no-tests
+[ERROR] models/dmn/bad-tests.tests.yaml: decision/tests-invalid
+[ERROR] models/dmn/checks.dmn: dmn/requirements
+[WARN] models/dmn/checks.dmn: dmn/di
+[WARN] models/dmn/checks.dmn: decision/duplicate-rule
+[WARN] models/dmn/checks.dmn: decision/rules-overlap
+[WARN] models/dmn/checks.dmn: decision/rules-overlap
+[WARN] models/dmn/checks.dmn: decision/hit-policy-unknown
+[WARN] models/dmn/checks.dmn: decision/aggregation-without-collect
+[ERROR] models/dmn/checks.dmn: decision/output-unnamed
+[WARN] models/dmn/checks.dmn: decision/input-expression-missing
+[ERROR] models/dmn/checks.dmn: decision/requirement-dangling
+[WARN] models/dmn/checks.dmn: decision/requirement-unused
+[WARN] models/dmn/checks.dmn: decision/requirement-unused
+[ERROR] models/dmn/checks.dmn: decision/requirement-cycle
+[WARN] models/dmn/checks.dmn: decision/no-tests
+[ERROR] models/dmn/gate.dmn: decision/feel-exponent
+[ERROR] models/dmn/gate.dmn: decision/feel-syntax
+[WARN] models/dmn/gate.dmn: decision/output-value-not-allowed
+[WARN] models/dmn/gate.dmn: decision/output-empty
+[WARN] models/dmn/gate.dmn: decision/rule-shadowed
+[WARN] models/dmn/gate.dmn: decision/uncovered-rule
+[ERROR] models/dmn/gate.tests.yaml: decision/test-failed
+[WARN] models/dmn/gate.tests.yaml: decision/test-pending
+[WARN] models/dmn/huge.dmn: dmn/feel-size
+[WARN] models/dmn/huge.dmn: decision/feel-too-long
+[ERROR] models/dmn/huge.tests.yaml: decision/tests-not-run
+[ERROR] models/dmn/no-decision.dmn: dmn/structure
+[ERROR] models/dmn/no-decision.dmn: decision/no-decisions
+[WARN] models/dmn/no-decision.dmn: decision/no-tests
+[ERROR] models/dmn/not-xml.dmn line 3: dmn/xml
+[ERROR] models/dmn/table.dmn: dmn/ids
+[ERROR] models/dmn/table.dmn line 23: dmn/schema
+[WARN] models/dmn/table.dmn line 26: dmn/schema
+[WARN] models/dmn/table.dmn line 3: dmn/comment
+[ERROR] models/dmn/table.dmn: dmn/rules
+[ERROR] models/dmn/table.dmn: dmn/rules
+[ERROR] models/dmn/table.dmn: dmn/rules
+[ERROR] models/dmn/table.dmn: dmn/requirements
+[WARN] models/dmn/table.dmn: dmn/structure
+[ERROR] models/dmn/table.dmn: dmn/structure
+[ERROR] models/dmn/table.dmn: dmn/di
+[ERROR] models/dmn/table.dmn: dmn/di
+[ERROR] models/dmn/table.dmn: dmn/di
+[ERROR] models/dmn/table.dmn: decision/entry-arity
+[ERROR] models/dmn/table.dmn: decision/entry-arity
+[ERROR] models/dmn/table.dmn: decision/entry-arity
+[WARN] models/dmn/table.dmn: decision/decision-without-logic
+[WARN] models/dmn/table.dmn: decision/no-rules
+[ERROR] models/dmn/table.dmn: decision/no-outputs
+[ERROR] models/dmn/table.dmn: decision/requirement-dangling
+[WARN] models/dmn/table.dmn: decision/no-tests
+[ERROR] models/other/broken.board line 2: board/parse
+[ERROR] models/other/broken.tt: baseline/parse
+[WARN] models/other/flow.storm line 3: event-storming/parse
+[WARN] models/other/flow.storm line 4: event-storming/parse
+[WARN] models/other/flow.storm line 5: event-storming/parse
+[WARN] models/other/flow.storm line 6: event-storming/parse
+[WARN] models/other/many.owm line 1: wardley/parse
+[WARN] models/other/many.owm line 2: wardley/parse
+[WARN] models/other/many.owm line 3: wardley/parse
+[WARN] models/other/many.owm line 4: wardley/parse
+[WARN] models/other/many.owm line 5: wardley/parse
+[WARN] models/other/many.owm line 6: wardley/parse
+[WARN] models/other/many.owm line 7: wardley/parse
+[WARN] models/other/many.owm line 8: wardley/parse
+[WARN] models/other/many.owm line 9: wardley/parse
+[WARN] models/other/many.owm line 10: wardley/parse
+[WARN] models/other/many.owm line 11: wardley/parse
+[WARN] models/other/many.owm line 12: wardley/parse
+[WARN] models/other/many.owm line 13: wardley/parse
+[WARN] models/other/many.owm line 14: wardley/parse
+[WARN] models/other/many.owm line 15: wardley/parse
+[WARN] models/other/many.owm line 16: wardley/parse
+[WARN] models/other/many.owm line 17: wardley/parse
+[WARN] models/other/many.owm line 18: wardley/parse
+[WARN] models/other/many.owm line 19: wardley/parse
+[WARN] models/other/many.owm line 20: wardley/parse
+[WARN] models/other/many.owm line 21: wardley/parse
+[WARN] models/other/many.owm line 22: wardley/parse
+[WARN] models/other/many.owm line 23: wardley/parse
+[WARN] models/other/many.owm line 24: wardley/parse
+[WARN] models/other/many.owm line 25: wardley/parse
+[WARN] models/other/many.owm: wardley/parse
+[WARN] models/other/map.owm line 2: wardley/parse
+[WARN] models/other/map.owm line 4: wardley/parse
+[WARN] models/other/map.owm line 5: wardley/parse
+[WARN] models/other/map.owm line 6: wardley/parse
+[WARN] models/other/map.owm line 7: wardley/parse
+[WARN] models/other/notes.md line 3: mermaid/diagram-type
+[WARN] models/other/notes.md line 10: mermaid/diagram-type
+[ERROR] models/other/schema.cm.json: context-map/schema
+[ERROR] models/other/schema.tt: team-topology/schema
+[ERROR] models/other/schema.tt: team-topology/schema
+[ERROR] models/other/schema.tt: team-topology/schema
+[ERROR] models/other/schema.tt: team-topology/schema
+[ERROR] models/other/schema.vc.json: value-chain/schema
+[WARN] models/other/seating.tt: team-topology/interaction-direction
+[WARN] models/other/seating.tt: team-topology/interaction-duplicate
+[WARN] models/other/seating.tt: team-topology/interaction-ends
+[WARN] models/other/seating.tt: team-topology/interaction-ends
+[WARN] models/other/seating.tt: team-topology/interaction-ends
+[WARN] models/other/seating.tt: team-topology/interaction-ends
+[WARN] models/other/semantics.cm.json: context-map/semantics
+[WARN] models/other/semantics.cm.json: context-map/semantics
+[WARN] models/other/wall.board: board/nested-board
+[WARN] models/other/wall.board: refs/dangling
+[WARN] models/other/wall.board: refs/stale-path
+[WARN] models/other/wall.board: refs/dangling
+
+68 error(s), 85 warning(s) — FAIL (12 process(es), 8 decision(s), 12 other model(s) checked, 2 decision test case(s) run, 1 failed, 1 not run)
+--- stderr
+Inferno is in development mode.

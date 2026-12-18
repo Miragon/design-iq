@@ -1,6 +1,6 @@
 /**
  * The few parts of bpmn-moddle, dmn-moddle and moddle-xml the validator reads
- * (validate.ts moddleWarnings): none of the three declares types for its main
+ * (xml.ts moddleWarnings): none of the three declares types for its main
  * entry. bpmn-moddle's own `./types` describe the model, not the reader.
  */
 declare module "bpmn-moddle" {

@@ -68,6 +68,7 @@
   "devDependencies": {
     "@designiq/decisions": "workspace:*",
     "@designiq/notations": "workspace:*",
-    "tsdown": "0.23.10"
+    "tsdown": "0.23.10",
+    "typescript": "6.0.3"
   }
 }

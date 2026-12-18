@@ -56,7 +56,7 @@ const RULE_ID = /^[a-z0-9-]+\/[a-z0-9-]+$/;
 type Table = Readonly<Record<string, ReadonlyArray<readonly [RegExp, string]> | string>>;
 
 /**
- * The validator's per-line WARNs of a DSL reader (validate.ts dslFindings, fixed
+ * The validator's per-line WARNs of a DSL reader (dsl.ts readerFindings, fixed
  * sentences of its own) for a notation drawn on `canvas`: a map or a board that
  * opens and reads, with a line the reader skipped, a name it cannot find or one
  * it renamed. A message of no such shape (the file does not read at all) keeps

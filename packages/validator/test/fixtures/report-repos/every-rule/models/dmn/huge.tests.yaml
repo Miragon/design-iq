@@ -1,0 +1,7 @@
+# The test cases of huge.dmn: the engine does not evaluate the decision
+decision: huge
+cases:
+  - name: The sum
+    given: {}
+    expect:
+      value: 1100

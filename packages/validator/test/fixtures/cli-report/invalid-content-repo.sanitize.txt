@@ -1,0 +1,7 @@
+designiq-validate --root <root> --sanitize
+exit code 1
+--- stdout
+[ERROR] processes/ship-order.bpmn: bpmn/di
+
+1 error(s), 0 warning(s) — FAIL (1 process(es) checked)
+--- stderr

@@ -1,0 +1,7 @@
+designiq-validate --root <root> --decisions --sanitize
+exit code 0
+--- stdout
+
+0 error(s), 0 warning(s) — OK (2 process(es), 1 decision(s), 1 other model(s) checked, 7 decision test case(s) run)
+--- stderr
+Inferno is in development mode.

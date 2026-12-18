@@ -1,0 +1,7 @@
+title Tea Shop
+!! not a statement
+component Tea [0.5, 0.5]
+component Tea [0.4, 0.4]
+Tea -> Water
+evolve Kettle 0.8
+component Cup [0.3, 0.3] extra words

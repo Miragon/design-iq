@@ -1,0 +1,731 @@
+designiq-validate --root <root> --format json
+exit code 1
+--- stdout
+{
+  "ok": false,
+  "root": "<root>",
+  "errors": 54,
+  "warnings": 65,
+  "checked": {
+    "processes": 12,
+    "decisions": 8,
+    "others": 12
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "ruleId": "content/duplicate-id",
+      "file": "models/b/twin.bpmn",
+      "message": "has the same bpmn id 'twin' as models/a/twin.bpmn (a model's id is its file name): designIQ lists, opens and links only models/a/twin.bpmn. Rename or remove one of them"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/bpmn/calls.bpmn",
+      "message": "callActivity calls 'missing-process', which is not a process in this repo (external or dangling?)"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/bpmn/calls.bpmn",
+      "message": "callActivity calls 'Process_0xyz', which is not a process in this repo (external or dangling?): designIQ resolves a call by the called model's file stem, so the zeebe:calledElement processId must be the stem of a .bpmn file in the models folder"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/bpmn/calls.bpmn",
+      "message": "businessRuleTask Decide_missing decides 'missing-decision', which is not a decision in this repo (external or dangling?)"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/complexity",
+      "file": "models/bpmn/crowded.bpmn",
+      "message": "10 activities — consider extracting a sub-process (7±2 rule)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/xml",
+      "file": "models/bpmn/doctype.bpmn",
+      "message": "the XML cannot be read: External entities are not supported (a BPMN model needs no DOCTYPE)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "sequenceFlow Flow_5 references missing node 'Task_missing' (process Process_with_an_id_longer_than_forty_cha...)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "expected exactly one start event in process Process_with_an_id_longer_than_forty_cha..., found 2"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "start event Start_2 has incoming flows"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Task_orphan is unreachable (no incoming flow, process Process_with_an_id_longer_than_forty_cha...)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Task_orphan is a dead end (no outgoing flow, process Process_with_an_id_longer_than_forty_cha...)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Boundary_lost is a dead end (no outgoing flow, process Process_with_an_id_longer_than_forty_cha...)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Boundary_ok is a dead end (no outgoing flow, process Process_with_an_id_longer_than_forty_cha...)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "end event End_1 has outgoing flows"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "subProcess Sub_twice has 2 start events"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "boundary event Boundary_lost attached to missing 'Task_gone'"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "messageFlow Message_1 references missing element 'Nowhere'"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Pool_other has no BPMNDI shape/edge (breaks the visual editor)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Message_1 has no BPMNDI shape/edge (breaks the visual editor)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "bpmndi:BPMNShape Start_2_di of Start_2 has no dc:Bounds: the visual editor cannot draw Start_2, and drops the shape with its next save"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "lane Lane_manager has no BPMNDI shape (breaks the visual editor)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/lanes",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Task_orphan is not assigned to any lane"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/lanes",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "End_1 is not assigned to any lane"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/lanes",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Sub_twice is not assigned to any lane"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/lanes",
+      "file": "models/bpmn/flow.bpmn",
+      "message": "Event_sub is not assigned to any lane"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/ids",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "id 'Task_twice' is used by 2 elements (task, task): an id must be unique in the file, or the visual editor keeps the first and drops the others with its next save"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/schema",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "text at line 20 stands in an element that holds no text in the BPMN schema: the visual editor drops it with its next save"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/ids",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "id 'Task_check' of <bpmn:task> (line 21) is taken by another element of the file (a sticky shares the model's ids): the visual editor keeps the first and drops the others with its next save"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/ids",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "id '1st_task' of <bpmn:task> (line 30) is no id the visual editor reads: an id starts with a letter or '_' and holds only ASCII letters, digits, '_', '-' and '.'. The editor leaves the element out and drops it with its next save"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/schema",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "<bpmn:definitions> (line 33) stands where the BPMN schema has no such element (unrecognized element <bpmn:definitions>): the visual editor cannot read it and drops it with its next save"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/comment",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "4 XML comments (lines 8, 9, 10, …): the visual editor keeps no comment and drops them with its next save. Keep a note in a documentation or a text annotation instead"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/workshop-residue",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "open discussion: 2 stickies remain (1 open question)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "1st_task is unreachable (no incoming flow, process ids)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/ids.bpmn",
+      "message": "1st_task is a dead end (no outgoing flow, process ids)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/structure",
+      "file": "models/bpmn/no-process.bpmn",
+      "message": "no <bpmn:process> element"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/xml",
+      "file": "models/bpmn/not-xml.bpmn",
+      "message": "not well-formed XML: Expected closing tag 'bpmn:process' (opened in line 3, col 3) instead of closing tag 'bpmn:definitions'."
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/xml",
+      "file": "models/bpmn/undeclared.bpmn",
+      "message": "namespace prefix 'camunda:' is used but never declared (missing xmlns:camunda=...) — strict XML parsers reject this"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/comment",
+      "file": "models/bpmn/undeclared.bpmn",
+      "message": "an XML comment (line 7): the visual editor keeps no comment and drops it with its next save. Keep a note in a documentation or a text annotation instead"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/undrawn-pool.bpmn",
+      "message": "no pool of the diagram shows process Loose: the visual editor draws none of its elements (Loose_start, Loose_end, Loose_flow) and drops their 3 shapes and edges with its next save. Give the process a pool, or move the elements into a pool's process"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/undrawn-process.bpmn",
+      "message": "Start is a dead end (no outgoing flow, process Shown)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "bpmn/flow",
+      "file": "models/bpmn/undrawn-process.bpmn",
+      "message": "Hidden_start is a dead end (no outgoing flow, process Hidden)"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "bpmn/di",
+      "file": "models/bpmn/undrawn-process.bpmn",
+      "message": "the diagram shows process Shown, not Hidden: the visual editor draws none of Hidden's elements (Hidden_start) and drops their 1 shape or edge with its next save. Move the elements into Shown, or give each process a pool"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/structure",
+      "file": "models/dmn/anonymous.dmn",
+      "message": "a <decision> has no id"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/anonymous.dmn",
+      "message": "no DMNDI section — the DRD opens empty in the visual editor"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/requirements",
+      "file": "models/dmn/checks.dmn",
+      "message": "decision chain requires 'missing', which does not exist in this file"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/checks.dmn",
+      "message": "no DMNDI section — the DRD opens empty in the visual editor"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/feel-size",
+      "file": "models/dmn/huge.dmn",
+      "message": "decision huge: the literal expression holds 2,199 FEEL tokens, over the bound of 2,000: it is not checked, and the engine does not evaluate the decision"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/structure",
+      "file": "models/dmn/no-decision.dmn",
+      "message": "no <decision> element"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/xml",
+      "file": "models/dmn/not-xml.dmn",
+      "message": "not well-formed XML: Expected closing tag 'decision' (opened in line 3, col 3) instead of closing tag 'definitions'."
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/ids",
+      "file": "models/dmn/table.dmn",
+      "message": "id 'In_twice' is used by 2 elements (inputEntry, outputEntry): an id must be unique in the file, or the visual editor keeps the first and drops the others with its next save"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/schema",
+      "file": "models/dmn/table.dmn",
+      "message": "<inputData> (line 23) stands where the DMN schema has no such element (unrecognized element <dmn:inputData>): the visual editor cannot read it and drops it with its next save"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/schema",
+      "file": "models/dmn/table.dmn",
+      "message": "text at line 26 stands in an element that holds no text in the DMN schema: the visual editor drops it with its next save"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/comment",
+      "file": "models/dmn/table.dmn",
+      "message": "an XML comment (line 3): the visual editor keeps no comment and drops it with its next save. Keep a note in a description or a text annotation instead"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/rules",
+      "file": "models/dmn/table.dmn",
+      "message": "rule Rule_short of decision table has 0 input entries, expected 1"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/rules",
+      "file": "models/dmn/table.dmn",
+      "message": "rule Rule_long of decision table has 2 input entries, expected 1"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/rules",
+      "file": "models/dmn/table.dmn",
+      "message": "rule Rule_long of decision table has 2 output entries, expected 1"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/requirements",
+      "file": "models/dmn/table.dmn",
+      "message": "decision table requires 'InputData_missing', which does not exist in this file"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "dmn/structure",
+      "file": "models/dmn/table.dmn",
+      "message": "decision no-logic has neither a decisionTable nor a literalExpression — it cannot produce a result"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/structure",
+      "file": "models/dmn/table.dmn",
+      "message": "decision no-output has no output column"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/table.dmn",
+      "message": "literal has no DMNDI shape (breaks the visual editor)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/table.dmn",
+      "message": "no-output has no DMNDI shape (breaks the visual editor)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "dmn/di",
+      "file": "models/dmn/table.dmn",
+      "message": "dmndi:DMNShape Shape_no_logic of no-logic has no dc:Bounds: the DRD cannot draw no-logic"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "board/parse",
+      "file": "models/other/broken.board",
+      "message": "line 2 is no JSON"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "baseline/parse",
+      "file": "models/other/broken.tt",
+      "message": "not parseable as JSON: Unexpected end of JSON input"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "event-storming/parse",
+      "file": "models/other/flow.storm",
+      "message": "line 3: not read as an Event Storming statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "event-storming/parse",
+      "file": "models/other/flow.storm",
+      "message": "line 4: names an element that is not on the board: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "event-storming/parse",
+      "file": "models/other/flow.storm",
+      "message": "line 5: names an element that is not on the board: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "event-storming/parse",
+      "file": "models/other/flow.storm",
+      "message": "line 6: names an element that is not on the board: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 1: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 2: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 3: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 4: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 5: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 6: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 7: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 8: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 9: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 10: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 11: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 12: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 13: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 14: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 15: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 16: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 17: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 18: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 19: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 20: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 21: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 22: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 23: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 24: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "line 25: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/many.owm",
+      "message": "3 more line(s) the Wardley Map reader did not read as written"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "message": "line 2: not read as a Wardley Map statement: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "message": "line 4: repeats a name used earlier on the map: the reader renamed this element, and links bind to the first one"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "message": "line 5: names an element that is not on the map: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "message": "line 6: names an element that is not on the map: the modeler does not draw it"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "wardley/parse",
+      "file": "models/other/map.owm",
+      "message": "line 7: part of this line is not read as written"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "mermaid/diagram-type",
+      "file": "models/other/notes.md",
+      "message": "line 3: empty Mermaid diagram: the first line must name a diagram type (flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, mindmap, …)"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "mermaid/diagram-type",
+      "file": "models/other/notes.md",
+      "message": "line 10: 'Flowchart' is not a Mermaid diagram type (flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, mindmap, …)"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "context-map/schema",
+      "file": "models/other/schema.cm.json",
+      "message": "(root): expected an object, got a list"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "team-topology/schema",
+      "file": "models/other/schema.tt",
+      "message": "nodes.0.type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "team-topology/schema",
+      "file": "models/other/schema.tt",
+      "message": "nodes.0.label: Invalid input: expected string, received undefined"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "team-topology/schema",
+      "file": "models/other/schema.tt",
+      "message": "nodes.0.position: Invalid input: expected object, received undefined"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "team-topology/schema",
+      "file": "models/other/schema.tt",
+      "message": "nodes.0.size: Invalid input: expected object, received undefined"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "value-chain/schema",
+      "file": "models/other/schema.vc.json",
+      "message": "(root): Invalid input: expected object, received array"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-direction",
+      "file": "models/other/seating.tt",
+      "message": "x-as-a-service interaction \"svc\" has the platform team \"app\" above \"base\": the provider sits below the team it serves, so it reads as \"base\" providing to \"app\""
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-duplicate",
+      "file": "models/other/seating.tt",
+      "message": "interaction \"again\" connects \"app\" and \"base\", which interaction \"svc\" connects already"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt",
+      "message": "interaction \"gap\" sits in the gap between \"left\" and \"right\" without overlapping either: place it over the edges of both"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt",
+      "message": "interaction \"alone\" is not seated on two teams (it overlaps only \"left\"), so the teams it connects are unknown"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt",
+      "message": "interaction \"loose\" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "team-topology/interaction-ends",
+      "file": "models/other/seating.tt",
+      "message": "interaction \"crowd\" is not seated on two teams (it overlaps 7 teams: \"t1\", \"t2\", \"t3\", \"t4\", \"t5\" and 2 more), so the teams it connects are unknown"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "context-map/semantics",
+      "file": "models/other/semantics.cm.json",
+      "message": "relationship \"r\": References unknown context \"a\". (endpoints-on-map)"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "context-map/semantics",
+      "file": "models/other/semantics.cm.json",
+      "message": "relationship \"r\": References unknown context \"b\". (endpoints-on-map)"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "board/nested-board",
+      "file": "models/other/wall.board",
+      "message": "board node n_board shows the board 'models/other/broken.board', and a board cannot be shown on a board"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/other/wall.board",
+      "message": "board node n_gone shows dmn 'missing', which is not a model in this repo (deleted or renamed?)"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/stale-path",
+      "file": "models/other/wall.board",
+      "message": "board node n_moved shows 'models/old/crowded.bpmn', which moved to 'models/bpmn/crowded.bpmn'"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "refs/dangling",
+      "file": "models/other/wall.board",
+      "message": "board node n_outside shows 'docs/outside.md', which is outside the models folder 'models' (only the files there are models of this repo)"
+    }
+  ]
+}
+--- stderr

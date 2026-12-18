@@ -1,0 +1,27 @@
+designiq-validate --root <root> --strict
+exit code 2
+--- stdout
+--- stderr
+unknown option '--strict'
+
+Usage: designiq-validate [--root <dir>] [--decisions] [--format text|json] [--sanitize] [<model-id>]
+
+Validates a designIQ content repository: the checkout at --root (default: the
+current directory), whose root designiq.yml names the models folder. Reads the
+checkout as data and runs none of its code.
+
+  <model-id>       check one model only (its file stem)
+  --root <dir>     the checkout to validate
+  --decisions      also run the decision gate on every .dmn: the FEEL analysis
+                   (invalid FEEL, rules that never decide, dead requirements)
+                   and the test cases in <decision>.tests.yaml next to it; a
+                   failing case is an ERROR (rule ids decision/...)
+  --format json    one JSON object on stdout: { ok, errors, warnings, checked,
+                   findings: [{ severity, ruleId, file, message }] }
+  --sanitize       print each finding as its severity, file, line and rule id,
+                   without its message, which may quote model source (for an
+                   AI assistant's tools); the summary and exit code stay
+  --help, -h       this text
+  --version, -v    the validator's version
+
+Exit code: 0 no errors (warnings allowed), 1 errors found, 2 wrong usage.

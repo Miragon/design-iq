@@ -1,0 +1,70 @@
+designiq-validate --root <root> --decisions --format json gate
+exit code 1
+--- stdout
+{
+  "ok": false,
+  "root": "<root>",
+  "errors": 3,
+  "warnings": 5,
+  "checked": {
+    "processes": 0,
+    "decisions": 1,
+    "others": 0
+  },
+  "decisionCases": {
+    "run": 2,
+    "failed": 1
+  },
+  "findings": [
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/feel-exponent",
+      "file": "models/dmn/gate.dmn",
+      "message": "(gate/Rule_exponent/Amount) rule 'Rule_exponent', column 'Amount': '1e2' writes a number with an exponent, which FEEL does not have: the engine reads it as 1, write 100"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/feel-syntax",
+      "file": "models/dmn/gate.dmn",
+      "message": "(gate/Rule_syntax/Amount) rule 'Rule_syntax', column 'Amount': '[1..' is not a valid FEEL unary test — it silently matches nothing"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/output-value-not-allowed",
+      "file": "models/dmn/gate.dmn",
+      "message": "(gate/Rule_not_allowed/result) rule 'Rule_not_allowed' returns \"maybe\" for 'result', which is not among its allowed values (\"ok\", \"no\")"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/output-empty",
+      "file": "models/dmn/gate.dmn",
+      "message": "(gate/Rule_empty/result) rule 'Rule_empty' leaves output 'result' empty — it yields null when this rule fires"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/rule-shadowed",
+      "file": "models/dmn/gate.dmn",
+      "message": "(gate/Rule_shadowed) rule 'Rule_shadowed' is unreachable: the earlier 'Rule_any' matches whenever it does"
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/uncovered-rule",
+      "file": "models/dmn/gate.dmn",
+      "message": "no case decides gate/Rule_syntax, gate/Rule_not_allowed, gate/Rule_empty, gate/Rule_any, gate/Rule_shadowed"
+    },
+    {
+      "severity": "ERROR",
+      "ruleId": "decision/test-failed",
+      "file": "models/dmn/gate.tests.yaml",
+      "message": "A negative amount is accepted: decision 'gate': expected \"ok\", got \"no\""
+    },
+    {
+      "severity": "WARN",
+      "ruleId": "decision/test-pending",
+      "file": "models/dmn/gate.tests.yaml",
+      "message": "An amount of one has no expectation: it produced \"ok\""
+    }
+  ]
+}
+--- stderr
+Inferno is in development mode.

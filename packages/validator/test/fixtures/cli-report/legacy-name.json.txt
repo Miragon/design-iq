@@ -1,0 +1,23 @@
+designiq-validate --root <root> --format json
+exit code 0
+--- stdout
+{
+  "ok": true,
+  "root": "<root>",
+  "errors": 0,
+  "warnings": 1,
+  "checked": {
+    "processes": 1,
+    "decisions": 0,
+    "others": 0
+  },
+  "findings": [
+    {
+      "severity": "WARN",
+      "ruleId": "content/legacy-config-name",
+      "file": "bpmiq.yml",
+      "message": "legacy contract file name — rename it to designiq.yml (git mv bpmiq.yml designiq.yml); still read"
+    }
+  ]
+}
+--- stderr

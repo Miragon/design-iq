@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="Defs" name="Gate" namespace="http://designiq.example/dmn/gate">
+  <decision id="gate" name="Gate">
+    <variable id="Variable_result" name="result" typeRef="string" />
+    <decisionTable id="Table_gate" hitPolicy="FIRST">
+      <input id="Input_amount" label="Amount"><inputExpression id="InputExpression_amount" typeRef="number"><text>amount</text></inputExpression></input>
+      <output id="Output_result" name="result" typeRef="string"><outputValues id="OutputValues_result"><text>"ok","no"</text></outputValues></output>
+      <rule id="Rule_negative">
+        <inputEntry id="Rule_negative_in"><text>&lt; 0</text></inputEntry>
+        <outputEntry id="Rule_negative_out"><text>"no"</text></outputEntry>
+      </rule>
+      <rule id="Rule_exponent">
+        <inputEntry id="Rule_exponent_in"><text>&gt;= 1e2</text></inputEntry>
+        <outputEntry id="Rule_exponent_out"><text>"ok"</text></outputEntry>
+      </rule>
+      <rule id="Rule_syntax">
+        <inputEntry id="Rule_syntax_in"><text>[1..</text></inputEntry>
+        <outputEntry id="Rule_syntax_out"><text>"ok"</text></outputEntry>
+      </rule>
+      <rule id="Rule_not_allowed">
+        <inputEntry id="Rule_not_allowed_in"><text>5</text></inputEntry>
+        <outputEntry id="Rule_not_allowed_out"><text>"maybe"</text></outputEntry>
+      </rule>
+      <rule id="Rule_empty">
+        <inputEntry id="Rule_empty_in"><text>6</text></inputEntry>
+        <outputEntry id="Rule_empty_out"><text></text></outputEntry>
+      </rule>
+      <rule id="Rule_any">
+        <inputEntry id="Rule_any_in"><text>-</text></inputEntry>
+        <outputEntry id="Rule_any_out"><text>"ok"</text></outputEntry>
+      </rule>
+      <rule id="Rule_shadowed">
+        <inputEntry id="Rule_shadowed_in"><text>&gt; 10</text></inputEntry>
+        <outputEntry id="Rule_shadowed_out"><text>"no"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="Diagram">
+      <dmndi:DMNShape id="Shape_gate" dmnElementRef="gate"><dc:Bounds height="80" width="180" x="100" y="100" /></dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="Defs" name="Checks" namespace="http://designiq.example/dmn/checks">
+  <inputData id="InputData_x" name="x"><variable id="Variable_x" name="x" typeRef="number" /></inputData>
+  <decision id="unique" name="Unique">
+    <variable id="Variable_unique" name="unique" typeRef="string" />
+    <decisionTable id="Table_unique" hitPolicy="UNIQUE">
+      <input id="Input_unique" label="x"><inputExpression id="InputExpression_unique" typeRef="number"><text>x</text></inputExpression></input>
+      <output id="Output_unique" name="unique" typeRef="string" />
+      <rule id="Rule_above_1">
+        <inputEntry id="Rule_above_1_in"><text>&gt; 1</text></inputEntry>
+        <outputEntry id="Rule_above_1_out"><text>"a"</text></outputEntry>
+      </rule>
+      <rule id="Rule_above_2">
+        <inputEntry id="Rule_above_2_in"><text>&gt; 2</text></inputEntry>
+        <outputEntry id="Rule_above_2_out"><text>"b"</text></outputEntry>
+      </rule>
+      <rule id="Rule_seven">
+        <inputEntry id="Rule_seven_in"><text>7</text></inputEntry>
+        <outputEntry id="Rule_seven_out"><text>"c"</text></outputEntry>
+      </rule>
+      <rule id="Rule_seven_again">
+        <inputEntry id="Rule_seven_again_in"><text>7</text></inputEntry>
+        <outputEntry id="Rule_seven_again_out"><text>"c"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="odd-policy" name="Odd policy">
+    <decisionTable id="Table_odd" hitPolicy="WHICHEVER">
+      <input id="Input_odd" label="x"><inputExpression id="InputExpression_odd" typeRef="number"><text>x</text></inputExpression></input>
+      <output id="Output_odd" name="odd" typeRef="string" />
+      <rule id="Rule_odd">
+        <inputEntry id="Rule_odd_in"><text>-</text></inputEntry>
+        <outputEntry id="Rule_odd_out"><text>"odd"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="summed" name="Summed">
+    <decisionTable id="Table_summed" hitPolicy="FIRST" aggregation="SUM">
+      <input id="Input_summed" label="x"><inputExpression id="InputExpression_summed" typeRef="number"><text>x</text></inputExpression></input>
+      <output id="Output_summed" name="summed" typeRef="number" />
+      <rule id="Rule_summed">
+        <inputEntry id="Rule_summed_in"><text>-</text></inputEntry>
+        <outputEntry id="Rule_summed_out"><text>1</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="two-outputs" name="Two outputs">
+    <decisionTable id="Table_two" hitPolicy="FIRST">
+      <input id="Input_two" label="x"><inputExpression id="InputExpression_two" typeRef="number"><text>x</text></inputExpression></input>
+      <output id="Output_two_a" name="a" typeRef="string" />
+      <output id="Output_two_b" typeRef="string" />
+      <rule id="Rule_two">
+        <inputEntry id="Rule_two_in"><text>-</text></inputEntry>
+        <outputEntry id="Rule_two_out_a"><text>"a"</text></outputEntry>
+        <outputEntry id="Rule_two_out_b"><text>"b"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="blank-input" name="Blank input">
+    <decisionTable id="Table_blank" hitPolicy="FIRST">
+      <input id="Input_blank" label="Nothing"><inputExpression id="InputExpression_blank" typeRef="string"><text></text></inputExpression></input>
+      <output id="Output_blank" name="blank" typeRef="string" />
+      <rule id="Rule_blank">
+        <inputEntry id="Rule_blank_in"><text>-</text></inputEntry>
+        <outputEntry id="Rule_blank_out"><text>"blank"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="chain" name="Chain">
+    <informationRequirement id="Req_chain_missing"><requiredDecision href="#missing" /></informationRequirement>
+    <informationRequirement id="Req_chain_unique"><requiredDecision href="#unique" /></informationRequirement>
+    <informationRequirement id="Req_chain_x"><requiredInput href="#InputData_x" /></informationRequirement>
+    <literalExpression id="Literal_chain"><text>"chain"</text></literalExpression>
+  </decision>
+  <decision id="loop-a" name="Loop A">
+    <variable id="Variable_loop_a" name="loopA" typeRef="number" />
+    <informationRequirement id="Req_loop_a"><requiredDecision href="#loop-b" /></informationRequirement>
+    <literalExpression id="Literal_loop_a"><text>loopB</text></literalExpression>
+  </decision>
+  <decision id="loop-b" name="Loop B">
+    <variable id="Variable_loop_b" name="loopB" typeRef="number" />
+    <informationRequirement id="Req_loop_b"><requiredDecision href="#loop-a" /></informationRequirement>
+    <literalExpression id="Literal_loop_b"><text>loopA</text></literalExpression>
+  </decision>
+</definitions>

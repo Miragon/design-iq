@@ -1,0 +1,9 @@
+# The test cases of gate.dmn: one fails, one has no expectation yet
+decision: gate
+cases:
+  - name: A negative amount is accepted
+    given: { amount: -1 }
+    expect:
+      value: ok
+  - name: An amount of one
+    given: { amount: 1 }
