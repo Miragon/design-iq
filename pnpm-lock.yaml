@@ -366,8 +366,8 @@ importers:
         specifier: 0.15.0
         version: 0.15.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.0)
       '@miragon/team-topologies-renderer':
-        specifier: 0.23.0
-        version: 0.23.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
+        specifier: 0.24.1
+        version: 0.24.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
       '@miragon/value-chain-renderer':
         specifier: 0.11.1
         version: 0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
@@ -736,8 +736,8 @@ importers:
         specifier: workspace:*
         version: link:../validator
       '@miragon/team-topologies-schema-model':
-        specifier: 0.23.0
-        version: 0.23.0(zod@4.6.7)
+        specifier: 0.24.1
+        version: 0.24.1(zod@4.6.7)
       '@miragon/value-chain-schema-model':
         specifier: 0.7.3
         version: 0.7.3(zod@4.6.7)
@@ -789,8 +789,8 @@ importers:
         specifier: 0.4.0
         version: 0.4.0(zod@4.6.7)
       '@miragon/team-topologies-schema-model':
-        specifier: 0.23.0
-        version: 0.23.0(zod@4.6.7)
+        specifier: 0.24.1
+        version: 0.24.1(zod@4.6.7)
       '@miragon/value-chain-schema-model':
         specifier: 0.7.3
         version: 0.7.3(zod@4.6.7)
@@ -862,8 +862,8 @@ importers:
         specifier: 0.4.0
         version: 0.4.0(zod@4.6.7)
       '@miragon/team-topologies-schema-model':
-        specifier: 0.23.0
-        version: 0.23.0(zod@4.6.7)
+        specifier: 0.24.1
+        version: 0.24.1(zod@4.6.7)
       '@miragon/value-chain-schema-model':
         specifier: 0.7.3
         version: 0.7.3(zod@4.6.7)
@@ -1940,16 +1940,16 @@ packages:
       playwright-core:
         optional: true
 
-  '@miragon/team-topologies-renderer@0.23.0':
-    resolution: {integrity: sha512-/GT0KgXiWKpPJvpbfJ/kVYiQMKO1jSZCjnrEfU08fBPiipBOR0JOIR3XazuJ4ZEVPB1py94yYPUFMaTDwHWT9A==}
+  '@miragon/team-topologies-renderer@0.24.1':
+    resolution: {integrity: sha512-+NelqsylBNKwR6p7g8DnU/A9H9od4NoSN5QcfM+L+pPLmLizT5TxQ158POoksCuimF5apQiTc8YYNyn0iv+z+A==}
     peerDependencies:
       diagram-js: ^15.28.0
       didi: ^11.0.0 || ^12.0.0
       tiny-svg: ^4.1.4
       zod: ^4.6.0
 
-  '@miragon/team-topologies-schema-model@0.23.0':
-    resolution: {integrity: sha512-V9GXTGrlngtkugRUxzKH+PNzq4j6dIB57QeeWdYjGIKuCiaD0jg8QgdQ5TM42y9COj+V4CpHJWx1mVJMz9O5Cw==}
+  '@miragon/team-topologies-schema-model@0.24.1':
+    resolution: {integrity: sha512-0QUGjKD8PCBd0Zebo5bH5AJ9zZZCYfL+LemWMdO9AakveSdwjx1QU2WUFx+J3DGPcswt5jFirJrqTFHNgq72kA==}
     peerDependencies:
       zod: ^4.6.0
 
@@ -7937,16 +7937,16 @@ snapshots:
       '@vscode/test-electron': 3.1.0
       playwright-core: 1.66.0
 
-  '@miragon/team-topologies-renderer@0.23.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
+  '@miragon/team-topologies-renderer@0.24.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
     dependencies:
       '@miragon/modeler-api': 2.0.0
-      '@miragon/team-topologies-schema-model': 0.23.0(zod@4.6.7)
+      '@miragon/team-topologies-schema-model': 0.24.1(zod@4.6.7)
       diagram-js: 15.30.1
       didi: 12.0.0
       tiny-svg: 4.1.4
       zod: 4.6.7
 
-  '@miragon/team-topologies-schema-model@0.23.0(zod@4.6.7)':
+  '@miragon/team-topologies-schema-model@0.24.1(zod@4.6.7)':
     dependencies:
       nanoid: 6.0.2
       zod: 4.6.7
