@@ -1,0 +1,9 @@
+designiq-validate --root <root> --decisions
+(the decision gate throws TypeError on every decision)
+exit code 1
+--- stdout
+[ERROR] processes/order-to-cash/decisions/credit-check.dmn: the decision gate threw
+
+1 error(s), 0 warning(s) — FAIL (3 process(es), 1 decision(s), 1 other model(s) checked, 0 decision test case(s) run)
+--- stderr
+Inferno is in development mode.

@@ -343,12 +343,6 @@ const NOT_IN_A_GOLDEN = new Map([
     "the texts of one file past 1,500,000 steps of FEEL, some 19 cells of 2,000 tokens: " +
       "packages/decisions/test/analyze-feel-size.test.ts holds it",
   ],
-  [
-    "decision/unreadable",
-    "a DMN the model checks read and the gate cannot (dmn/xml keeps a text the parser refuses from the gate), " +
-      "which no file is known to give since the analysis reads a decision without an id: " +
-      "packages/decisions/test/gate.test.ts holds it",
-  ],
   ["unknown/rule", "--sanitize's word for a rule id of another shape, which no rule of the code has (cli.test.ts)"],
 ]);
 

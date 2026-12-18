@@ -5,9 +5,10 @@
  * emits on a model (rule-ids.test.ts holds the goldens to the rule ids in the code and names the
  * few no golden has), in text and in JSON, with and without --decisions and --sanitize; and the
  * runs that refuse: no content repo, an unknown model, a models folder linked out of the
- * checkout, a file the CLI cannot read, a report too large for one JSON string, wrong usage.
- * Content repositories run the published CLI in their CI (`npx @miragon/design-iq-validator@5`),
- * so none of it may change within a major unless on purpose.
+ * checkout, a file the CLI cannot read, a report too large for one JSON string, a decision gate
+ * that throws, wrong usage. Content repositories run the published CLI in their CI
+ * (`npx @miragon/design-iq-validator@5`), so none of it may change within a major unless on
+ * purpose.
  *
  * One golden per run in test/fixtures/cli-report/, the root written `<root>`:
  * DESIGNIQ_CLI_REPORT=write rewrites them. A run takes the environment of the test without
@@ -35,6 +36,14 @@ const TOO_LARGE =
   'if (v && typeof v === "object" && "checked" in v && Array.isArray(v.findings) && ' +
   'v.findings[0]?.ruleId !== "report/too-large") ' +
   'throw new RangeError("Invalid string length"); return s.call(this, v, ...rest); };';
+
+/** a decision gate that throws, as the analysis did on a decision without an id: a module hook answers the CLI's
+ *  import of @designiq/decisions/gate with one */
+const GATE_THROWS =
+  'import { registerHooks } from "node:module"; ' +
+  "const gate = 'export function checkDecision() { throw new TypeError(\"the decision gate threw\"); }'; " +
+  "registerHooks({ resolve: (specifier, context, next) => specifier === '@designiq/decisions/gate' ? " +
+  "{ url: 'data:text/javascript,' + encodeURIComponent(gate), shortCircuit: true } : next(specifier, context) });";
 
 interface Case {
   /** the golden's file name without .txt */
@@ -111,6 +120,7 @@ function everyFormat(name: string, root: () => string): Case[] {
 
 const ROOT_SKIP = process.getuid?.() === 0 ? "root reads a file whatever its mode" : undefined;
 const tooLarge = { source: TOO_LARGE, says: "(JSON.stringify throws RangeError on the report, as past 512 MiB)" };
+const gateThrows = { source: GATE_THROWS, says: "(the decision gate throws TypeError on every decision)" };
 
 const CASES: Case[] = [
   ...everyFormat("example", fixed(EXAMPLE)),
@@ -157,6 +167,19 @@ const CASES: Case[] = [
     root: fixed(resolve(HERE, "fixtures/content-repo")),
     args: ["--format", "json", "--sanitize"],
     preload: tooLarge,
+  },
+  // a decision gate that throws: that decision's ERROR, and the run goes on
+  {
+    name: "gate-throws.decisions",
+    root: fixed(resolve(HERE, "fixtures/content-repo")),
+    args: ["--decisions"],
+    preload: gateThrows,
+  },
+  {
+    name: "gate-throws.decisions.json",
+    root: fixed(resolve(HERE, "fixtures/content-repo")),
+    args: ["--decisions", "--format", "json"],
+    preload: gateThrows,
   },
   // usage
   { name: "usage.help", args: ["--help"] },
