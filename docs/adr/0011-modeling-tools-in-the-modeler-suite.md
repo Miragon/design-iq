@@ -5,8 +5,8 @@
   suite's part waits on its maintainer's agreement in [Miragon/modeler-suite#755 feat: operations, readings and a local MCP app for every modeler, moved from designIQ][ms755] ([preconditions](#preconditions-and-open-questions)). What it changes in ADR 0005, 0006,
   0009 and 0010 ([below](#what-this-changes-in-adr-0010-0009-0006-and-0005)) is written into those ADRs when
   this one is accepted.
-- **Context:** the user's decisions D1 to D14 in a conversation with Claude (2026-12-16 and
-  2026-12-17);
+- **Context:** the user's decisions D1 to D15 in a conversation with Claude (2026-12-16 to
+  2026-12-18);
   unpublished inventories of the code, three designs, a judged recommendation and its
   verification of the same day, read at designIQ `3d924f7`, Miragon/modeler-suite (the suite)
   `2ccf233` and Miragon/bpmn-modeler `8fe90b3`; the upstream issues named below.
@@ -109,8 +109,9 @@ ADR 0010 left "the generic tools on the Live Host" for a pull request of their o
 
 ## Decision
 
-Decisions 1 to 14 are the user's D1 to D14, decided on 2026-12-16; decisions 2 and 8 were restated
-and decision 14 added on 2026-12-17.
+Decisions 1 to 15 are the user's D1 to D15, decided on 2026-12-16; decisions 2 and 8 were restated
+and decision 14 added on 2026-12-17; decision 15 was decided on 2026-12-18 by Claude, to whom the
+user left it, as what decision 14 implies.
 
 1. **The dependency rule: designIQ depends on the suite, never the reverse.** The AI and MCP
    tooling of the modelers and the local app live in Miragon/modeler-suite. No `@designiq/*`
@@ -167,6 +168,13 @@ and decision 14 added on 2026-12-17.
     tool modules into an MCP server of its own, which only the Live Host offers, over HTTP at
     `/mcp`, beside designIQ's own tools (repositories, live rooms, presence, todos, release as a
     pull request, Markdown, the platform validator). designIQ ships no local MCP product.
+15. **`@miragon/design-iq-mcp` (`packages/mcp`) retires with designIQ local in S4.** It is a
+    local MCP server too (read-only, on a checkout, over stdio and HTTP), so decision 14 ends it.
+    It stays published and unchanged until the suite app reads a folder of the suite's notations
+    locally (S3) and designIQ local goes (S4); then it is deprecated on npm, the docs that name it
+    (`docs/getting-started.md:31`, `README.md`, CLAUDE.md's map) point to Miragon Design for a
+    local folder and to the Live Host's `/mcp` for designIQ, and the package leaves the workspace
+    with designIQ's next major.
 
 Everything from here to the end of this section (the target architecture, the ports, the cut
 list, the stages and how the copies are kept from drifting) is proposed here, not decided.
@@ -194,8 +202,7 @@ gates of those stages.
 and on it designIQ's one MCP server, `/mcp` over HTTP, composed of the suite's tool modules and
 designIQ's own tools (decision 14), the web client, `@designiq/live-client`, the VS Code extension, the `designiq.yml`
 contract, the platform validator and its CLI as a composition of suite findings and designIQ's
-own rules, `packages/mcp` until its future is decided
-([open](#preconditions-and-open-questions)), designIQ's widget chrome and lifecycle (about 11,400 lines of
+own rules, `packages/mcp` until S4 (decision 15), designIQ's widget chrome and lifecycle (about 11,400 lines of
 `apps/web/src/mcp-app`, reported), which the Live Host's seven widgets keep running on
 (`packages/mcp-kit/widgets.ts:58-87`), and designIQ's notations and features without a suite
 counterpart (Markdown, Mermaid, the BPMN stickies, todos, presence).
@@ -317,7 +324,7 @@ store, its lock and the atomic replace matter most.
 | designIQ   | `refactor(notations, content-core, model-engines): façades`                            | `@designiq/notations` composes the suite notations, Markdown and designIQ's own descriptor fields (`todos`, `monacoLanguage`, `docShape`); the gate takes the validator as its checks                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | designIQ   | `refactor(local): designIQ local on the suite core`                                    | for the time until S4 retires it, so that no second copy of the server code drifts: the suite core plus what designIQ local has today (the `designiq.yml` rule, the checks, BPMN, DMN, decisions, Markdown)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | designIQ   | `feat(live-host): /mcp on the suite's tool modules`                                    | a store over the Live Host's rooms and repositories, the HTTP transport, designIQ's own tools beside them; outlines, `edit_model` and layout for every notation instead of whole-text saves; today's BPMN tool names kept or deprecated with a notice ([open](#preconditions-and-open-questions))                                                                                                                                                                                                                                                                                                                |
-| designIQ   | `refactor(mcp): readings through the façade`                                           | `packages/mcp` stays a designIQ server                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| designIQ   | `refactor(mcp): readings through the façade`                                           | `packages/mcp` stays until S4 (D15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 The Live Host's MCP SDK pins (`apps/live-host/package.json:32-34`) follow the core's.
 
@@ -366,6 +373,7 @@ organisations that uploaded the file roll it out again (`:468`).
 | suite        | the app's distribution                                                       | a release-asset channel, which the suite lacks (its channels are npm, VS Code, Orca and Forge, `suite:docs/ci-and-releases.md:260-292`); a stable `latest` link despite per-component tags (`suite:release-please-config.json:5`; unlikely, inferred); provenance that names Miragon/modeler-suite (today `--repo Miragon/design-iq`, `docs/designiq-local.md:481`); the plugin's marketplace |
 | designIQ     | the swaps: BPMN glue, decisions, DMN engine, validator checks                | fences `one-bpmn-reader`, `bpmn-cli-core-only`, `one-bpmn-engine` (`.dependency-cruiser.mjs:155`, `:165`, `:359`) retargeted                                                                                                                                                                                                                                                                  |
 | designIQ     | designIQ local retired                                                       | its plugin (`design-iq-local` in Miragon/skills, ADR 0010 `:254-255`) and `.mcpb` point to Miragon Design; release-please's `apps/local` extra-files (`release-please-config.json:34-51`) go, and so does the `@5` in `apps/local/plugin/.mcp.json`, which a test holds to the package's major (`apps/local/test/plugin.test.ts:81-86`); what its users lose is under Consequences            |
+| designIQ     | `chore(mcp): @miragon/design-iq-mcp deprecated`                              | decision 15: `npm deprecate` with a pointer to Miragon Design and the Live Host's `/mcp`; the docs that name it follow; the package leaves the workspace with designIQ's next major                                                                                                                                                                                                           |
 
 Pays off: every modeling tool lives in the suite; designIQ is the collaboration platform.
 
@@ -521,7 +529,8 @@ suite maintainer's review time comes on top; C4 and Business Model Canvas are ou
   the change loop, the server and the app (decisions 3, 4 and 8 here). Its alternative "A
   separate repository: the user leaned towards an app in this monorepo (2026-12-03)" (`:410-411`)
   is reversed for the app; its "Later: engines upstream" (`:349`) is scheduled; its open
-  question "Where the moved modules live" (`:429`) is answered. In S4 designIQ local is retired
+  question "Where the moved modules live" (`:429`) is answered. Its open question on `packages/mcp` (`:430`) is answered by
+  decision 15. In S4 designIQ local is retired
   and ADR 0010 is superseded: decision 9 (distribution) passes to the suite app, and decision 1
   (`designiq.yml`) holds only for designIQ's server, while the suite app has a folder rule of its
   own. ADR 0010's "Later" for the generic tools on the Live Host is settled by S2 (decision 14).
@@ -615,11 +624,6 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 - **What C4 and Business Model Canvas need:** an engine and a reading each (C4's DSL has
   `applyEdit`, `suite:modelers/c4/packages/dsl/src/index.ts:27`), an IDE editor for C4, and BMC
   published or bundled. Who builds them is open, and they are outside the estimate.
-- **`packages/mcp` after decision 14** (a question for the user): `@miragon/design-iq-mcp` is a
-  read-only MCP server on a checkout, over stdio and HTTP, on npm and in the getting-started guide
-  (`docs/getting-started.md:31`). If designIQ's MCP is offered only by its server, it is
-  deprecated and later retired; otherwise it stays as a read-only exception
-  (ADR 0010's open question, `:430`).
 
 [plan9]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-phase-2.md#9-checks-only-the-user-can-do
 [pr590]: https://github.com/Miragon/design-iq/pull/590
