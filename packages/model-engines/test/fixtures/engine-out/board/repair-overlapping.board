@@ -1,0 +1,8 @@
+{"format":"structured-model","meta":{"title":"Kit","version":1},"version":1}
+{"id":"e_ab","kind":"edge","source":"n_a","sourceHandle":"right","target":"n_b","targetHandle":"left"}
+{"height":160,"id":"n_a","kind":"node","text":"A","type":"text","width":280,"x":0,"y":0,"z":"m"}
+{"height":160,"id":"n_b","kind":"node","text":"B","type":"text","width":280,"x":100,"y":50,"z":"m"}
+{"height":160,"id":"n_c","kind":"node","parent":"n_g","text":"C","type":"text","width":280,"x":32,"y":64,"z":"m"}
+{"height":160,"id":"n_d","kind":"node","parent":"n_g","text":"D","type":"text","width":280,"x":100,"y":100,"z":"m"}
+{"height":160,"id":"n_e","kind":"node","parent":"n_g","text":"E","type":"text","width":280,"x":500,"y":300,"z":"m"}
+{"height":420,"id":"n_g","kind":"node","text":"G","type":"group","width":640,"x":600,"y":0,"z":"a"}

@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "title": "Kit",
+  "contexts": [
+    {
+      "id": "ctx_00000000",
+      "label": "Context 0",
+      "position": {
+        "x": 40,
+        "y": 40
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    },
+    {
+      "id": "ctx_00000001",
+      "label": "Context 1",
+      "position": {
+        "x": 290,
+        "y": 40
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    },
+    {
+      "id": "ctx_00000002",
+      "label": "Context 2",
+      "position": {
+        "x": 540,
+        "y": 40
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    },
+    {
+      "id": "ctx_00000003",
+      "label": "Context 3",
+      "position": {
+        "x": 790,
+        "y": 40
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    },
+    {
+      "id": "ctx_00000004",
+      "label": "Context 4",
+      "position": {
+        "x": 1040,
+        "y": 40
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    }
+  ],
+  "relationships": []
+}

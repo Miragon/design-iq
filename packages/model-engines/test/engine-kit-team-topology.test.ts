@@ -14,9 +14,11 @@
  * pair-exists, direction), pair-broken, would-drop, the usage refusals, the ids,
  * references, what set, retype, move, remove and title report, K13's timings by
  * what an attempt runs, and the browser round trip's inputs: the engine's output
- * for every catalog example in test/fixtures/engine-out/team-topology/, which
- * this file holds current (DESIGNIQ_ENGINE_OUT=write rewrites them) and
- * apps/web/test/browser/engine-output.browser.test.ts imports into the renderer.
+ * for every catalog example in test/fixtures/engine-out/team-topology/
+ * (example-N.tt; team-topology-place.test.ts writes the layout modes' files
+ * beside them), which this file holds current (DESIGNIQ_ENGINE_OUT=write
+ * rewrites them) and apps/web/test/browser/engine-output.browser.test.ts
+ * imports into the renderer.
  *
  * A failing assertion names the fixture, the op or the id, never a canary.
  */
@@ -1982,6 +1984,10 @@ test("K13: tidy near the cap on teams far larger than the index's cells, none ov
 // ── the browser round trip's inputs ─────────────────────────────────────────
 
 const ENGINE_OUT = new URL("fixtures/engine-out/team-topology/", import.meta.url);
+/** the files of engine-out this test writes; team-topology-place.test.ts writes the layouts' */
+const EXAMPLE_FILE = /^example-\d+\.tt$/;
+/** the layouts' files, as team-topology-place.test.ts names them */
+const LAYOUT_FILE = /^(tidy|redraw|repair)-.+\.tt$/;
 
 test("R: the engine's output for every catalog example is in engine-out, current", async () => {
   // a path, not the URL's pathname: on Windows that is "/D:/...", which node:fs reads as D:\D:\...
@@ -1996,14 +2002,31 @@ test("R: the engine's output for every catalog example is in engine-out, current
     expected.set(`example-${i}.tt`, out.text);
   }
   if (process.env.DESIGNIQ_ENGINE_OUT === "write") {
-    rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
+    for (const name of readdirSync(dir)) if (EXAMPLE_FILE.test(name)) rmSync(join(dir, name));
     for (const [name, text] of expected) writeFileSync(join(dir, name), text);
   }
-  assert.deepEqual(readdirSync(dir).sort(), [...expected.keys()].sort(), "one file per example, no other");
+  assert.deepEqual(
+    readdirSync(dir)
+      .filter((name) => EXAMPLE_FILE.test(name))
+      .sort(),
+    [...expected.keys()].sort(),
+    "one file per example, no other",
+  );
   for (const [name, text] of expected) {
     assert.equal(readFileSync(join(dir, name), "utf8"), text, `${name} is current (DESIGNIQ_ENGINE_OUT=write)`);
   }
+});
+
+test("engine-out holds the examples' and the layouts' files, no other", () => {
+  const other = readdirSync(fileURLToPath(ENGINE_OUT)).filter(
+    (name) => !EXAMPLE_FILE.test(name) && !LAYOUT_FILE.test(name),
+  );
+  assert.deepEqual(
+    other,
+    [],
+    "no file the R: test above and team-topology-place.test.ts do not write and hold current",
+  );
 });
 
 test("the catalog's kinds are the schema model's team types and interaction modes", () => {

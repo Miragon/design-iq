@@ -24,14 +24,22 @@
  *   widening and a push, a refusal that searches its hint, tidy and repair with
  *   work in every block, redraw drawing a whole topology, widening every block's
  *   platform (drawn twice) and refusing one.
+ * - The browser round trip's inputs: the output of each layout mode on
+ *   topologies it changes (tidy-*, redraw-*, repair-*) in
+ *   test/fixtures/engine-out/team-topology/, beside the catalog examples'
+ *   (engine-kit-team-topology.test.ts), which this file holds current
+ *   (DESIGNIQ_ENGINE_OUT=write rewrites them) and
+ *   apps/web/test/browser/engine-output.browser.test.ts imports into the renderer.
  *
  * A failing assertion names the fixture, the request or the id, never a canary.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { AppError } from "@designiq/http-kit";
 import { interactionEnds } from "@designiq/notations/team-topology";
@@ -1061,17 +1069,19 @@ test("E19 (a): a platform widens only in width, toward a stream-aligned team, ei
 
 // ── the layout modes ────────────────────────────────────────────────────────
 
+/** two stream-aligned teams on top of each other, the platform under both, serving team_b */
+const OVERLAPPING = topology(
+  [
+    { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+    { id: "team_b", type: "stream-aligned", x: 400, y: 200 },
+    { id: "team_p", type: "platform", x: 240, y: 350, width: 800, height: 130 },
+  ],
+  [{ id: "int_pb", mode: "x-as-a-service", x: 564, y: 284 }],
+);
+
 test("tidy separates overlapping teams without resizing them and re-seats their interactions", async () => {
-  const overlapping = topology(
-    [
-      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
-      { id: "team_b", type: "stream-aligned", x: 400, y: 200 },
-      { id: "team_p", type: "platform", x: 240, y: 350, width: 800, height: 130 },
-    ],
-    [{ id: "int_pb", mode: "x-as-a-service", x: 564, y: 284 }],
-  );
-  assert.deepEqual(pairs(parsed(overlapping)), new Map([["int_pb", "team_b|team_p"]]));
-  const out = await layout(overlapping, "tidy");
+  assert.deepEqual(pairs(parsed(OVERLAPPING)), new Map([["int_pb", "team_b|team_p"]]));
+  const out = await layout(OVERLAPPING, "tidy");
   assert.deepEqual(out.report.format, [
     "moved team_b right, off its overlap with team_a",
     "re-seated int_pb on team_b and team_p",
@@ -1112,11 +1122,25 @@ test("tidy moves a team the smallest way off its overlap that keeps every pair: 
   assert.equal(out.text, SAMPLE, "back where the modeler drew it, 54 below the stream-aligned teams");
 });
 
+/** `text` with the team `id` dragged to where `to` puts it */
+function withTeamMoved(
+  text: string,
+  id: string,
+  to: (at: { x: number; y: number }) => { x: number; y: number },
+): string {
+  const doc = parsed(text);
+  const team = doc.nodes.find((t) => t.id === id)!;
+  team.position = to(team.position);
+  return serializeDocument(doc);
+}
+
+/** ride-hailing.tt with Pricing dragged 80 left and 51 down, onto Booking and Payments */
+const PRICING_DRAGGED = withTeamMoved(RIDE_HAILING, "team_pricing", () => ({ x: 800, y: 300 }));
+/** ride-hailing.tt with Booking dragged 35 down onto Payments, every interaction still seated */
+const BOOKING_DRAGGED = withTeamMoved(RIDE_HAILING, "team_booking", ({ x, y }) => ({ x, y: y + 35 }));
+
 test("tidy in lanes: a team dragged onto the end of a lane goes back beside it, not down through the lanes", async () => {
-  // ride-hailing.tt with Pricing dragged 80 left and 51 down, onto Booking and Payments
-  const dragged = parsed(RIDE_HAILING);
-  dragged.nodes.find((t) => t.id === "team_pricing")!.position = { x: 800, y: 300 };
-  const text = serializeDocument(dragged);
+  const text = PRICING_DRAGGED;
   assert.deepEqual(pairs(parsed(text)), pairs(parsed(RIDE_HAILING)), "the interactions still sit on their pairs");
   assert.equal(arrangementOf(parsed(text).nodes).orientation, "lanes");
   const out = await layout(text, "tidy");
@@ -1142,9 +1166,7 @@ test("tidy in lanes: a team dragged onto the end of a lane goes back beside it, 
 
   // Booking dragged 35 down onto Payments, every interaction still seated: Payments, next in reading order, goes
   // down, the smallest way that keeps the platform's pair (sideways it would leave the platform, up past the lanes)
-  const lane = parsed(RIDE_HAILING);
-  lane.nodes.find((t) => t.id === "team_booking")!.position.y += 35;
-  const laneText = serializeDocument(lane);
+  const laneText = BOOKING_DRAGGED;
   assert.deepEqual(pairs(parsed(laneText)), pairs(parsed(RIDE_HAILING)));
   const down = await layout(laneText, "tidy");
   assert.deepEqual(down.report.format, [
@@ -1226,9 +1248,12 @@ test("redraw: the detected arrangement, ordered so every pair faces; ride-hailin
   assertNamed("redraw on sample.tt", parsed(SAMPLE), doc, out.report.format ?? []);
 });
 
-test("redraw orders the lanes by partner: the one a platform serves goes last; a note a team would cover is swept off it", async () => {
-  // lanes at x 220: team_a over the narrower team_b; the platform serves team_a past team_b's end, across a corridor
-  const lanes = parsed(
+/**
+ * Lanes at x 220: team_a over the narrower team_b; the platform serves team_a past team_b's end, across a corridor;
+ * a note on team_b, where redraw puts team_a
+ */
+const LANES = ((): string => {
+  const doc = parsed(
     topology(
       [
         { id: "team_a", type: "stream-aligned", x: 220, y: 150, width: 600 },
@@ -1238,13 +1263,18 @@ test("redraw orders the lanes by partner: the one a platform serves goes last; a
       [{ id: "int_pa", mode: "x-as-a-service", x: 666, y: 297 }],
     ),
   );
-  lanes.annotations.push({
+  doc.annotations.push({
     id: "ann_note",
     text: "A note",
     position: { x: 300, y: 300 },
     size: { width: 200, height: 64 },
   });
-  const text = serializeDocument(lanes);
+  return serializeDocument(doc);
+})();
+
+test("redraw orders the lanes by partner: the one a platform serves goes last; a note a team would cover is swept off it", async () => {
+  const lanes = parsed(LANES);
+  const text = LANES;
   assert.equal(arrangementOf(lanes.nodes).orientation, "lanes");
   assert.equal(endsOf(lanes).get("int_pa")?.seating, "corridor");
   assert.deepEqual(pairs(lanes), new Map([["int_pa", "team_a|team_platform"]]));
@@ -1536,6 +1566,15 @@ test("redraw refuses, naming why, a platform whose column lies left of where the
   assertClean("the platform refusal", `${e.code}\n${e.message}\n${JSON.stringify(e.details ?? {})}`);
 });
 
+/** a platform under a team, the x-as-a-service between them off its seat, 104 right of it and 6 down */
+const OFF_SEAT = topology(
+  [
+    { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+    { id: "team_p", type: "platform", x: 240, y: 350, width: 560 },
+  ],
+  [{ id: "int_pa", mode: "x-as-a-service", x: 420, y: 290 }],
+);
+
 test("repair re-seats an interaction off its seat, leaves one it cannot seat with a note, and moves no team", async () => {
   const corridor = topology(
     [
@@ -1560,18 +1599,11 @@ test("repair re-seats an interaction off its seat, leaves one it cannot seat wit
       "a person moves them closer in the Team Topology modeler",
   ]);
 
-  const offSeat = topology(
-    [
-      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
-      { id: "team_p", type: "platform", x: 240, y: 350, width: 560 },
-    ],
-    [{ id: "int_pa", mode: "x-as-a-service", x: 420, y: 290 }],
-  );
-  assert.deepEqual(pairs(parsed(offSeat)), new Map([["int_pa", "team_a|team_p"]]));
-  const fixed = await layout(offSeat, "repair");
+  assert.deepEqual(pairs(parsed(OFF_SEAT)), new Map([["int_pa", "team_a|team_p"]]));
+  const fixed = await layout(OFF_SEAT, "repair");
   assert.deepEqual(fixed.report.format, ["re-seated int_pa on team_a and team_p"]);
   assert.deepEqual(boxes(parsed(fixed.text)).get("int_pa"), { x: 316, y: 284, width: 88, height: 78 });
-  assert.deepEqual(parsed(fixed.text).nodes, parsed(offSeat).nodes, "no team moved");
+  assert.deepEqual(parsed(fixed.text).nodes, parsed(OFF_SEAT).nodes, "no team moved");
 });
 
 // ── the bounds ──────────────────────────────────────────────────────────────
@@ -2238,4 +2270,85 @@ test("K13 timings: a placement, a refusal that tries every hint, and the layouts
     refusalOf(() => gated(text, { kind: "layout", mode: "redraw" })),
   );
   assert.equal(noRoom.code, "team-topology-edit/no-room");
+});
+
+// ── the browser round trip's inputs ─────────────────────────────────────────
+
+const ENGINE_OUT = new URL("fixtures/engine-out/team-topology/", import.meta.url);
+
+/** a fixture's text by name */
+const fixture = (name: string): string => FIXTURES.find((f) => f.name === name)!.text;
+
+/** sample.tt with every interaction moved off its seat, each still between its pair of teams */
+const SAMPLE_OFF_SEAT = ((): string => {
+  const doc = parsed(SAMPLE);
+  const by: Record<string, { x: number; y: number }> = {
+    int_platform_discovery: { x: 40, y: 0 },
+    int_platform_checkout: { x: -50, y: 0 },
+    int_checkout_fraud: { x: 0, y: 12 },
+    int_testing_discovery: { x: 0, y: 30 },
+  };
+  for (const i of doc.interactions) {
+    const d = by[i.id]!;
+    i.position = { x: i.position.x + d.x, y: i.position.y + d.y };
+  }
+  return serializeDocument(doc);
+})();
+
+/**
+ * The layouts whose output apps/web's browser test imports into the renderer:
+ * each mode on topologies it changes. Tidy on teams on top of each other, in
+ * columns and in lanes; redraw on sample.tt's columns (Fraud Detection and the
+ * flow drawn anew), on the corridor fixture (a platform widened) and on lanes
+ * it orders by partner; repair on interactions off their seats. Each mode also
+ * on online-shop.loose.tt, whose coordinates go past the format's two decimals.
+ */
+const LAYOUTS: readonly { name: string; mode: ModelLayoutMode; text: string }[] = [
+  { name: "overlapping", mode: "tidy", text: OVERLAPPING },
+  { name: "ride-hailing-pricing", mode: "tidy", text: PRICING_DRAGGED },
+  { name: "ride-hailing-booking", mode: "tidy", text: BOOKING_DRAGGED },
+  { name: "online-shop-loose", mode: "tidy", text: fixture("online-shop.loose.tt") },
+  { name: "sample", mode: "redraw", text: SAMPLE },
+  { name: "corridor", mode: "redraw", text: fixture("team-topology.corridor.tt") },
+  { name: "lanes", mode: "redraw", text: LANES },
+  { name: "online-shop-loose", mode: "redraw", text: fixture("online-shop.loose.tt") },
+  { name: "off-seat", mode: "repair", text: OFF_SEAT },
+  { name: "sample-off-seat", mode: "repair", text: SAMPLE_OFF_SEAT },
+  { name: "online-shop-loose", mode: "repair", text: fixture("online-shop.loose.tt") },
+];
+
+/** the files of engine-out this test writes; engine-kit-team-topology.test.ts writes the examples' */
+const LAYOUT_FILE = /^(tidy|redraw|repair)-.+\.tt$/;
+
+test("the engine's output of every layout mode is in engine-out, current", async () => {
+  assert.deepEqual(
+    [...new Set(LAYOUTS.map((l) => l.mode))].sort(),
+    [...teamTopologyEngine.layoutModes].sort(),
+    "every layout mode of the engine",
+  );
+  assert.deepEqual(pairs(parsed(SAMPLE_OFF_SEAT)), pairs(parsed(SAMPLE)), "off their seats, on their pairs");
+  // a path, not the URL's pathname: on Windows that is "/D:/...", which node:fs reads as D:\D:\...
+  const dir = fileURLToPath(ENGINE_OUT);
+  const expected = new Map<string, string>();
+  for (const l of LAYOUTS) {
+    const out = await layout(l.text, l.mode);
+    assert.equal(out.unchanged, false, `${l.mode} ${l.name}: it changes the topology`);
+    assert.ok((out.report.format ?? []).length > 0, `${l.mode} ${l.name}: it moves, re-seats or rounds something`);
+    expected.set(`${l.mode}-${l.name}.tt`, out.text);
+  }
+  if (process.env.DESIGNIQ_ENGINE_OUT === "write") {
+    mkdirSync(dir, { recursive: true });
+    for (const name of readdirSync(dir)) if (LAYOUT_FILE.test(name)) rmSync(join(dir, name));
+    for (const [name, text] of expected) writeFileSync(join(dir, name), text);
+  }
+  assert.deepEqual(
+    readdirSync(dir)
+      .filter((name) => LAYOUT_FILE.test(name))
+      .sort(),
+    [...expected.keys()].sort(),
+    "one file per layout, no other",
+  );
+  for (const [name, text] of expected) {
+    assert.equal(readFileSync(join(dir, name), "utf8"), text, `${name} is current (DESIGNIQ_ENGINE_OUT=write)`);
+  }
 });
