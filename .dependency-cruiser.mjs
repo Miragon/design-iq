@@ -42,6 +42,13 @@ const SUITE_SET_IMPORTS =
  *  decision 6): the ends of a Team Topology's interactions, which the Team Topology engine seats */
 const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
 
+/** the engine-level tests of the S1 set: the kit's (test/kit-*.test.ts) and each Miragon engine's
+ *  (test/engine-<notation>*.ts), and what they share (test/engine-level.ts). kit-ids.test.ts, which holds the kit's
+ *  copy of processIdFromName to its original, and kit-collected.test.ts, which holds designIQ's registry to its kit
+ *  files, are designIQ's own */
+const ENGINE_LEVEL_TESTS =
+  "^packages/model-engines/test/(engine-level\\.ts$|engine-(context-map|board|value-chain|team-topology)[.-]|kit-(?!ids\\.|collected\\.))";
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
   forbidden: [
@@ -402,6 +409,43 @@ export default {
         "into @miragon/team-topologies-schema-model, decision 6), is the Team Topology engine's alone: the kit and " +
         "the other engines take nothing of it.",
       from: { path: SUITE_SET, pathNot: "^packages/model-engines/src/team-topology/" },
+      to: { path: TEAM_TOPOLOGY_ENDS },
+    },
+    {
+      name: "engine-level-tests-import-nothing-of-designiq",
+      severity: "error",
+      comment:
+        "ADR 0011, S0: the engine-level tests (ENGINE_LEVEL_TESTS) go to Miragon/modeler-suite with the kit and " +
+        "the four Miragon engines in S1, so they import what those may: no workspace package or app (@designiq/*, " +
+        "with http-kit and content-core, @miragon/design-iq-*), and of @designiq/model-engines only the kit, the " +
+        "engines' folders and src/core/contract.ts, never the gate, the change loop, the registry (src/engines.ts), " +
+        "the entries or the worker; of test/ only each other, never designIQ's engine kit (engine-kit.ts). They run " +
+        "an engine directly and assert its EngineRefusal (isEngineRefusal) and its goldens; a new model's text is a " +
+        "literal, the bytes of designIQ's template, which engine-kit-<notation>.test.ts holds equal to templateFor. " +
+        "What designIQ's host adds (the gate, its lint and checks, the AppError `<notation>-edit/<code>`, the " +
+        "change loop, the worker runner) stays in engine-kit.ts and engine-kit-<notation>*.test.ts. The one " +
+        "exception is the Team Topology engine's: @designiq/notations/team-topology (TEAM_TOPOLOGY_ENDS), which " +
+        "S1 moves into the schema model first, and which engine-level-tests-team-topology-ends-only keeps the " +
+        "Team Topology tests' alone. Type-only imports count.",
+      from: { path: ENGINE_LEVEL_TESTS },
+      to: {
+        path: [
+          "^(apps|packages)/",
+          "^@designiq/",
+          "^@miragon/design-iq-",
+          "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
+        ],
+        pathNot: [SUITE_SET_IMPORTS, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
+      },
+    },
+    {
+      name: "engine-level-tests-team-topology-ends-only",
+      severity: "error",
+      comment:
+        "The one designIQ import engine-level-tests-import-nothing-of-designiq lets through, " +
+        "@designiq/notations/team-topology, is the Team Topology engine's tests' alone, as it is the engine's " +
+        "(suite-set-team-topology-ends-only).",
+      from: { path: ENGINE_LEVEL_TESTS, pathNot: "^packages/model-engines/test/engine-team-topology[.-]" },
       to: { path: TEAM_TOPOLOGY_ENDS },
     },
     {

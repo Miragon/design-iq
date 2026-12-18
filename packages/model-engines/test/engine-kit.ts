@@ -24,6 +24,15 @@
  * tests (apps/local); K9 here holds a report to what fitLists can cut (string
  * lines of at most LINE_CAP characters, no other values), and K12 the loop's
  * line-ending rule to LF.
+ *
+ * What an engine answers run directly, without the gate, is each engine's
+ * engine-level tests' (test/engine-<notation>*.test.ts, ADR 0011, S0), which
+ * import nothing of designIQ; what they share (test/engine-level.ts: the tool
+ * words, the size cap, the timing of K13) is re-exported here. Two helpers hold
+ * the gate to what the engine answers there: kitRefusalMapped, the AppError
+ * `<notation>-edit/<code>` (ADR 0010, E13) an EngineRefusal becomes whatever lint
+ * says, and kitGateAddsNothing, the gate's answer to a batch whose whole report an
+ * engine-level test reads.
  */
 import assert from "node:assert/strict";
 
@@ -60,13 +69,35 @@ import {
   MAX_ATTEMPTS,
   type ModelEditIo,
   type ModelEngine,
-  type ToolWords,
 } from "../src/index.ts";
 import { cut } from "../src/kit/report.ts";
 import { WorkerRunner } from "../src/node.ts";
+import {
+  KIT_BOUND_MS,
+  KIT_FILE_SYNTAX,
+  KIT_MAX_DOC_BYTES,
+  KIT_WORDS,
+  kitBoundOn,
+  kitTimed,
+  kitTook,
+  type Ops,
+} from "./engine-level.ts";
 
-/** a batch of operations, as a caller sends it */
-export type Ops = readonly Record<string, unknown>[];
+// what the engine-level tests share, which designIQ's tests take from here too
+export {
+  KIT_BOUND_MS,
+  KIT_FILE_SYNTAX,
+  KIT_MAX_DOC_BYTES,
+  KIT_SLOW_RUNNER_FACTOR,
+  KIT_WORDS,
+  kitBoundOn,
+  type KitClock,
+  kitTimed,
+  type KitTimedOptions,
+  type KitTiming,
+  kitTook,
+  type Ops,
+} from "./engine-level.ts";
 
 /** what a host reads of a change's effect on the stored behaviour (DMN: a decision's test cases), ModelEditIo.behaviour */
 export type KitBehaviour = (path: string, before: string, after: string) => Promise<BehaviourDiff | undefined>;
@@ -151,148 +182,10 @@ export interface KitSubject {
 
 export type Check = (subject: KitSubject) => Promise<void>;
 
-/** the host's tool names (designIQ local's) */
-export const KIT_WORDS: ToolWords = {
-  outline: "get_outline",
-  edit: "edit_model",
-  operations: "describe_operations",
-  layout: "layout_model",
-  validate: "validate",
-};
-
-/** designIQ local's size cap (apps/local/src/adapters/fs/store.ts MAX_DOC_BYTES) */
-export const KIT_MAX_DOC_BYTES = 8_000_000;
-/** K13: one attempt near the cap (docs/local-designiq-phase-2.md, G9: proposed, fixed by the first engine) */
-export const KIT_BOUND_MS = 2_000;
-/**
- * windows-latest runs these tests two to four times slower than ubuntu-latest and twice as slow
- * from one run to the next: the Context Map engine's title attempt on the large map took 1,040 ms
- * on PR 3's first run and 2,147 ms on PR 9a's. A timing bound there gets this factor; on Linux
- * and macOS it holds as set (G9's 2 s for K13).
- */
-export const KIT_SLOW_RUNNER_FACTOR = 2.5;
-
-/** the bound a timing test holds on `platform` (this runner's by default) */
-export function kitBoundOn(ms: number, platform: NodeJS.Platform = process.platform): number {
-  return platform === "win32" ? ms * KIT_SLOW_RUNNER_FACTOR : ms;
-}
-
-/**
- * The clock a timing test holds to its bound. A CI runner shares its cores with the other test files, which once
- * doubled a K13 time on the clock (2,019 ms, then 4,667, of one DMN table at one commit), so a bound holds the time
- * the work's own thread ran ("thread", process.threadCpuUsage): other processes add nothing to it, though a core or a
- * cache it shares with them still slows it somewhat.
- * Work that runs in a worker thread barely shows in the time of the thread that waits for it: it is held to the CPU
- * time of every thread of the process ("process", process.cpuUsage, the garbage collector's included), or to the
- * clock where what is bounded is a time that passes, a time limit ("wall").
- */
-export type KitClock = "thread" | "process" | "wall";
-
-/** what kitTimed measured */
-export interface KitTiming<T> {
-  /** what the first run answered */
-  readonly out: T;
-  /** the shortest time of a run on the bound's clock, in ms */
-  readonly ms: number;
-  /** the shortest time of a run on the clock, in ms */
-  readonly wall: number;
-  /** how many runs it took: more than one only where a run took the bound or longer */
-  readonly runs: number;
-  /** the clock `ms` is of: the wall clock where the Node or the system cannot tell a thread's time */
-  readonly clock: KitClock;
-}
-
-/** the time the calling thread ran, in ms; none where the Node (threadCpuUsage came with 22.19) or the system cannot say */
-const threadMs = ((): (() => number) | undefined => {
-  if (typeof process.threadCpuUsage !== "function") return undefined;
-  const read = (): number => {
-    const { user, system } = process.threadCpuUsage();
-    return (user + system) / 1000;
-  };
-  try {
-    read();
-    return read;
-  } catch {
-    return undefined;
-  }
-})();
-
-/** the time every thread of the process ran, in ms */
-const processMs = (): number => {
-  const { user, system } = process.cpuUsage();
-  return (user + system) / 1000;
-};
-
-/** what kitTimed runs on and how: the clock (the calling thread's by default) and the input of each run */
-export interface KitTimedOptions<I> {
-  readonly clock?: KitClock;
-  /** what the first run works on */
-  readonly input?: I;
-  /**
-   * a fresh copy of `input` for each run after the first, made before the clock starts: where a run could leave
-   * something on its input that spares the next one work (an index, words worked out, a parsed tree)
-   */
-  readonly fresh?: (input: NoInfer<I>) => NoInfer<I>;
-}
-
-/**
- * The time `work` takes on the options' clock, held to `bound` as K13 holds it (docs/local-designiq-phase-2.md G9).
- * A run that takes the bound or longer is timed again, up to three runs, and the fastest counts: a busy runner slows
- * one run, a slow engine every run. A run again does the same work: on a text, which no run changes, or on a fresh
- * copy of its input (`fresh`).
- */
-export async function kitTimed<T, I = undefined>(
-  bound: number,
-  work: (input: I) => T | Promise<T>,
-  options: KitTimedOptions<I> = {},
-): Promise<KitTiming<T>> {
-  const wanted = options.clock ?? "thread";
-  const clock: KitClock = wanted === "thread" && threadMs === undefined ? "wall" : wanted;
-  const read = clock === "thread" ? threadMs! : clock === "process" ? processMs : () => performance.now();
-  const { fresh } = options;
-  const given = options.input as I;
-  let first: { out: T } | undefined;
-  let ms = Infinity;
-  let wall = Infinity;
-  let runs = 0;
-  while (runs < 3 && ms >= bound) {
-    const input = runs > 0 && fresh ? fresh(given) : given;
-    runs++;
-    const clockStarted = performance.now();
-    const started = read();
-    const out = await work(input);
-    ms = Math.min(ms, Math.round(read() - started));
-    wall = Math.min(wall, Math.round(performance.now() - clockStarted));
-    first ??= { out };
-  }
-  return { out: first!.out, ms, wall, runs, clock };
-}
-
-/** a timing in words: its time, the clock's beside it where that is another, and how many runs it took */
-export function kitTook({ ms, wall, runs, clock }: KitTiming<unknown>): string {
-  const of = runs > 1 ? `the fastest of ${runs} runs` : "";
-  if (clock === "wall") return of ? `${ms} ms (${of})` : `${ms} ms`;
-  const cpu = clock === "thread" ? "of the thread's CPU time" : "of CPU time";
-  return `${ms} ms ${cpu} (${wall} ms on the clock${of ? `, ${of}` : ""})`;
-}
-
 /** K9: a host cuts a line longer than this (apps/local/src/domain/answer.ts LINE_CAP) */
 export const KIT_LINE_CAP = 400;
 /** K14: the rendered catalog of a notation stays at most this long */
 export const KIT_CATALOG_CAP = 3_000;
-
-/** file syntax no report or refusal may carry (apps/local/test/mcp-session.ts FILE_SYNTAX) */
-export const KIT_FILE_SYNTAX: readonly (string | RegExp)[] = [
-  "<bpmn:",
-  "<dmn:",
-  "<?xml",
-  "<definitions",
-  '"waypoints"',
-  '"position"',
-  '"bounds"',
-  '{"kind":"node"',
-  /\[\d+(\.\d+)?, ?\d+(\.\d+)?\]/,
-];
 
 /** an id of nanoid's shape: 21 characters of its alphabet with upper case, lower case and a digit */
 const NANOID = /(?:^|[_-])(?=[A-Za-z0-9_-]{21}$)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/;
@@ -363,6 +256,82 @@ async function thrown(fn: () => Promise<unknown>): Promise<unknown> {
   } catch (e) {
     return e;
   }
+}
+
+/** the engine's own output on a task, as the gate hands it the text */
+const engineOutput = (s: KitSubject, text: string, task: GateTask): Promise<EngineOutput> =>
+  task.kind === "apply" ? apply(s, text, task.ops as Ops) : s.engine.layout(lf(text), task.mode, contextOf(s));
+
+/**
+ * That the gate answers `task` on `text` with what the engine answers, its text,
+ * ids and report, and adds no line to it: no finding of the host's checks and no
+ * note of a field the write drops. Where an engine-level test reads a whole
+ * report (engine-<notation>.test.ts), the gate's answer to the same batch is held
+ * to it here, under `lint` ("block": the gate takes it).
+ */
+export async function kitGateAddsNothing(
+  s: KitSubject,
+  text: string,
+  task: GateTask,
+  lint: Lint = "block",
+): Promise<void> {
+  const where = task.kind === "apply" ? JSON.stringify(task.ops[0] ?? null) : task.mode;
+  const gated = await gate(s, text, task, lint);
+  const out = await engineOutput(s, text, task);
+  assert.equal(gated.text, out.text, `${where}: the engine's text`);
+  assert.equal(gated.unchanged, out.unchanged, `${where}: the engine's verdict`);
+  assert.deepEqual(gated.ids, out.ids, `${where}: the engine's ids`);
+  const r = out.report;
+  assert.deepEqual(
+    gated.report,
+    {
+      created: r.created,
+      ...(r.aliases && Object.keys(r.aliases).length > 0 ? { aliases: r.aliases } : {}),
+      changed: r.changed,
+      ...(r.renamed && Object.keys(r.renamed).length > 0 ? { renamed: r.renamed } : {}),
+      removed: r.removed,
+      warnings: r.warnings ?? [],
+      notes: r.notes,
+      ...(r.format?.length ? { format: r.format } : {}),
+    },
+    `${where}: the engine's report, no line added`,
+  );
+}
+
+/** the status the gate answers a refusal's category with (core/gate.ts) */
+const REFUSAL_STATUS: Readonly<Record<string, number>> = { usage: 400, model: 422, internal: 500 };
+
+/**
+ * The AppError the gate answers the EngineRefusal of `task` on `text` with,
+ * under lint "block" and "warn" alike: `<notation>-edit/<code>` (ADR 0010, E13),
+ * the status of its category, exposed, with the refusal's message and details.
+ * Its code and status, which a test pins as the literals a host's caller reads.
+ */
+export async function kitRefusalMapped(
+  s: KitSubject,
+  text: string,
+  task: GateTask,
+): Promise<{ code: string; status: number }> {
+  const where = task.kind === "apply" ? JSON.stringify(task.ops[0] ?? null) : task.mode;
+  const refused = await thrown(() => engineOutput(s, text, task));
+  assert.ok(isEngineRefusal(refused), `${where}: the engine refuses it`);
+  const answers: { code: string; status: number }[] = [];
+  for (const lint of ["block", "warn"] as const) {
+    const e = await thrown(() => gate(s, text, task, lint));
+    assert.ok(e instanceof AppError, `${where}, lint ${lint}: the gate refuses it with the house AppError`);
+    assert.equal(e.code, `${notationOf(s)}-edit/${refused.code}`, `${where}, lint ${lint}: the code`);
+    assert.equal(e.status, REFUSAL_STATUS[refused.category], `${where}, lint ${lint}: the category's status`);
+    assert.equal(e.expose, true, `${where}, lint ${lint}: exposed`);
+    assert.equal(e.message, refused.message, `${where}, lint ${lint}: the engine's message`);
+    assert.deepEqual(
+      e.details,
+      Object.keys(refused.details).length > 0 ? refused.details : undefined,
+      `${where}, lint ${lint}: the engine's details`,
+    );
+    answers.push({ code: e.code, status: e.status });
+  }
+  assert.deepEqual(answers[1], answers[0], `${where}: whatever lint says`);
+  return answers[0]!;
 }
 
 /** a co-editor's in-memory document: the loop's io (bpmn-edit.test.ts's memoryIo) */

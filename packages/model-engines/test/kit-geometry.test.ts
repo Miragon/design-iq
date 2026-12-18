@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { overlaps, type Rect, RectIndex } from "../src/kit/geometry.ts";
-import { KIT_BOUND_MS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
+import { KIT_BOUND_MS, kitBoundOn, kitTimed, kitTook } from "./engine-level.ts";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const GEOMETRY = new URL("../src/kit/geometry.ts", import.meta.url).href;

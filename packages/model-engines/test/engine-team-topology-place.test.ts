@@ -1,11 +1,11 @@
 /**
  * The Team Topology arrangement and placement (src/team-topology/,
- * docs/local-designiq-phase-2.md 4.4 and PR 8a): K-TT of section 7 and the rules
- * the placement pass and the layout modes keep. The layout modes run through the
- * gate on a registry of this engine alone, the placement pass on a document a
- * test changes as the operations do (a team or an interaction added at the
- * schema model's default size, then placed); the operations themselves, and the
- * engine kit on them, are engine-kit-team-topology.test.ts's (PR 8b).
+ * docs/local-designiq-phase-2.md 4.4 and PR 8a) run directly, as
+ * Miragon/modeler-suite will run them (ADR 0011, S1): K-TT of section 7 and the
+ * rules the placement pass and the layout modes keep. The layout modes run on
+ * the engine, the placement pass on a document a test changes as the operations
+ * do (a team or an interaction added at the schema model's default size, then
+ * placed); the operations themselves are engine-team-topology.test.ts's (PR 8b).
  *
  * - K-TT: interactionEnds resolves every fixture interaction; every layout mode
  *   keeps every pair on every fixture (the validator's fixture also under a
@@ -13,23 +13,28 @@
  *   online-shop.tt byte-identical; the N4 golden of 4.4 under E19 (a).
  * - The rules: the arrangement (columns, lanes, columns for a new file), a new
  *   team's place by type, hints, pushes never through a seated pair, a move's
- *   seated interactions, the connect refusals, E19 (a)'s limits, and redraw's
- *   platforms: first in their row, widened under the columns they serve, a
- *   refusal naming the platform below a column another one cannot reach.
+ *   seated interactions, the connect refusals, each an EngineRefusal by its
+ *   code, category and details, E19 (a)'s limits, and redraw's platforms: first
+ *   in their row, widened under the columns they serve, a refusal naming the
+ *   platform below a column another one cannot reach.
  * - The bounds: a file with an element outside them is no-room at once, and
  *   nothing the engine places or lays out goes past them.
  * - The hard rule: no line or refusal carries a coordinate, a canary, or an id
  *   the outline cuts beyond what it shows.
- * - K13: on topologies near 8 MB, each gated and timed: a placement with E19's
- *   widening and a push, a refusal that searches its hint, tidy and repair with
- *   work in every block, redraw drawing a whole topology, widening every block's
- *   platform (drawn twice) and refusing one.
  * - The browser round trip's inputs: the output of each layout mode on
  *   topologies it changes (tidy-*, redraw-*, repair-*) in
  *   test/fixtures/engine-out/team-topology/, beside the catalog examples'
- *   (engine-kit-team-topology.test.ts), which this file holds current
+ *   (engine-team-topology.test.ts), which this file holds current
  *   (DESIGNIQ_ENGINE_OUT=write rewrites them) and
  *   apps/web/test/browser/engine-output.browser.test.ts imports into the renderer.
+ *
+ * It imports nothing of designIQ but the interaction ends of
+ * @designiq/notations/team-topology, as the engine does (pnpm arch:
+ * engine-level-tests-import-nothing-of-designiq, engine-level-tests-team-topology-ends-only).
+ * What designIQ's host adds, the gate (the validator's findings, lint, the
+ * dropped-fields note), the AppError `team-topology-edit/<code>` a refusal
+ * becomes and K13's gated attempts near 8 MB, is
+ * engine-kit-team-topology-place.test.ts's.
  *
  * A failing assertion names the fixture, the request or the id, never a canary.
  */
@@ -41,109 +46,49 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { AppError } from "@designiq/http-kit";
 import { interactionEnds } from "@designiq/notations/team-topology";
-import { checkModel } from "@miragon/design-iq-validator";
 import {
   type InteractionMode,
-  parseDocument,
   serializeDocument,
   type TeamType,
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
 
-import {
-  type Applied,
-  type EngineContext,
-  type EngineOutput,
-  type EngineRefusal,
-  gatedApply,
-  type GateTask,
-  InlineRunner,
-  isEngineRefusal,
-  type Lint,
-  type ModelEngine,
-  type ModelLayoutMode,
-} from "../src/index.ts";
-import { cut } from "../src/kit/report.ts";
-import { arrangementOf, BOUND, endsOf, rectOf } from "../src/team-topology/arrange.ts";
+import { type EngineOutput, type EngineRefusal, isEngineRefusal, type ModelLayoutMode } from "../src/core/contract.ts";
+import { arrangementOf, BOUND, endsOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
-import {
-  freshAnnotation,
-  freshFlow,
-  freshInteraction,
-  freshTeam,
-  placeAll,
-  type PlaceRequest,
-} from "../src/team-topology/place.ts";
+import { freshInteraction, freshTeam, placeAll } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
-import { KIT_FILE_SYNTAX, KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
+import { engineRun, KIT_WORDS, refused as refusedAsync } from "./engine-level.ts";
+import {
+  apart,
+  assertClean,
+  assertNamed,
+  boxes,
+  canaryTopology,
+  FIXTURES,
+  MODES,
+  ONLINE_SHOP,
+  pairs,
+  parsed,
+  pass,
+  read,
+  RIDE_HAILING,
+  SAMPLE,
+  teamOverlaps,
+  topology,
+  WEB,
+} from "./engine-team-topology-place-fixtures.ts";
 
-const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-const WEB = "../../../apps/web/test/browser/fixtures/team-topology/";
+/** the engine run directly on texts under `path`, with designIQ local's tool words */
+const runOn = (path = "kit/topology.tt") => engineRun(teamTopologyEngine, { path, words: KIT_WORDS });
+const TOPOLOGY = runOn();
 
-const SAMPLE = read("../../notations/test/fixtures/sample.tt");
-const RIDE_HAILING = read(`${WEB}ride-hailing.tt`);
-const ONLINE_SHOP = read(`${WEB}online-shop.tt`);
+const layout = (text: string, mode: ModelLayoutMode, path?: string): Promise<EngineOutput> =>
+  runOn(path).layout(text, mode);
 
-/** every Team Topology fixture of the repository, by name, with the path it runs under */
-const FIXTURES: readonly { name: string; path: string; text: string }[] = [
-  { name: "sample.tt", path: "kit/sample.tt", text: SAMPLE },
-  { name: "ride-hailing.tt", path: "kit/ride-hailing.tt", text: RIDE_HAILING },
-  { name: "online-shop.tt", path: "kit/online-shop.tt", text: ONLINE_SHOP },
-  { name: "online-shop.v2.tt", path: "kit/online-shop.v2.tt", text: read(`${WEB}online-shop.v2.tt`) },
-  { name: "online-shop.loose.tt", path: "kit/online-shop.loose.tt", text: read(`${WEB}online-shop.loose.tt`) },
-  { name: "online-shop.foreign.tt", path: "kit/online-shop.foreign.tt", text: read(`${WEB}online-shop.foreign.tt`) },
-  {
-    name: "the validator's team-topology.tt",
-    path: "landscape/team-topology.tt",
-    text: read("../../validator/test/fixtures/content-repo/landscape/team-topology.tt"),
-  },
-  {
-    // check-schema-model.test.ts runs it under this path as well
-    name: "the validator's team-topology.tt as .ttm.json",
-    path: "landscape/team-topology.ttm.json",
-    text: read("../../validator/test/fixtures/content-repo/landscape/team-topology.tt"),
-  },
-  {
-    name: "team-topology.corridor.tt",
-    path: "kit/team-topology.corridor.tt",
-    text: read("../../notations/test/fixtures/team-topology.corridor.tt"),
-  },
-];
-
-const MODES: readonly ModelLayoutMode[] = ["tidy", "redraw", "repair"];
-
-// ── running the engine as a host does ───────────────────────────────────────
-
-const REGISTRY = { "team-topology": teamTopologyEngine };
-
-/** one attempt through the gate, the engine registered in this test alone */
-function gate(text: string, task: GateTask, path = "kit/topology.tt", lint: Lint = "block"): Promise<Applied> {
-  return gatedApply(text, {
-    notation: "team-topology",
-    engine: teamTopologyEngine,
-    runner: new InlineRunner(REGISTRY),
-    task,
-    path,
-    lint,
-    words: KIT_WORDS,
-  });
-}
-
-const layout = (text: string, mode: ModelLayoutMode, path?: string, lint?: Lint): Promise<Applied> =>
-  gate(text, { kind: "layout", mode }, path, lint);
-
-/** the AppError a call throws */
-async function refusalOf(fn: () => Promise<unknown>): Promise<AppError> {
-  try {
-    await fn();
-  } catch (e) {
-    assert.ok(e instanceof AppError, "refused with the house AppError");
-    return e;
-  }
-  assert.fail("refused");
-}
+/** the EngineRefusal a call refuses with */
+const refusalOf = (fn: () => Promise<unknown>): Promise<EngineRefusal> => refusedAsync(fn);
 
 /** the EngineRefusal a call throws */
 function refused(fn: () => unknown): EngineRefusal {
@@ -154,148 +99,6 @@ function refused(fn: () => unknown): EngineRefusal {
     return e;
   }
   assert.fail("refused");
-}
-
-const parsed = (text: string): TtDocument => {
-  const out = parseDocument(JSON.parse(text.replaceAll("\r\n", "\n")));
-  assert.ok(out.ok, "the text reads as a Team Topology");
-  return out.document;
-};
-
-type Box = { x: number; y: number; width: number; height: number };
-
-/** every element's box by id */
-function boxes(doc: TtDocument): Map<string, Box> {
-  const out = new Map<string, Box>();
-  for (const e of [...doc.nodes, ...doc.interactions, ...doc.flows, ...doc.annotations]) out.set(e.id, rectOf(e));
-  return out;
-}
-
-/** each interaction's ends, `a|b` in reading order, or `-` for none */
-const pairs = (doc: TtDocument): Map<string, string> =>
-  new Map([...endsOf(doc)].map(([id, e]) => [id, e.between ? e.between.join("|") : "-"]));
-
-const apart = (a: Box, b: Box): boolean =>
-  a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-
-/** the pairs of teams that overlap */
-function teamOverlaps(doc: TtDocument): Set<string> {
-  const out = new Set<string>();
-  const teams = [...doc.nodes].sort((a, b) => (a.id < b.id ? -1 : 1));
-  for (const [i, a] of teams.entries()) {
-    for (const b of teams.slice(i + 1)) if (!apart(rectOf(a), rectOf(b))) out.add(`${a.id} ${b.id}`);
-  }
-  return out;
-}
-
-/** `id` as a word of `line` */
-const names = (line: string, id: string): boolean =>
-  new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
-
-/** K8 for a change: every element whose box changed is new or named in a format line, as far as a line shows its id */
-function assertNamed(
-  where: string,
-  before: TtDocument,
-  after: TtDocument,
-  format: readonly string[],
-  fresh = new Set<string>(),
-): void {
-  const was = boxes(before);
-  for (const [id, box] of boxes(after)) {
-    if (fresh.has(id) || !was.has(id)) continue;
-    if (JSON.stringify(was.get(id)) === JSON.stringify(box)) continue;
-    const shown = cut(id);
-    assert.ok(
-      format.some((line) => (shown === id ? names(line, id) : line.includes(shown))),
-      `${where}: ${shown} moved and a format line names it`,
-    );
-  }
-}
-
-/** the hard rule for what a host shows: no coordinate, no file syntax, no canary or a part of one */
-function assertClean(where: string, shown: string, canaries: readonly string[] = []): void {
-  for (const c of canaries) {
-    for (let i = 0; i + 8 <= c.length; i++) {
-      assert.ok(!shown.includes(c.slice(i, i + 8)), `${where}: a part of a canary in what the host shows`);
-    }
-  }
-  for (const syntax of KIT_FILE_SYNTAX) {
-    const hit = typeof syntax === "string" ? shown.includes(syntax) : syntax.test(shown);
-    assert.ok(!hit, `${where}: file syntax (${String(syntax)}) in what the host shows`);
-  }
-  assert.ok(!/\b(x|y|width|height)\b ?[:=] ?-?\d/.test(shown), `${where}: a coordinate in what the host shows`);
-}
-
-// ── the placement pass, driven as the operations will drive it ─────────────
-
-type Fresh =
-  | { team: string; type: TeamType; label?: string }
-  | { interaction: string; mode: InteractionMode }
-  | { flow: string }
-  | { annotation: string; on: string };
-
-/**
- * `text` read, the `fresh` elements added at their default size, then the pass: its lines and the document.
- * Every placement is held to K8 on the way: an element that was there and moved is named in a format line.
- */
-function pass(
-  text: string,
-  fresh: readonly Fresh[],
-  requests: readonly PlaceRequest[],
-): { format: string[]; doc: TtDocument } {
-  const { doc } = readTopology(text, KIT_WORDS);
-  const ids = new Set<string>();
-  for (const f of fresh) {
-    if ("team" in f) {
-      doc.nodes.push(freshTeam(f.team, f.type, f.label ?? f.team));
-      ids.add(f.team);
-    } else if ("interaction" in f) {
-      doc.interactions.push(freshInteraction(f.interaction, f.mode));
-      ids.add(f.interaction);
-    } else if ("flow" in f) {
-      doc.flows.push(freshFlow(f.flow, "Flow of change"));
-      ids.add(f.flow);
-    } else {
-      doc.annotations.push(freshAnnotation(f.annotation, "A note", f.on));
-      ids.add(f.annotation);
-    }
-  }
-  const format = placeAll(doc, requests, { fresh: ids });
-  assertNamed("the placement", readTopology(text, KIT_WORDS).doc, doc, format, ids);
-  return { format, doc };
-}
-
-/** a topology's text: teams, interactions, flows and annotations as given, canonical */
-function topology(
-  nodes: { id: string; type: TeamType; x: number; y: number; width?: number; height?: number }[],
-  interactions: { id: string; mode: InteractionMode; x: number; y: number; width?: number; height?: number }[] = [],
-): string {
-  return serializeDocument({
-    version: 3,
-    title: "Kit",
-    nodes: nodes.map((n) => ({
-      id: n.id,
-      type: n.type,
-      label: n.id,
-      position: { x: n.x, y: n.y },
-      size: {
-        width: n.width ?? { "stream-aligned": 240, enabling: 120, "complicated-subsystem": 170, platform: 380 }[n.type],
-        height:
-          n.height ?? { "stream-aligned": 96, enabling: 200, "complicated-subsystem": 150, platform: 130 }[n.type],
-      },
-    })),
-    interactions: interactions.map((i) => ({
-      id: i.id,
-      mode: i.mode,
-      position: { x: i.x, y: i.y },
-      size: {
-        width: i.width ?? { collaboration: 112, "x-as-a-service": 88, facilitating: 84 }[i.mode],
-        height: i.height ?? { collaboration: 72, "x-as-a-service": 78, facilitating: 84 }[i.mode],
-      },
-    })),
-    flows: [],
-    annotations: [],
-  });
 }
 
 // ── K-TT ────────────────────────────────────────────────────────────────────
@@ -318,8 +121,6 @@ test("K-TT: repair leaves sample.tt, ride-hailing.tt and online-shop.tt byte-ide
     assert.equal(out.text, text, `${name}: repair writes the bytes it read`);
     assert.equal(out.unchanged, true, `${name}: unchanged`);
     assert.deepEqual(out.report.format ?? [], [], `${name}: nothing moved`);
-    const gated = await layout(text, "repair");
-    assert.equal(gated.unchanged, true, `${name}: unchanged through the gate`);
   }
 });
 
@@ -327,13 +128,16 @@ test("K-TT: every layout mode keeps every pair of every fixture, resizes no team
   for (const f of FIXTURES) {
     const before = parsed(f.text);
     for (const mode of MODES) {
-      let out: Applied;
+      let out: EngineOutput;
       try {
-        out = await layout(f.text, mode, f.path, "warn");
+        out = await layout(f.text, mode, f.path);
       } catch (e) {
         // a mode may refuse a topology it cannot lay out without parting a pair; never as an engine bug
-        assert.ok(e instanceof AppError && e.status < 500, `${mode} on ${f.name}: refused, never an engine bug`);
-        assert.match(e.code, /^team-topology-edit\/(pair-broken|no-room)$/, `${mode} on ${f.name}: the refusal`);
+        assert.ok(
+          isEngineRefusal(e) && e.category !== "internal",
+          `${mode} on ${f.name}: refused, never an engine bug`,
+        );
+        assert.match(e.code, /^(pair-broken|no-room)$/, `${mode} on ${f.name}: the refusal`);
         continue;
       }
       const after = parsed(out.text);
@@ -348,7 +152,6 @@ test("K-TT: every layout mode keeps every pair of every fixture, resizes no team
       const added = [...teamOverlaps(after)].filter((p) => !teamOverlaps(before).has(p));
       assert.deepEqual(added, [], `${mode} on ${f.name}: no overlap of teams added`);
       assertNamed(`${mode} on ${f.name}`, before, after, out.report.format ?? []);
-      assert.deepEqual(out.report.warnings, [], `${mode} on ${f.name}: no finding added`);
     }
   }
 });
@@ -389,13 +192,7 @@ test("K-TT: the N4 golden on sample.tt under E19 (a): Payments right of Fraud De
   );
   assert.equal(ends.get("int_platform_payments")?.seating, "seated");
   assert.equal(ends.get("int_platform_payments")?.provider, "team_platform", "the platform provides, from below");
-  const text = writeChanged(doc);
-  const findings = (checkModel(text, { path: "kit/sample.tt", notation: "team-topology" }) ?? []).map((f) => f.ruleId);
-  assert.deepEqual(
-    findings,
-    [],
-    "the validator finds nothing: every interaction seated, none duplicated or upside down",
-  );
+  // what the validator finds on the text the pass writes (nothing) is engine-kit-team-topology-place.test.ts's
 });
 
 test("4.4: an x-as-a-service from the platform to Fraud Detection is not-facing, even under E19 (a)", () => {
@@ -943,7 +740,7 @@ test("pair-exists offers the set of the mode only where that mode would pass on 
   const set = parsed(stacked);
   set.interactions[0]!.mode = "x-as-a-service";
   assert.equal(endsOf(set).get("int_ap")?.provider, "team_p", "the set makes team_p the provider, as asked");
-  assert.deepEqual(checkModel(serializeDocument(set), { path: "kit/set.tt", notation: "team-topology" }) ?? [], []);
+  // what the validator finds on the set's text (nothing) is engine-kit-team-topology-place.test.ts's
   const reversed = connectOn(stacked, "x-as-a-service", ["team_a", "team_p"]);
   assert.equal(reversed.details.send, undefined, "team_a sits above: the set would make team_p the provider");
   assert.match(reversed.message, /: team_a sits above team_p, and the provider sits below the team it serves/);
@@ -1108,7 +905,7 @@ test("tidy refuses when separating the teams would part a pair, naming it and th
   );
   assert.deepEqual(pairs(parsed(stuck)), new Map([["int_pb", "team_b|team_p"]]));
   const e = await refusalOf(() => layout(stuck, "tidy"));
-  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(e.code, "pair-broken");
   assert.match(e.message, /^tidy: separating the teams would part int_pb from team_b and team_p/);
   assert.match(e.message, /edit_model/, "the host's tool to move a team with first");
 });
@@ -1188,7 +985,7 @@ test("an interaction that connects no pair: a change that would connect it says 
   const text = serializeDocument(dragged);
   assert.equal(endsOf(parsed(text)).get("int_checkout_fraud")?.seating, "unresolved");
   const tidied = await refusalOf(() => layout(text, "tidy"));
-  assert.equal(tidied.code, "team-topology-edit/pair-broken");
+  assert.equal(tidied.code, "pair-broken");
   assert.equal(
     tidied.message,
     "tidy: separating the teams would connect int_checkout_fraud to team_checkout and team_fraud, which it did not " +
@@ -1327,7 +1124,7 @@ test("redraw refuses naming the pairs it cannot seat in the arrangement", async 
     ]),
   );
   const e = await refusalOf(() => layout(apartPair, "redraw"));
-  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(e.code, "pair-broken");
   assert.match(e.message, /^redraw cannot seat int_ac on team_a and team_c/);
 });
 
@@ -1335,7 +1132,7 @@ test("redraw widens a platform under a column it serves that its own width does 
   const text = FIXTURES.find((f) => f.name === "team-topology.corridor.tt")!.text;
   const before = parsed(text);
   assert.equal(endsOf(before).get("int-payments-cx")?.seating, "corridor", "the platform only touches the column");
-  const out = await layout(text, "redraw", "kit/team-topology.corridor.tt", "warn");
+  const out = await layout(text, "redraw", "kit/team-topology.corridor.tt");
   const doc = parsed(out.text);
   const at = boxes(doc);
   assert.deepEqual(
@@ -1384,7 +1181,7 @@ test("redraw widens a platform only under a column it serves as x-as-a-service (
       continue;
     }
     const e = await refusalOf(() => layout(text, "redraw"));
-    assert.equal(e.code, "team-topology-edit/pair-broken", `${mode}: refused`);
+    assert.equal(e.code, "pair-broken", `${mode}: refused`);
     assert.equal(
       e.message,
       "redraw cannot seat int_pb on team_b and team_p in the columns it draws; tidy keeps the drawing instead",
@@ -1408,7 +1205,7 @@ test("redraw widens no platform that reaches its column at its width, even where
   );
   assert.deepEqual(pairs(parsed(text)), new Map([["int_pb", "team_b|team_p"]]));
   const e = await refusalOf(() => layout(text, "redraw"));
-  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(e.code, "pair-broken");
   assert.equal(
     e.message,
     "redraw cannot seat int_pb on team_b and team_p in the columns it draws; tidy keeps the drawing instead",
@@ -1558,7 +1355,7 @@ test("redraw refuses, naming why, a platform whose column lies left of where the
     ]),
   );
   const e = await refusalOf(() => layout(text, "redraw"));
-  assert.equal(e.code, "team-topology-edit/pair-broken");
+  assert.equal(e.code, "pair-broken");
   assert.equal(
     e.message,
     "redraw cannot seat int_qb on team_b and team_q: team_p lies below team_b in the row of platforms, so team_q " +
@@ -1669,7 +1466,7 @@ test("bounds: an element past the engine's bounds is no-room for every mode and 
   assertClean("no-room on read", e.message);
 });
 
-test("bounds: no placement, tidy or redraw puts an element past the engine's bounds, whatever lint says", async () => {
+test("bounds: no placement, tidy or redraw puts an element past the engine's bounds", async () => {
   const edge = BOUND - 300;
   // the next column would end past the bound: no room, never a team past it
   const row = topology([
@@ -1697,22 +1494,16 @@ test("bounds: no placement, tidy or redraw puts an element past the engine's bou
     { id: "team_c", type: "stream-aligned", x: edge, y: BOUND - 96 },
   ]);
   for (const mode of ["tidy", "redraw"] as const) {
-    for (const lint of ["block", "warn"] as const) {
-      try {
-        const out = await layout(crowded, mode, "kit/edge.tt", lint);
-        assert.ok(inside(parsed(out.text)), `${mode}, lint ${lint}: every element inside the bounds`);
-      } catch (e) {
-        assert.ok(e instanceof AppError, `${mode}, lint ${lint}: refused`);
-        assert.equal(e.code, "team-topology-edit/no-room", `${mode}, lint ${lint}: no room inside the bounds`);
-      }
+    try {
+      const out = await layout(crowded, mode, "kit/edge.tt");
+      assert.ok(inside(parsed(out.text)), `${mode}: every element inside the bounds`);
+    } catch (e) {
+      assert.ok(isEngineRefusal(e), `${mode}: refused`);
+      assert.equal(e.code, "no-room", `${mode}: no room inside the bounds`);
     }
   }
   const redrawn = await refusalOf(() => layout(crowded, "redraw"));
-  assert.equal(
-    redrawn.code,
-    "team-topology-edit/no-room",
-    "three columns from the first one's place end past the bound",
-  );
+  assert.equal(redrawn.code, "no-room", "three columns from the first one's place end past the bound");
 });
 
 // ── reading and writing ─────────────────────────────────────────────────────
@@ -1721,15 +1512,15 @@ test("read: an unreadable file is parse without its text; a version 1 file that 
   const canary = `Q${randomBytes(12).toString("hex")}`;
   const broken = `{"version": 3, "title": "${canary}", "nodes": [ ${canary} ]}`;
   const e = await refusalOf(() => layout(broken, "tidy"));
-  assert.equal(e.code, "team-topology-edit/parse");
-  assertClean("parse", `${e.message}\n${JSON.stringify(e.details ?? {})}`, [canary]);
+  assert.equal(e.code, "parse");
+  assertClean("parse", `${e.message}\n${JSON.stringify(e.details)}`, [canary]);
 
   const badColour = topology([{ id: "team_a", type: "stream-aligned", x: 0, y: 0 }]).replace(
     '"label": "team_a",',
     `"label": "team_a", "fill": "${canary}",`,
   );
   const colour = await refusalOf(() => layout(badColour, "repair"));
-  assert.equal(colour.code, "team-topology-edit/parse", "a fill the schema model refuses");
+  assert.equal(colour.code, "parse", "a fill the schema model refuses");
   assertClean("parse", colour.message, [canary]);
 
   const v1 = JSON.stringify({
@@ -1742,7 +1533,7 @@ test("read: an unreadable file is parse without its text; a version 1 file that 
     flows: [],
   });
   const drop = await refusalOf(() => layout(v1, "tidy"));
-  assert.equal(drop.code, "team-topology-edit/would-drop");
+  assert.equal(drop.code, "would-drop");
   assert.match(drop.message, /version 1 Team Topology with 1 interaction drawn as a line/);
 });
 
@@ -1770,12 +1561,12 @@ test("write: a version 2 file becomes version 3 with a note; the engine reads ba
 });
 
 test("the engine's operations: an empty batch normalizes, an operation applies, one it does not know is usage", async () => {
-  const empty = await gate(SAMPLE, { kind: "apply", ops: [] });
+  const empty = await TOPOLOGY.apply(SAMPLE, []);
   assert.equal(empty.unchanged, true);
-  const titled = await gate(SAMPLE, { kind: "apply", ops: [{ op: "title", name: "x" }] });
+  const titled = await TOPOLOGY.apply(SAMPLE, [{ op: "title", name: "x" }]);
   assert.deepEqual(titled.report.changed, ['title "x"']);
-  const e = await refusalOf(() => gate(SAMPLE, { kind: "apply", ops: [{ op: "rename", id: "team_fraud" }] }));
-  assert.equal(e.code, "team-topology-edit/usage");
+  const e = await TOPOLOGY.refusal(SAMPLE, [{ op: "rename", id: "team_fraud" }]);
+  assert.equal(e.code, "usage");
   assert.deepEqual(teamTopologyEngine.layoutModes, ["tidy", "redraw", "repair"]);
 });
 
@@ -1783,53 +1574,13 @@ test("the engine's operations: an empty batch normalizes, an operation applies, 
 
 test("no line or refusal carries a coordinate, a canary, or more of an id than the outline shows", async () => {
   const k = Array.from({ length: 6 }, () => `Q${randomBytes(12).toString("hex")}`);
-  const longA = `team_${"a".repeat(150)}${k[0]}`;
-  const longB = `team_${"b".repeat(150)}${k[1]}`;
-  const longP = `team_${"p".repeat(150)}${k[2]}`;
-  const longI = `int_${"i".repeat(150)}${k[3]}`;
-  const text = `${JSON.stringify(
-    {
-      version: 3,
-      title: "Canary topology",
-      [k[4]!]: true,
-      nodes: [
-        {
-          id: longA,
-          type: "stream-aligned",
-          label: "A",
-          position: { x: 240, y: 200, [k[5]!]: 1 },
-          size: { width: 240, height: 96 },
-        },
-        {
-          id: longB,
-          type: "stream-aligned",
-          label: "B",
-          position: { x: 400, y: 200 },
-          size: { width: 240, height: 96 },
-        },
-        { id: longP, type: "platform", label: "P", position: { x: 240, y: 350 }, size: { width: 800, height: 130 } },
-      ],
-      interactions: [
-        { id: longI, mode: "x-as-a-service", position: { x: 564, y: 284 }, size: { width: 88, height: 78 } },
-      ],
-      flows: [],
-    },
-    null,
-    2,
-  )}\n`;
+  const { text, longA, longP } = canaryTopology(k);
   for (const mode of MODES) {
     let shown: string;
     try {
-      const out = await layout(text, mode, "kit/canary.tt", "warn");
-      shown = JSON.stringify(out.report);
-      if (mode === "tidy") {
-        assert.ok(
-          out.report.notes.some((n) => /^the write drops 1 field inside a position/.test(n)),
-          "the dropped field is a note with a count",
-        );
-      }
+      shown = JSON.stringify((await layout(text, mode, "kit/canary.tt")).report);
     } catch (e) {
-      shown = e instanceof AppError ? `${e.code}\n${e.message}\n${JSON.stringify(e.details ?? {})}` : String(e);
+      shown = isEngineRefusal(e) ? `${e.code}\n${e.message}\n${JSON.stringify(e.details)}` : String(e);
     }
     assertClean(mode, shown, k);
   }
@@ -1932,349 +1683,6 @@ test("the hard rule on every line the placement writes: pushes, widening, pair-e
   assertClean("the version note", JSON.stringify(noted.report), k);
 });
 
-// ── K13 ─────────────────────────────────────────────────────────────────────
-
-/** the blocks in a row of the large topology: more columns than rows, so it reads as columns, as a new file does */
-const LARGE_PER_ROW = 400;
-
-/** that a large text lies near the cap: within 10 % of it, never past it */
-function nearTheCap(what: string, text: string): void {
-  const bytes = Buffer.byteLength(text, "utf8");
-  assert.ok(bytes > KIT_MAX_DOC_BYTES * 0.9 && bytes <= KIT_MAX_DOC_BYTES, `${what}: the text lies near the cap`);
-}
-
-/** `build(n)` for the largest n (blocks, or words of a description) that keeps the text under 95 % of the cap */
-function filled(build: (n: number) => string): string {
-  const unit = Buffer.byteLength(build(2), "utf8") - Buffer.byteLength(build(1), "utf8");
-  return build(1 + Math.floor((KIT_MAX_DOC_BYTES * 0.95 - Buffer.byteLength(build(1), "utf8")) / unit));
-}
-
-const largeDoc = (): TtDocument & { nodes: unknown[]; interactions: unknown[]; annotations: unknown[] } => ({
-  version: 3,
-  title: "Large",
-  nodes: [],
-  interactions: [],
-  flows: [],
-  annotations: [],
-});
-
-/**
- * A topology near KIT_MAX_DOC_BYTES in columns: rows of LARGE_PER_ROW blocks,
- * each two stream-aligned columns over a platform, an enabling team left and a
- * complicated-subsystem team right, four seated interactions and a note right
- * of the platform. The last block of the first row has room on its right, where
- * a new column goes. `drift`: `overlap` drags every complicated-subsystem team
- * 10 onto the column beside it (a tidy separates all of them), `offSeat` moves
- * every x-as-a-service under a second column 4 off its seat (a repair re-seats
- * all of them).
- */
-function large(drift: { overlap?: boolean; offSeat?: boolean } = {}): string {
-  const block = (doc: ReturnType<typeof largeDoc>, r: number, c: number): void => {
-    const ox = c * 1600;
-    const oy = r * 700;
-    const id = (s: string) => `${s}_${r}_${c}`;
-    const at = (x: number, y: number, width: number, height: number) => ({
-      position: { x: ox + x, y: oy + y },
-      size: { width, height },
-    });
-    const stream = (s: string, label: string, x: number) => ({
-      id: id(s),
-      type: "stream-aligned",
-      label: `${label} ${r} ${c}`,
-      ...at(x, 202, 240, 96),
-      description: `Owns ${label.toLowerCase()} end to end.`,
-    });
-    doc.nodes.push(
-      stream("team_d", "Discovery", 240),
-      stream("team_c", "Checkout", 560),
-      {
-        id: id("team_f"),
-        type: "complicated-subsystem",
-        label: `Fraud ${r} ${c}`,
-        ...at(drift.overlap ? 790 : 860, 175, 170, 150),
-      },
-      { id: id("team_p"), type: "platform", label: `Platform ${r} ${c}`, ...at(240, 352, 560, 110) },
-      { id: id("team_t"), type: "enabling", label: `Testing ${r} ${c}`, ...at(60, 150, 120, 200) },
-    );
-    doc.interactions.push(
-      { id: id("int_cf"), mode: "collaboration", ...at(774, 214, 112, 72) },
-      { id: id("int_pc"), mode: "x-as-a-service", ...at(drift.offSeat ? 640 : 636, 286, 88, 78) },
-      { id: id("int_pd"), mode: "x-as-a-service", ...at(316, 286, 88, 78) },
-      { id: id("int_td"), mode: "facilitating", ...at(168, 208, 84, 84) },
-    );
-    doc.annotations.push({
-      id: id("ann"),
-      text: "Collaboration until the rules are stable",
-      ...at(830, 350, 200, 64),
-      attachedTo: id("int_cf"),
-    });
-  };
-  return filled((n) => {
-    const doc = largeDoc();
-    for (let i = 0; i < n; i++) block(doc, Math.floor(i / LARGE_PER_ROW), i % LARGE_PER_ROW);
-    return serializeDocument(doc);
-  });
-}
-
-/**
- * A topology near KIT_MAX_DOC_BYTES that redraw draws whole inside the bounds:
- * one row of blocks, each two stream-aligned columns over their platform with
- * an x-as-a-service to each and a note; the descriptions bring it near the cap.
- */
-function drawable(): string {
-  const BLOCKS = 1_000;
-  return filled((words) => {
-    const doc = largeDoc();
-    const description = "Owns its stream of change end to end. ".repeat(words);
-    for (let c = 0; c < BLOCKS; c++) {
-      const at = (x: number, y: number, width: number, height: number) => ({
-        position: { x: c * 960 + x, y },
-        size: { width, height },
-      });
-      doc.nodes.push(
-        { id: `team_d_${c}`, type: "stream-aligned", label: `Discovery ${c}`, ...at(240, 202, 240, 96), description },
-        { id: `team_c_${c}`, type: "stream-aligned", label: `Checkout ${c}`, ...at(560, 202, 240, 96), description },
-        { id: `team_p_${c}`, type: "platform", label: `Platform ${c}`, ...at(240, 352, 560, 110), description },
-      );
-      doc.interactions.push(
-        { id: `int_pc_${c}`, mode: "x-as-a-service", ...at(636, 286, 88, 78) },
-        { id: `int_pd_${c}`, mode: "x-as-a-service", ...at(316, 286, 88, 78) },
-      );
-      doc.annotations.push({
-        id: `ann_${c}`,
-        text: "Self-service until the API is stable",
-        ...at(830, 350, 200, 64),
-        attachedTo: `int_pc_${c}`,
-      });
-    }
-    return serializeDocument(doc);
-  });
-}
-
-/** the blocks of the topology spread() builds: its columns, at the gap redraw reads, stay inside the bounds */
-const SPREAD_BLOCKS = 900;
-
-/**
- * A topology near KIT_MAX_DOC_BYTES whose platforms redraw widens: one row of
- * blocks, each three columns 20 apart over a platform that reaches all three at
- * its own width, an x-as-a-service to each and a note below the platform; one
- * more column 80 right of the last block. Redraw draws every column at the gap
- * of the last two (80), so each platform reaches two of its columns at its own
- * width: the first drawing parts a pair in every block, the second widens every
- * platform under its third column. The descriptions bring it near the cap.
- */
-function spread(): string {
-  return filled((words) => {
-    const doc = largeDoc();
-    const description = "Owns its stream of change end to end. ".repeat(words);
-    for (let c = 0; c < SPREAD_BLOCKS; c++) {
-      const at = (x: number, y: number, width: number, height: number) => ({
-        position: { x: c * 780 + x, y },
-        size: { width, height },
-      });
-      const column = (k: number) => ({
-        id: `team_c${k}_${c}`,
-        type: "stream-aligned",
-        label: `Column ${k} ${c}`,
-        ...at(240 + (k - 1) * 260, 202, 240, 96),
-        description,
-      });
-      doc.nodes.push(column(1), column(2), column(3), {
-        id: `team_p_${c}`,
-        type: "platform",
-        label: `Platform ${c}`,
-        ...at(240, 352, 600, 110),
-        description,
-      });
-      doc.interactions.push(
-        { id: `int_p1_${c}`, mode: "x-as-a-service", ...at(316, 286, 88, 78) },
-        { id: `int_p2_${c}`, mode: "x-as-a-service", ...at(576, 286, 88, 78) },
-        { id: `int_p3_${c}`, mode: "x-as-a-service", ...at(756, 286, 88, 78) },
-      );
-      doc.annotations.push({
-        id: `ann_${c}`,
-        text: "Self-service until the API is stable",
-        ...at(240, 502, 200, 64),
-        attachedTo: `team_p_${c}`,
-      });
-    }
-    doc.nodes.push({
-      id: "team_last",
-      type: "stream-aligned",
-      label: "Last",
-      position: { x: (SPREAD_BLOCKS - 1) * 780 + 1080, y: 202 },
-      size: { width: 240, height: 96 },
-      description,
-    });
-    return serializeDocument(doc);
-  });
-}
-
-/** an engine that applies a placement batch as the operations will: `fresh` added at their default size, then the pass */
-function placing(fresh: readonly Fresh[], requests: readonly PlaceRequest[]): ModelEngine {
-  return {
-    ...teamTopologyEngine,
-    apply: async (text: string, _ops: readonly unknown[], ctx: EngineContext): Promise<EngineOutput> => {
-      const { doc } = readTopology(text, ctx.words);
-      const ids: string[] = [];
-      for (const f of fresh) {
-        if ("team" in f) doc.nodes.push(freshTeam(f.team, f.type, f.label ?? f.team));
-        else if ("interaction" in f) doc.interactions.push(freshInteraction(f.interaction, f.mode));
-        else assert.fail("K13 places teams and interactions");
-        ids.push("team" in f ? f.team : f.interaction);
-      }
-      const format = placeAll(doc, requests, { fresh: new Set(ids) });
-      return {
-        text: writeChanged(doc),
-        unchanged: false,
-        report: { created: ids, changed: [], removed: [], notes: [], format },
-        ids: { created: ids, changed: [], removed: [] },
-      };
-    },
-  };
-}
-
-/** one line of the format for each of the `blocks` blocks of a large topology, with that block's ids */
-function everyBlock(format: readonly string[] | undefined, blocks: number, line: (block: string) => string): void {
-  assert.equal(format?.length, blocks, "a line for every block");
-  const seen = new Set<string>();
-  for (const l of format ?? []) {
-    const block = /_(\d+_\d+)\b/.exec(l)?.[1];
-    assert.ok(block !== undefined && !seen.has(block), "each line names a block of its own");
-    seen.add(block);
-    assert.equal(l, line(block), "the block's line");
-  }
-}
-
-/**
- * K13's bound (docs/local-designiq-phase-2.md G9), with the kit's factor for
- * windows-latest (kitBoundOn). A Team Topology attempt does more on a text of
- * that size than a Context Map's: the schema model's parse, and the ends of
- * the interactions read by the engine, the validator and the safety net. This
- * PR's first CI run measured its slowest attempt (the new column with E19) at
- * 1,196 ms on ubuntu-latest and 1,079 ms on windows-latest, the Context Map's
- * at 1,048 and 985 ms; with the whole suite running on a loaded machine it
- * took up to 1,610 ms, where 2 s would leave no room. The bound is about twice
- * that time.
- */
-const K13_BOUND_MS = 3_000;
-
-test("K13 timings: a placement, a refusal that tries every hint, and the layouts on topologies near 8 MB, each gated", async (t) => {
-  const text = large();
-  const overlapping = large({ overlap: true });
-  const offSeat = large({ offSeat: true });
-  const whole = drawable();
-  for (const [what, x] of [
-    ["large", text],
-    ["overlapping", overlapping],
-    ["off seat", offSeat],
-    ["drawable", whole],
-  ] as const)
-    nearTheCap(what, x);
-  const blocks = parsed(text).nodes.length / 5;
-  const last = `${LARGE_PER_ROW - 1}`;
-  // each attempt runs inline, on this thread, on a text it reads anew (kitTimed)
-  const timed = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
-    const bound = kitBoundOn(K13_BOUND_MS);
-    const timing = await kitTimed(bound, run);
-    t.diagnostic(`K13 ${process.platform}: ${what}: ${kitTook(timing)}`);
-    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
-    return timing.out;
-  };
-  const gated = (on: string, task: GateTask, engine: ModelEngine = teamTopologyEngine) =>
-    gatedApply(on, {
-      notation: "team-topology",
-      engine,
-      runner: new InlineRunner({ "team-topology": engine }),
-      task,
-      path: "kit/large.tt",
-      lint: "warn",
-      words: KIT_WORDS,
-    });
-
-  // the next column of the first row, and an x-as-a-service to it from the platform below, which widens (E19 (a))
-  const column = placing(
-    [
-      { team: "team_new", type: "stream-aligned" },
-      { interaction: "int_new", mode: "x-as-a-service" },
-    ],
-    [
-      { kind: "add", id: "team_new", op: 0 },
-      { kind: "connect", id: "int_new", op: 1, ends: [`team_p_0_${last}`, "team_new"] },
-    ],
-  );
-  const placed = await timed("a new column and an x-as-a-service to it (placement, E19, a push)", () =>
-    gated(text, { kind: "apply", ops: [] }, column),
-  );
-  assert.equal(placed.unchanged, false, "the placement changed the text");
-  assert.deepEqual(placed.report.format, [
-    `placed team_new as the next column, right of team_f_0_${last}, the first slot that parts no seated pair`,
-    `widened team_p_0_${last} to reach team_new`,
-    `pushed ann_0_${last} below team_p_0_${last}`,
-    `seated int_new on team_new and team_p_0_${last}`,
-  ]);
-
-  // a connect the rules refuse: each hint tried in a fork of the pass; the eighth, the last, passes and is offered
-  const far = placing(
-    [
-      { team: "team_new", type: "stream-aligned" },
-      { interaction: "int_new", mode: "collaboration" },
-    ],
-    [
-      { kind: "add", id: "team_new", op: 0 },
-      { kind: "connect", id: "int_new", op: 1, ends: ["team_new", "team_d_0_0"] },
-    ],
-  );
-  const refusal = await timed("a not-facing refusal whose hint is the last of eight tried", () =>
-    refusalOf(() => gated(text, { kind: "apply", ops: [] }, far)),
-  );
-  assert.equal(refusal.code, "team-topology-edit/not-facing");
-  assert.deepEqual(refusal.details?.send, { op: "move", ids: ["team_new"], above: "team_d_0_0" });
-
-  const tidied = await timed("tidy, separating every block's overlap", () =>
-    gated(overlapping, { kind: "layout", mode: "tidy" }),
-  );
-  assert.equal(tidied.unchanged, false, "tidy changed the text");
-  everyBlock(tidied.report.format, blocks, (b) => `moved team_f_${b} right, off its overlap with team_c_${b}`);
-
-  const repaired = await timed("repair, re-seating every block's x-as-a-service", () =>
-    gated(offSeat, { kind: "layout", mode: "repair" }),
-  );
-  assert.equal(repaired.unchanged, false, "repair changed the text");
-  everyBlock(repaired.report.format, blocks, (b) => `re-seated int_pc_${b} on team_c_${b} and team_p_${b}`);
-
-  const redrawn = await timed("redraw, a topology it draws whole", () =>
-    gated(whole, { kind: "layout", mode: "redraw" }),
-  );
-  assert.equal(redrawn.unchanged, false, "redraw changed the text");
-
-  // the first drawing parts a pair in every block; the second widens every block's platform under its third column
-  const spreadText = spread();
-  nearTheCap("spread", spreadText);
-  assert.ok(
-    [...endsOf(parsed(spreadText)).values()].every((e) => e.seating === "seated"),
-    "spread: every interaction is seated before the redraw",
-  );
-  const widened = await timed("redraw, widening every block's platform (drawn twice)", () =>
-    gated(spreadText, { kind: "layout", mode: "redraw" }),
-  );
-  assert.deepEqual(
-    (widened.report.format ?? []).filter((line) => line.startsWith("widened ")),
-    Array.from({ length: SPREAD_BLOCKS }, (_, c) => `widened team_p_${c} to reach team_c3_${c}`),
-    "a line for every block's platform",
-  );
-  assert.ok(
-    [...endsOf(parsed(widened.text)).values()].every((e) => e.seating === "seated"),
-    "spread: every interaction is seated after the redraw",
-  );
-
-  // the large topology's columns would reach past the bounds: redraw says so before it draws
-  const noRoom = await timed("redraw, a topology whose columns pass the bounds (no-room)", () =>
-    refusalOf(() => gated(text, { kind: "layout", mode: "redraw" })),
-  );
-  assert.equal(noRoom.code, "team-topology-edit/no-room");
-});
-
 // ── the browser round trip's inputs ─────────────────────────────────────────
 
 const ENGINE_OUT = new URL("fixtures/engine-out/team-topology/", import.meta.url);
@@ -2320,7 +1728,7 @@ const LAYOUTS: readonly { name: string; mode: ModelLayoutMode; text: string }[] 
   { name: "online-shop-loose", mode: "repair", text: fixture("online-shop.loose.tt") },
 ];
 
-/** the files of engine-out this test writes; engine-kit-team-topology.test.ts writes the examples' */
+/** the files of engine-out this test writes; engine-team-topology.test.ts writes the examples' */
 const LAYOUT_FILE = /^(tidy|redraw|repair)-.+\.tt$/;
 
 test("the engine's output of every layout mode is in engine-out, current", async () => {

@@ -2,22 +2,22 @@
  * The browser round trip of the model engines' output (docs/local-designiq-phase-2.md, PR 3):
  * every text the Context Map engine writes for an example of its catalog or in a layout mode
  * (packages/model-engines/test/fixtures/engine-out/context-map/: example-N, tidy-* and redraw-*,
- * which the engine's kit test holds current) is imported into the Context Map renderer as
- * designIQ mounts it, and its export gives the same bytes back. So the canvas opens what the
- * engine writes, and would write it the same way: an engine's change and a person's later save in
- * the modeler differ by their edits only. The Team Topology engine's output
- * (engine-out/team-topology/, PR 8b: the catalog examples, which its kit test holds current, and
- * tidy-*, redraw-* and repair-*, which its placement test does) takes the same trip into the Team
- * Topology renderer; it catches an import or export normalization only, as the renderer has no
- * seating function to compare the engine's seats with. The Board engine's output
- * (engine-out/board/: the catalog examples, tidy-* and repair-*, which its kit test holds current)
- * takes the same trip into the board as designIQ mounts it (src/notations/board/editor.ts), on a
- * live document of its own and without linked files, so a model node says that it cannot be
+ * which the engine's engine-level test, engine-context-map.test.ts, holds current) is imported
+ * into the Context Map renderer as designIQ mounts it, and its export gives the same bytes back.
+ * So the canvas opens what the engine writes, and would write it the same way: an engine's change
+ * and a person's later save in the modeler differ by their edits only. The Team Topology engine's
+ * output (engine-out/team-topology/, PR 8b: the catalog examples, which its engine-level test
+ * holds current, and tidy-*, redraw-* and repair-*, which its placement test does) takes the same
+ * trip into the Team Topology renderer; it catches an import or export normalization only, as the
+ * renderer has no seating function to compare the engine's seats with. The Board engine's output
+ * (engine-out/board/: the catalog examples, tidy-* and repair-*, which its engine-level test holds
+ * current) takes the same trip into the board as designIQ mounts it (src/notations/board/editor.ts),
+ * on a live document of its own and without linked files, so a model node says that it cannot be
  * shown here: what is measured is the board's import and export, not the model editors in it.
  *
  * The layouter check (PR 7a, PR 7b): every Value Chain the engine lays out or edits
  * (packages/model-engines/test/fixtures/engine-out/value-chain/: its layout test holds the
- * layout modes' files current, redraw's included, its kit test every catalog example's) is
+ * layout modes' files current, redraw's included, its engine-level test every catalog example's) is
  * imported into the Value Chain renderer, and the renderer's own layouter
  * (VcLayouter.layoutConnection) routes every connection as the engine wrote it, at the format's
  * three decimals (as the canvas's own save writes a route); a failure lists every connection
