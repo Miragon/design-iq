@@ -273,6 +273,12 @@ byte-identical.
 Pays off: designIQ's engines can be proven copies; the validator can read codes instead of
 regexes; templates come from upstream; the Team Topology pin is current.
 
+Opened on 2026-12-18 as drafts: in designIQ the goldens [#602][pr602], the seam [#603][pr603]
+(on #602), the engine-level tests [#604][pr604] (on #603), Team Topology 0.24.1 [#605][pr605] and
+the validator split [#606][pr606]; in the suite the Wardley Maps and Event Storming diagnostic
+codes [#756][ms756] and [#757][ms757], `newModelText` [#758][ms758], the board's placement
+constants [#759][ms759] and `tt-format` [#760][ms760]. The suite issue is [#755][ms755].
+
 #### S1. Engines and readings, one notation at a time
 
 Gates: the suite maintainer's agreement before S1's first suite pull request (S0's enablers do
@@ -402,8 +408,10 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   schema model and zod each operations package resolves equal the renderer's. `path-intersection`
   4.2.1 (`packages/model-engines/package.json:34`) is pinned with the diagram-js the renderers crop
   a connection with and goes with the kit. The dmn-moddle pin changes its key in S5.
-- **One-copy tests.** The lockfile holds exactly one `@miragon/modeler-operations`, because
-  `instanceof EngineRefusal` decides in nine places.
+- **One-copy tests.** The lockfile holds exactly one `@miragon/modeler-operations`. Since S0
+  `isEngineRefusal`, a brand check, decides at the nine sites `instanceof EngineRefusal` decided
+  ([#603](https://github.com/Miragon/design-iq/pull/603)), so a second copy no longer turns a
+  refusal into an internal error; the test still keeps two copies of the kit's other code apart.
 - **Retargeted fences.** `model-engines-index-loads-no-engine` and `live-host-loads-no-engines`
   (`.dependency-cruiser.mjs:311`, `:332`) match only `packages/model-engines/src` paths and
   would stop guarding without an error; the second commit points them at the npm packages and
@@ -617,6 +625,16 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [ms327]: https://github.com/Miragon/modeler-suite/issues/327
 [ms724]: https://github.com/Miragon/modeler-suite/issues/724
 [ms755]: https://github.com/Miragon/modeler-suite/issues/755
+[pr602]: https://github.com/Miragon/design-iq/pull/602
+[pr603]: https://github.com/Miragon/design-iq/pull/603
+[pr604]: https://github.com/Miragon/design-iq/pull/604
+[pr605]: https://github.com/Miragon/design-iq/pull/605
+[pr606]: https://github.com/Miragon/design-iq/pull/606
+[ms756]: https://github.com/Miragon/modeler-suite/pull/756
+[ms757]: https://github.com/Miragon/modeler-suite/pull/757
+[ms758]: https://github.com/Miragon/modeler-suite/pull/758
+[ms759]: https://github.com/Miragon/modeler-suite/pull/759
+[ms760]: https://github.com/Miragon/modeler-suite/pull/760
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008
 [bm2957]: https://github.com/Miragon/bpmn-modeler/issues/2957
