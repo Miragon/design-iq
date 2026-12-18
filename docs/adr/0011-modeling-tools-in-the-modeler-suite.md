@@ -1,11 +1,17 @@
 # ADR 0011. Modeling tools in Miragon/modeler-suite: engines, readings, the local app, BPMN and DMN
 
-- **Status:** proposed (2026-12-16, revised 2026-12-17). The user's decisions of 2026-12-16 and
-  2026-12-17 stand below as decided; the
-  suite's part waits on its maintainer's agreement in [Miragon/modeler-suite#755 feat: operations, readings and a local MCP app for every modeler, moved from designIQ][ms755] ([preconditions](#preconditions-and-open-questions)). What it changes in ADR 0005, 0006,
-  0009 and 0010 ([below](#what-this-changes-in-adr-0010-0009-0006-and-0005)) is written into those ADRs when
-  this one is accepted.
-- **Context:** the user's decisions D1 to D15 in a conversation with Claude (2026-12-16 to
+- **Status:** accepted (2026-12-18; proposed 2026-12-16, revised 2026-12-17). The user decided D1 to
+  D17, D15 by leaving it to Claude ([Decision](#decision)). As the suite's founder, its main author
+  and its only code owner (`suite:.github/CODEOWNERS:1-2`), the user also agreed on 2026-12-18 to
+  the suite's part, which [Miragon/modeler-suite#755 feat: operations, readings and a local MCP app
+  for every modeler, moved from designIQ][ms755] proposes
+  ([preconditions](#preconditions-and-open-questions)). What it changes in ADR 0005, 0006, 0009 and
+  0010 ([below](#what-this-changes-in-adr-0010-0009-0006-and-0005)) is noted in those ADRs' status
+  lines. Stage S0 is merged. Line numbers are those of the commits named under Context; in the files
+  S0 changed they have moved since. What was added on 2026-12-18 (decisions 16 and 17, S0's merged
+  state, S1's seams and gates, the fence and Dependabot notes under Keeping the copies from
+  drifting) cites designIQ `adf9789` and the suite `a4adc98b`.
+- **Context:** the user's decisions D1 to D17 in a conversation with Claude (2026-12-16 to
   2026-12-18);
   unpublished inventories of the code, three designs, a judged recommendation and its
   verification of the same day, read at designIQ `3d924f7`, Miragon/modeler-suite (the suite)
@@ -109,9 +115,10 @@ ADR 0010 left "the generic tools on the Live Host" for a pull request of their o
 
 ## Decision
 
-Decisions 1 to 15 are the user's D1 to D15, decided on 2026-12-16; decisions 2 and 8 were restated
-and decision 14 added on 2026-12-17; decision 15 was decided on 2026-12-18 by Claude, to whom the
-user left it, as what decision 14 implies.
+Decisions 1 to 17 are the user's D1 to D17. Decisions 1 to 13 were decided on 2026-12-16;
+decisions 2 and 8 were restated and decision 14 added on 2026-12-17; decision 15 was decided on
+2026-12-18 by Claude, to whom the user left it, as what decision 14 implies; decisions 16 and 17
+were added on 2026-12-18.
 
 1. **The dependency rule: designIQ depends on the suite, never the reverse.** The AI and MCP
    tooling of the modelers and the local app live in Miragon/modeler-suite. No `@designiq/*`
@@ -128,8 +135,8 @@ user left it, as what decision 14 implies.
    repositories and live rooms).
 3. **Engines: a notation-free kit plus one operations package per modeler.**
    `@miragon/modeler-operations` (`suite:packages/operations`, with `./conformance`) and
-   `@miragon/<modeler>-operations` under `suite:modelers/<modeler>/packages/operations`. The user
-   is code owner of these packages, to be agreed with the suite's maintainer in a suite issue.
+   `@miragon/<modeler>-operations` under `suite:modelers/<modeler>/packages/operations`. The user is code owner of these packages, as the user is of the whole suite today
+   (`suite:.github/CODEOWNERS:1-2`); the lasting terms come with [Miragon/modeler-suite#327][ms327].
 4. **The reading side moves with the engines:** outline, extract and findings per notation.
 5. **Start now, without a behaviour change:** the seam is cut in designIQ (the engines and their
    kit import nothing of designIQ), the per-engine tests assert `EngineRefusal` codes, the missing
@@ -175,9 +182,33 @@ user left it, as what decision 14 implies.
     (`docs/getting-started.md:31`, `README.md`, CLAUDE.md's map) point to Miragon Design for a
     local folder and to the Live Host's `/mcp` for designIQ, and the package leaves the workspace
     with designIQ's next major.
+16. **The outline's shapes go into the kit in S1.** An operations package's reading returns the
+    shape designIQ local's outline draws today: `GraphModel`, `Item` and `Link`, with the
+    `BlockSpec` and `DslLine` that `GraphModel` names (`apps/local/src/domain/outline/graph.ts:36-104`),
+    `ITEM_TEXT_CAP` (`outline/types.ts:16`), `cut` with its mark (`outline/budget.ts:10`, `:108`)
+    and `ELEMENT_TEXT_CAP` (`budget.ts:13`), which the Wardley and Event Storming outlines import.
+    They move into `@miragon/modeler-operations` with the first reading, so each notation's
+    outline (`outline/graph-notations.ts`) moves with its engine (decision 4); with the reading's
+    `ModelGraph` types (`@designiq/notations/extract`, S1's reading seam) and `interactionMode`
+    (`@designiq/notations/team-topology`, decision 6) moved as well, it imports nothing of
+    designIQ. The rest of the outline (the views, the budget, `json-error`) stays for the server
+    core in S2. The kit already exports a `cut` of its own
+    (`packages/model-engines/src/kit/report.ts:21`), with the same cap of 120 (`NAME_CAP`, `:9`)
+    but turning control characters into spaces (`:23`), so one of the two is renamed.
+17. **New models take their text from the suite's `newModelText`,** a deliberate exception to
+    decision 5's "without a behaviour change". The suite writes a title more strictly than
+    designIQ's templates (`packages/notations/templates.ts:113-159`): runs of white space,
+    no-break spaces, C1 controls and lone surrogates become one space or go, and Wardley Maps and
+    Event Storming write the comment markers with U+2215 (`//` as `∕∕` unless it follows a `:`,
+    `/*` as `∕*`). A new file with such a title therefore differs, which new template goldens
+    record; stored files do not change. The escape also mends a fault of designIQ's own Wardley
+    and Event Storming templates (`templates.ts:113-115`, `:134-136`): a map or an Event Storming
+    board titled `Orders // Returns` reads back as `Orders`, in designIQ's readings and on the
+    canvas alike.
 
 Everything from here to the end of this section (the target architecture, the ports, the cut
-list, the stages and how the copies are kept from drifting) is proposed here, not decided.
+list, the stages and how the copies are kept from drifting) is the plan this ADR accepts. Working names and pull request titles may change as each stage is
+cut, and so may the estimates under Consequences; the stages' gates do not.
 
 **How the stages read decision 5.** Its last sentence holds for the engines of S1. With decisions
 8 and 9 more code moves, and three of those checks then touch it: N0 (a modeler open while Claude
@@ -191,7 +222,7 @@ gates of those stages.
 | ----------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Notation packages per modeler | suite `modelers/<m>/packages/{schema-model,dsl,renderer}` (exist)           | `@miragon/<m>-schema-model`, `-dsl`, `-renderer`                 | formats, parsers, canvases; gain `newModelText`, diagnostic codes, source maps, interaction ends                                                                                                                                                                               |
 | Operations and reading        | suite `modelers/<m>/packages/operations`                                    | `@miragon/<m>-operations`                                        | the op engine and layout modes; the reading (graph, outline items with ids, findings with code, severity and line, summary); the notation's member of the contract                                                                                                             |
-| Kit                           | suite `packages/operations`                                                 | `@miragon/modeler-operations`, `./conformance`                   | engine contract, `EngineRefusal` with a `Symbol.for` brand, op, address, geometry and report helpers, catalog text, the engine conformance kit                                                                                                                                 |
+| Kit                           | suite `packages/operations`                                                 | `@miragon/modeler-operations`, `./conformance`                   | engine contract, `EngineRefusal` with a `Symbol.for` brand, op, address, geometry and report helpers, catalog text, the outline's shapes (decision 16), the engine conformance kit                                                                                             |
 | Notation contract             | suite, a `./notation` entry of the kit or a package of its own (open)       | none yet                                                         | `ModelNotation` (D2) and a registry built from a list                                                                                                                                                                                                                          |
 | Server core                   | suite `packages/<core>`                                                     | working name `@miragon/modeler-mcp`                              | the tool modules over a store port and a transport port; gate order; change loop; worker runner; for the app a folder store (path gate, lock, compare-and-set, atomic replace) and stdio; `./protocol` for widgets. designIQ binds the same modules to HTTP and its live rooms |
 | Widget host                   | suite, `./widget` of the core or a package of its own (open)                | none yet                                                         | the suite app's one widget as an `IdeEditorHost` of `@miragon/modeler-shell/ide`, on the shell's chrome; no live sync, todos or presence                                                                                                                                       |
@@ -227,19 +258,19 @@ module and colour picker, the DMN Checks card) stay in those widgets and in the 
 
 | designIQ module                                                                                                                                                                                                                                                                                                                 | Target (repository: package)                                                                                                                 | Stage                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `model-engines/src/kit`, the generic half of `core/contract.ts`, `core/catalog.ts`, `core/fields.ts`; the engine half of `test/engine-kit.ts`                                                                                                                                                                                   | suite: `@miragon/modeler-operations`, `./conformance`                                                                                        | S1                        |
+| `model-engines/src/kit`, the generic half of `core/contract.ts`, `core/catalog.ts`, `core/fields.ts`; the engine half of `test/engine-kit.ts`; the outline's shapes (decision 16)                                                                                                                                               | suite: `@miragon/modeler-operations`, `./conformance`                                                                                        | S1                        |
 | `model-engines/src/context-map`; the Context Map extract, derive and findings; its outline in `apps/local/src/domain/outline/graph-notations.ts`                                                                                                                                                                                | suite: `@miragon/context-maps-operations`                                                                                                    | S1, after N1              |
 | `model-engines/src/board`; the board reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                                                 | suite: `@miragon/board-operations`                                                                                                           | S1, after N2              |
 | `model-engines/src/value-chain`, its VcLayouter port; the Value Chain reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                | suite: `@miragon/value-chain-operations`                                                                                                     | S1, after N3              |
 | `packages/notations/team-topology.ts` (`interactionEnds`, `facing`)                                                                                                                                                                                                                                                             | suite: `@miragon/team-topologies-schema-model`                                                                                               | S1, before the TT engine  |
 | `model-engines/src/team-topology`; the Team Topology reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                                 | suite: `@miragon/team-topologies-operations`                                                                                                 | S1, after N4              |
-| Wardley and Event Storming readings (`packages/notations/extract.ts:616-659`, `:746-959`; `apps/local/src/domain/outline/{wardley,event-storming,dsl}.ts`; derive's `STORM_STICKY_KINDS`, which `outline/event-storming.ts:8` imports)                                                                                          | suite: `@miragon/{wardley-maps,event-storming}-operations`, reading only                                                                     | S1, last                  |
+| Wardley and Event Storming readings (`packages/notations/extract.ts:616-659`, `:746-959`; `apps/local/src/domain/outline/{wardley,event-storming,dsl}.ts`; derive's `STORM_STICKY_KINDS`, which `outline/event-storming.ts:8` imports)                                                                                          | suite: `@miragon/{wardley,event-storming}-operations`, reading only                                                                          | S1, last                  |
 | The engine goldens (`packages/model-engines/test/fixtures/engine-out/`) and their browser round trip into the renderers (`apps/web/test/browser/engine-output.browser.test.ts:41-44`)                                                                                                                                           | suite: with each operations package, beside its renderer; designIQ's test drops a notation with its swap                                     | S1, S4                    |
-| Templates per notation (`packages/notations/templates.ts:113-159`)                                                                                                                                                                                                                                                              | suite: `newModelText` per schema model                                                                                                       | S0, used from S1          |
+| Templates per notation (`packages/notations/templates.ts:113-159`)                                                                                                                                                                                                                                                              | suite: `newModelText` per schema model (Wardley Maps and Event Storming: the DSL package)                                                    | S0, used from S1          |
 | The registry core and dispatch tables of `packages/notations` (extract, derive, refs, templates, codecs); `notations/graph.ts` (the flow analyses `packages/mcp` and designIQ local use)                                                                                                                                        | suite: the notation contract; `@designiq/notations` becomes a façade                                                                         | S2                        |
 | `content-core` (`baseVersionOf`, the size cap, the gate skeleton, `./replace`); the scan, walk and link guards of `notations/content.ts`; `notations/paths.ts`                                                                                                                                                                  | suite: the server core                                                                                                                       | S2                        |
 | `model-engines/src/core/{gate,change,dispatch,registry,runner,findings,behaviour,graph-ids}.ts`, `src/worker`                                                                                                                                                                                                                   | suite: the server core, the checks as a port                                                                                                 | S2                        |
-| The generic parts of `apps/local/src/{mcp,adapters/fs}`, `domain/outline/{outline,graph,budget,types,json-error}.ts`, `domain/text-edit`                                                                                                                                                                                        | suite: the server core (S2), the app (S3)                                                                                                    | S2, S3                    |
+| The generic parts of `apps/local/src/{mcp,adapters/fs}`, `domain/outline/{outline,graph,budget,types,json-error}.ts` less the shapes decision 16 moves in S1, `domain/text-edit`                                                                                                                                                | suite: the server core (S2), the app (S3)                                                                                                    | S2, S3                    |
 | `mcp-kit`'s widget-side half, `json-bytes`, `testing`; `contracts`' `modeler.ts`, `mcp-app.ts` and the app-only wire                                                                                                                                                                                                            | suite: the server core's `./protocol`                                                                                                        | S2                        |
 | designIQ local's widget: the local-only part of `apps/web/src/mcp-app` (`core/{change-probe,local,modeler-memory,models-actions,open-gate,origin,restore,switch,tree}.ts`, `chrome/{origin,empty-card,visibility}.ts`, `models-panel.ts`, `local-kit.ts`, `local-main.ts` and their CSS: 3,517 lines)                           | suite: the widget host, on the shell's chrome                                                                                                | S3                        |
 | The model tools of the Live Host's `/mcp` (`get_model_content`, `save_model_content`, the BPMN tools `get_process_outline`, `edit_process`, `layout_process`, the decision tools)                                                                                                                                               | stay, rebuilt on the suite's tool modules over a store of the Live Host's rooms: outlines, operations and layout for every notation          | S2                        |
@@ -254,55 +285,75 @@ module and colour picker, the DMN Checks card) stay in those widgets and in the 
 
 ### Stages
 
-Each stage ends with something that pays off even if the program stops there. S0 cuts the seam
-for S1; S2, S3 and S4 each start with a designIQ pull request that cuts the seam for that stage's
-set, behind a fence like S0's, before the suite copies it, so that no copy carries `@designiq/*`
+Each stage ends with something that pays off even if the program stops there. S0 cut the seam for S1's engines; S1, S2, S3 and S4 each start with designIQ pull requests that
+cut the seam for that stage's set, behind a fence like S0's, before the suite copies it, so that no copy carries `@designiq/*`
 into the suite.
 
-#### S0. The seam and the enablers (now)
+#### S0. The seam and the enablers (merged 2026-12-18)
 
 Gate: CI only. Every designIQ pull request changes no behaviour: the engine goldens
 (`packages/model-engines/test/fixtures/engine-out/`) and the browser round trip stay
 byte-identical.
 
-| Repository | Pull request (working title)                                                                | What it does                                                                                                                                                                                                                                                                                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| designIQ   | `refactor(model-engines): the Miragon engines and their kit import nothing of designIQ`     | a copy of `processIdFromName`; a structural `ModelRefs`; a board files factory; a host word for "validate" (`packages/model-engines/src/context-map/read.ts:20` and three more); noun and refusal prefix from the host (`src/core/catalog.ts:49-52`); `isEngineRefusal`; `ownRules` into the registry (`src/context-map/ops.ts:238`); a fence that forbids `@designiq/*` there |
-| designIQ   | `test(model-engines): the engine tests assert EngineRefusal codes`                          | today they assert `AppError` codes through the gate (`packages/model-engines/test/engine-kit-context-map.test.ts:300-303`) and take designIQ's templates; about 12,000 lines of tests of the four engines and the kit                                                                                                                                                          |
-| designIQ   | `test(model-engines): goldens for the board and the layout modes`                           | the board has none, Context Map and Team Topology none for `tidy`, `redraw` and `repair`                                                                                                                                                                                                                                                                                       |
-| designIQ   | `chore(deps): Team Topology family 0.23.0 to 0.24.1`                                        | the pin sits in four files: `packages/model-engines/package.json:30`, `packages/notations/package.json:46`, `packages/validator/package.json:56` and the renderer's in `apps/web/package.json:31`; the suite is at 0.24.1                                                                                                                                                      |
-| designIQ   | `refactor(validator): a module per notation, the folder checks and the CLI` (proposed here) | splits `validate.ts` behind a fence; a golden CLI report (text and JSON, with and without `--decisions` and `--sanitize`) and every rule id pinned                                                                                                                                                                                                                             |
-| suite      | the suite issue                                                                             | ownership (D3), names, ids (D7), the interaction-end rule (D6), moved as measured, the release cascade, the app's folder rule                                                                                                                                                                                                                                                  |
-| suite      | `feat(wardley-maps)`, `feat(event-storming)`: diagnostic codes, source maps, ids            | a `code` on `ParseDiagnostic`; the Wardley source map and the Event Storming `IdAllocator` exported                                                                                                                                                                                                                                                                            |
-| suite      | `feat(<modeler>): newModelText` per schema model; `feat(board)`: the board constants        | as `newBoardText` already is; the board's placement constants into `board-schema-model`                                                                                                                                                                                                                                                                                        |
-| suite      | `docs(team-topologies): tt-format names the host`                                           | `suite:modelers/team-topologies/plugins/team-topologies-modeler/skills/tt-format/SKILL.md:192-193` names `save_model_content`, which designIQ local registers app-only                                                                                                                                                                                                         |
+| Repository | Pull request                                                                            | What it does                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| designIQ   | `refactor(model-engines): the Miragon engines and their kit import nothing of designIQ` | a copy of `processIdFromName`; a structural `ModelRefs`; a board files factory; a host word for "validate" (`packages/model-engines/src/context-map/read.ts:20` and three more); noun and refusal prefix from the host (`src/core/catalog.ts:49-52`); `isEngineRefusal`; `ownRules` into the registry (`src/context-map/ops.ts:238`); a fence that forbids `@designiq/*` there |
+| designIQ   | `test(model-engines): the engine tests assert EngineRefusal codes`                      | today they assert `AppError` codes through the gate (`packages/model-engines/test/engine-kit-context-map.test.ts:300-303`) and take designIQ's templates; about 12,000 lines of tests of the four engines and the kit                                                                                                                                                          |
+| designIQ   | `test(model-engines): goldens for the board and the layout modes`                       | the board has none, Context Map and Team Topology none for `tidy`, `redraw` and `repair`                                                                                                                                                                                                                                                                                       |
+| designIQ   | `chore(deps): Team Topology family 0.23.0 to 0.24.1`                                    | the pin sits in four files: `packages/model-engines/package.json:30`, `packages/notations/package.json:46`, `packages/validator/package.json:56` and the renderer's in `apps/web/package.json:31`; the suite is at 0.24.1                                                                                                                                                      |
+| designIQ   | `refactor(validator): a module per notation, the folder checks and the CLI`             | splits `validate.ts` behind a fence; a golden CLI report (text and JSON, with and without `--decisions` and `--sanitize`) and every rule id pinned                                                                                                                                                                                                                             |
+| suite      | the suite issue, [#755][ms755]                                                          | ownership (D3), names, ids (D7), the interaction-end rule (D6), moved as measured, the release cascade, the app's folder rule                                                                                                                                                                                                                                                  |
+| suite      | `feat(wardley-maps)`, `feat(event-storming)`: diagnostic codes, source maps, ids        | a `code` on `ParseDiagnostic`; the Wardley source map and the Event Storming `IdAllocator` exported                                                                                                                                                                                                                                                                            |
+| suite      | `feat(<modeler>): newModelText` per schema model; `feat(board)`: the board constants    | as `newBoardText` already is; the board's placement constants into `board-schema-model`                                                                                                                                                                                                                                                                                        |
+| suite      | `docs(team-topologies): tt-format names the host`                                       | `suite:modelers/team-topologies/plugins/team-topologies-modeler/skills/tt-format/SKILL.md:192-193` names `save_model_content`, which designIQ local registers app-only                                                                                                                                                                                                         |
 
 Pays off: designIQ's engines can be proven copies; the validator can read codes instead of
-regexes; templates come from upstream; the Team Topology pin is current.
+regexes; templates can come from upstream; the Team Topology pin is current.
 
-Opened on 2026-12-18 as drafts: in designIQ the goldens [#602][pr602], the seam [#603][pr603]
-(on #602), the engine-level tests [#604][pr604] (on #603), Team Topology 0.24.1 [#605][pr605] and
-the validator split [#606][pr606], stacked on [#607][pr607], a fix of
-`@designiq/decisions` its goldens found (a decision without an id crashed the analysis); in the suite the Wardley Maps and Event Storming diagnostic
-codes [#756][ms756] and [#757][ms757], `newModelText` [#758][ms758], the board's placement
-constants [#759][ms759] and `tt-format` [#760][ms760]. The suite issue is [#755][ms755].
+Merged on 2026-12-18: in designIQ the goldens [#602][pr602], the seam [#603][pr603], the
+engine-level tests [#604][pr604], Team Topology 0.24.1 [#605][pr605], the validator split
+[#606][pr606] and a fix of `@designiq/decisions` the split's goldens found, [#607][pr607] (a
+decision without an id crashed the analysis); in the suite the Wardley Maps and Event Storming
+diagnostic codes [#756][ms756] and [#757][ms757], one grammar for the finding codes of every modeler, `<subject>-<problem>`, which C4's released
+codes join only with a breaking release (`suite:CONTRIBUTING.md`, "Finding codes"), `newModelText` [#758][ms758],
+the board's placement constants [#759][ms759], which the board's rule "moved as measured" now
+names as its sixth reason (`suite:modelers/board/CLAUDE.md`), and `tt-format` [#760][ms760]. The suite's releases come with its open release pull request, [Miragon/modeler-suite#742 chore:
+release main][ms742], after which the finding codes are public API.
+
+S0 cut the seam for the engines' source and their engine-level tests
+(`.dependency-cruiser.mjs:377`, `:415`). Three things still tie the next copies to
+designIQ, so S1 starts with designIQ pull requests of its own (below): the kit's conformance
+(`packages/model-engines/test/engine-kit.ts`, 1,176 lines, runs through the gate and the worker
+and imports content-core, http-kit, the notations and the validator) and the host types in
+`core/contract.ts` (`Lint`, `Applied`, `BehaviourDiff`, `BpmnChangeWire`); the readings
+(`packages/notations/extract.ts`, 1,130 lines shared by every notation, `derive.ts`, findings on
+the validator's types, `apps/local/src/domain/outline/graph-notations.ts` on designIQ local's
+outline types); and the fence, which cannot see a JSON import (the cruise's options exclude `.json` paths, `.dependency-cruiser.mjs:831`) nor the 21 fixture files the engine-level tests read from
+`packages/notations`, `packages/validator` and `apps/web`.
 
 #### S1. Engines and readings, one notation at a time
 
-Gates: the suite maintainer's agreement before S1's first suite pull request (S0's enablers do
-not wait for it); N7 before the first swap; per notation N1 (Context Map), N2 (Board), N3 (Value
-Chain), N4 (Team Topology); Windows: the moved packages' tests run on Windows in the suite, or
-designIQ's `local-windows` keeps covering them through the published packages (it runs the tests
-of notations, content-core, model-engines and decisions there today,
-`.github/workflows/validate.yml:506-513`).
+Gates: N7 before the first swap, which is the kit's (inferred: the swap the S1 table names
+first), and again after every engine pull request; N7 asks for the context N1's first step adds,
+so that step runs first. Per notation N1 (Context Map), N2 (Board), N3 (Value Chain), N4 (Team
+Topology). Windows: the moved packages' tests pass on Windows, in the suite or in designIQ's
+`local-windows`, which runs the kit's `./conformance` from npm (it runs the tests of notations,
+content-core, model-engines and decisions there today, `.github/workflows/validate.yml:506-513`).
+That job is advisory (`validate.yml:427-428`) and runs its steps only when a change reaches
+designIQ local (its reach step, `:447-448`), so for each swap the gate is that its steps ran and
+passed.
 
-| Repository      | Pull request                                                                            | Notes                                                                                                                                                                                   |
-| --------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| suite           | `feat: add @miragon/modeler-operations`                                                 | the kit, `./conformance` with the toy engine's saboteurs, the root scripts, a `no-notation` fence; the first publish by hand (`suite:docs/ci-and-releases.md:319-334`)                  |
-| designIQ        | `refactor(model-engines): the kit from npm`                                             | exact pin; one-copy test for `apps/local` and `apps/live-host`, whose BPMN path imports the kit (`packages/model-engines/src/bpmn/edit.ts:36`, `src/core/behaviour.ts:32`)              |
-| suite, designIQ | per notation, in the order Context Map, Board, Value Chain, Team Topology               | suite: `feat(<modeler>): add @miragon/<modeler>-operations` (engine, reading, findings); designIQ: the swap in two commits, the validator's findings for that notation from the package |
-| suite, designIQ | `feat(team-topologies): interaction ends in the schema model`; designIQ re-exports them | D6, before the Team Topology engine; `check.mjs` and the Confluence reading follow                                                                                                      |
-| suite, designIQ | Wardley and Event Storming readings                                                     | designIQ's `.storm` parser goes only once `storm-linear.test.ts` passes against `@miragon/event-storming-dsl`; no N check names these two                                               |
+| Repository      | Pull request                                                                                                    | Notes                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| designIQ        | `test(model-engines): the kit's conformance and contract import nothing of designIQ`                            | `test/engine-kit.ts` split into engine checks, which call an engine through host hooks and move, and host checks (gate, worker, `AppError`), which stay until S2; the toy gets its own fixture and id helper; the host types leave `core/contract.ts`; `kit/manhattan.ts` gets diagram-js's MIT notice as a legal comment, which the `.mcpb` build keeps (`apps/local/scripts/build-mcpb.ts:200`) |
+| designIQ        | `test: the fence sees JSON imports and fixture reads`                                                           | a test that the fenced sets import no JSON; the fixtures the engine-level tests read come from a declared list, the list each suite copy takes; the frozen-for-upstream test, its list empty until a suite copy opens                                                                                                                                                                             |
+| designIQ        | `refactor(notations, local): <notation>'s reading imports nothing of designIQ`, per notation, Context Map first | extract, derive and findings per notation on structural types; the outline's shapes into the fenced kit set (decision 16); goldens: the validator's CLI report, `extract-characterization`, `derive-view`, `outline-views`, `rule-ids`                                                                                                                                                            |
+| designIQ        | `chore(deps): the suite's S0 releases`                                                                          | once the suite's release pull request [#742][ms742] has merged and its packages are on npm: each schema model with its renderer (the pin tests tie them), the validator reads the Wardley and Event Storming finding codes instead of matching messages, the templates from `newModelText` (decision 17)                                                                                          |
+| suite           | `feat: add @miragon/modeler-operations`                                                                         | the kit with the outline's shapes (decision 16), `./conformance` with the toy engine's saboteurs, the root scripts, a `no-notation` fence; the first publish by hand (`suite:docs/ci-and-releases.md:319-334`)                                                                                                                                                                                    |
+| designIQ        | `refactor(model-engines): the kit from npm`                                                                     | exact pin; one-copy test for `apps/local` and `apps/live-host`, whose BPMN path imports the kit (`packages/model-engines/src/bpmn/edit.ts:36`, `src/core/behaviour.ts:32`)                                                                                                                                                                                                                        |
+| suite, designIQ | per notation, in the order Context Map, Board, Value Chain, Team Topology                                       | suite: `feat(<modeler>): add @miragon/<modeler>-operations` (engine, reading, findings); designIQ: the swap in two commits, the validator's findings for that notation from the package                                                                                                                                                                                                           |
+| suite, designIQ | `feat(team-topologies): interaction ends in the schema model`; designIQ re-exports them                         | D6, before the Team Topology engine; `check.mjs` and the Confluence reading follow                                                                                                                                                                                                                                                                                                                |
+| suite, designIQ | Wardley and Event Storming readings                                                                             | designIQ's `.storm` parser goes only once `storm-linear.test.ts` passes against `@miragon/event-storming-dsl`; no N check names these two                                                                                                                                                                                                                                                         |
 
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
@@ -371,7 +422,7 @@ organisations that uploaded the file roll it out again (`:468`).
 | suite        | `feat(dmn): @miragon/dmn-operations and the DMN adapter`                     | the DMN engine and its checks (`packages/validator/src/validate.ts:717-880`); an adapter on `@miragon/dmn-modeler`                                                                                                                                                                                                                                                                            |
 | suite        | `feat: BPMN and DMN in Miragon Design`                                       | the widget host and the app gain both                                                                                                                                                                                                                                                                                                                                                         |
 | suite        | the app's distribution                                                       | a release-asset channel, which the suite lacks (its channels are npm, VS Code, Orca and Forge, `suite:docs/ci-and-releases.md:260-292`); a stable `latest` link despite per-component tags (`suite:release-please-config.json:5`; unlikely, inferred); provenance that names Miragon/modeler-suite (today `--repo Miragon/design-iq`, `docs/designiq-local.md:481`); the plugin's marketplace |
-| designIQ     | the swaps: BPMN glue, decisions, DMN engine, validator checks                | fences `one-bpmn-reader`, `bpmn-cli-core-only`, `one-bpmn-engine` (`.dependency-cruiser.mjs:155`, `:165`, `:359`) retargeted                                                                                                                                                                                                                                                                  |
+| designIQ     | the swaps: BPMN glue, decisions, DMN engine, validator checks                | fences `one-bpmn-reader`, `bpmn-cli-core-only`, `one-bpmn-engine` (`.dependency-cruiser.mjs:173`, `:183`, `:452` since S0) retargeted                                                                                                                                                                                                                                                         |
 | designIQ     | designIQ local retired                                                       | its plugin (`design-iq-local` in Miragon/skills, ADR 0010 `:254-255`) and `.mcpb` point to Miragon Design; release-please's `apps/local` extra-files (`release-please-config.json:34-51`) go, and so does the `@5` in `apps/local/plugin/.mcp.json`, which a test holds to the package's major (`apps/local/test/plugin.test.ts:81-86`); what its users lose is under Consequences            |
 | designIQ     | `chore(mcp): @miragon/design-iq-mcp deprecated`                              | decision 15: `npm deprecate` with a pointer to Miragon Design and the Live Host's `/mcp`; the docs that name it follow; the package leaves the workspace with designIQ's next major                                                                                                                                                                                                           |
 
@@ -409,7 +460,9 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   run). The second deletes the moved source, tests and fixtures.
 - **A frozen-for-upstream test** in designIQ hashes the folder a suite pull request copies, from
   the day that pull request opens until the swap merges, and fails with "fix it in
-  modeler-suite". A fix that cannot wait lands in both repositories the same day, linked.
+  modeler-suite". Its list is empty until the first suite copy opens; a fix that cannot wait
+  lands in both repositories the same day, linked, and refreshes the hash in the same pull
+  request.
 - **Moved as measured** (`suite:modelers/board/CLAUDE.md:428-461`): a suite pull request copies
   from a recorded designIQ commit and changes lines only for that rule's reasons. It is titled
   `feat`, since release-please releases no `refactor`.
@@ -422,11 +475,16 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   ([#603](https://github.com/Miragon/design-iq/pull/603)), so a second copy no longer turns a
   refusal into an internal error; the test still keeps two copies of the kit's other code apart.
 - **Retargeted fences.** `model-engines-index-loads-no-engine` and `live-host-loads-no-engines`
-  (`.dependency-cruiser.mjs:311`, `:332`) match only `packages/model-engines/src` paths and
+  (`.dependency-cruiser.mjs:329`, `:350` since S0) match only `packages/model-engines/src` paths and
   would stop guarding without an error; the second commit points them at the npm packages and
   adds a rule like `one-bpmn-engine` for them.
+- **Dependabot takes the kit with its families.** designIQ's group `@miragon/modeler-*`
+  (`.github/dependabot.yml:150-159`) would bump the kit alone, beside `modeler-api` and
+  `modeler-shell`, and a lone kit bump fails the one-copy test. The kit and the operations
+  packages are taken by hand in one pull request with every family that resolves them, as the
+  shared contract is today.
 - **Goldens decide:** the engine outputs, the validator's CLI report and designIQ local's tool
-  surface, byte for byte.
+  surface, byte for byte; the template goldens change once, by decision 17.
 - **The docs follow each swap:** the CLAUDE.md map rows of model-engines, content-core,
   notations, decisions, the validator, `apps/local` and live-client; `.dependency-cruiser.mjs`;
   `docs/local-designiq-design.md`; `docs/local-designiq-phase-2.md` (its checks then target
@@ -463,8 +521,8 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   (1,017 code lines) and `team-topology/place.ts` (1,075) in S1, `dmn/apply.ts` (1,860) and
   `packages/decisions/analyze.ts` (1,091) in S4 (counted with grep, ESLint not run). The suite
   lets a file that was over a limit when it came keep a ceiling of its own and otherwise asks for
-  a split (`suite:CLAUDE.md:296-299`); which applies to a moved file is a question in the suite
-  issue.
+  a split (`suite:CLAUDE.md:296-299`); which applies to a moved file is open ([below](#preconditions-and-open-questions)); the suite
+  issue proposes a ceiling at the moved size.
 - **Windows:** the suite has no Windows CI; designIQ local has `local-windows`
   (`.github/workflows/validate.yml:430`), which also runs the tests of the packages that leave in
   S1, S2 and S4 (`:506-513`). Hence the Windows gates above.
@@ -509,7 +567,7 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   (`apps/local/scripts/build-mcpb.ts:306`). Whether bpmn-cli runs on Node 22: not verified.
 
 **Effort** (person-days, inferred from line counts and the earlier designs; nothing measured; the
-suite maintainer's review time comes on top; C4 and Business Model Canvas are outside it):
+review time comes on top; C4 and Business Model Canvas are outside it):
 
 | Stage                                                    | Estimate       |
 | -------------------------------------------------------- | -------------- |
@@ -519,9 +577,10 @@ suite maintainer's review time comes on top; C4 and Business Model Canvas are ou
 | S3: widget host, Miragon Design, CI and release          | 15 to 25       |
 | S4: BPMN, decisions, DMN engine, adapters, replacement   | 35 to 50       |
 | S5: the web client on the Miragon modelers               | 20 to 30       |
+| S1's seams in designIQ: conformance, fence, readings     | 3 to 6         |
 | The seams before the S2, S3 and S4 copies                | 8 to 14        |
 | Later: adapters and decisions into Miragon/bpmn-modeler  | 10 to 20       |
-| **In all**                                               | **140 to 217** |
+| **In all**                                               | **143 to 223** |
 
 ## What this changes in ADR 0010, 0009, 0006 and 0005
 
@@ -538,8 +597,9 @@ suite maintainer's review time comes on top; C4 and Business Model Canvas are ou
   the suite's tool modules; its transport, sign-in and resource server stay as ADR 0005 decided.
 - **ADR 0009:** bpmn-cli stays the BPMN engine, exactly pinned. Decision 1 declined a package
   `@designiq/bpmn-edit` for the Live Host's glue (`0009:53-56`); its amendment of 2026-12-04 put
-  the glue into `@designiq/model-engines` (`0009:60-66`). In S4 the glue moves on to
-  `@miragon/bpmn-operations` in the suite, and the fence `one-bpmn-engine` follows it.
+  the glue into `@designiq/model-engines` (`0009:60-66`). In S4 the glue moves on to `@miragon/bpmn-operations` in the suite, and the fence `one-bpmn-engine` follows it. In S2 its tools on `/mcp`
+  (`get_process_outline`, `edit_process`, `layout_process`) are rebuilt on the suite's tool
+  modules; whether their names stay is open ([below](#preconditions-and-open-questions)).
 - **ADR 0006, decision 5:** bpmn-js and dmn-js, the first two plugins, give way to Miragon's
   modelers in S5.
 
@@ -564,7 +624,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
   `@designiq/*`. Rejected by the dependency rule (decision 1).
 - **A repository of its own, as bpmn-cli has:** a third release line beside the suite's modelers,
   their conformance kits and release plumbing. The earlier recommendation named it the fallback if
-  the suite's maintainer declines; the user has not decided it, and the suite issue says the same.
+  the suite declined; the user, the suite's main author, agreed to the suite instead (2026-12-18).
 - **BPMN and DMN stay designIQ plug-ins** (option a): the suite app would lack both and designIQ
   would keep bpmn-js and dmn-js. The user chose decision 9.
 - **Decisions straight into Miragon/bpmn-modeler:** preferred if its maintainers agree early
@@ -576,19 +636,26 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 
 **Preconditions:**
 
-- **The suite's maintainer agrees**, in [Miragon/modeler-suite#755][ms755], before S1's first suite pull
-  request: the purpose widens beyond strategy and architecture diagrams, the user owns the
-  operations packages (D3), the notation ids (D7), the interaction-end rule (D6), moved as
-  measured, the release cascade. The issue also asks for ownership of the server core, the widget
-  host if it is a package of its own, the app and, from S4, `modelers/bpmn` and `modelers/dmn`:
-  proposed here, beyond D3. The user is already the only code owner of the whole suite
-  (`suite:.github/CODEOWNERS:1-2`), as a stopgap until [Miragon/modeler-suite#327 chore: define
-  long-term code ownership for the modeler suite][ms327] decides ownership per area, while most of
-  the suite's recent commits are another author's (30 and 6 of the 50 in the clone). The agreement
-  is therefore with the suite's main author, and the ownership lands in #327's lasting terms.
+- **The suite agrees:** met on 2026-12-18. The user founded the suite (its bootstrap commit,
+  2026-08-27; its oldest commit, 2026-06-05, from the Wardley Maps modeler's history it took in, is
+  the user's too), wrote 473 of the 705 commits people made and is its only code owner
+  (`suite:.github/CODEOWNERS:1-2`), a stopgap until [Miragon/modeler-suite#327 chore: define
+  long-term code ownership for the modeler suite][ms327] decides ownership per area. Since November
+  another author writes most of the suite's commits (110 of 129 since 2026-11-01) and, like the
+  user, is a required reviewer of its npm, VS Code and Orca releases (either one approves), so
+  [#755][ms755] keeps them informed and [#327][ms327] settles the ownership of the operations
+  packages, the server core, the app and, from S4, `modelers/bpmn` and `modelers/dmn` in lasting
+  terms.
+- **Who publishes a new `@miragon` name on npm:** each new name (the kit, the eight operations
+  packages, six in S1 and BPMN and DMN in S4, and later the server core, the app and the decisions
+  package) needs a first publish by hand with two-factor sign-in
+  (`suite:docs/ci-and-releases.md:319-334`), which no agent can do. The suite's earlier packages
+  were bootstrapped by an account that is neither the user's nor that author's GitHub login
+  (reported, from npm's maintainer list); who holds the rights is open.
 - **Miragon/bpmn-modeler's maintainers agree** before S4: one adapter rather than two
   (bpmn-modeler#2008 Stage B), the DMN asks, and where decisions lands (bpmn-modeler#1567).
-- **The checks of [section 9][plan9]:** N7 before the first swap; N1 to N4 per notation in S1; N0
+- **The checks of [section 9][plan9]:** N7 before the first swap and after every engine pull
+  request; N1 to N4 per notation in S1; N0
   and N8 in S3; N5 and N6 in S4. They are open today (`apps/local/README.md:19-21`).
 - **bpmn-modeler#2957 and bpmn-modeler#3100 closed** before S5; the latter waits on
   bpmn-modeler#2008 Stage A.
@@ -606,19 +673,16 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
   in which Claude writes the file itself (`suite:CLAUDE.md:272-274`,
   `suite:modelers/wardley-maps/plugins/wardley-maps-modeler/skills/wardley-mapping/SKILL.md:23`),
   the opposite of designIQ local's rule; whether it is the same product: not verified.
-- **If the suite agrees only in part,** for example to the operations but not to the app or to
-  BPMN and DMN: decisions 3, 4, 6 and 7 need only the operations packages, decisions 8 to 10, 12
-  and 13 need the app or BPMN and DMN in the suite (inferred). Decision 14 needs only the tool
-  modules over their ports. Which of them the user keeps then,
-  and whether a repository of its own becomes the fallback, is open.
 - **If bpmn-modeler#2008 Stage B ships its adapter before S4:** the suite adopts it, so that D10's
-  second step comes first (proposed here, for the user to confirm).
+  second step comes first (open, for the user to confirm).
 - **The suite app's folder rule,** and its text policy: the suite's skills let Claude write the
   file, designIQ's guard does not.
 - **Reference checks in the suite app:** designIQ's folder checks (`refs/dangling`,
   `refs/stale-path`, `content/duplicate-id`) and the renames that rewrite references
   (`notations/retarget.ts`) stay designIQ's; whether the suite app checks references across its
   folder is the suite's to decide.
+- **Lint ceilings for moved files:** a ceiling at the moved size, as the suite issue proposes, or
+  a split under "moved as measured"'s reason 3 (`suite:CLAUDE.md:294-299`).
 - **Names:** the app's npm package, bin and plugin (a plugin's name is permanent,
   `suite:CLAUDE.md:272-273`); the server core; the notation contract as a kit entry or a package.
 - **What C4 and Business Model Canvas need:** an engine and a reading each (C4's DSL has
@@ -629,6 +693,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr590]: https://github.com/Miragon/design-iq/pull/590
 [ms327]: https://github.com/Miragon/modeler-suite/issues/327
 [ms724]: https://github.com/Miragon/modeler-suite/issues/724
+[ms742]: https://github.com/Miragon/modeler-suite/pull/742
 [ms755]: https://github.com/Miragon/modeler-suite/issues/755
 [pr602]: https://github.com/Miragon/design-iq/pull/602
 [pr603]: https://github.com/Miragon/design-iq/pull/603

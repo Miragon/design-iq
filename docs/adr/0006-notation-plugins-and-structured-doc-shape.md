@@ -2,7 +2,10 @@
 
 - **Status:** accepted (2026-08-20), amended (2026-11-20: the board is the first structured
   notation, see [the amendment](#amendment-2026-11-20-the-board-the-first-structured-notation);
-  it corrects what decision 4 says of VS Code and what decision 5 assumes of a canvas editor)
+  it corrects what decision 4 says of VS Code and what decision 5 assumes of a canvas editor).
+  Changed by [ADR 0011](0011-modeling-tools-in-the-modeler-suite.md) (2026-12-18): bpmn-js and
+  dmn-js, decision 5's first two plugins, give way to Miragon's own BPMN and DMN modelers in that
+  ADR's stage S5.
 - **Context:** synthesized from three fully drafted alternatives (evolutionary
   slot extension, versioned plugin SDK, meta-model-first) that were
   adversarially judged against the codebase; every load-bearing claim below was

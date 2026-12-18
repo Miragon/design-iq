@@ -2,6 +2,9 @@
 
 - **Status:** accepted (2026-12-04) on spike 3's Code-tab result; the checks it left open are exit
   criteria of phase 1 ([pending checks](#pending-checks)).
+  Widened by [ADR 0011](0011-modeling-tools-in-the-modeler-suite.md) (2026-12-18): decision 8 now
+  sends the readings, the gate, the server and the app to Miragon/modeler-suite too, and designIQ
+  local retires in that ADR's stage S4, when this ADR is superseded.
 - **Context:** the user's request and interviews (2026-12-03 and 2026-12-04), three spikes (branch
   `spike/local-plugin`), research on where MCP Apps render, an unpublished design note (2026-12-03).
 - **Related:** [0003](0003-module-architecture-and-shared-packages.md) (`no-app-to-app`),
