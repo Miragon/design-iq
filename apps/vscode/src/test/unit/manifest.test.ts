@@ -51,6 +51,17 @@ test("commands and settings share the designiq. prefix; titles carry no hard-cod
   }
 });
 
+test("the presence setting the code reads is the person's own: a boolean, on by default, scope application", () => {
+  // extension.ts shareSelection(): a checked-in workspace setting must never switch sharing on
+  const setting = manifest.contributes.configuration.properties["designiq.presence.shareSelection"] as
+    { type?: string; default?: unknown; scope?: string; description?: string } | undefined;
+  assert.ok(setting, "designiq.presence.shareSelection is contributed");
+  assert.equal(setting.type, "boolean");
+  assert.equal(setting.default, true, "on by default, as in the web app");
+  assert.equal(setting.scope, "application");
+  assert.ok(setting.description, "it says what it does");
+});
+
 // ── the delivery path (M37): a Developer Preview, packaged as a .vsix with each release ──
 
 const root = (path: string): string => readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8");

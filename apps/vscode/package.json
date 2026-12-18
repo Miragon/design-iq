@@ -1,7 +1,7 @@
 {
   "name": "design-iq",
   "displayName": "designIQ",
-  "description": "Developer Preview. Collaborative modeling and architecture with AI, in your editor: opens the live models of a designIQ Live Host (designiq://), synced in real time. BPMN opens in the Miragon BPMN Modeler, a board read-only (it is edited in the web app), every other notation as text.",
+  "description": "Developer Preview. Collaborative modeling and architecture with AI, in your editor: opens the live models of a designIQ Live Host (designiq://), synced in real time. BPMN and DMN open in the Miragon BPMN Modeler and the other diagrams in the Miragon modeler-suite editors where they are installed, a board read-only (it is edited in the web app), Markdown and the rest as text. Editors that use its presence API show who else is in the model.",
   "version": "5.22.0",
   "preview": true,
   "private": true,
@@ -62,6 +62,12 @@
           "type": "string",
           "default": "http://localhost:8301",
           "description": "URL of the Live Host — http(s):// or ws(s)://, both forms work."
+        },
+        "designiq.presence.shareSelection": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Share what you select in a live model's editor (and the pointer, where the editor tracks it) with everyone in the model, as the web app does. Off, the others still see you in the model, but not your selection."
         }
       }
     }

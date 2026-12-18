@@ -146,7 +146,37 @@ export const PRESENCE_COLORS = [
   "#cd1839", // CI danger
   "#7b3f00", // brown
 ] as const;
+
+/** the colour of a peer whose own is missing or no hex colour: the CI's
+ *  neutral text-leise (pinned to the token by the web's presence test), so
+ *  they read as "someone" rather than as a person's identity hue
+ *  (presenceColor never hands out a grey). Not kontur: names sit on it in
+ *  white, and kontur carries white text at only 3.4:1, text-leise at 5.6:1. */
+export const FALLBACK_PRESENCE_COLOR = "#6b6666";
 // brand-lint-enable
+
+// The caps every presence publisher keeps and every reader enforces (the
+// VS Code API's .d.ts names the same numbers): the Live Host refuses an
+// awareness message over its ephemeral cap, and Hocuspocus then closes the
+// document, so a canvas is capped at its SOURCE.
+/** selected ids per canvas: nobody renders more outlines per peer */
+export const PRESENCE_MAX_SELECTION = 50;
+/** UTF-8 bytes of a JSON-encoded canvas, a quarter of the room's cap */
+export const PRESENCE_MAX_CANVAS_BYTES = 16_000;
+/** at most one cursor-only update per this many ms (about 30 a second) */
+export const PRESENCE_CURSOR_INTERVAL_MS = 33;
+/** UTF-16 units of a displayed peer name */
+export const PRESENCE_MAX_NAME = 24;
+
+/** a colour's slot in PRESENCE_COLORS, compared after lowercasing and
+ *  dropping an alpha of ff; null for any other colour. A consumer on another
+ *  theme draws its own variant of the slot's hue. Erasable-syntax-safe. */
+export const presenceColorSlot = (color: string): number | null => {
+  const lower = color.toLowerCase();
+  const opaque = /^#[0-9a-f]{6}ff$/.test(lower) ? lower.slice(0, 7) : lower;
+  const slot = (PRESENCE_COLORS as readonly string[]).indexOf(opaque);
+  return slot < 0 ? null : slot;
+};
 
 /** presence color, DETERMINISTIC per principal — the same person shows up in
  *  the same color on every device, session and client (web, VS Code, the
@@ -158,8 +188,11 @@ export const presenceColor = (principal: string): string => {
   return PRESENCE_COLORS[hash % PRESENCE_COLORS.length] ?? PRESENCE_COLORS[0];
 };
 
-/** where a client is on the CANVAS — model coordinates (the space the DI
- *  uses), zoom/pan-independent; null cursor = pointer off-canvas */
+/** where a client is on the CANVAS. The cursor is in the diagram
+ *  coordinates of the notation's ROOT view (BPMN DI of the root plane, the
+ *  DMN DRD, a Miragon renderer's diagram space, a board's flow position),
+ *  zoom/pan-independent; null when the pointer is off-canvas or the client
+ *  shows another view (a drill-down plane, a decision table). */
 export interface CanvasPresence {
   cursor: { x: number; y: number } | null;
   /** selected element ids */

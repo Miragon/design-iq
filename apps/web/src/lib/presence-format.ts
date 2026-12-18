@@ -6,27 +6,12 @@
  * `content` strings and SVG labels, avatar urls in an <img src>.
  */
 
-import { CD } from "@designiq/ui-kit/lib/tokens";
+// The closed-shape rules every client shares (hex colour or the CI neutral,
+// a printable label) live in @designiq/live-client/presence, where the VS
+// Code extension reads them too; the web draws by the same.
+import { safePresenceColor } from "@designiq/live-client/presence";
 
-/** hex colors only — anything else could smuggle CSS past a generated rule */
-const HEX_COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
-/** a peer whose color is missing or malformed: the CI's neutral, so they read
- *  as "someone" rather than as a person's identity hue (presenceColor never
- *  hands out a grey). text-leise, not kontur: names sit on it in white, and
- *  kontur carries white text at only 3.4:1 — text-leise at 5.6:1. */
-export const FALLBACK_PRESENCE_COLOR = CD.textLeise;
-
-export function safePresenceColor(color: unknown): string {
-  return typeof color === "string" && HEX_COLOR.test(color) ? color : FALLBACK_PRESENCE_COLOR;
-}
-
-/** display label: control chars and CSS-string breakers stripped, length capped */
-export function safePresenceLabel(name: unknown): string {
-  if (typeof name !== "string") return "?";
-  // eslint-disable-next-line no-control-regex
-  const clean = name.replace(/[\u0000-\u001f\u007f\\"]/g, "").trim();
-  return clean === "" ? "?" : clean.slice(0, 24);
-}
+export { FALLBACK_PRESENCE_COLOR, safePresenceColor, safePresenceLabel } from "@designiq/live-client/presence";
 
 /** hosts a roster avatar may load from — the identity providers the platform
  *  logs in with, plus the page's own origin (self-hosted proxies). Anything
