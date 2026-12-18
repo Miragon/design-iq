@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ModelGraph } from "@designiq/notations/extract";
+import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract";
 
 import { changedElementIds, MAX_CHANGED_IDS } from "../src/domain/model-diff.ts";
 
@@ -62,4 +62,48 @@ test("capped at MAX_CHANGED_IDS — the client renders no more outlines anyway",
     edges: [],
   };
   assert.equal(changedElementIds(undefined, big).length, MAX_CHANGED_IDS);
+});
+
+/** a DMN whose requirements name no id: the graph names them by their place */
+const dmn = (inputs: string[]): string => `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_1" name="Postage" namespace="http://camunda.org/schema/1.0/dmn">
+  <decision id="postage" name="Postage">
+${inputs.map((input) => `    <informationRequirement><requiredInput href="#${input}" /></informationRequirement>`).join("\n")}
+    <knowledgeRequirement><requiredKnowledge href="#Bkm_rate" /></knowledgeRequirement>
+    <decisionTable id="Table_1"><output id="Output_1" name="postage" typeRef="number" /></decisionTable>
+  </decision>
+${inputs.map((input) => `  <inputData id="${input}" name="${input}" />`).join("\n")}
+  <businessKnowledgeModel id="Bkm_rate" name="Rate" />
+</definitions>`;
+
+test("an agent's selection names only ids the document names: no req-<n> of a requirement without an id (#608)", () => {
+  const before = extractModelGraph("processes/postage.dmn", dmn(["InputData_weight"]));
+  const after = extractModelGraph("processes/postage.dmn", dmn(["InputData_zone", "InputData_weight"]));
+  assert.ok(before && after);
+  // the extractor still names them by their place, marked as such
+  assert.ok(after.edges.some((e) => /^req-\d+$/.test(e.id) && e.extra?.placeId === true));
+  const changed = changedElementIds(before, after);
+  assert.deepEqual(changed, ["InputData_zone"], "the new input only; its requirement has no id to show");
+  assert.ok(!changed.some((id) => id.startsWith("req-")));
+  assert.deepEqual(
+    changedElementIds(undefined, after).filter((id) => id.startsWith("req-")),
+    [],
+    "not even on a first save",
+  );
+  // an element without an id names nothing either
+  const idless: ModelGraph = { notation: "dmn", nodes: [{ id: "", type: "decision" }], edges: [] };
+  assert.deepEqual(changedElementIds(undefined, idless), []);
+});
+
+test("a requirement with an id is an element like any other", () => {
+  const named = (text: string): string =>
+    text.replace("<informationRequirement>", '<informationRequirement id="Requirement_weight">');
+  const before = extractModelGraph("processes/postage.dmn", named(dmn(["InputData_weight"])));
+  const after = extractModelGraph(
+    "processes/postage.dmn",
+    named(dmn(["InputData_weight"])).replace("#InputData_weight", "#Bkm_rate"),
+  );
+  assert.ok(before && after);
+  assert.ok(after.edges.some((e) => e.id === "Requirement_weight" && e.extra?.placeId === undefined));
+  assert.ok(changedElementIds(before, after).includes("Requirement_weight"));
 });

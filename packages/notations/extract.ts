@@ -41,7 +41,9 @@ export interface ModelEdge {
   kind: string;
   name?: string;
   /** notation-level edge detail that is not identity/direction (integration
-   *  roles on a context-map relationship, …) — absent for most notations */
+   *  roles on a context-map relationship, …) — absent for most notations.
+   *  `placeId: true` marks an id the extractor made up because the file names
+   *  none (a DMN requirement without an id: `req-<n>`, its place) */
   extra?: Record<string, unknown>;
 }
 
@@ -389,6 +391,11 @@ function requiredHref(req: Record<string, unknown>, keys: readonly string[]): st
   return undefined;
 }
 
+/** the mark of a requirement the file names no id for: the graph names it by
+ *  its place (req-<n>), an id no client or tool can find in the document, so
+ *  what publishes ids to others (the Live Host's agent presence) leaves it out */
+const placeId = (id: unknown): { placeId?: true } => (typeof id === "string" && id !== "" ? {} : { placeId: true });
+
 /** an element's text attribute, "" when it has none */
 const attributeOf = (element: Record<string, unknown>, name: string): string => {
   const value = element[`@_${name}`];
@@ -526,7 +533,7 @@ function extractDmn(raw: string): ModelGraph {
           from: target.href.replace(/^#/, ""),
           to: id,
           kind: "informationRequirement",
-          extra: { drawn: drawn(req["@_id"]) },
+          extra: { drawn: drawn(req["@_id"]), ...placeId(req["@_id"]) },
         });
       }
     }
@@ -555,7 +562,7 @@ function extractDmn(raw: string): ModelGraph {
           from: href.replace(/^#/, ""),
           to: attributeOf(element, "id"),
           kind,
-          extra: { drawn: drawn(id) },
+          extra: { drawn: drawn(id), ...placeId(id) },
         });
       }
     }

@@ -32,10 +32,9 @@ import {
   presenceColor,
   type PresenceUser,
 } from "@designiq/contracts/live";
+import { normalizeCanvas } from "@designiq/live-client/presence";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-
-import { MAX_CHANGED_IDS } from "../domain/model-diff.ts";
 
 export interface AgentPresenceDeps {
   /** the awareness of a LOADED room; undefined when nobody has it open */
@@ -111,7 +110,9 @@ export class AgentPresence {
     // compute it whenever the room is loaded at all
     if (canvas && this.deps.awarenessOf(room)) {
       const next = canvas();
-      if (next) lease.canvas = { cursor: next.cursor, selection: next.selection.slice(0, MAX_CHANGED_IDS) };
+      // the caps every presence publisher keeps (ids, bytes), on a copy
+      const capped = next && normalizeCanvas(next);
+      if (capped) lease.canvas = capped;
     }
     lease.awareness.setLocalState({
       [AWARENESS_USER_KEY]: agentPresenceUser(principal),

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  FALLBACK_PRESENCE_COLOR,
   goneReason,
   HISTORY_RENEWED,
   isGoneRefusal,
@@ -16,7 +17,12 @@ import {
   parseMovedNotice,
   parseStoreNotice,
   PRESENCE_COLORS,
+  PRESENCE_CURSOR_INTERVAL_MS,
+  PRESENCE_MAX_CANVAS_BYTES,
+  PRESENCE_MAX_NAME,
+  PRESENCE_MAX_SELECTION,
   presenceColor,
+  presenceColorSlot,
   REPO_IMAGE_TYPES,
   repoImageRoute,
   repoImageType,
@@ -92,6 +98,32 @@ test("presence palette: seven distinct people, none in the local selection blue 
   // every slot is reachable
   const seen = new Set(Array.from({ length: 500 }, (_, i) => presenceColor(`user-${i}`)));
   assert.equal(seen.size, PRESENCE_COLORS.length);
+});
+
+test("presenceColorSlot: a palette colour's slot after lowercasing and dropping an alpha of ff, else null", () => {
+  for (const [slot, color] of PRESENCE_COLORS.entries()) {
+    assert.equal(presenceColorSlot(color), slot);
+    assert.equal(presenceColorSlot(color.toUpperCase()), slot);
+    assert.equal(presenceColorSlot(`${color}ff`), slot);
+    assert.equal(presenceColorSlot(`${color}FF`), slot);
+    assert.equal(presenceColorSlot(`${color}80`), null, "a translucent variant is no identity colour");
+  }
+  assert.equal(presenceColorSlot("#92610A"), 0);
+  assert.equal(presenceColorSlot("#92610aff"), 0);
+  assert.equal(presenceColorSlot(FALLBACK_PRESENCE_COLOR), null);
+  assert.equal(presenceColorSlot("#fff"), null);
+  assert.equal(presenceColorSlot("red"), null);
+  assert.equal(presenceColorSlot(""), null);
+});
+
+test("the presence numbers the VS Code API's .d.ts names (changing one is a v2 of that API)", () => {
+  assert.equal(FALLBACK_PRESENCE_COLOR, "#6b6666");
+  assert.ok(!PRESENCE_COLORS.includes(FALLBACK_PRESENCE_COLOR as never), "the fallback is nobody's identity hue");
+  assert.ok(contrast(WHITE, FALLBACK_PRESENCE_COLOR) >= 4.5);
+  assert.equal(PRESENCE_MAX_SELECTION, 50);
+  assert.equal(PRESENCE_MAX_CANVAS_BYTES, 16_000);
+  assert.equal(PRESENCE_CURSOR_INTERVAL_MS, 33);
+  assert.equal(PRESENCE_MAX_NAME, 24);
 });
 
 test("movedNotice: round-trips through parseMovedNotice; anything else is no notice (#208)", () => {

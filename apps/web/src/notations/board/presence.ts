@@ -9,13 +9,15 @@
  * Node-loadable.
  */
 import type { LiveSession } from "@designiq/live-client";
+import { normalizeCanvas } from "@designiq/live-client/presence";
 import type { BoardPresence } from "@miragon/board-renderer";
 
 import type { PresenceSurface } from "../../lib/presence-canvas.ts";
 
 export function boardPresence(surface: PresenceSurface): BoardPresence {
   return {
-    setLocal: (presence) => surface.setLocal(presence),
+    // within the caps every presence publisher keeps (normalizeCanvas), as the model editors' canvas
+    setLocal: (presence) => surface.setLocal(normalizeCanvas(presence)),
     onRemote: (listener) =>
       surface.onRemote((peers) =>
         listener(

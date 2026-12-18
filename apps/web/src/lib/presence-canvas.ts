@@ -17,8 +17,23 @@
  *
  * Agents (PresenceUser.kind "agent" — the Live Host's MCP clients, published
  * server-side) have no pointer: their selection is the elements their last
- * save changed. They render as dashed outlines with the name pill anchored to
- * the first outlined element, so "where the AI worked" reads at a glance.
+ * save changed. They render as dashed outlines, so "where the AI worked"
+ * reads at a glance. Every peer without a cursor (an agent, a VS Code editor
+ * that shares its selection only) has its name pill anchored to the first
+ * outlined element.
+ *
+ * The cursor speaks in the ROOT view's coordinates (CanvasPresence): on a
+ * bpmn-js drill-down plane (a collapsed sub-process opened) the pointer
+ * publishes null, and no peer's cursor is drawn, since neither would land on
+ * the spot it means. Outlines and their name pills draw only for elements of
+ * the plane on screen: the registry holds every plane's elements, each at its
+ * own plane's DI coordinates, and the presence layer is one for all planes,
+ * so an element of another plane would be outlined over unrelated ones.
+ *
+ * What it publishes keeps the caps every presence publisher keeps
+ * (normalizeCanvas of @designiq/live-client/presence: PRESENCE_MAX_SELECTION
+ * ids, deduped, PRESENCE_MAX_CANVAS_BYTES), as the VS Code extension and the
+ * Live Host's agents do.
  *
  * A modeler behind @miragon/modeler-api hands in its element surface: the
  * selection then travels as the DOCUMENT's element ids, the ones every peer
@@ -35,7 +50,8 @@
  * Storming note or drawing, publishes nothing, because the ids the text
  * gives those move to another element when a line above them changes.
  */
-import type { CanvasPresence, PresenceUser } from "@designiq/contracts/live";
+import { type CanvasPresence, PRESENCE_MAX_SELECTION, type PresenceUser } from "@designiq/contracts/live";
+import { normalizeCanvas } from "@designiq/live-client/presence";
 import { CD, FONT_SANS } from "@designiq/ui-kit/lib/tokens";
 
 // relative on purpose: the MCP-App engines import this controller and the
@@ -82,6 +98,8 @@ interface ElementLike {
   width?: number;
   height?: number;
   labelTarget?: ElementLike;
+  /** diagram-js: the element it sits in, up to its plane's root */
+  parent?: ElementLike;
 }
 interface CanvasLike {
   getContainer(): HTMLElement;
@@ -121,8 +139,9 @@ export function withoutPresence(drawing: string): string {
 
 /** publish cadence for pointer moves — awareness is a broadcast, not a stream */
 const PUBLISH_MS = 33;
-/** outline cap per peer — a hostile select-all must not freeze the canvas */
-const MAX_OUTLINES = 50;
+/** outline cap per peer — a hostile select-all must not freeze the canvas;
+ *  the selection cap every publisher keeps */
+const MAX_OUTLINES = PRESENCE_MAX_SELECTION;
 
 const svg = <K extends keyof SVGElementTagNameMap>(tag: K): SVGElementTagNameMap[K] =>
   document.createElementNS(SVG_NS, tag);
@@ -156,6 +175,16 @@ function shapeBox(element: ElementLike | undefined): Box | undefined {
   return { x: element.x, y: element.y ?? 0, width: element.width, height: element.height ?? 0 };
 }
 
+/** the root of the plane an element sits on (the top of its parent chain), or
+ *  undefined for an element without a parent: nothing says where it is */
+function rootOf(element: ElementLike): ElementLike | undefined {
+  if (!element.parent) return undefined;
+  let top = element;
+  // a bound against a parent chain that loops
+  for (let depth = 0; top.parent && depth < 1000; depth++) top = top.parent;
+  return top;
+}
+
 /** element name → the ids of every element carrying it */
 function idsByName(list: ReadonlyArray<{ id: string; name?: string }>): Map<string, string[]> {
   const names = new Map<string, string[]>();
@@ -163,6 +192,22 @@ function idsByName(list: ReadonlyArray<{ id: string; name?: string }>): Map<stri
     if (name !== undefined) names.set(name, [...(names.get(name) ?? []), id]);
   }
   return names;
+}
+
+/** a bpmn-js drill-down plane's root: its business object is the collapsed
+ *  sub-process the plane shows, not the process or collaboration of the
+ *  root view (BpmnImporter gives every plane a root of its own) */
+export function isDrillDownRoot(root: unknown): boolean {
+  try {
+    const semantic = (root as { businessObject?: { $instanceOf?: unknown; $type?: unknown } } | null | undefined)
+      ?.businessObject;
+    if (!semantic) return false;
+    return typeof semantic.$instanceOf === "function"
+      ? (semantic.$instanceOf as (type: string) => boolean).call(semantic, "bpmn:SubProcess")
+      : semantic.$type === "bpmn:SubProcess";
+  } catch {
+    return false;
+  }
 }
 
 export function attachPresenceCanvas(
@@ -174,13 +219,19 @@ export function attachPresenceCanvas(
   const registry = modeler.get("elementRegistry") as RegistryLike;
   const container = canvas.getContainer();
 
+  /** false on a drill-down plane, read from diagram-js's root.set (asking
+   *  the canvas for its root would create one on a canvas not imported yet) */
+  let rootView = true;
+  /** the root on screen as root.set named it; undefined until one was heard */
+  let shownRoot: unknown;
+
   // ── local: pointer + selection → setLocal, throttled ───────────────────────
   const local: CanvasPresence = { cursor: null, selection: [] };
   let lastPublish = 0;
   let trailing: ReturnType<typeof setTimeout> | undefined;
   const publish = (): void => {
     lastPublish = Date.now();
-    presence.setLocal({ cursor: local.cursor, selection: [...local.selection] });
+    presence.setLocal(normalizeCanvas({ cursor: local.cursor, selection: local.selection }));
   };
   const publishNow = (): void => {
     clearTimeout(trailing);
@@ -199,6 +250,7 @@ export function attachPresenceCanvas(
   };
 
   const onPointerMove = (e: PointerEvent): void => {
+    if (!rootView) return; // the cursor stays null off the root view
     const rect = container.getBoundingClientRect();
     let vb;
     try {
@@ -223,7 +275,7 @@ export function attachPresenceCanvas(
     // (~3,750+ elements) would exceed the server's ephemeral-message cap —
     // Hocuspocus then CLOSEs the doc and the session dies. Nobody renders
     // more than MAX_OUTLINES outlines anyway.
-    local.selection = [...ids].slice(0, MAX_OUTLINES);
+    local.selection = normalizeCanvas({ selection: [...ids] })?.selection ?? [];
     publishNow(); // selection is discrete — no reason to throttle
   };
   const onSelectionChanged = (event?: unknown): void => {
@@ -258,11 +310,23 @@ export function attachPresenceCanvas(
       return;
     }
     const glyphScale = 1 / (vb.scale || 1);
+    // a peer's cursor means a spot of the root view: none on another plane
+    const cursors = rootView;
     // a peer's entry is an element id, else (with an element surface) an
     // element name; the names are read once per render, and only on a miss
     let names: Map<string, string[]> | undefined;
-    const boxOf = (id: string): Box | undefined =>
-      elements?.bounds ? elements.bounds(id) : shapeBox(registry.get(id));
+    // an element of another plane than the one on screen is not drawn; before
+    // any root.set, the root view is on screen, so no drill-down plane's
+    const onScreen = (element: ElementLike): boolean => {
+      const root = rootOf(element);
+      if (root === undefined) return true;
+      return shownRoot === undefined ? !isDrillDownRoot(root) : root === shownRoot;
+    };
+    const boxOf = (id: string): Box | undefined => {
+      if (elements?.bounds) return elements.bounds(id);
+      const element = registry.get(id);
+      return element && onScreen(element) ? shapeBox(element) : undefined;
+    };
     const boxesOf = (id: string): Box[] => {
       const byId = boxOf(id);
       if (byId || !elements) return byId ? [byId] : [];
@@ -301,7 +365,7 @@ export function attachPresenceCanvas(
         anchor ??= { x: box.x - 3, y: box.y - 3 };
       }
 
-      const cursor = peer.canvas.cursor;
+      const cursor = cursors ? peer.canvas.cursor : null;
       // isFinite, not typeof: translate(NaN) poisons the transform attribute
       if (cursor && Number.isFinite(cursor.x) && Number.isFinite(cursor.y)) {
         const group = svg("g");
@@ -316,9 +380,10 @@ export function attachPresenceCanvas(
         group.append(arrow, pill.group);
         layer.appendChild(group);
         pill.fit();
-      } else if (agent && anchor) {
-        // no pointer to hang the name on: label the work instead — the pill
-        // sits just above the first outlined element, screen-sized
+      } else if (anchor) {
+        // no pointer to hang the name on (an agent, an editor that shares its
+        // selection only, or a cursor of another view): label the selection
+        // instead, the pill just above the first outlined element, screen-sized
         const group = svg("g");
         group.setAttribute("transform", `translate(${anchor.x}, ${anchor.y}) scale(${glyphScale})`);
         group.setAttribute("style", "pointer-events: none");
@@ -343,6 +408,18 @@ export function attachPresenceCanvas(
     modeler.on("selection.changed", onSelectionChanged);
     offSelection = () => modeler.off("selection.changed", onSelectionChanged);
   }
+  // leaving the root view takes the cursor back at once; peers' cursors
+  // show or hide with the view
+  const onRootSet = (event?: unknown): void => {
+    shownRoot = (event as { element?: unknown } | undefined)?.element;
+    rootView = !isDrillDownRoot(shownRoot);
+    if (!rootView && local.cursor !== null) {
+      local.cursor = null;
+      publishNow();
+    }
+    scheduleRender();
+  };
+  modeler.on("root.set", onRootSet);
   // zoom changes glyph scale; imports/edits move or replace outlined elements
   modeler.on("canvas.viewbox.changed", scheduleRender);
   modeler.on("import.done", scheduleRender);
@@ -353,6 +430,7 @@ export function attachPresenceCanvas(
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerleave", onPointerLeave);
       offSelection();
+      modeler.off("root.set", onRootSet);
       modeler.off("canvas.viewbox.changed", scheduleRender);
       modeler.off("import.done", scheduleRender);
       modeler.off("elements.changed", scheduleRender);
