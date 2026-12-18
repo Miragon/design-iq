@@ -275,7 +275,8 @@ regexes; templates come from upstream; the Team Topology pin is current.
 
 Opened on 2026-12-18 as drafts: in designIQ the goldens [#602][pr602], the seam [#603][pr603]
 (on #602), the engine-level tests [#604][pr604] (on #603), Team Topology 0.24.1 [#605][pr605] and
-the validator split [#606][pr606]; in the suite the Wardley Maps and Event Storming diagnostic
+the validator split [#606][pr606], stacked on [#607][pr607], a fix of
+`@designiq/decisions` its goldens found (a decision without an id crashed the analysis); in the suite the Wardley Maps and Event Storming diagnostic
 codes [#756][ms756] and [#757][ms757], `newModelText` [#758][ms758], the board's placement
 constants [#759][ms759] and `tt-format` [#760][ms760]. The suite issue is [#755][ms755].
 
@@ -630,6 +631,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr604]: https://github.com/Miragon/design-iq/pull/604
 [pr605]: https://github.com/Miragon/design-iq/pull/605
 [pr606]: https://github.com/Miragon/design-iq/pull/606
+[pr607]: https://github.com/Miragon/design-iq/pull/607
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
