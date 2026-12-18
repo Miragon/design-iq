@@ -32,7 +32,7 @@ import {
   MAX_KEY_UNITS,
 } from "./feel-size.ts";
 import { MentionIndex, type NameShape, nameShape } from "./mentions.ts";
-import { type DecisionVariable, decisionVariables, variableOf, type VariablesReading } from "./model.ts";
+import { type DecisionVariable, decisionVariables, ruleKeyOf, variableOf, type VariablesReading } from "./model.ts";
 import {
   cellOf,
   type ExampleValue,
@@ -119,7 +119,8 @@ export interface DecisionAnalysis {
   findings: DecisionFinding[];
   /** what a scenario has to supply, with value candidates per variable */
   variables: VariableProfile[];
-  /** per decision: the rule ids, so a caller can diff coverage against them */
+  /** per decision: the rule ids, so a caller can diff coverage against them; a rule without an id by its place,
+   *  `(rule 3)`, as a simulation and a run name it (ruleKeyOf) */
   rules: Array<{ decision: string; ruleIds: string[] }>;
   ok: boolean;
 }
@@ -157,11 +158,23 @@ function cutAfter(id: string, characters: number): string {
 }
 
 /**
+ * A decision or a rule as a message names it: its id quoted as shortId writes it, or, where it has none (an empty id,
+ * as the view reads a missing one), by its place (`at`) among the file's decisions or the table's rules,
+ * `(decision 2)`, `(rule 3)`, as a run names an element whose id it cuts (runId). The validator reports a decision
+ * without an id (`dmn/structure`), and an id made up for one would read as an id of the file; quoted, the empty id
+ * named none.
+ */
+function idOrPlace(what: "decision" | "rule", id: string, at: number): string {
+  return id === "" ? `(${what} ${at + 1})` : `'${shortId(id)}'`;
+}
+
+/**
  * a rule a message names beside another one (a duplicate, a shadowed rule, an overlap), its id quoted as shortId
  * writes it; a cut one also by its number in the table (`at`), as two ids that share their first 40 characters read
- * the same cut
+ * the same cut, and one without an id by that number alone (idOrPlace)
  */
 function ruleNamed(id: string, at: number): string {
+  if (id === "") return idOrPlace("rule", id, at);
   const shown = shortId(id);
   return shown === id ? `'${id}'` : `'${shown}' (rule ${at + 1})`;
 }
@@ -685,8 +698,10 @@ function stopped(
   }
   const rule = view.rules[index]!;
   const bound = `at its bound of ${counted(steps.bound)} steps, which the decision tables of the file share`;
+  // the rule's place follows its id: one without an id is named by its place alone
+  const ruleQuoted = rule.id === "" ? "" : `'${shortId(rule.id)}' `;
   const words = (later: number): string =>
-    `decision '${shortId(view.id)}': the ${check} check stopped at rule '${shortId(rule.id)}' ` +
+    `decision ${idOrPlace("decision", view.id, decisionAt)}: the ${check} check stopped at rule ${ruleQuoted}` +
     `(${counted(index + 1)} of ${counted(view.rules.length)}), ${bound}, so ` +
     (later === 0
       ? "that rule and the ones after it"
@@ -734,14 +749,14 @@ function analyzeTable(
     ...(where.input !== undefined ? { inputAt: where.input } : {}),
     ...(where.output !== undefined ? { outputAt: where.output } : {}),
   });
-  // the decision's id as its messages write it
-  const decisionId = shortId(view.id);
+  // the decision as its messages name it: its id quoted, or its place where it has none
+  const decisionShown = idOrPlace("decision", view.id, decisionAt);
 
   if (!view.hitPolicy) {
     findings.push({
       severity: "WARN",
       code: "hit-policy-unknown",
-      message: `decision '${decisionId}' has no recognizable hit policy — evaluation falls back to UNIQUE`,
+      message: `decision ${decisionShown} has no recognizable hit policy — evaluation falls back to UNIQUE`,
       ...at(),
     });
   }
@@ -757,7 +772,7 @@ function analyzeTable(
     findings.push({
       severity: "WARN",
       code: "no-rules",
-      message: `decision '${decisionId}' has no rules — it can never produce a result`,
+      message: `decision ${decisionShown} has no rules — it can never produce a result`,
       ...at(),
     });
   }
@@ -765,7 +780,7 @@ function analyzeTable(
     findings.push({
       severity: "ERROR",
       code: "no-outputs",
-      message: `decision '${decisionId}' has no output column`,
+      message: `decision ${decisionShown} has no output column`,
       ...at(),
     });
   }
@@ -773,7 +788,7 @@ function analyzeTable(
     findings.push({
       severity: "ERROR",
       code: "output-unnamed",
-      message: `decision '${decisionId}' has several outputs but not all are named — results are not addressable`,
+      message: `decision ${decisionShown} has several outputs but not all are named — results are not addressable`,
       ...at(),
     });
   }
@@ -781,7 +796,7 @@ function analyzeTable(
   /** a text the FEEL bound leaves unparsed (FeelRead `unchecked`): counted, and the first one's place kept */
   const unchecked = (where: string, place: Omit<DecisionFinding, "severity" | "code" | "message">): void => {
     if (bounds.unchecked.count++ === 0)
-      bounds.unchecked.first = { where: `${where} of decision '${decisionId}'`, at: place };
+      bounds.unchecked.first = { where: `${where} of decision ${decisionShown}`, at: place };
   };
 
   // the input columns whose expression is no valid FEEL, or is not read: the engine reads null there, so they make no
@@ -867,13 +882,13 @@ function analyzeTable(
   const bound = policy === "ANY" ? boundLiterals(view) : new Set<string>();
   const numbers = new ResultNumbers();
   for (const [r, rule] of view.rules.entries()) {
-    // the rule's id as its messages write it
-    const ruleId = shortId(rule.id);
+    // the rule as its messages name it: its id quoted, or its place where it has none
+    const ruleShown = idOrPlace("rule", rule.id, r);
     if (rule.when.length !== view.inputs.length) {
       findings.push({
         severity: "ERROR",
         code: "entry-arity",
-        message: `rule '${ruleId}' has ${rule.when.length} input entries but the table has ${view.inputs.length} columns`,
+        message: `rule ${ruleShown} has ${rule.when.length} input entries but the table has ${view.inputs.length} columns`,
         ...at({ rule: r }),
       });
     }
@@ -881,7 +896,7 @@ function analyzeTable(
       findings.push({
         severity: "ERROR",
         code: "entry-arity",
-        message: `rule '${ruleId}' has ${rule.then.length} output entries but the table has ${view.outputs.length} outputs`,
+        message: `rule ${ruleShown} has ${rule.then.length} output entries but the table has ${view.outputs.length} outputs`,
         ...at({ rule: r }),
       });
     }
@@ -901,7 +916,7 @@ function analyzeTable(
         findings.push({
           severity: "WARN",
           code: "feel-too-long",
-          message: `rule '${ruleId}', column '${shortId(column)}': the cell ${overWords(read.over)} and it makes no claim in the overlap check`,
+          message: `rule ${ruleShown}, column '${shortId(column)}': the cell ${overWords(read.over)} and it makes no claim in the overlap check`,
           ...at({ rule: r, input: n, column: view.inputs[n]?.label }),
         });
         return;
@@ -909,7 +924,7 @@ function analyzeTable(
       if ("unchecked" in read) {
         when.push(undefined);
         unchecked(
-          `rule '${ruleId}', column '${shortId(column)}'`,
+          `rule ${ruleShown}, column '${shortId(column)}'`,
           at({ rule: r, input: n, column: view.inputs[n]?.label }),
         );
         return;
@@ -920,7 +935,7 @@ function analyzeTable(
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
-          message: `rule '${ruleId}', column '${shortId(column)}': '${entry}' is not a valid FEEL unary test — it silently matches nothing`,
+          message: `rule ${ruleShown}, column '${shortId(column)}': '${entry}' is not a valid FEEL unary test — it silently matches nothing`,
           ...at({ rule: r, input: n, column: view.inputs[n]?.label }),
         });
         return;
@@ -930,7 +945,7 @@ function analyzeTable(
         findings.push({
           severity: "ERROR",
           code: "feel-exponent",
-          message: `rule '${ruleId}', column '${shortId(column)}': ${exponentMessage(literal)}`,
+          message: `rule ${ruleShown}, column '${shortId(column)}': ${exponentMessage(literal)}`,
           ...at({ rule: r, input: n, column: view.inputs[n]?.label }),
         });
       }
@@ -948,7 +963,7 @@ function analyzeTable(
         findings.push({
           severity: "WARN",
           code: "output-empty",
-          message: `rule '${ruleId}' leaves output '${shortId(output)}' empty — it yields null when this rule fires`,
+          message: `rule ${ruleShown} leaves output '${shortId(output)}' empty — it yields null when this rule fires`,
           ...at({ rule: r, output: n, column: output }),
         });
         then.push(NULL_RESULT);
@@ -961,14 +976,14 @@ function analyzeTable(
         findings.push({
           severity: "WARN",
           code: "feel-too-long",
-          message: `rule '${ruleId}', output '${shortId(output)}': the cell ${overWords(read.over)} and its result counts as computed`,
+          message: `rule ${ruleShown}, output '${shortId(output)}': the cell ${overWords(read.over)} and its result counts as computed`,
           ...at({ rule: r, output: n, column: output }),
         });
         return;
       }
       if ("unchecked" in read) {
         then.push(undefined);
-        unchecked(`rule '${ruleId}', output '${shortId(output)}'`, at({ rule: r, output: n, column: output }));
+        unchecked(`rule ${ruleShown}, output '${shortId(output)}'`, at({ rule: r, output: n, column: output }));
         return;
       }
       const parse = read.parse;
@@ -977,7 +992,7 @@ function analyzeTable(
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
-          message: `rule '${ruleId}', output '${shortId(output)}': '${entry}' is not a valid FEEL expression`,
+          message: `rule ${ruleShown}, output '${shortId(output)}': '${entry}' is not a valid FEEL expression`,
           ...at({ rule: r, output: n, column: output }),
         });
         return;
@@ -987,7 +1002,7 @@ function analyzeTable(
         findings.push({
           severity: "ERROR",
           code: "feel-exponent",
-          message: `rule '${ruleId}', output '${shortId(output)}': ${exponentMessage(literal)}`,
+          message: `rule ${ruleShown}, output '${shortId(output)}': ${exponentMessage(literal)}`,
           ...at({ rule: r, output: n, column: output }),
         });
       }
@@ -1000,7 +1015,7 @@ function analyzeTable(
         findings.push({
           severity: "WARN",
           code: "output-value-not-allowed",
-          message: `rule '${ruleId}' returns ${entry} for '${shortId(output)}', which is not among its allowed values (${allowed.words})`,
+          message: `rule ${ruleShown} returns ${entry} for '${shortId(output)}', which is not among its allowed values (${allowed.words})`,
           ...at({ rule: r, output: n, column: output }),
         });
       }
@@ -1215,7 +1230,8 @@ function analyzeWiring(
   for (const [decisionAt, decision] of view.decisions.entries()) {
     const reads = readsOf.get(decision.id) ?? new Set<string>();
     const at = { ...field("decision", decision.id), decisionAt };
-    const id = shortId(decision.id);
+    // the decision as its messages name it: its id quoted, or its place where it has none
+    const shown = idOrPlace("decision", decision.id, decisionAt);
     // a decision's expressions also read upstream decision variables: its text is read once (MentionIndex), and a
     // decision it requires several times over is asked about once
     const expressions = [...decision.inputs.map((i) => i.expression), decision.expression ?? ""].join(" ");
@@ -1227,7 +1243,7 @@ function analyzeWiring(
         findings.push({
           severity: "ERROR",
           code: "requirement-dangling",
-          message: `decision '${id}' requires '${required}', which does not exist in this file`,
+          message: `decision ${shown} requires '${required}', which does not exist in this file`,
           ...at,
         });
         continue;
@@ -1244,7 +1260,7 @@ function analyzeWiring(
         findings.push({
           severity: "WARN",
           code: "requirement-unused",
-          message: `decision '${id}' requires '${upstream.id}' but never reads its result variable '${shortId(upstream.variable)}' — the chain has no effect (case-sensitive)`,
+          message: `decision ${shown} requires '${upstream.id}' but never reads its result variable '${shortId(upstream.variable)}' — the chain has no effect (case-sensitive)`,
           ...at,
         });
       }
@@ -1255,7 +1271,7 @@ function analyzeWiring(
         findings.push({
           severity: "ERROR",
           code: "requirement-dangling",
-          message: `decision '${id}' requires input data '${required}', which does not exist in this file`,
+          message: `decision ${shown} requires input data '${required}', which does not exist in this file`,
           ...at,
         });
         continue;
@@ -1264,30 +1280,32 @@ function analyzeWiring(
         findings.push({
           severity: "WARN",
           code: "requirement-unused",
-          message: `decision '${id}' requires input data '${input.id}' but no column reads its variable '${shortId(input.variable)}'`,
+          message: `decision ${shown} requires input data '${input.id}' but no column reads its variable '${shortId(input.variable)}'`,
           ...at,
         });
       }
     }
   }
 
+  // a decision of a loop as its message names it: its id cut, or, where it has none, its place (the one byId holds)
+  const inLoop = (id: string): string => (id === "" ? idOrPlace("decision", id, placeOf.get(id) ?? 0) : shortId(id));
   // a cycle never evaluates: the engine would silently skip the decisions. One finding per set of decisions that
   // require each other, naming one loop through its first: a finding per requirement back into a loop, each naming
   // the path to it, wrote the ids of a loop of 4,000 decisions 1,000 times (172 MB of JSON from a file of 2.4 MB)
   for (const { first, cycle, size } of requirementLoops(view, byId)) {
     const shown = cycle.length - 1;
-    const named =
+    const loop =
       shown <= CYCLE_SHOWN
-        ? cycle.map(shortId).join(" → ")
+        ? cycle.map(inLoop).join(" → ")
         : `${cycle
             .slice(0, CYCLE_SHOWN - 1)
-            .map(shortId)
-            .join(" → ")} → (${shown - (CYCLE_SHOWN - 1)} more) → ${shortId(first)}`;
+            .map(inLoop)
+            .join(" → ")} → (${shown - (CYCLE_SHOWN - 1)} more) → ${inLoop(first)}`;
     const all = size > shown ? ` (${size} decisions require each other in all)` : "";
     findings.push({
       severity: "ERROR",
       code: "requirement-cycle",
-      message: `decisions form a cycle: ${named}${all} — none of them can evaluate`,
+      message: `decisions form a cycle: ${loop}${all} — none of them can evaluate`,
       ...field("decision", first),
       ...(placeOf.has(first) ? { decisionAt: placeOf.get(first) } : {}),
     });
@@ -1464,14 +1482,17 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
         findings.push({
           severity: "WARN",
           code: "feel-too-long",
-          message: `decision '${shortId(decision.id)}': the literal expression ${overWords(read.over)}`,
+          message: `decision ${idOrPlace("decision", decision.id, decisionAt)}: the literal expression ${overWords(read.over)}`,
           ...at,
         });
         continue;
       }
       if (read !== undefined && "unchecked" in read) {
         if (bounds.unchecked.count++ === 0) {
-          bounds.unchecked.first = { where: `the literal expression of decision '${shortId(decision.id)}'`, at };
+          bounds.unchecked.first = {
+            where: `the literal expression of decision ${idOrPlace("decision", decision.id, decisionAt)}`,
+            at,
+          };
         }
         continue;
       }
@@ -1479,7 +1500,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
         findings.push({
           severity: "ERROR",
           code: "feel-syntax",
-          message: `decision '${shortId(decision.id)}': '${expression}' is not a valid FEEL expression`,
+          message: `decision ${idOrPlace("decision", decision.id, decisionAt)}: '${expression}' is not a valid FEEL expression`,
           ...at,
         });
       } else {
@@ -1488,7 +1509,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
           findings.push({
             severity: "ERROR",
             code: "feel-exponent",
-            message: `decision '${shortId(decision.id)}': ${exponentMessage(literal)}`,
+            message: `decision ${idOrPlace("decision", decision.id, decisionAt)}: ${exponentMessage(literal)}`,
             ...at,
           });
         }
@@ -1497,7 +1518,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
       findings.push({
         severity: "WARN",
         code: "decision-without-logic",
-        message: `decision '${shortId(decision.id)}' has neither a decision table nor a literal expression`,
+        message: `decision ${idOrPlace("decision", decision.id, decisionAt)} has neither a decision table nor a literal expression`,
         ...at,
       });
     }
@@ -1520,7 +1541,7 @@ export function analyzeDecision(view: DerivedDecision): DecisionAnalysis {
   return {
     findings,
     variables: profileVariables(view, variables),
-    rules: view.decisions.map((d) => ({ decision: d.id, ruleIds: d.rules.map((r) => r.id) })),
+    rules: view.decisions.map((d) => ({ decision: d.id, ruleIds: d.rules.map(ruleKeyOf) })),
     ok: !findings.some((f) => f.severity === "ERROR"),
   };
 }

@@ -196,6 +196,33 @@ of the text than that did. A comparison with the text at each place would read a
 units up to its end at each of 20,000 places of a run of a's one space apart: a file of 2.7 MB
 took 67 seconds that way in the validator's decision gate, 0.6 now and 0.4 before.
 
+### An element without an id
+
+The view reads a decision, a rule, a column or an InputData without an id as one whose id is
+empty, as it reads `id=""` (`@designiq/notations` makes up no id for one). The validator
+reports a decision without an id (`dmn/structure`); here such a file is checked, simulated and
+tested like any other. Before, a decision without an id reached the package as `undefined`,
+and the analysis and a test run threw a `TypeError` (the gate's `decision/unreadable`), and a
+rule or a column without one was `Rule_2` or `Input_1`, an id the file does not have, which
+could also be another one's.
+
+A message names an element without an id by its place alone, as it names a long id by its cut
+and its place: `decision (decision 2) has no rules`, `rule (rule 3) leaves output 'x' empty`,
+`rule (rule 2) tests exactly the same inputs as (rule 1)`, a test's `decision (decision 1):
+expected 2, got 1` and the gate's `no case decides (decision 1)/(rule 2)`. A finding's fields
+leave the empty id out and carry its places (`decisionAt`, `ruleAt`). The simulation, a test
+run and the analysis's `rules` name a rule without an id by its place in its table, `(rule 3)`
+(`ruleKeyOf`): the engine reports the rules that match by their place, so the name is exact, a
+case's `expect.rules` expects such a rule by it, and no id of a file can be it (an XML id
+holds no space or parenthesis). A decision is keyed by its id in the simulation, so decisions
+without an id read as decisions that share one id, the empty one, as two decisions of one id
+read: the view gives each the information requirements of all of them, the engine's walk
+evaluates the last of them, and a simulation reports its value under the first one's name and
+variable. A result names such a decision by its empty id (`order`, `id`, a run's `decision`
+and `actual.decisions`), and coverage by its place. A decision without a variable, a name or
+an id binds its result to no name (it was `undefined`). A column has no id in what the package
+writes: it is named by its label (an output by its name) or its place (`#2`).
+
 ### Rules that match together
 
 UNIQUE allows one rule per input, ANY several only when their results agree; the simulator

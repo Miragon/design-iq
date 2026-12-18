@@ -860,10 +860,18 @@ export function feelPlan(view: DerivedDecision, options: FeelPlanOptions = {}): 
   return { over, longKeys, steps };
 }
 
+/**
+ * a decision or a rule as a refusal names it: its id quoted, cut (shortId), or, where it has none (an empty id), its
+ * place, `(decision 2)`, `(rule 3)`, as the analysis names it
+ */
+function idOrPlace(what: "decision" | "rule", id: string, at: number | undefined): string {
+  return id === "" && at !== undefined ? `(${what} ${at + 1})` : `'${shortId(id)}'`;
+}
+
 /** where a place is, as a refusal names it: `rule 'R7', column 'Age'`, `the label of input column 'x'` */
 function placeWords(place: FeelPlace): string {
   const column = `'${shortId(place.column ?? "")}'`;
-  const rule = `rule '${shortId(place.rule ?? "")}'`;
+  const rule = `rule ${idOrPlace("rule", place.rule ?? "", place.ruleAt)}`;
   switch (place.kind) {
     case "input cell":
       return `${rule}, column ${column}`;
@@ -909,7 +917,7 @@ export function planRefusal(plan: FeelPlan): DecisionTooLarge | undefined {
     const more = others > 0 ? ` (and ${counted(others)} more text${others === 1 ? "" : "s"} like it)` : "";
     return new DecisionTooLarge(
       "feel-too-long",
-      `decision '${shortId(text.decision)}' is not evaluated: ${placeWords(text)} holds ` +
+      `decision ${idOrPlace("decision", text.decision, text.decisionAt)} is not evaluated: ${placeWords(text)} holds ` +
         `${feelSizeWords(text.size!)}${more}`,
       text,
     );
@@ -918,7 +926,7 @@ export function planRefusal(plan: FeelPlan): DecisionTooLarge | undefined {
   if (key !== undefined) {
     return new DecisionTooLarge(
       "key-too-long",
-      `decision '${shortId(key.decision)}' is not evaluated: ${placeWords(key)} has ${counted(key.units ?? 0)} ` +
+      `decision ${idOrPlace("decision", key.decision, key.decisionAt)} is not evaluated: ${placeWords(key)} has ${counted(key.units ?? 0)} ` +
         `characters, over the bound of ${counted(MAX_KEY_UNITS)} for a name the engine binds`,
       key,
     );

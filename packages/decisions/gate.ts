@@ -191,11 +191,13 @@ export function checkDecision(dmnPath: string, dmn: string, tests: string | unde
     }
   }
   if (outcome.uncoveredRules.length > 0) {
-    // each rule by its decision's id and its own, a long one cut (shortId) and also named by its place, as the
-    // analysis names them (two ids that share their first 40 characters read the same cut): whole, a decision id was
-    // written once for each of its rules. The coverage lists the rules of view.decisions in their order
+    // each rule by its decision's id and its own, a long one cut (shortId) and also named by its place, and one
+    // without an id by its place alone, as the analysis names them (two ids that share their first 40 characters read
+    // the same cut): whole, a decision id was written once for each of its rules. The coverage lists the rules of
+    // view.decisions in their order
     const uncovered: string[] = [];
     const placed = (id: string, what: string, n: number): string => {
+      if (id === "") return `(${what} ${n + 1})`;
       const shown = shortId(id);
       return shown === id ? id : `${shown} (${what} ${n + 1})`;
     };

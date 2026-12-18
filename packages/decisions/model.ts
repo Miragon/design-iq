@@ -271,6 +271,16 @@ function literalText(entry: string): string {
 }
 
 /**
+ * A rule as the simulation, a test run and the analysis's rule lists report it: by its id, or, where the file gives it
+ * none (an empty id, as the view reads a missing one), by its place in its table, `(rule 3)`, as a message names it.
+ * The engine reports the rules that match by their place, so the name is exact, and it can be no id of the file (an
+ * XML id holds no space or parenthesis). The extractor gave such a rule `Rule_3`, which named a rule the file does
+ * not have, or another rule of that id; the empty id would name all of them at once.
+ */
+export const ruleKeyOf = (rule: { readonly id: string }, at: number): string =>
+  rule.id === "" ? `(rule ${at + 1})` : rule.id;
+
+/**
  * The key the engine reports an output column's value under: its name, else
  * its label, else "result" (an unnamed single output still needs a result
  * key). The engine keys a rule's results by it, so of columns that share one
