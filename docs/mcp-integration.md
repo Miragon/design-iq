@@ -500,7 +500,8 @@ the XML only when you intend to write it back.
 ### Simulating and analysing a decision
 
 `simulate_decision` runs one scenario through the decision and reports **which rules
-fired**, by rule id. `given` is keyed by variable name (the columns' input expressions,
+fired**, by rule id (a rule without an id by its place in its table, `(rule 3)`, which is
+also how a case's `expect.rules` names it). `given` is keyed by variable name (the columns' input expressions,
 not their labels); a table written without modelled InputData works exactly the same
 (`analyze_decision` lists the variables it needs). The whole DRD is evaluated in
 dependency order, so a chain comes back decision by decision, each with its matched and
@@ -609,7 +610,8 @@ shadowed rule can match in every case without ever deciding anything, so "matche
 overstate coverage; the metric counts rules the hit policy actually _reported_. `coverage`
 names each rule by its decision and its id, with the cases that matched it (`matchedBy`)
 and the ones it decided (`decidedBy`). A decision id longer than 200 characters is cut there
-and in `uncoveredRules` and named by its place (`(decision 2)`); a case's failure lines name
+and in `uncoveredRules` and named by its place (`(decision 2)`), and a decision or a rule
+without an id is named by its place alone (`(decision 1)/(rule 2)`); a case's failure lines name
 its first six unknown inputs and count the rest, and its `missingInputs` keep every variable a
 decision reads (its FEEL reads it, or a requirement connects it) but only six that none reads
 (`missingInputsOmitted` counts the others), so the answer stays in proportion to the files.
