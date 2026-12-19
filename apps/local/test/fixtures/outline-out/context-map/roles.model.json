@@ -1,0 +1,41 @@
+{
+  "counts": {
+    "contexts": 2,
+    "relationships": 1
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "contexts",
+        "title": "contexts"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "context",
+        "block": "contexts",
+        "name": "A"
+      },
+      {
+        "id": "b",
+        "type": "context",
+        "block": "contexts",
+        "name": "B"
+      }
+    ],
+    "links": [
+      {
+        "id": "rel_ab",
+        "from": "a",
+        "to": "b",
+        "detail": "customer-supplier yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy… · upstream R1, R2, R3, R4, R5, R6, R7, R8 +4 more · via \"gRPC\""
+      }
+    ],
+    "linkNoun": [
+      "relationship",
+      "relationships"
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "notation": "context-map",
+  "name": null,
+  "summary": "Context Map with 0 contexts, 0 relationships",
+  "stats": {
+    "contexts": 0,
+    "relationships": 0,
+    "core": 0,
+    "supporting": 0,
+    "generic": 0,
+    "partnership": 0,
+    "shared-kernel": 0,
+    "customer-supplier": 0,
+    "upstream-downstream": 0,
+    "separate-ways": 0
+  },
+  "detail": {
+    "contexts": [],
+    "relationships": []
+  }
+}

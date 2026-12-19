@@ -1,0 +1,59 @@
+{
+  "notation": "context-map",
+  "name": null,
+  "summary": "Context Map with 2 contexts, 2 relationships (1 partnership, 1 separate-ways)",
+  "stats": {
+    "contexts": 2,
+    "relationships": 2,
+    "core": 0,
+    "supporting": 0,
+    "generic": 0,
+    "partnership": 1,
+    "shared-kernel": 0,
+    "customer-supplier": 0,
+    "upstream-downstream": 0,
+    "separate-ways": 1
+  },
+  "detail": {
+    "contexts": [
+      {
+        "id": "a",
+        "name": "A",
+        "subdomainType": null,
+        "team": null,
+        "description": null
+      },
+      {
+        "id": "b",
+        "name": "B",
+        "subdomainType": null,
+        "team": null,
+        "description": null
+      }
+    ],
+    "relationships": [
+      {
+        "id": "rel-0",
+        "from": "a",
+        "to": "b",
+        "pattern": "partnership",
+        "upstreamRoles": [
+          "OHS"
+        ],
+        "downstreamRoles": [],
+        "label": null,
+        "implementationTechnology": null
+      },
+      {
+        "id": "r2",
+        "from": "a",
+        "to": "ghost",
+        "pattern": "separate-ways",
+        "upstreamRoles": [],
+        "downstreamRoles": [],
+        "label": null,
+        "implementationTechnology": "gRPC"
+      }
+    ]
+  }
+}

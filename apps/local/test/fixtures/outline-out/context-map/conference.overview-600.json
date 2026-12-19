@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "maps/conference.cm.json · Context Map · 6 contexts, 6 relationships\ntitle \"Conference event planner — context map\"\ncontexts (6):\n  generic ctx_auth \"User Access\" team \"Platform Team\" · Registration and authentication for speakers and attendees.\nrelationships (6):\n  rel_auth_cfp: ctx_auth -> ctx_cfp (identity) upstream-downstream · upstream OHS · downstream ACL\n+5 more contexts (use view find or element); +5 more relationships (use view around or element on an id)",
+  "truncated": true,
+  "counts": {
+    "contexts": 6,
+    "relationships": 6
+  }
+}

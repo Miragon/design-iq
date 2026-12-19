@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/unreadable",
+  "message": "maps/json-error.cm.json does not read as a Context Map: json/parse line 3. Run validate for the findings."
+}

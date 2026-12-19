@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "maps/conference.cm.json · Context Map · 6 contexts, 6 relationships\naround ctx_auth, depth 2: 2 neighbours, 2 relationships\ngeneric ctx_auth \"User Access\" team \"Platform Team\" · Registration and authentication for speakers and attendees.\n1 hop (1):\n  supporting ctx_cfp \"CfP Management\" team \"Program Team\" · Runs the call for papers and exposes the public submission API.\n2 hops (1):\n  supporting ctx_submission \"Submission Handling\" team \"Program Team\" · Owns proposals once submitted; the hub other contexts integrate with.\nrelationships (2):\n  rel_auth_cfp: ctx_auth -> ctx_cfp (identity) upstream-downstream · upstream OHS · downstream ACL\n  rel_cfp_submission: ctx_cfp -> ctx_submission (proposal model) shared-kernel",
+  "truncated": false,
+  "counts": {
+    "contexts": 6,
+    "relationships": 6
+  }
+}
