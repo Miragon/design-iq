@@ -60,6 +60,7 @@ import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { freshInteraction, freshTeam, placeAll } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
 import { engineRun, KIT_WORDS, refused as refusedAsync } from "./engine-level.ts";
+import { input } from "./engine-team-topology-inputs.ts";
 import {
   apart,
   assertClean,
@@ -72,12 +73,10 @@ import {
   pairs,
   parsed,
   pass,
-  read,
   RIDE_HAILING,
   SAMPLE,
   teamOverlaps,
   topology,
-  WEB,
 } from "./engine-team-topology-place-fixtures.ts";
 
 /** the engine run directly on texts under `path`, with designIQ local's tool words */
@@ -1538,7 +1537,7 @@ test("read: an unreadable file is parse without its text; a version 1 file that 
 });
 
 test("write: a version 2 file becomes version 3 with a note; the engine reads back what it writes", async () => {
-  const v2 = read(`${WEB}online-shop.v2.tt`);
+  const v2 = input("online-shop.v2.tt");
   const out = await layout(v2, "repair");
   assert.equal(out.unchanged, false);
   assert.equal(JSON.parse(out.text).version, 3);

@@ -8,7 +8,6 @@
  * engine-level-tests-import-nothing-of-designiq).
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import {
   type InteractionMode,
@@ -31,37 +30,35 @@ import {
 } from "../src/team-topology/place.ts";
 import { readTopology } from "../src/team-topology/read.ts";
 import { KIT_FILE_SYNTAX, KIT_WORDS } from "./engine-level.ts";
+import { input } from "./engine-team-topology-inputs.ts";
 
-export const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-export const WEB = "../../../apps/web/test/browser/fixtures/team-topology/";
-
-export const SAMPLE = read("../../notations/test/fixtures/sample.tt");
-export const RIDE_HAILING = read(`${WEB}ride-hailing.tt`);
-export const ONLINE_SHOP = read(`${WEB}online-shop.tt`);
+export const SAMPLE = input("sample.tt");
+export const RIDE_HAILING = input("ride-hailing.tt");
+export const ONLINE_SHOP = input("online-shop.tt");
 
 /** every Team Topology fixture of the repository, by name, with the path it runs under */
 export const FIXTURES: readonly { name: string; path: string; text: string }[] = [
   { name: "sample.tt", path: "kit/sample.tt", text: SAMPLE },
   { name: "ride-hailing.tt", path: "kit/ride-hailing.tt", text: RIDE_HAILING },
   { name: "online-shop.tt", path: "kit/online-shop.tt", text: ONLINE_SHOP },
-  { name: "online-shop.v2.tt", path: "kit/online-shop.v2.tt", text: read(`${WEB}online-shop.v2.tt`) },
-  { name: "online-shop.loose.tt", path: "kit/online-shop.loose.tt", text: read(`${WEB}online-shop.loose.tt`) },
-  { name: "online-shop.foreign.tt", path: "kit/online-shop.foreign.tt", text: read(`${WEB}online-shop.foreign.tt`) },
+  { name: "online-shop.v2.tt", path: "kit/online-shop.v2.tt", text: input("online-shop.v2.tt") },
+  { name: "online-shop.loose.tt", path: "kit/online-shop.loose.tt", text: input("online-shop.loose.tt") },
+  { name: "online-shop.foreign.tt", path: "kit/online-shop.foreign.tt", text: input("online-shop.foreign.tt") },
   {
     name: "the validator's team-topology.tt",
     path: "landscape/team-topology.tt",
-    text: read("../../validator/test/fixtures/content-repo/landscape/team-topology.tt"),
+    text: input("team-topology.tt"),
   },
   {
     // check-schema-model.test.ts runs it under this path as well
     name: "the validator's team-topology.tt as .ttm.json",
     path: "landscape/team-topology.ttm.json",
-    text: read("../../validator/test/fixtures/content-repo/landscape/team-topology.tt"),
+    text: input("team-topology.tt"),
   },
   {
     name: "team-topology.corridor.tt",
     path: "kit/team-topology.corridor.tt",
-    text: read("../../notations/test/fixtures/team-topology.corridor.tt"),
+    text: input("team-topology.corridor.tt"),
   },
 ];
 

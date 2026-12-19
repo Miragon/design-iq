@@ -9,7 +9,6 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import {
   type InteractionMode,
@@ -24,10 +23,9 @@ import { BOUND, rectOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { TEAM_KINDS } from "../src/team-topology/ops.ts";
 import { engineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
+import { input } from "./engine-team-topology-inputs.ts";
 
 export const PATH = "kit/topology.tt";
-export const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-export const WEB = "../../../apps/web/test/browser/fixtures/team-topology/";
 
 export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
@@ -78,10 +76,10 @@ export const parsed = (text: string): TtDocument => {
 
 // ── the fixtures ────────────────────────────────────────────────────────────
 
-export const SAMPLE = read("../../notations/test/fixtures/sample.tt");
-export const ONLINE_SHOP = read(`${WEB}online-shop.tt`);
-export const RIDE_HAILING = read(`${WEB}ride-hailing.tt`);
-export const VALIDATOR = read("../../validator/test/fixtures/content-repo/landscape/team-topology.tt");
+export const SAMPLE = input("sample.tt");
+export const ONLINE_SHOP = input("online-shop.tt");
+export const RIDE_HAILING = input("ride-hailing.tt");
+export const VALIDATOR = input("team-topology.tt");
 
 /**
  * The outline-leak test's document (apps/local/test/outline-leak.test.ts), as the
@@ -220,14 +218,14 @@ export const VERSION_1 = JSON.stringify({
 export const FIXTURES: readonly { name: string; text: string; canonical: boolean; foreign?: boolean }[] = [
   { name: "sample.tt", text: SAMPLE, canonical: true },
   { name: "online-shop.tt", text: ONLINE_SHOP, canonical: true },
-  { name: "online-shop.v2.tt", text: read(`${WEB}online-shop.v2.tt`), canonical: false },
-  { name: "online-shop.loose.tt", text: read(`${WEB}online-shop.loose.tt`), canonical: false },
-  { name: "online-shop.foreign.tt", text: read(`${WEB}online-shop.foreign.tt`), canonical: false, foreign: true },
+  { name: "online-shop.v2.tt", text: input("online-shop.v2.tt"), canonical: false },
+  { name: "online-shop.loose.tt", text: input("online-shop.loose.tt"), canonical: false },
+  { name: "online-shop.foreign.tt", text: input("online-shop.foreign.tt"), canonical: false, foreign: true },
   { name: "ride-hailing.tt", text: RIDE_HAILING, canonical: true },
   { name: "the validator's team-topology.tt", text: VALIDATOR, canonical: false },
   {
     name: "team-topology.corridor.tt",
-    text: read("../../notations/test/fixtures/team-topology.corridor.tt"),
+    text: input("team-topology.corridor.tt"),
     canonical: false,
   },
   { name: "outline-leak", text: OUTLINE_LEAK, canonical: false, foreign: true },
@@ -405,7 +403,7 @@ export const EVERY_OP_WALK: Walk = {
     ...WALK_STARTS,
     ["ride-hailing.tt", RIDE_HAILING],
     ["online-shop.tt", ONLINE_SHOP],
-    ["the corridor fixture", read("../../notations/test/fixtures/team-topology.corridor.tt")],
+    ["the corridor fixture", input("team-topology.corridor.tt")],
   ],
   batchOf: (doc, name, { int, pick }) => {
     const of = (type: TeamType): string[] => doc.nodes.filter((x) => x.type === type).map((x) => x.id);

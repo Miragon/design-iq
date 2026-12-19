@@ -5,7 +5,6 @@
  * itself, and like the engine-level tests it imports nothing of designIQ (pnpm
  * arch: engine-level-tests-import-nothing-of-designiq).
  */
-import { readFileSync } from "node:fs";
 
 import {
   type ChainConnection,
@@ -17,24 +16,23 @@ import {
 
 import { valueChainEngine } from "../src/value-chain/engine.ts";
 import { engineRun, KIT_WORDS } from "./engine-level.ts";
+import { input } from "./engine-value-chain-inputs.ts";
 
 export const PATH = "kit/chain.vc.json";
-export const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-export const WEB = "../../../apps/web/test/browser/fixtures/value-chain/";
 
 // ── the fixtures ────────────────────────────────────────────────────────────
 
 /** made in the modeler: every route as its layouter draws it */
-export const PORTER = read("../../notations/test/fixtures/porter.vc.json");
-export const PORTER_WEB = read(`${WEB}porter.vc.json`);
+export const PORTER = input("porter.vc.json");
+export const PORTER_WEB = input("porter.web.vc.json");
 /** made in an older modeler: its sequences end short of the notch the layouter crops at today */
-export const ORDER_TO_CASH = read(`${WEB}order-to-cash.vc.json`);
+export const ORDER_TO_CASH = input("order-to-cash.vc.json");
 /** keys unsorted and foreign keys: not in canonical form */
-export const FOREIGN = read(`${WEB}order-to-cash.foreign.vc.json`);
+export const FOREIGN = input("order-to-cash.foreign.vc.json");
 /** coordinates past the format's three decimals */
-export const LOOSE = read(`${WEB}order-to-cash.loose.vc.json`);
+export const LOOSE = input("order-to-cash.loose.vc.json");
 /** written by hand: its sequences end at a step's box, not at its notch */
-export const VALIDATOR = read("../../validator/test/fixtures/content-repo/landscape/value-chain.vc.json");
+export const VALIDATOR = input("value-chain.vc.json");
 
 export const doc = (text: string): ValueChainDocument => parseDocumentJSON(text.replaceAll("\r\n", "\n"));
 export const text = (d: ValueChainDocument): string => serializeDocument(d);
