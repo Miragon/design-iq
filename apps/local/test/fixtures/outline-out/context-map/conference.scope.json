@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "maps/conference.cm.json · Context Map · 6 contexts, 6 relationships\nsupporting ctx_submission \"Submission Handling\" team \"Program Team\" · Owns proposals once submitted; the hub other contexts integrate with.\nholds nothing",
+  "truncated": false,
+  "counts": {
+    "contexts": 6,
+    "relationships": 6
+  }
+}

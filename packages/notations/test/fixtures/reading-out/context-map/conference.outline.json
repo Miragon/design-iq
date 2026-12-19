@@ -1,0 +1,112 @@
+{
+  "counts": {
+    "contexts": 6,
+    "relationships": 6
+  },
+  "model": {
+    "title": "Conference event planner — context map",
+    "blocks": [
+      {
+        "key": "contexts",
+        "title": "contexts"
+      }
+    ],
+    "items": [
+      {
+        "id": "ctx_auth",
+        "type": "generic",
+        "block": "contexts",
+        "name": "User Access",
+        "detail": "team \"Platform Team\"",
+        "text": "Registration and authentication for speakers and attendees."
+      },
+      {
+        "id": "ctx_cfp",
+        "type": "supporting",
+        "block": "contexts",
+        "name": "CfP Management",
+        "detail": "team \"Program Team\"",
+        "text": "Runs the call for papers and exposes the public submission API."
+      },
+      {
+        "id": "ctx_evaluation",
+        "type": "core",
+        "block": "contexts",
+        "name": "Session Evaluation",
+        "detail": "team \"Review Team\"",
+        "text": "Scoring and selection of submitted sessions."
+      },
+      {
+        "id": "ctx_notification",
+        "type": "generic",
+        "block": "contexts",
+        "name": "Notification Handling",
+        "detail": "team \"Platform Team\"",
+        "text": "Sends emails to speakers and attendees, conforming to the schedule events."
+      },
+      {
+        "id": "ctx_schedule",
+        "type": "core",
+        "block": "contexts",
+        "name": "Schedule Management",
+        "detail": "team \"Program Team\"",
+        "text": "Builds and publishes the conference schedule."
+      },
+      {
+        "id": "ctx_submission",
+        "type": "supporting",
+        "block": "contexts",
+        "name": "Submission Handling",
+        "detail": "team \"Program Team\"",
+        "text": "Owns proposals once submitted; the hub other contexts integrate with."
+      }
+    ],
+    "links": [
+      {
+        "id": "rel_auth_cfp",
+        "from": "ctx_auth",
+        "to": "ctx_cfp",
+        "detail": "upstream-downstream · upstream OHS · downstream ACL",
+        "label": "identity"
+      },
+      {
+        "id": "rel_cfp_submission",
+        "from": "ctx_cfp",
+        "to": "ctx_submission",
+        "detail": "shared-kernel",
+        "label": "proposal model"
+      },
+      {
+        "id": "rel_evaluation_schedule",
+        "from": "ctx_evaluation",
+        "to": "ctx_schedule",
+        "detail": "customer-supplier · upstream PL",
+        "label": "accepted sessions"
+      },
+      {
+        "id": "rel_schedule_notification",
+        "from": "ctx_schedule",
+        "to": "ctx_notification",
+        "detail": "upstream-downstream · upstream OHS, PL · downstream CF",
+        "label": "schedule events"
+      },
+      {
+        "id": "rel_submission_evaluation",
+        "from": "ctx_submission",
+        "to": "ctx_evaluation",
+        "detail": "upstream-downstream · upstream OHS · downstream ACL · via \"RESTful HTTP\"",
+        "label": "submissions API"
+      },
+      {
+        "id": "rel_submission_schedule",
+        "from": "ctx_submission",
+        "to": "ctx_schedule",
+        "detail": "upstream-downstream · upstream OHS · downstream ACL"
+      }
+    ],
+    "linkNoun": [
+      "relationship",
+      "relationships"
+    ]
+  }
+}

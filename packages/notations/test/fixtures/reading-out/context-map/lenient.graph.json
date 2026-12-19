@@ -1,0 +1,52 @@
+{
+  "notation": "context-map",
+  "nodes": [
+    {
+      "id": "a",
+      "type": "context",
+      "name": "A",
+      "extra": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      }
+    },
+    {
+      "id": "b",
+      "type": "context",
+      "name": "B",
+      "extra": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "rel-0",
+      "from": "a",
+      "to": "b",
+      "kind": "partnership",
+      "extra": {
+        "upstreamRoles": [
+          "OHS"
+        ]
+      }
+    },
+    {
+      "id": "r2",
+      "from": "a",
+      "to": "ghost",
+      "kind": "separate-ways",
+      "extra": {
+        "implementationTechnology": "gRPC"
+      }
+    }
+  ],
+  "meta": {
+    "title": null
+  }
+}

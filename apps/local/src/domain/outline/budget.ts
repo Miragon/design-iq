@@ -4,13 +4,13 @@
  * "+N more" with the view that shows the rest. Free text is cut per item to
  * ITEM_TEXT_CAP characters. Pure string logic.
  */
-import { ITEM_TEXT_CAP, OUTLINE_BUDGET } from "./types.ts";
+import { CUT_MARK, ELEMENT_TEXT_CAP } from "@designiq/notations/reading/kit/outline";
 
-/** what a cut text ends in */
-export const CUT_MARK = "…";
+import { OUTLINE_BUDGET } from "./types.ts";
 
-/** in view "element" an element's free text and its own DSL line are cut at this many characters */
-export const ELEMENT_TEXT_CAP = 1000;
+// the cut, its mark and view element's cap are the reading kit's (ADR 0011, decision 16), where the cut
+// is cutText: the engine kit has a cut of its own. Every outline module keeps taking them from here
+export { cutText as cut, CUT_MARK, ELEMENT_TEXT_CAP } from "@designiq/notations/reading/kit/outline";
 
 /**
  * The line an outline ends in when it cut a text: which texts view element
@@ -99,17 +99,6 @@ export function cutBytes(text: string, max: number): string {
 
 /** whether `text` holds a cut made by `cut` */
 export const isCut = (text: string): boolean => text.endsWith(CUT_MARK);
-
-/**
- * Free text as one line, cut to `cap` characters (code points): runs of white
- * space (line breaks included) become one space, and a longer text keeps its
- * first `cap - 1` characters and ends in "…".
- */
-export function cut(text: string, cap: number = ITEM_TEXT_CAP): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  const points = Array.from(flat);
-  return points.length <= cap ? flat : `${points.slice(0, Math.max(1, cap - 1)).join("")}${CUT_MARK}`;
-}
 
 /**
  * The header and as many of `lines` as fit `budget` UTF-8 bytes, in order (a

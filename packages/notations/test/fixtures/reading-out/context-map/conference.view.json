@@ -1,0 +1,144 @@
+{
+  "notation": "context-map",
+  "name": "Conference event planner — context map",
+  "summary": "Context Map with 6 contexts (2 core, 2 supporting, 2 generic), 6 relationships (1 shared-kernel, 1 customer-supplier, 4 upstream-downstream)",
+  "stats": {
+    "contexts": 6,
+    "relationships": 6,
+    "core": 2,
+    "supporting": 2,
+    "generic": 2,
+    "partnership": 0,
+    "shared-kernel": 1,
+    "customer-supplier": 1,
+    "upstream-downstream": 4,
+    "separate-ways": 0
+  },
+  "detail": {
+    "contexts": [
+      {
+        "id": "ctx_auth",
+        "name": "User Access",
+        "subdomainType": "generic",
+        "team": "Platform Team",
+        "description": "Registration and authentication for speakers and attendees."
+      },
+      {
+        "id": "ctx_cfp",
+        "name": "CfP Management",
+        "subdomainType": "supporting",
+        "team": "Program Team",
+        "description": "Runs the call for papers and exposes the public submission API."
+      },
+      {
+        "id": "ctx_evaluation",
+        "name": "Session Evaluation",
+        "subdomainType": "core",
+        "team": "Review Team",
+        "description": "Scoring and selection of submitted sessions."
+      },
+      {
+        "id": "ctx_notification",
+        "name": "Notification Handling",
+        "subdomainType": "generic",
+        "team": "Platform Team",
+        "description": "Sends emails to speakers and attendees, conforming to the schedule events."
+      },
+      {
+        "id": "ctx_schedule",
+        "name": "Schedule Management",
+        "subdomainType": "core",
+        "team": "Program Team",
+        "description": "Builds and publishes the conference schedule."
+      },
+      {
+        "id": "ctx_submission",
+        "name": "Submission Handling",
+        "subdomainType": "supporting",
+        "team": "Program Team",
+        "description": "Owns proposals once submitted; the hub other contexts integrate with."
+      }
+    ],
+    "relationships": [
+      {
+        "id": "rel_auth_cfp",
+        "from": "ctx_auth",
+        "to": "ctx_cfp",
+        "pattern": "upstream-downstream",
+        "upstreamRoles": [
+          "OHS"
+        ],
+        "downstreamRoles": [
+          "ACL"
+        ],
+        "label": "identity",
+        "implementationTechnology": null
+      },
+      {
+        "id": "rel_cfp_submission",
+        "from": "ctx_cfp",
+        "to": "ctx_submission",
+        "pattern": "shared-kernel",
+        "upstreamRoles": [],
+        "downstreamRoles": [],
+        "label": "proposal model",
+        "implementationTechnology": null
+      },
+      {
+        "id": "rel_evaluation_schedule",
+        "from": "ctx_evaluation",
+        "to": "ctx_schedule",
+        "pattern": "customer-supplier",
+        "upstreamRoles": [
+          "PL"
+        ],
+        "downstreamRoles": [],
+        "label": "accepted sessions",
+        "implementationTechnology": null
+      },
+      {
+        "id": "rel_schedule_notification",
+        "from": "ctx_schedule",
+        "to": "ctx_notification",
+        "pattern": "upstream-downstream",
+        "upstreamRoles": [
+          "OHS",
+          "PL"
+        ],
+        "downstreamRoles": [
+          "CF"
+        ],
+        "label": "schedule events",
+        "implementationTechnology": null
+      },
+      {
+        "id": "rel_submission_evaluation",
+        "from": "ctx_submission",
+        "to": "ctx_evaluation",
+        "pattern": "upstream-downstream",
+        "upstreamRoles": [
+          "OHS"
+        ],
+        "downstreamRoles": [
+          "ACL"
+        ],
+        "label": "submissions API",
+        "implementationTechnology": "RESTful HTTP"
+      },
+      {
+        "id": "rel_submission_schedule",
+        "from": "ctx_submission",
+        "to": "ctx_schedule",
+        "pattern": "upstream-downstream",
+        "upstreamRoles": [
+          "OHS"
+        ],
+        "downstreamRoles": [
+          "ACL"
+        ],
+        "label": null,
+        "implementationTechnology": null
+      }
+    ]
+  }
+}

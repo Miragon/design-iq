@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/unreadable",
+  "message": "maps/not-an-object.cm.json does not read as a Context Map: context-map/not-an-object line 1. Run validate for the findings."
+}

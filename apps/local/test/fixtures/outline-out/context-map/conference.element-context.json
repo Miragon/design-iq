@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "maps/conference.cm.json · Context Map · 6 contexts, 6 relationships\ncore ctx_schedule \"Schedule Management\" team \"Program Team\"\ntext: Builds and publishes the conference schedule.\nrelationships in (2):\n  rel_evaluation_schedule: ctx_evaluation -> ctx_schedule (accepted sessions) customer-supplier · upstream PL\n  rel_submission_schedule: ctx_submission -> ctx_schedule upstream-downstream · upstream OHS · downstream ACL\nrelationships out (1):\n  rel_schedule_notification: ctx_schedule -> ctx_notification (schedule events) upstream-downstream · upstream OHS, PL · downstream CF",
+  "truncated": false,
+  "counts": {
+    "contexts": 6,
+    "relationships": 6
+  }
+}

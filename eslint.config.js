@@ -158,6 +158,7 @@ export default tseslint.config(
       "packages/mcp-kit/widgets.ts",
       "packages/notations/graph.ts",
       "packages/notations/paths.ts",
+      "packages/notations/reading/**/*.ts",
     ],
     rules: { "no-console": "error" },
   },
@@ -167,11 +168,14 @@ export default tseslint.config(
     files: ["apps/local/src/**/*.ts"],
     rules: { "no-console": ["error", { allow: ["error", "warn"] }] },
   },
-  // the engine kit S1 of ADR 0011 moves to Miragon/modeler-suite, its conformance and its toy engine
+  // what S1 of ADR 0011 moves to Miragon/modeler-suite: the engine kit, its conformance and its toy engine,
+  // Context Map's engine and the readings with their kit
   suiteRatchet([
     "packages/model-engines/src/kit/**/*.ts",
     "packages/model-engines/src/core/{contract,catalog,fields}.ts",
     "packages/model-engines/test/{kit-conformance,kit-toy,engine-level}.ts",
+    "packages/model-engines/src/context-map/**/*.ts",
+    "packages/notations/reading/**/*.ts",
   ]),
   // ── architecture complement (see .dependency-cruiser.mjs) — rules a dependency
   //    graph can't see, because they're globals/properties, not imports.

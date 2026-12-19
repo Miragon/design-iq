@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "maps/orders.cm.json · Context Map · 2 contexts, 1 relationship\nrel_orders_billing: orders -> billing customer-supplier · upstream OHS, PL · downstream ACL, CF · via \"REST over HTTPS with OAuth2 client credentials and JSON\"\nfrom context orders \"Orders\"\nto context billing \"Billing\"",
+  "truncated": false,
+  "counts": {
+    "contexts": 2,
+    "relationships": 1
+  }
+}

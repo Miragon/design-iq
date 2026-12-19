@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "maps/conference.cm.json · Context Map · 6 contexts, 6 relationships\nrel_auth_cfp: ctx_auth -> ctx_cfp (identity) upstream-downstream · upstream OHS · downstream ACL\nfrom generic ctx_auth \"User Access\" team \"Platform Team\"\nto supporting ctx_cfp \"CfP Management\" team \"Program Team\"",
+  "truncated": false,
+  "counts": {
+    "contexts": 6,
+    "relationships": 6
+  }
+}

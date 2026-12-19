@@ -19,6 +19,11 @@
  */
 import { kindOf } from "./bpmn-kinds.ts";
 import type { ModelGraph, ModelNode } from "./extract.ts";
+import { deriveContextMap } from "./reading/context-map/derive.ts";
+import { counted, type DerivedView } from "./reading/kit/derive.ts";
+
+// the view is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
+export type { DerivedView } from "./reading/kit/derive.ts";
 
 /** a BPMN lane — the closest thing the model has to an owning team/role */
 export interface ProcessRole {
@@ -321,29 +326,6 @@ export function deriveDecision(graph: ModelGraph): DerivedDecision {
 
 // ── the generic view (deriveView) ────────────────────────────────────────────
 
-/**
- * The common core every notation's derived view shares — what listings and
- * generic tools consume. The rich, notation-typed payload (DerivedProcess,
- * DerivedDecision, …) rides in `detail` for consumers that know the notation.
- */
-export interface DerivedView {
-  notation: string;
-  /** the model's own title (pool name, definitions name, …) — null when the
-   *  file carries none (the file stem is the id the caller already has) */
-  name: string | null;
-  /** one deterministic sentence for humans and agents */
-  summary: string;
-  /** listing badges and counts, e.g. { steps: 7, gateways: 2 } */
-  stats: Record<string, number>;
-  detail?: unknown;
-}
-
-/** "3 steps, 1 gateway" — deterministic stats prose for the summary line */
-const counted = (stats: Record<string, number>): string =>
-  Object.entries(stats)
-    .map(([k, v]) => `${v} ${v === 1 ? k.replace(/ies$/, "y").replace(/s$/, "") : k}`)
-    .join(", ");
-
 /** the sticky kinds of an event storming board — the nodes with a place on
  *  the timeline (notes and drawings are annotations). The .storm vocabulary,
  *  mirrored here so this eager module stays free of extract.ts values */
@@ -371,18 +353,6 @@ function stormTimeline(graph: ModelGraph): Array<{ id: string; type: string; nam
     })
     .map((n) => ({ id: n.id, type: n.type, name: n.name ?? null }));
 }
-
-/** the context-map vocabulary (@miragon/context-maps-schema-model
- *  SUBDOMAIN_TYPES / RELATIONSHIP_PATTERNS), in the notation's own order —
- *  mirrored here like the storm kinds so this eager module stays zero-dep */
-const CM_SUBDOMAIN_TYPES: readonly string[] = ["core", "supporting", "generic"];
-const CM_RELATIONSHIP_PATTERNS: readonly string[] = [
-  "partnership",
-  "shared-kernel",
-  "customer-supplier",
-  "upstream-downstream",
-  "separate-ways",
-];
 
 /** a board element's group (`parent`), null on the board itself */
 const groupOf = (n: ModelNode): string | null => (typeof n.extra?.parent === "string" ? n.extra.parent : null);
@@ -507,46 +477,7 @@ const DERIVERS: Record<string, (graph: ModelGraph) => DerivedView> = {
       detail: { level: graph.meta?.level ?? null, timeline: stormTimeline(graph) },
     };
   },
-  "context-map": (graph) => {
-    const stats: Record<string, number> = { contexts: graph.nodes.length, relationships: graph.edges.length };
-    for (const t of CM_SUBDOMAIN_TYPES) stats[t] = graph.nodes.filter((n) => n.type === t).length;
-    for (const p of CM_RELATIONSHIP_PATTERNS) stats[p] = graph.edges.filter((e) => e.kind === p).length;
-    // "6 contexts (2 core, 2 supporting, 2 generic), 6 relationships (4
-    // upstream-downstream, …)" — the breakdown lists only what is on the map,
-    // in the notation's own order; the ids stay as they are (no pluralizing)
-    const breakdown = (keys: readonly string[]): string => {
-      const present = keys.filter((k) => (stats[k] ?? 0) > 0).map((k) => `${stats[k]} ${k}`);
-      return present.length > 0 ? ` (${present.join(", ")})` : "";
-    };
-    const title = graph.meta?.title;
-    return {
-      notation: "context-map",
-      name: typeof title === "string" ? title : null,
-      summary:
-        `Context Map with ${counted({ contexts: stats.contexts! })}${breakdown(CM_SUBDOMAIN_TYPES)}, ` +
-        `${counted({ relationships: stats.relationships! })}${breakdown(CM_RELATIONSHIP_PATTERNS)}`,
-      stats,
-      detail: {
-        contexts: graph.nodes.map((n) => ({
-          id: n.id,
-          name: n.name ?? null,
-          subdomainType: CM_SUBDOMAIN_TYPES.includes(n.type) ? n.type : null,
-          team: (n.extra?.team as string | undefined) ?? null,
-          description: (n.extra?.description as string | undefined) ?? null,
-        })),
-        relationships: graph.edges.map((e) => ({
-          id: e.id,
-          from: e.from,
-          to: e.to,
-          pattern: e.kind,
-          upstreamRoles: (e.extra?.upstreamRoles as string[] | undefined) ?? [],
-          downstreamRoles: (e.extra?.downstreamRoles as string[] | undefined) ?? [],
-          label: e.name ?? null,
-          implementationTechnology: (e.extra?.implementationTechnology as string | undefined) ?? null,
-        })),
-      },
-    };
-  },
+  "context-map": deriveContextMap,
   "value-chain": (graph) => {
     const stats = { elements: graph.nodes.length, connections: graph.edges.length };
     const name = graph.meta?.name;
