@@ -26,8 +26,9 @@
  * DESIGNIQ_SMOKE_NODE names another node binary to run the bundle with (Node 20, the
  * manifest's floor). The manifest is held to what an install dialog shows (the icon, the
  * docs page, where to get support) and the bundle to its size budget: packed below
- * 6,000,000 bytes, each ui:// resource below 2,500,000. A failing assertion names the
- * step, never a canary or the key.
+ * 6,000,000 bytes, each ui:// resource below 2,500,000. A server file that bundles
+ * kit/manhattan.ts of @designiq/model-engines (a port of diagram-js's routes) carries
+ * diagram-js's MIT notice. A failing assertion names the step, never a canary or the key.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -60,6 +61,8 @@ const PACKED_BUDGET = 6_000_000;
 const DOCS = "https://miragon.github.io/design-iq/designiq-local";
 const NODE = process.env.DESIGNIQ_SMOKE_NODE?.trim() || process.execPath;
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
+/** the copyright line of diagram-js's MIT notice, which kit/manhattan.ts carries for the code it ports */
+const DIAGRAM_JS_NOTICE = "Copyright (c) 2014-present Camunda Services GmbH";
 
 const BPMN = "processes/order-to-cash.bpmn";
 const DMN = "processes/credit-limit-check.dmn";
@@ -185,6 +188,26 @@ test(
       "the bundle holds the icon, the server, its two workers and the modeler widget, nothing else",
     );
     t.diagnostic(`packed ${statSync(BUNDLE).size} bytes, unpacked ${sizeOf(install)} bytes`);
+  },
+);
+
+test(
+  "diagram-js's MIT notice: every server file that bundles kit/manhattan.ts carries it, and one does",
+  { skip: SKIP },
+  () => {
+    const server = join(install, "server");
+    // croppedWaypoints is kit/manhattan.ts's own name, which the bundle keeps (minifySyntax
+    // only; a number may follow it) and the notice does not contain
+    const ported = readdirSync(server)
+      .filter((f) => f.endsWith(".js"))
+      .filter((f) => /\bcroppedWaypoints/.test(readFileSync(join(server, f), "utf8")));
+    assert.ok(ported.length > 0, "a server file bundles kit/manhattan.ts");
+    for (const f of ported) {
+      assert.ok(
+        readFileSync(join(server, f), "utf8").includes(DIAGRAM_JS_NOTICE),
+        `server/${f}: diagram-js's MIT notice`,
+      );
+    }
   },
 );
 
