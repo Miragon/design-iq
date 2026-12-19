@@ -13,7 +13,8 @@ export const WORD_CAP = 40;
 
 /**
  * `text` in at most `cap` characters, on one line, cut as designIQ local's outline
- * cuts a name or an id (apps/local/src/domain/outline/budget.ts): white space
+ * cuts a name or an id (cutText of the reading kit,
+ * packages/notations/reading/kit/outline.ts, the outline's `cut`): white space
  * folded to one space, then the first `cap - 1` code points and "…". So a line
  * shows of an id read from a file what the outline shows of it, never its tail;
  * a control character left after the cut becomes a space, one for one.
