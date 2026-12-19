@@ -11,21 +11,26 @@ import type { ModelEdge, ModelGraph, ModelNode } from "../kit/graph.ts";
 // (@miragon/context-maps-schema-model CmDocument). A bounded context is a
 // box (`label`, `subdomainType` core/supporting/generic, `team`, geometry);
 // a relationship is an edge `from` → `to` carrying a context-mapping
-// `pattern` — for the asymmetric patterns (customer-supplier,
+// `pattern`; for the asymmetric patterns (customer-supplier,
 // upstream-downstream) `from` is upstream and the integration roles
 // (`upstreamRoles` OHS/PL, `downstreamRoles` ACL/CF) decorate the ends.
-// Ids are the document's own — ModelGraph ids ARE the renderer's element
+// Ids are the document's own: ModelGraph ids ARE the renderer's element
 // ids. Lenient like the schema-model's migrate(): a missing container is
 // empty, a context without an id is skipped, an edge without one gets
 // `rel-<index>`.
 
 const CM_SUBDOMAIN_TYPES = new Set(["core", "supporting", "generic"]);
 
+/** an object of the parsed file: each of its fields is checked where it is read (text, num, roles) */
+type Fields = Readonly<Record<string, unknown>>;
+/** a bounded context of the parsed file, its position and size objects of fields as well */
+type ContextFields = Fields & { readonly position?: Fields | null; readonly size?: Fields | null };
+
 export function extractContextMap(raw: string): ModelGraph {
   const parsed: unknown = JSON.parse(raw);
   const data = (parsed !== null && typeof parsed === "object" ? parsed : {}) as Record<string, unknown>;
-  const contexts = (Array.isArray(data.contexts) ? data.contexts : []) as Array<Record<string, any>>;
-  const relationships = (Array.isArray(data.relationships) ? data.relationships : []) as Array<Record<string, any>>;
+  const contexts = (Array.isArray(data.contexts) ? data.contexts : []) as ContextFields[];
+  const relationships = (Array.isArray(data.relationships) ? data.relationships : []) as Fields[];
   const text = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
   const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const roles = (v: unknown): string[] => (Array.isArray(v) ? v.filter((r): r is string => typeof r === "string") : []);
@@ -39,7 +44,7 @@ export function extractContextMap(raw: string): ModelGraph {
     nodes.push({
       id: c.id,
       // the subdomain classification IS the palette's element kind (the
-      // box colour) — a context without one is a plain "context", like a
+      // box colour); a context without one is a plain "context", like a
       // team-topology node without a type is a plain "team"
       type: subdomainType && CM_SUBDOMAIN_TYPES.has(subdomainType) ? subdomainType : "context",
       name: text(c.label),

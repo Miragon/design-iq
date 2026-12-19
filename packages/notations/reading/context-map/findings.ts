@@ -12,8 +12,10 @@ import { parseDocumentText, validateDocument } from "@miragon/context-maps-schem
 
 import type { ReadingFinding } from "../kit/findings.ts";
 
-/** the codes this reading gives a finding itself, in the suite's grammar `<subject>-<problem>`; a rule
- *  finding's code is the schema model's rule name */
+/**
+ * the codes this reading gives a finding itself, in the suite's grammar `<subject>-<problem>`; a rule
+ *  finding's code is the schema model's rule name
+ */
 export const CONTEXT_MAP_FINDING_CODES = ["document-unreadable"] as const;
 export type ContextMapFindingCode = (typeof CONTEXT_MAP_FINDING_CODES)[number];
 

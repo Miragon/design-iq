@@ -19,8 +19,10 @@ export interface ModelEdge {
   /** e.g. "sequenceFlow", "messageFlow", "informationRequirement", "dependency", "connection" */
   kind: string;
   name?: string;
-  /** notation-level edge detail that is not identity/direction (integration
-   *  roles on a context-map relationship, …) — absent for most notations */
+  /**
+   * notation-level edge detail that is not identity/direction (integration
+   *  roles on a context-map relationship, …); absent for most notations
+   */
   extra?: Record<string, unknown>;
 }
 

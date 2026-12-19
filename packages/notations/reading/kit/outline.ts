@@ -9,8 +9,10 @@
  */
 import type { ModelEdge, ModelGraph, ModelNode } from "./graph.ts";
 
-/** free text (documentation, annotations, notes) is cut per item to about this many characters, and so is
- *  every other part of a line a file writes (an id, a name, a type, a detail) */
+/**
+ * free text (documentation, annotations, notes) is cut per item to about this many characters, and so is
+ *  every other part of a line a file writes (an id, a name, a type, a detail)
+ */
 export const ITEM_TEXT_CAP = 120;
 
 /** what a cut text ends in */
@@ -37,8 +39,10 @@ export interface Item {
   /** the overview block it is listed in; absent: counted, not listed */
   readonly block?: string;
   readonly name?: string;
-  /** derived ("evo 0.62 vis 0.40 (product)", "collaboration"): never file syntax; a part a file writes (a team,
-   *  a model) is cut at ITEM_TEXT_CAP where the producer builds it, and the detail is shown whole */
+  /**
+   * derived ("evo 0.62 vis 0.40 (product)", "collaboration"): never file syntax; a part a file writes (a team,
+   *  a model) is cut at ITEM_TEXT_CAP where the producer builds it, and the detail is shown whole
+   */
   readonly detail?: string;
   /** free text (a description, a note, an annotation) */
   readonly text?: string;
@@ -55,8 +59,10 @@ export interface Link {
   readonly to: string;
   /** a label the author wrote: free text */
   readonly label?: string;
-  /** derived: the kind and its decoration ("flow", "customer-supplier · upstream OHS"); a part a file writes (a
-   *  kind, a role, a technology) is cut and a list bounded where the producer builds it, and the detail is shown whole */
+  /**
+   * derived: the kind and its decoration ("flow", "customer-supplier · upstream OHS"); a part a file writes (a
+   *  kind, a role, a technology) is cut and a list bounded where the producer builds it, and the detail is shown whole
+   */
   readonly detail?: string;
   /** free text (a description) */
   readonly text?: string;
@@ -90,11 +96,15 @@ export interface GraphModel {
   readonly notes?: readonly string[];
   /** container id → what it holds, besides the items whose `in` or `on` names it */
   readonly holds?: ReadonlyMap<string, readonly string[]>;
-  /** pairs of ids the notation relates without a link (a Team Topology interaction and each
-   *  team it sits between): view around walks them */
+  /**
+   * pairs of ids the notation relates without a link (a Team Topology interaction and each
+   *  team it sits between): view around walks them
+   */
   readonly ties?: ReadonlyArray<readonly [string, string]>;
-  /** element id → its neighbours in words, already safe (a Team Topology team: the teams its
-   *  interactions connect it to); view element lists them */
+  /**
+   * element id → its neighbours in words, already safe (a Team Topology team: the teams its
+   *  interactions connect it to); view element lists them
+   */
   readonly neighbours?: ReadonlyMap<string, readonly string[]>;
   /** view element: the element's own DSL lines */
   readonly dslLines?: (item: Item) => readonly DslLine[];

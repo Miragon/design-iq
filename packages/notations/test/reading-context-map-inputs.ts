@@ -37,8 +37,10 @@ export const CASES: Readonly<Record<string, string>> = {
   number: "42",
 };
 
-/** the maps whose outline (contextMapModel) is a golden: the conference map and the two of designIQ
- *  local's outline tests whose details are long (apps/local/test/outline-context-map.test.ts) */
+/**
+ * the maps whose outline (contextMapModel) is a golden: the conference map and the two of designIQ
+ *  local's outline tests whose details are long (apps/local/test/outline-context-map.test.ts)
+ */
 export const OUTLINE_CASES: Readonly<Record<string, string>> = {
   conference: CASES.conference!,
   orders: JSON.stringify({
