@@ -195,7 +195,17 @@ were added on 2026-12-18.
     designIQ. The rest of the outline (the views, the budget, `json-error`) stays for the server
     core in S2. The kit already exports a `cut` of its own
     (`packages/model-engines/src/kit/report.ts:21`), with the same cap of 120 (`NAME_CAP`, `:9`)
-    but turning control characters into spaces (`:23`), so one of the two is renamed.
+    but turning control characters into spaces (`:23`), so one of the two is renamed. Since
+    [#616][pr616] the shapes sit in a reading kit (`packages/notations/reading/kit/`), which goes
+    into `@miragon/modeler-operations` with the engine kit; there the outline's cut is `cutText`
+    (`reading/kit/outline.ts:27`), which designIQ local's `budget.ts` re-exports as `cut`
+    (`apps/local/src/domain/outline/budget.ts:13`). The first reading needed more of the kit than
+    the shapes: `NotationOutline`, `str`, `idOf` and `titleOf` (`reading/kit/outline.ts:103-117`),
+    the derived view (`DerivedView` and `counted`, `reading/kit/derive.ts`), a finding's shape
+    (`ReadingFinding`, `reading/kit/findings.ts`) and the graph types (`reading/kit/graph.ts`).
+    The validator's `SchemaIssue` and `issuePath` (`packages/validator/src/schema.ts:9-22`) stay
+    in designIQ: a reading's finding carries the schema model's message and path as data, and the
+    host words them.
 17. **New models take their text from the suite's `newModelText`,** a deliberate exception to
     decision 5's "without a behaviour change". The suite writes a title more strictly than
     designIQ's templates (`packages/notations/templates.ts:113-159`): runs of white space,
@@ -259,18 +269,18 @@ module and colour picker, the DMN Checks card) stay in those widgets and in the 
 
 | designIQ module                                                                                                                                                                                                                                                                                                                 | Target (repository: package)                                                                                                                 | Stage                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `model-engines/src/kit`, the generic half of `core/contract.ts`, `core/catalog.ts`, `core/fields.ts`; the engine half of `test/engine-kit.ts`; the outline's shapes (decision 16)                                                                                                                                               | suite: `@miragon/modeler-operations`, `./conformance`                                                                                        | S1                        |
-| `model-engines/src/context-map`; the Context Map extract, derive and findings; its outline in `apps/local/src/domain/outline/graph-notations.ts`                                                                                                                                                                                | suite: `@miragon/context-maps-operations`                                                                                                    | S1, after N1              |
+| `model-engines/src/kit`, `core/contract.ts` (without the host's types since [#614][pr614]), `core/catalog.ts`, `core/fields.ts`; the engine checks `test/kit-conformance.ts` and the toy engine `test/kit-toy.ts` with its fixture; the reading kit `packages/notations/reading/kit/` with the outline's shapes (decision 16)   | suite: `@miragon/modeler-operations`, `./conformance`                                                                                        | S1                        |
+| `model-engines/src/context-map`; its reading `packages/notations/reading/context-map/` (extract, derive, findings, outline; since [#616][pr616])                                                                                                                                                                                | suite: `@miragon/context-maps-operations`                                                                                                    | S1, after N1              |
 | `model-engines/src/board`; the board reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                                                 | suite: `@miragon/board-operations`                                                                                                           | S1, after N2              |
 | `model-engines/src/value-chain`, its VcLayouter port; the Value Chain reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                | suite: `@miragon/value-chain-operations`                                                                                                     | S1, after N3              |
 | `packages/notations/team-topology.ts` (`interactionEnds`, `facing`)                                                                                                                                                                                                                                                             | suite: `@miragon/team-topologies-schema-model`                                                                                               | S1, before the TT engine  |
 | `model-engines/src/team-topology`; the Team Topology reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                                 | suite: `@miragon/team-topologies-operations`                                                                                                 | S1, after N4              |
 | Wardley and Event Storming readings (`packages/notations/extract.ts:616-659`, `:746-959`; `apps/local/src/domain/outline/{wardley,event-storming,dsl}.ts`; derive's `STORM_STICKY_KINDS`, which `outline/event-storming.ts:8` imports)                                                                                          | suite: `@miragon/{wardley,event-storming}-operations`, reading only                                                                          | S1, last                  |
-| The engine goldens (`packages/model-engines/test/fixtures/engine-out/`) and their browser round trip into the renderers (`apps/web/test/browser/engine-output.browser.test.ts:41-44`)                                                                                                                                           | suite: with each operations package, beside its renderer; designIQ's test drops a notation with its swap                                     | S1, S4                    |
+| The engine goldens (`packages/model-engines/test/fixtures/engine-out/`) and their browser round trip into the renderers (`apps/web/test/browser/engine-output.browser.test.ts:41-44`); the engine-level tests' inputs (`test/fixtures/engine-in/<notation>/`, since [#615][pr615])                                              | suite: with each operations package, beside its renderer; designIQ's test drops a notation with its swap                                     | S1, S4                    |
 | Templates per notation (`packages/notations/templates.ts:113-159`)                                                                                                                                                                                                                                                              | suite: `newModelText` per schema model (Wardley Maps and Event Storming: the DSL package)                                                    | S0, used from S1          |
 | The registry core and dispatch tables of `packages/notations` (extract, derive, refs, templates, codecs); `notations/graph.ts` (the flow analyses `packages/mcp` and designIQ local use)                                                                                                                                        | suite: the notation contract; `@designiq/notations` becomes a façade                                                                         | S2                        |
 | `content-core` (`baseVersionOf`, the size cap, the gate skeleton, `./replace`); the scan, walk and link guards of `notations/content.ts`; `notations/paths.ts`                                                                                                                                                                  | suite: the server core                                                                                                                       | S2                        |
-| `model-engines/src/core/{gate,change,dispatch,registry,runner,findings,behaviour,graph-ids}.ts`, `src/worker`                                                                                                                                                                                                                   | suite: the server core, the checks as a port                                                                                                 | S2                        |
+| `model-engines/src/core/{gate,change,dispatch,registry,runner,findings,behaviour,graph-ids,host-types}.ts`, `src/worker`; the host checks `test/engine-kit.ts`                                                                                                                                                                  | suite: the server core, the checks as a port                                                                                                 | S2                        |
 | The generic parts of `apps/local/src/{mcp,adapters/fs}`, `domain/outline/{outline,graph,budget,types,json-error}.ts` less the shapes decision 16 moves in S1, `domain/text-edit`                                                                                                                                                | suite: the server core (S2), the app (S3)                                                                                                    | S2, S3                    |
 | `mcp-kit`'s widget-side half, `json-bytes`, `testing`; `contracts`' `modeler.ts`, `mcp-app.ts` and the app-only wire                                                                                                                                                                                                            | suite: the server core's `./protocol`                                                                                                        | S2                        |
 | designIQ local's widget: the local-only part of `apps/web/src/mcp-app` (`core/{change-probe,local,modeler-memory,models-actions,open-gate,origin,restore,switch,tree}.ts`, `chrome/{origin,empty-card,visibility}.ts`, `models-panel.ts`, `local-kit.ts`, `local-main.ts` and their CSS: 3,517 lines)                           | suite: the widget host, on the shell's chrome                                                                                                | S3                        |
@@ -371,6 +381,44 @@ Answered on 2026-12-19 in [#755][ms755] ([the comment][ms755c]):
 | suite, designIQ | per notation, in the order Context Map, Board, Value Chain, Team Topology                                       | suite: `feat(<modeler>): add @miragon/<modeler>-operations` (engine, reading, findings); designIQ: the swap in two commits, the validator's findings for that notation from the package                                                                                                                                                                                                           |
 | suite, designIQ | `feat(team-topologies): interaction ends in the schema model`; designIQ re-exports them                         | D6, before the Team Topology engine; `check.mjs` and the Confluence reading follow                                                                                                                                                                                                                                                                                                                |
 | suite, designIQ | Wardley and Event Storming readings                                                                             | designIQ's `.storm` parser goes only once `storm-linear.test.ts` passes against `@miragon/event-storming-dsl`; no N check names these two                                                                                                                                                                                                                                                         |
+
+Merged on 2026-12-19, the first three designIQ pull requests:
+
+- [#614][pr614], the kit's conformance: the engine checks (`packages/model-engines/test/kit-conformance.ts`)
+  call an engine through host hooks and import nothing of designIQ; the toy engine
+  (`test/kit-toy.ts`) has its own fixture; the host checks stay in `test/engine-kit.ts` until S2.
+  `Lint`, `Applied` and `BehaviourDiff` moved to `src/core/host-types.ts`, `BpmnChangeWire` to
+  `src/bpmn/edit.ts`. The fence `kit-names-no-notation` keeps every notation out of the kit set,
+  and designIQ's ESLint runs the suite's ratchet on it (`suiteRatchet`, `eslint.config.js`).
+- [#615][pr615], the fence's blind spots: `test/fence.test.ts` checks every set whose rule ends in
+  `-imports-nothing-of-designiq` or `-import-nothing-of-designiq` for JSON imports and for
+  relative paths that lead out of its package. The engine-level tests read their 21 inputs from
+  copies in `test/fixtures/engine-in/<notation>/`, named in one list per notation
+  (`test/engine-<notation>-inputs.ts`, `test/kit-inputs.ts`), which `test/engine-in.test.ts`
+  holds to their originals. `test/frozen-for-upstream.test.ts` is in place, its list empty.
+- [#616][pr616], Context Map's reading: extract, derive, findings and outline in
+  `packages/notations/reading/context-map/`, on the reading kit (decision 16). They stay in
+  `@designiq/notations` until the copy, not beside the engine: model-engines imports the
+  notations and the validator, so a reading there would close a cycle. The findings follow the
+  suite's grammar: a refusal of the schema model is `document-unreadable`, a rule's finding
+  carries the schema model's own rule name (`endpoints-on-map`, `protect-or-cooperate`, ...);
+  the validator keeps its rule ids `context-map/schema` and `context-map/semantics`, and its CLI
+  report stays byte-identical. `@miragon/context-maps-schema-model` moved to the notations'
+  dependencies, since the Live Host's image installs with `--prod`.
+
+Measured with the suite's ESLint 10.16.0 and ratchet, the kit and Context Map need no split. The
+other notations' seam pull requests split Team Topology's `place.ts` (1,075 code lines, its `pass`
+810, `packages/model-engines/src/team-topology/place.ts:447`) and `draw`
+(`team-topology/layout.ts:467`, 176 lines, complexity 43), Value Chain's
+`value-chain/apply.ts` (1,018 code lines), `extractEventStorming`
+(`packages/notations/extract.ts:874`, complexity 50) and the Wardley outline's `read`
+(`apps/local/src/domain/outline/wardley.ts:120`, complexity 46); the board needs none. Beyond
+the ratchet, the suite's full lint finds 12 errors in Context Map's reading set (ten
+`jsdoc/multiline-blocks`, two `no-explicit-any`), which designIQ fixes before the copy as well.
+Before the suite's kit pull request: the kit's conformance run directly on the four engines, in a
+test pull request; path-intersection's MIT notice and its NOTICE kept in the `.mcpb`, as
+diagram-js's now is; and the kit's `findLast` (`packages/model-engines/src/kit/ops.ts:113`,
+ES2023), where the suite's shared packages compile with `lib` ES2022.
 
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
@@ -479,7 +527,9 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   the day that pull request opens until the swap merges, and fails with "fix it in
   modeler-suite". Its list is empty until the first suite copy opens; a fix that cannot wait
   lands in both repositories the same day, linked, and refreshes the hash in the same pull
-  request.
+  request (`DESIGNIQ_FROZEN=write`). Since [#615][pr615]:
+  `packages/model-engines/test/frozen-for-upstream.test.ts`, its digests in
+  `test/fixtures/frozen/modeler-suite-<n>.sha256`.
 - **Moved as measured** (`suite:modelers/board/CLAUDE.md:428-461`): a suite pull request copies
   from a recorded designIQ commit, as a fresh copy without designIQ's history, and changes lines
   only for that rule's reasons. It is titled `feat`, since release-please releases no `refactor`.
@@ -718,6 +768,9 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr605]: https://github.com/Miragon/design-iq/pull/605
 [pr606]: https://github.com/Miragon/design-iq/pull/606
 [pr607]: https://github.com/Miragon/design-iq/pull/607
+[pr614]: https://github.com/Miragon/design-iq/pull/614
+[pr615]: https://github.com/Miragon/design-iq/pull/615
+[pr616]: https://github.com/Miragon/design-iq/pull/616
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
