@@ -10,7 +10,8 @@
   lines. Stage S0 is merged. Line numbers are those of the commits named under Context; in the files
   S0 changed they have moved since. What was added on 2026-12-18 (decisions 16 and 17, S0's merged
   state, S1's seams and gates, the fence and Dependabot notes under Keeping the copies from
-  drifting) cites designIQ `adf9789` and the suite `a4adc98b`.
+  drifting) cites designIQ `adf9789` and the suite `a4adc98b`. The answers of 2026-12-19 to the
+  suite issue's decisions are under [S1](#s1-engines-and-readings-one-notation-at-a-time).
 - **Context:** the user's decisions D1 to D17 in a conversation with Claude (2026-12-16 to
   2026-12-18);
   unpublished inventories of the code, three designs, a judged recommendation and its
@@ -343,12 +344,28 @@ That job is advisory (`validate.yml:427-428`) and runs its steps only when a cha
 designIQ local (its reach step, `:447-448`), so for each swap the gate is that its steps ran and
 passed.
 
+Answered on 2026-12-19 in [#755][ms755] ([the comment][ms755c]):
+
+- A file or function over the suite's ratchet (complexity 40, depth 6, 150 lines per function,
+  1,000 per file, `suite:CLAUDE.md:294-299`) is split in designIQ before the copy, in the seam
+  pull request of its notation, where the goldens and the engine tests check the split. The copy
+  then needs no ceiling of its own.
+- The copy is a fresh one that names its designIQ commit; designIQ's history stays in designIQ.
+- The board's suite id is `board`.
+- `@miragon/team-topologies-operations` is a release component of its own, outside the Team
+  Topologies lockstep, so an engine fix does not release the extension, the web app and the Orca
+  plugin.
+- The code owner reviews these pull requests, without a second reviewer.
+- The S0 releases wait in [#742][ms742] until the kit's pull request has merged, so that one
+  release carries both.
+- Windows CI (the issue's decision 10) stays open.
+
 | Repository      | Pull request                                                                                                    | Notes                                                                                                                                                                                                                                                                                                                                                                                             |
 | --------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | designIQ        | `test(model-engines): the kit's conformance and contract import nothing of designIQ`                            | `test/engine-kit.ts` split into engine checks, which call an engine through host hooks and move, and host checks (gate, worker, `AppError`), which stay until S2; the toy gets its own fixture and id helper; the host types leave `core/contract.ts`; `kit/manhattan.ts` gets diagram-js's MIT notice as a legal comment, which the `.mcpb` build keeps (`apps/local/scripts/build-mcpb.ts:200`) |
 | designIQ        | `test: the fence sees JSON imports and fixture reads`                                                           | a test that the fenced sets import no JSON; the fixtures the engine-level tests read come from a declared list, the list each suite copy takes; the frozen-for-upstream test, its list empty until a suite copy opens                                                                                                                                                                             |
 | designIQ        | `refactor(notations, local): <notation>'s reading imports nothing of designIQ`, per notation, Context Map first | extract, derive and findings per notation on structural types; the outline's shapes into the fenced kit set (decision 16); goldens: the validator's CLI report, `extract-characterization`, `derive-view`, `outline-views`, `rule-ids`                                                                                                                                                            |
-| designIQ        | `chore(deps): the suite's S0 releases`                                                                          | once the suite's release pull request [#742][ms742] has merged and its packages are on npm: each schema model with its renderer (the pin tests tie them), the validator reads the Wardley and Event Storming finding codes instead of matching messages, the templates from `newModelText` (decision 17)                                                                                          |
+| designIQ        | `chore(deps): the suite's S0 releases`                                                                          | once the suite's release pull request [#742][ms742], held until the kit's pull request has merged, is on npm: each schema model with its renderer (the pin tests tie them), the validator reads the Wardley and Event Storming finding codes instead of matching messages, the templates from `newModelText` (decision 17)                                                                        |
 | suite           | `feat: add @miragon/modeler-operations`                                                                         | the kit with the outline's shapes (decision 16), `./conformance` with the toy engine's saboteurs, the root scripts, a `no-notation` fence; the first publish by hand (`suite:docs/ci-and-releases.md:319-334`)                                                                                                                                                                                    |
 | designIQ        | `refactor(model-engines): the kit from npm`                                                                     | exact pin; one-copy test for `apps/local` and `apps/live-host`, whose BPMN path imports the kit (`packages/model-engines/src/bpmn/edit.ts:36`, `src/core/behaviour.ts:32`)                                                                                                                                                                                                                        |
 | suite, designIQ | per notation, in the order Context Map, Board, Value Chain, Team Topology                                       | suite: `feat(<modeler>): add @miragon/<modeler>-operations` (engine, reading, findings); designIQ: the swap in two commits, the validator's findings for that notation from the package                                                                                                                                                                                                           |
@@ -464,8 +481,8 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   lands in both repositories the same day, linked, and refreshes the hash in the same pull
   request.
 - **Moved as measured** (`suite:modelers/board/CLAUDE.md:428-461`): a suite pull request copies
-  from a recorded designIQ commit and changes lines only for that rule's reasons. It is titled
-  `feat`, since release-please releases no `refactor`.
+  from a recorded designIQ commit, as a fresh copy without designIQ's history, and changes lines
+  only for that rule's reasons. It is titled `feat`, since release-please releases no `refactor`.
 - **Exact pins everywhere.** `packages/validator/test/schema-model-pins.test.ts` asserts that the
   schema model and zod each operations package resolves equal the renderer's. `path-intersection`
   4.2.1 (`packages/model-engines/package.json:34`) is pinned with the diagram-js the renderers crop
@@ -651,7 +668,8 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
   package) needs a first publish by hand with two-factor sign-in
   (`suite:docs/ci-and-releases.md:319-334`), which no agent can do. The suite's earlier packages
   were bootstrapped by an account that is neither the user's nor that author's GitHub login
-  (reported, from npm's maintainer list); who holds the rights is open.
+  (reported, from npm's maintainer list). On 2026-12-19 the user chose to get publish rights in
+  the scope and to do the first publishes.
 - **Miragon/bpmn-modeler's maintainers agree** before S4: one adapter rather than two
   (bpmn-modeler#2008 Stage B), the DMN asks, and where decisions lands (bpmn-modeler#1567).
 - **The checks of [section 9][plan9]:** N7 before the first swap and after every engine pull
@@ -681,8 +699,6 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
   `refs/stale-path`, `content/duplicate-id`) and the renames that rewrite references
   (`notations/retarget.ts`) stay designIQ's; whether the suite app checks references across its
   folder is the suite's to decide.
-- **Lint ceilings for moved files:** a ceiling at the moved size, as the suite issue proposes, or
-  a split under "moved as measured"'s reason 3 (`suite:CLAUDE.md:294-299`).
 - **Names:** the app's npm package, bin and plugin (a plugin's name is permanent,
   `suite:CLAUDE.md:272-273`); the server core; the notation contract as a kit entry or a package.
 - **What C4 and Business Model Canvas need:** an engine and a reading each (C4's DSL has
@@ -695,6 +711,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [ms724]: https://github.com/Miragon/modeler-suite/issues/724
 [ms742]: https://github.com/Miragon/modeler-suite/pull/742
 [ms755]: https://github.com/Miragon/modeler-suite/issues/755
+[ms755c]: https://github.com/Miragon/modeler-suite/issues/755#issuecomment-7864170570
 [pr602]: https://github.com/Miragon/design-iq/pull/602
 [pr603]: https://github.com/Miragon/design-iq/pull/603
 [pr604]: https://github.com/Miragon/design-iq/pull/604
