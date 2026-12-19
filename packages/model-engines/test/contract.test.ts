@@ -165,3 +165,14 @@ test("content-core's RefContext is a ModelRefs and a ModelRefs a RefContext: the
   assert.equal(alike, true);
   assert.equal(back, listed, "the same object, handed through");
 });
+
+// The host's types are not the contract's (src/core/host-types.ts, src/bpmn/edit.ts): tsc (pnpm typecheck) fails
+// on a line below once the contract names one of them again. Exported, so that no alias is an unused local.
+// @ts-expect-error -- the gate's mode is the host's (core/host-types.ts)
+export type GoneLint = Contract.Lint;
+// @ts-expect-error -- the gate's answer is the host's (core/host-types.ts)
+export type GoneApplied = Contract.Applied;
+// @ts-expect-error -- the loop's behaviour diff is the host's (core/host-types.ts)
+export type GoneBehaviourDiff = Contract.BehaviourDiff;
+// @ts-expect-error -- BPMN's wire is bpmn/edit.ts's
+export type GoneBpmnChangeWire = Contract.BpmnChangeWire;

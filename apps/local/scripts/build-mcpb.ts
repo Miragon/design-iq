@@ -38,7 +38,9 @@
  * it, so two builds of one version can be told apart; run from source the server has none
  * and says so.
  * The manifest's tool list is what the built bundle answers on tools/list, without the
- * app-only tools.
+ * app-only tools. Each server file keeps the legal comments of the code it bundles at its
+ * end (legalComments "eof"), and the build fails when a file that bundles kit/manhattan.ts
+ * of @designiq/model-engines, a port of diagram-js's routes, lacks diagram-js's MIT notice.
  *
  * This is a build script, not part of the server: it prints its report on stdout.
  * `pnpm build` does not run it, because it needs apps/web's build output.
@@ -202,6 +204,16 @@ const result = await build({
   metafile: true,
 });
 if (result.errors.length > 0) fail("esbuild reported errors");
+/** the copyright line of the MIT notice kit/manhattan.ts carries for the diagram-js code it ports */
+const DIAGRAM_JS_NOTICE = "Copyright (c) 2014-present Camunda Services GmbH";
+for (const [file, output] of Object.entries(result.metafile.outputs)) {
+  const ported = Object.keys(output.inputs).some((input) =>
+    input.endsWith("packages/model-engines/src/kit/manhattan.ts"),
+  );
+  if (ported && !readFileSync(resolve(file), "utf8").includes(DIAGRAM_JS_NOTICE)) {
+    fail(`${file} bundles kit/manhattan.ts without diagram-js's MIT notice (legalComments)`);
+  }
+}
 // a package.json with "type": "module" above the unpacked extension must not make it ESM
 writeFileSync(join(SERVER_DIR, "package.json"), `${JSON.stringify({ type: "commonjs" })}\n`);
 for (const f of WIDGET_FILES) copyFileSync(join(WEB_DIST, f), join(WIDGETS_DIR, f));

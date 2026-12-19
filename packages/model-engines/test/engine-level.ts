@@ -8,13 +8,19 @@
  * category and details) and the goldens it writes. Not a test file itself.
  *
  * Like the engines, these files import nothing of designIQ: of this package
- * only the engines' folders, src/kit/ and src/core/contract.ts, besides the
- * schema models and zod (pnpm arch: engine-level-tests-import-nothing-of-designiq).
- * A new model's text is a literal there, the bytes of designIQ's template. What
- * designIQ's host adds around an engine (the gate with its checks and its lint,
+ * only the engines' folders, src/kit/ and of src/core/ the contract, the catalog
+ * text and the dropped-fields count (contract.ts, catalog.ts, fields.ts), besides
+ * the schema models and zod (pnpm arch: engine-level-tests-import-nothing-of-designiq).
+ * A new model's text is a literal there, the bytes of designIQ's template.
+ *
+ * The engine kit has two halves. The engine half, kit-conformance.ts, holds the
+ * checks an engine passes on its own (CONFORMANCE), which take the engine through
+ * host hooks (KitHost) and run on it directly through directHost; it goes to the
+ * suite with this file. designIQ's host half, engine-kit.ts (K1 to K18, which
+ * re-exports what is here), runs those checks through designIQ's host and adds
+ * what that host puts around an engine (the gate with its checks and its lint,
  * the AppError `<notation>-edit/<code>` a refusal becomes, the change loop, the
- * worker runner) is tested by designIQ's engine kit (engine-kit.ts, K1 to K18,
- * which re-exports what is here) and test/engine-kit-<notation>*.test.ts.
+ * worker runner), with test/engine-kit-<notation>*.test.ts.
  */
 import assert from "node:assert/strict";
 

@@ -40,12 +40,10 @@ import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract"
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
 
 import type {
-  Applied,
   ChangeReport,
   EngineContext,
   EngineOutput,
   EngineRefusal,
-  Lint,
   ModelLayoutMode,
   RefusalCategory,
   ToolWords,
@@ -53,6 +51,7 @@ import type {
 import { isEngineRefusal } from "./contract.ts";
 import { droppedFields, droppedFieldsNote } from "./fields.ts";
 import { addedFindings } from "./findings.ts";
+import type { Applied, Lint } from "./host-types.ts";
 import type { RegisteredEngine } from "./registry.ts";
 import type { ChangeRunner } from "./runner.ts";
 

@@ -42,12 +42,18 @@ const SUITE_SET_IMPORTS =
  *  decision 6): the ends of a Team Topology's interactions, which the Team Topology engine seats */
 const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
 
-/** the engine-level tests of the S1 set: the kit's (test/kit-*.test.ts) and each Miragon engine's
- *  (test/engine-<notation>*.ts), and what they share (test/engine-level.ts). kit-ids.test.ts, which holds the kit's
- *  copy of processIdFromName to its original, and kit-collected.test.ts, which holds designIQ's registry to its kit
- *  files, are designIQ's own */
+/** the engine-level tests of the S1 set: the kit's (test/kit-*.test.ts, kit-conformance.test.ts among them, with
+ *  the engine checks they run, test/kit-conformance.ts, and the toy engine they run them on, test/kit-toy.ts) and
+ *  each Miragon engine's (test/engine-<notation>*.ts), and what they share (test/engine-level.ts). kit-ids.test.ts,
+ *  which holds the kit's copy of processIdFromName to its original, and kit-collected.test.ts, which holds
+ *  designIQ's registry to its kit files, are designIQ's own */
 const ENGINE_LEVEL_TESTS =
   "^packages/model-engines/test/(engine-level\\.ts$|engine-(context-map|board|value-chain|team-topology)[.-]|kit-(?!ids\\.|collected\\.))";
+/** the engine kit without an engine: src/kit/, of src/core/ the contract, the catalog text and the dropped-fields
+ *  count, and of test/ what the kit's tests share (engine-level.ts) and the kit's own files (ENGINE_LEVEL_TESTS'
+ *  kit branch: kit-conformance.ts, kit-toy.ts and the kit's engine-level tests) */
+const KIT_SET =
+  "^packages/model-engines/(src/(kit/|core/(contract|catalog|fields)\\.ts$)|test/(engine-level\\.ts$|kit-(?!ids\\.|collected\\.)))";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
@@ -417,9 +423,11 @@ export default {
       comment:
         "ADR 0011, S0: the engine-level tests (ENGINE_LEVEL_TESTS) go to Miragon/modeler-suite with the kit and " +
         "the four Miragon engines in S1, so they import what those may: no workspace package or app (@designiq/*, " +
-        "with http-kit and content-core, @miragon/design-iq-*), and of @designiq/model-engines only the kit, the " +
-        "engines' folders and src/core/contract.ts, never the gate, the change loop, the registry (src/engines.ts), " +
-        "the entries or the worker; of test/ only each other, never designIQ's engine kit (engine-kit.ts). They run " +
+        "with http-kit and content-core, @miragon/design-iq-*), and of @designiq/model-engines only what goes with " +
+        "them (SUITE_SET: the kit, the engines' folders and of src/core/ the contract, the catalog text and the " +
+        "dropped-fields count, which the engine checks of kit-conformance.ts render and count with), never the " +
+        "gate, the host's types (core/host-types.ts), the change loop, the registry (src/engines.ts), the entries " +
+        "or the worker; of test/ only each other, never designIQ's engine kit (engine-kit.ts). They run " +
         "an engine directly and assert its EngineRefusal (isEngineRefusal) and its goldens; a new model's text is a " +
         "literal, the bytes of designIQ's template, which engine-kit-<notation>.test.ts holds equal to templateFor. " +
         "What designIQ's host adds (the gate, its lint and checks, the AppError `<notation>-edit/<code>`, the " +
@@ -435,7 +443,7 @@ export default {
           "^@miragon/design-iq-",
           "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
         ],
-        pathNot: [SUITE_SET_IMPORTS, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
+        pathNot: [SUITE_SET, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
       },
     },
     {
@@ -447,6 +455,26 @@ export default {
         "(suite-set-team-topology-ends-only).",
       from: { path: ENGINE_LEVEL_TESTS, pathNot: "^packages/model-engines/test/engine-team-topology[.-]" },
       to: { path: TEAM_TOPOLOGY_ENDS },
+    },
+    {
+      name: "kit-names-no-notation",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: the engine kit (KIT_SET: src/kit/, the contract, the catalog text and the dropped-fields " +
+        "count, the conformance of kit-conformance.ts, its toy engine and the kit's engine-level tests) serves " +
+        "every notation's engine, so it names none: no engine's folder (context-map, board, value-chain, " +
+        "team-topology, bpmn, dmn), no engine's engine-level test or fixture, no notation's schema model, DSL, " +
+        "renderer or CML package and not @miragon/bpmn-cli. An engine brings its notation to the kit, as the " +
+        "subject of the engine checks, never the other way round. Type-only imports count.",
+      from: { path: KIT_SET },
+      to: {
+        path: [
+          "^packages/model-engines/src/(context-map|board|value-chain|team-topology|bpmn|dmn)/",
+          "^packages/model-engines/test/engine-(context-map|board|value-chain|team-topology|dmn|bpmn)",
+          "(^|/)node_modules/@miragon/[^/]+-(schema-model|dsl|renderer|cml)/",
+          "(^|/)node_modules/@miragon/bpmn-cli/",
+        ],
+      },
     },
     {
       name: "one-bpmn-engine",
