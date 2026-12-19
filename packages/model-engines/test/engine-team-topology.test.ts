@@ -50,7 +50,6 @@ import {
   LONG_P,
   MODE_SIZE,
   parsed,
-  read,
   RIDE_HAILING,
   SAMPLE,
   SEATED_WALK,
@@ -67,6 +66,7 @@ import {
   type Walk,
   walkBatches,
 } from "./engine-team-topology-fixtures.ts";
+import { input } from "./engine-team-topology-inputs.ts";
 
 /** the EngineRefusal a batch is refused with */
 const refusal = (text: string, ops: Ops): Promise<EngineRefusal> => TOPOLOGY.refusal(text, ops);
@@ -216,7 +216,7 @@ test("redraw widens no platform that reaches its column already: a seat the gap 
 test("redraw widens no platform whose width would not seat the column it serves: the gap below a taller column stays refused", async () => {
   // the corridor fixture with Process Excellence as a column (120 by 200): the platform does not reach Customer
   // Experience at its width, and widened under it, it would still lie further below it than an x-as-a-service reaches
-  const corridor = read("../../notations/test/fixtures/team-topology.corridor.tt");
+  const corridor = input("team-topology.corridor.tt");
   const tall = await apply(corridor, [{ op: "retype", id: "team-process-excellence", kind: "stream-aligned" }]);
   const e = await refusalOf(() => laid(tall.text, "redraw"));
   assert.equal(e.code, "pair-broken");

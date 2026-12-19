@@ -54,7 +54,6 @@ import {
   parsed,
   pileId,
   pileOf,
-  read,
   SMALL,
   stuckAfter50,
   TAIL,
@@ -62,8 +61,8 @@ import {
   TWINS,
   UNREADABLE,
   WALLED,
-  WEB,
 } from "./engine-context-map-fixtures.ts";
+import { input } from "./engine-context-map-inputs.ts";
 import { type EngineTask, type Ops } from "./engine-level.ts";
 
 /** the EngineRefusal a batch is refused with */
@@ -184,14 +183,12 @@ test("every rule the schema model files as an error refuses; its warnings are re
     assert.equal(e.details.rule, rule, `${rule}: the rule`);
     assert.match(e.message, new RegExp(`^op 0 \\((connect|set)\\): ${rule}: `), `${rule}: the message's start`);
   }
-  const core = await apply(read(`${WEB}conference-planner.cm`), [
-    { op: "retype", id: "ctx_notification", kind: "core" },
-  ]);
+  const core = await apply(input("conference-planner.cm"), [{ op: "retype", id: "ctx_notification", kind: "core" }]);
   assert.deepEqual(core.report.warnings, [
     "protect-the-core: rel_schedule_notification: core domain ctx_notification conforms (CF) to ctx_schedule; " +
       "protect the core with an ACL instead",
   ]);
-  const teams = await apply(read(`${WEB}conference-planner.cm`), [
+  const teams = await apply(input("conference-planner.cm"), [
     { op: "set", id: "ctx_cfp", set: { team: "Call for Papers Team" } },
   ]);
   assert.deepEqual(teams.report.warnings, [
@@ -492,7 +489,7 @@ test("ids: ctx_ and rel_ from names and ends, a collision numbered, a name witho
 });
 
 test("set, retype, reverse, remove and title: what each changes, a pattern sanitizing its roles like the modeler", async () => {
-  const planner = read(`${WEB}conference-planner.cm`);
+  const planner = input("conference-planner.cm");
   const out = await apply(planner, [
     { op: "set", id: "rel_schedule_notification", set: { pattern: "customer-supplier" } },
     { op: "retype", id: "ctx_auth", kind: "context" },
@@ -689,7 +686,7 @@ test("a new neighbour whose own hint names a new context goes by its hint, not t
 });
 
 test("a finding the map had before stays the same finding when a change renames a context or a team it names", async () => {
-  const planner = read(`${WEB}conference-planner.cm`);
+  const planner = input("conference-planner.cm");
   const core = (await apply(planner, [{ op: "retype", id: "ctx_notification", kind: "core" }])).text;
   const teams = (await apply(core, [{ op: "set", id: "ctx_cfp", set: { team: "Call for Papers Team" } }])).text;
   assert.equal(validateDocument(parsed(teams)).warnings.length >= 2, true, "protect-the-core and team coupling before");
@@ -701,7 +698,7 @@ test("a finding the map had before stays the same finding when a change renames 
 });
 
 test("connect ifAbsent: a pair that has a relationship keeps it, and the alias names it", async () => {
-  const out = await apply(read(`${WEB}conference-planner.cm`), [
+  const out = await apply(input("conference-planner.cm"), [
     {
       op: "connect",
       pattern: "upstream-downstream",
@@ -724,7 +721,7 @@ test("layout: tidy separates overlaps and names what moved, redraw layers by ups
   assert.ok((tidy.report.format ?? []).length > 0, "tidy: what moved");
   for (const line of tidy.report.format ?? [])
     assert.match(line, /^moved ctx_[bc] right, off its overlap with ctx_[ab]$/);
-  const redraw = await CONTEXT_MAP.layout(read(`${WEB}order-fulfilment.cm`), "redraw");
+  const redraw = await CONTEXT_MAP.layout(input("order-fulfilment.cm"), "redraw");
   const layers = new Map(parsed(redraw.text).contexts.map((c) => [c.id, c.position.x]));
   assert.ok(layers.get("ctx_catalog")! < layers.get("ctx_ordering")!, "an upstream left of its downstream");
   assert.ok(layers.get("ctx_ordering")! < layers.get("ctx_payment")!, "customer-supplier: the supplier left");
@@ -890,9 +887,9 @@ test("R: the engine's output for every catalog example is in engine-out, current
 const LAYOUTS: readonly { name: string; mode: ModelLayoutMode; text: string }[] = [
   { name: "overlapping", mode: "tidy", text: OVERLAPPING },
   { name: "pile", mode: "tidy", text: pileOf(5, () => ({ x: 40, y: 40 })) },
-  { name: "order-fulfilment-loose", mode: "tidy", text: read(`${WEB}order-fulfilment.loose.cm`) },
-  { name: "order-fulfilment", mode: "redraw", text: read(`${WEB}order-fulfilment.cm`) },
-  { name: "conference-planner", mode: "redraw", text: read(`${WEB}conference-planner.cm`) },
+  { name: "order-fulfilment-loose", mode: "tidy", text: input("order-fulfilment.loose.cm") },
+  { name: "order-fulfilment", mode: "redraw", text: input("order-fulfilment.cm") },
+  { name: "conference-planner", mode: "redraw", text: input("conference-planner.cm") },
   { name: "overlapping", mode: "redraw", text: OVERLAPPING },
 ];
 

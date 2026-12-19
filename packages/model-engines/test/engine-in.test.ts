@@ -17,6 +17,12 @@ import { dirname, join, relative, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { INPUTS as BOARD } from "./engine-board-inputs.ts";
+import { INPUTS as CONTEXT_MAP } from "./engine-context-map-inputs.ts";
+import { INPUTS as TEAM_TOPOLOGY } from "./engine-team-topology-inputs.ts";
+import { INPUTS as VALUE_CHAIN } from "./engine-value-chain-inputs.ts";
+import { INPUTS as KIT } from "./kit-inputs.ts";
+
 /** the repository's root */
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 /** the copies' folder, test/fixtures/engine-in/ */
@@ -87,4 +93,28 @@ test("every copy in engine-in is its original, byte for byte", () => {
         "copy it again with DESIGNIQ_ENGINE_IN=write (frozen for upstream? fix it in modeler-suite first)",
     );
   }
+});
+
+test("each declared list of inputs names the files of its folder, no more and no fewer", () => {
+  const lists: [folder: string, inputs: readonly string[]][] = [
+    ["engine-in/context-map", CONTEXT_MAP],
+    ["engine-in/board", BOARD],
+    ["engine-in/value-chain", VALUE_CHAIN],
+    ["engine-in/team-topology", TEAM_TOPOLOGY],
+    // the kit's own map: it has no original, so ORIGINS leaves it out
+    ["kit-toy", KIT],
+  ];
+  for (const [folder, inputs] of lists) {
+    const dir = fileURLToPath(new URL(`fixtures/${folder}/`, import.meta.url));
+    assert.deepEqual(filesBelow(dir), [...inputs].sort(), `the files of test/fixtures/${folder}/ and its list`);
+  }
+  assert.deepEqual(
+    readdirSync(ENGINE_IN).sort(),
+    lists
+      .map(([folder]) => folder)
+      .filter((folder) => folder.startsWith("engine-in/"))
+      .map((folder) => folder.slice("engine-in/".length))
+      .sort(),
+    "every folder of engine-in has its list",
+  );
 });

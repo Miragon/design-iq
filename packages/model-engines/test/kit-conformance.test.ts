@@ -16,17 +16,16 @@
  * the same checks on the toy through designIQ's host.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { ModelEngine } from "../src/core/contract.ts";
 import { KIT_BOUND_MS, KIT_SLOW_RUNNER_FACTOR, kitBoundOn, kitTimed, kitTook } from "./engine-level.ts";
 import { CONFORMANCE, directHost, type KitSubject } from "./kit-conformance.ts";
+import { input } from "./kit-inputs.ts";
 import { toy, TOY_READING, toySubject } from "./kit-toy.ts";
 
-const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 /** the toy's fixture, a copy of the notations package's: it lacks its final newline, so it is not in the toy's canonical form */
-const CONFERENCE = read("fixtures/kit-toy/conference.cm.json");
+const CONFERENCE = input("conference.cm.json");
 
 /** the toy's subject on `engine`: the toy, or a toy with a bug */
 const subject = (engine: ModelEngine): KitSubject => toySubject(engine, CONFERENCE);

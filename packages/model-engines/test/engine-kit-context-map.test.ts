@@ -48,7 +48,6 @@ import {
   pileId,
   pileNearCap,
   pileOf,
-  read,
   SMALL,
   stuckAfter50,
   TAIL,
@@ -56,8 +55,8 @@ import {
   TWINS,
   UNREADABLE,
   WALLED,
-  WEB,
 } from "./engine-context-map-fixtures.ts";
+import { input } from "./engine-context-map-inputs.ts";
 import {
   type Box,
   gate,
@@ -180,7 +179,7 @@ test("E13: the gate answers each refusal of the engine as context-map-edit/<code
 });
 
 test("the gate adds no line where engine-context-map.test.ts reads a whole report: no finding, no dropped field", async () => {
-  const planner = read(`${WEB}conference-planner.cm`);
+  const planner = input("conference-planner.cm");
   const core = (await apply(planner, [{ op: "retype", id: "ctx_notification", kind: "core" }])).text;
   const teams = (await apply(core, [{ op: "set", id: "ctx_cfp", set: { team: "Call for Papers Team" } }])).text;
   const cases: [string, GateTask][] = [
