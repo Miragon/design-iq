@@ -43,15 +43,18 @@ const SUITE_SET_IMPORTS =
 const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
 
 /** the engine-level tests of the S1 set: the kit's (test/kit-*.test.ts, kit-conformance.test.ts among them, with
- *  the engine checks they run, test/kit-conformance.ts, and the toy engine they run them on, test/kit-toy.ts) and
- *  each Miragon engine's (test/engine-<notation>*.ts), and what they share (test/engine-level.ts). kit-ids.test.ts,
- *  which holds the kit's copy of processIdFromName to its original, and kit-collected.test.ts, which holds
- *  designIQ's registry to its kit files, are designIQ's own */
+ *  the engine checks they run, test/kit-conformance.ts, the toy engine they run them on, test/kit-toy.ts, and the
+ *  list of the files they read, test/kit-inputs.ts) and each Miragon engine's (test/engine-<notation>*.ts, among
+ *  them the list of the files they read, test/engine-<notation>-inputs.ts), and what they share
+ *  (test/engine-level.ts). kit-ids.test.ts, which holds the kit's copy of processIdFromName to its original,
+ *  kit-collected.test.ts, which holds designIQ's registry to its kit files, engine-in.test.ts, which holds the
+ *  engines' inputs to their originals, fence.test.ts, which sees what this cruise cannot (a JSON import, a path out
+ *  of the package), and frozen-for-upstream.test.ts are designIQ's own */
 const ENGINE_LEVEL_TESTS =
   "^packages/model-engines/test/(engine-level\\.ts$|engine-(context-map|board|value-chain|team-topology)[.-]|kit-(?!ids\\.|collected\\.))";
 /** the engine kit without an engine: src/kit/, of src/core/ the contract, the catalog text and the dropped-fields
  *  count, and of test/ what the kit's tests share (engine-level.ts) and the kit's own files (ENGINE_LEVEL_TESTS'
- *  kit branch: kit-conformance.ts, kit-toy.ts and the kit's engine-level tests) */
+ *  kit branch: kit-conformance.ts, kit-toy.ts, kit-inputs.ts and the kit's engine-level tests) */
 const KIT_SET =
   "^packages/model-engines/(src/(kit/|core/(contract|catalog|fields)\\.ts$)|test/(engine-level\\.ts$|kit-(?!ids\\.|collected\\.)))";
 
@@ -856,6 +859,9 @@ export default {
       // NB: scope the dist-exclusion to workspace paths — a bare "(^|/)dist/" also
       // matches node_modules/**/dist/ and silently turns npm imports "unknown".
       path: [
+        // the cruise reads no JSON, so no rule sees a JSON import: for the sets that import nothing of designIQ
+        // (the rules named -import(s)-nothing-of-designiq), packages/model-engines/test/fence.test.ts reads their
+        // files' TypeScript AST for a JSON import and for a relative path out of their package
         "\\.(css|svg|json)$",
         "^(apps|packages)/.*?/dist/",
         "^apps/vscode/(out|\\.vscode-test)/",
