@@ -66,6 +66,9 @@ const READING_KIT = "^packages/notations/reading/kit/";
 /** the reading modules the SPA loads (derive.ts imports them eagerly, extract.ts in its chunks) and that
  *  @miragon/design-iq-mcp inlines with extract.ts and derive.ts: the kit and a notation's extract, derive and outline */
 const READING_ZERO_DEP = "^packages/notations/reading/(kit/|context-map/(extract|derive|outline)\\.ts$)";
+/** the reading-level tests, which go with the readings: test/reading-<notation>*.ts (designIQ's own tests of the same
+ *  output through extract.ts and derive.ts are test/<notation>-golden.test.ts) */
+const READING_LEVEL_TESTS = "^packages/notations/test/reading-";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
@@ -546,6 +549,28 @@ export default {
         "(reading/<notation>/findings.ts) that only the validator imports. Type-only imports are erased and pass.",
       from: { path: READING_ZERO_DEP },
       to: { dependencyTypesNot: ["type-only"], path: "(^|/)node_modules/" },
+    },
+    {
+      name: "reading-level-tests-import-nothing-of-designiq",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: the reading-level tests (READING_LEVEL_TESTS, test/reading-<notation>*.ts) go to " +
+        "Miragon/modeler-suite with the reading they test, as the engine-level tests go with the engines, so they " +
+        "import what it may: the reading set and each other, no workspace package or app (@designiq/*, " +
+        "@miragon/design-iq-*) and nothing else of @designiq/notations. They call a reading directly and read the " +
+        "files their inputs module declares (test/reading-<notation>-inputs.ts), inside the package. designIQ's own " +
+        "tests of the same output through extract.ts and derive.ts (test/<notation>-golden.test.ts) stay. " +
+        "Type-only imports count.",
+      from: { path: READING_LEVEL_TESTS },
+      to: {
+        path: [
+          "^(apps|packages)/",
+          "^@designiq/",
+          "^@miragon/design-iq-",
+          "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
+        ],
+        pathNot: [READING_SET, READING_LEVEL_TESTS],
+      },
     },
     {
       name: "one-bpmn-engine",
