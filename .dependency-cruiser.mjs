@@ -48,6 +48,11 @@ const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
  *  files, are designIQ's own */
 const ENGINE_LEVEL_TESTS =
   "^packages/model-engines/test/(engine-level\\.ts$|engine-(context-map|board|value-chain|team-topology)[.-]|kit-(?!ids\\.|collected\\.))";
+/** the engine kit without an engine: src/kit/, of src/core/ the contract, the catalog text and the dropped-fields
+ *  count, and of test/ what the kit's tests share (engine-level.ts) and the kit's own files (ENGINE_LEVEL_TESTS'
+ *  kit branch: kit-conformance.ts, kit-toy.ts and the kit's engine-level tests) */
+const KIT_SET =
+  "^packages/model-engines/(src/(kit/|core/(contract|catalog|fields)\\.ts$)|test/(engine-level\\.ts$|kit-(?!ids\\.|collected\\.)))";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
@@ -449,6 +454,26 @@ export default {
         "(suite-set-team-topology-ends-only).",
       from: { path: ENGINE_LEVEL_TESTS, pathNot: "^packages/model-engines/test/engine-team-topology[.-]" },
       to: { path: TEAM_TOPOLOGY_ENDS },
+    },
+    {
+      name: "kit-names-no-notation",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: the engine kit (KIT_SET: src/kit/, the contract, the catalog text and the dropped-fields " +
+        "count, the conformance of kit-conformance.ts, its toy engine and the kit's engine-level tests) serves " +
+        "every notation's engine, so it names none: no engine's folder (context-map, board, value-chain, " +
+        "team-topology, bpmn, dmn), no engine's engine-level test or fixture, no notation's schema model, DSL, " +
+        "renderer or CML package and not @miragon/bpmn-cli. An engine brings its notation to the kit, as the " +
+        "subject of the engine checks, never the other way round. Type-only imports count.",
+      from: { path: KIT_SET },
+      to: {
+        path: [
+          "^packages/model-engines/src/(context-map|board|value-chain|team-topology|bpmn|dmn)/",
+          "^packages/model-engines/test/engine-(context-map|board|value-chain|team-topology|dmn|bpmn)",
+          "(^|/)node_modules/@miragon/[^/]+-(schema-model|dsl|renderer|cml)/",
+          "(^|/)node_modules/@miragon/bpmn-cli/",
+        ],
+      },
     },
     {
       name: "one-bpmn-engine",

@@ -9,6 +9,23 @@ import simpleImportSort from "eslint-plugin-simple-import-sort";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+// Miragon/modeler-suite's lint ratchet (its tooling/eslint.mjs, complexityRatchet): what moves there by
+// ADR 0011 holds its limits here first, so that it moves as measured. A PR that readies more code for the
+// suite adds its files to the block below.
+const linesAtMost = (max) => ["error", { max, skipBlankLines: true, skipComments: true }];
+function suiteRatchet(files) {
+  return {
+    files,
+    ignores: ["**/*.{test,spec}.{ts,tsx}"],
+    rules: {
+      complexity: ["error", 40],
+      "max-depth": ["error", 6],
+      "max-lines-per-function": linesAtMost(150),
+      "max-lines": linesAtMost(1000),
+    },
+  };
+}
+
 export default tseslint.config(
   {
     // never lint generated / vendored / data-contract trees, config files, or the
@@ -150,6 +167,12 @@ export default tseslint.config(
     files: ["apps/local/src/**/*.ts"],
     rules: { "no-console": ["error", { allow: ["error", "warn"] }] },
   },
+  // the engine kit S1 of ADR 0011 moves to Miragon/modeler-suite, its conformance and its toy engine
+  suiteRatchet([
+    "packages/model-engines/src/kit/**/*.ts",
+    "packages/model-engines/src/core/{contract,catalog,fields}.ts",
+    "packages/model-engines/test/{kit-conformance,kit-toy,engine-level}.ts",
+  ]),
   // ── architecture complement (see .dependency-cruiser.mjs) — rules a dependency
   //    graph can't see, because they're globals/properties, not imports.
   // 1) env access belongs in the composition roots (server.ts) — WARN ratchet:
