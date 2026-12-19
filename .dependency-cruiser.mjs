@@ -58,6 +58,15 @@ const ENGINE_LEVEL_TESTS =
 const KIT_SET =
   "^packages/model-engines/(src/(kit/|core/(contract|catalog|fields)\\.ts$)|test/(engine-level\\.ts$|kit-(?!ids\\.|collected\\.)))";
 
+/** what Miragon/modeler-suite takes of @designiq/notations in S1 of ADR 0011: each notation's reading (extract,
+ *  derive, findings and outline, reading/<notation>/, Context Map first) and the reading kit they share */
+const READING_SET = "^packages/notations/reading/";
+/** the reading kit (decision 16): the graph, the derived view, a finding's shape and the outline's shapes */
+const READING_KIT = "^packages/notations/reading/kit/";
+/** the reading modules the SPA loads (derive.ts imports them eagerly, extract.ts in its chunks) and that
+ *  @miragon/design-iq-mcp inlines with extract.ts and derive.ts: the kit and a notation's extract, derive and outline */
+const READING_ZERO_DEP = "^packages/notations/reading/(kit/|context-map/(extract|derive|outline)\\.ts$)";
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
   forbidden: [
@@ -478,6 +487,65 @@ export default {
           "(^|/)node_modules/@miragon/bpmn-cli/",
         ],
       },
+    },
+    {
+      name: "reading-set-imports-nothing-of-designiq",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: each notation's reading (packages/notations/reading/<notation>/: extract, derive, findings, " +
+        "outline) and the reading kit they share (reading/kit/: the graph, the derived view, a finding's shape and " +
+        "the outline's shapes of decision 16) go to Miragon/modeler-suite beside the engines, a reading into its " +
+        "operations package (Context Map's into @miragon/context-maps-operations), the kit into " +
+        "@miragon/modeler-operations, copied as they are but for their import paths. So they import no workspace " +
+        "package or app (@designiq/*, @miragon/design-iq-*) and of @designiq/notations nothing outside reading/: " +
+        "designIQ's extract.ts and derive.ts, the validator's notation modules and designIQ local's outline import " +
+        'them and hand off, never the reverse. A notation id they write ("context-map") is designIQ\'s until the ' +
+        "swap maps it (decision 7). Type-only imports count.",
+      from: { path: READING_SET },
+      to: {
+        path: [
+          "^(apps|packages)/",
+          "^@designiq/",
+          "^@miragon/design-iq-",
+          "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
+        ],
+        pathNot: [READING_SET],
+      },
+    },
+    {
+      name: "reading-kit-imports-no-notation",
+      severity: "error",
+      comment:
+        "The reading kit (reading/kit/) knows no notation, as the suite's kit does not (its no-notation fence): it " +
+        "imports no notation's reading and no npm package, so no schema model or DSL reaches the shapes every " +
+        "reading shares. Type-only imports count.",
+      from: { path: READING_KIT },
+      to: { path: ["^packages/notations/reading/", "(^|/)node_modules/"], pathNot: [READING_KIT] },
+    },
+    {
+      name: "reading-set-does-no-io",
+      severity: "error",
+      comment:
+        "A reading turns a model's text into its graph, its view, its findings or its outline and is handed that " +
+        "text: it reads no file and runs in a browser as well (the SPA loads the kit and Context Map's extract " +
+        "and derive), so nothing in the reading set imports a Node builtin (fs, node:fs, fs/promises, path, " +
+        "worker_threads, ...). Type-only imports are erased and pass.",
+      from: { path: READING_SET },
+      to: { dependencyTypesNot: ["type-only"], path: "^(node:)?[a-z_/]+$" },
+    },
+    {
+      name: "reading-loads-no-package-where-the-spa-loads-it",
+      severity: "error",
+      comment:
+        "The reading modules the SPA loads (derive.ts imports the kit and Context Map's derive eagerly, rule " +
+        "notations-index-and-derive-stay-browser-safe; extract.ts, with Context Map's extract, is in web chunks) and " +
+        "that @miragon/design-iq-mcp inlines with extract.ts and derive.ts (packages/mcp/tsdown.config.ts) import no " +
+        "npm package (READING_ZERO_DEP): a schema model there would put itself and zod into the SPA's first chunk, " +
+        "and tsdown would copy it into the MCP server's dist without a word, since that package does not declare " +
+        "it. A notation's findings, which load its schema model, are a module of their own " +
+        "(reading/<notation>/findings.ts) that only the validator imports. Type-only imports are erased and pass.",
+      from: { path: READING_ZERO_DEP },
+      to: { dependencyTypesNot: ["type-only"], path: "(^|/)node_modules/" },
     },
     {
       name: "one-bpmn-engine",

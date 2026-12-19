@@ -12,6 +12,9 @@
  * (@designiq/model-engines/engines) read and write them with the same schema models,
  * on the zod that schema model resolves: an engine on another one would write a
  * file the canvas reads differently (docs/local-designiq-phase-2.md, "Exact pins").
+ * Context Map's reading in @designiq/notations (reading/context-map/findings.ts, ADR 0011, S1)
+ * finds what is wrong with a map with that schema model and zod too, the findings this validator
+ * reports and its operations package will.
  * The model engines (@designiq/model-engines) read and write a decision with
  * dmn-moddle, so they pin the one dmn-js reads it with (through dmn-js-shared),
  * and check its FEEL cells with the feelin the decision analysis reads them with.
@@ -36,6 +39,7 @@ const lock = parse(read("../../../pnpm-lock.yaml")) as Lockfile;
 const validator = JSON.parse(read("../package.json")) as { dependencies: Record<string, string> };
 const engines = JSON.parse(read("../../model-engines/package.json")) as { dependencies: Record<string, string> };
 const decisions = JSON.parse(read("../../decisions/package.json")) as { dependencies: Record<string, string> };
+const notations = JSON.parse(read("../../notations/package.json")) as { dependencies: Record<string, string> };
 
 /** "0.11.2(zod@4.6.7)" → "0.11.2": a lockfile version without its peer suffix */
 const bare = (version: string | undefined): string | undefined => version?.replace(/\(.*$/, "");
@@ -97,6 +101,13 @@ for (const [renderer, schemaModel, withZod] of ENGINE_SCHEMA_MODELS) {
       assert.equal(engines.dependencies.zod, zodOf(schemaModel, version), "@designiq/model-engines pins its zod");
   });
 }
+
+test("Context Map's reading in @designiq/notations pins the @miragon/context-maps-schema-model that apps/web's renderer draws with, and its zod", () => {
+  const schemaModel = "@miragon/context-maps-schema-model";
+  const version = schemaModelOf("@miragon/context-maps-renderer", schemaModel);
+  assert.equal(notations.dependencies[schemaModel], version, `@designiq/notations pins ${schemaModel} exactly`);
+  assert.equal(notations.dependencies.zod, zodOf(schemaModel, version), "@designiq/notations pins its zod");
+});
 
 test("@designiq/model-engines pins the dmn-moddle that apps/web's dmn-js reads a decision with (through dmn-js-shared)", () => {
   const dmnJs = lock.importers["apps/web"]?.dependencies?.["dmn-js"]?.version;
