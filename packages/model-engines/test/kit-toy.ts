@@ -106,6 +106,8 @@ export interface Bugs {
   idleMove?: boolean;
   /** K17: tidy says it changed the map, also when it left every context where it was */
   idleChange?: boolean;
+  /** K17, with idleMove or idleChange: tidy's own verdict says the map changed wherever its report has a line */
+  lineVerdict?: boolean;
 }
 
 const randomId = (): string => {
@@ -324,12 +326,13 @@ function layoutOf(text: string, mode: ModelLayoutMode, bugs: Bugs): EngineOutput
     }
   }
   const out = serialize(doc);
+  const changed = bugs.idleChange ? [`title "${doc.title}": tidied`] : [];
   return {
     text: out,
-    unchanged: out === text,
+    unchanged: out === text && !(bugs.lineVerdict && changed.length + format.length > 0),
     report: {
       created: [],
-      changed: bugs.idleChange ? [`title "${doc.title}": tidied`] : [],
+      changed,
       removed: [],
       notes: [],
       ...(format.length > 0 ? { format } : {}),

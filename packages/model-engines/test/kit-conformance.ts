@@ -228,13 +228,19 @@ export async function thrown(fn: () => Promise<unknown>): Promise<unknown> {
 
 /**
  * A host that runs the engine directly, without a gate: an attempt answers the
- * engine's own output (its own verdict `unchanged` included), a refusal is the
- * EngineRefusal it throws, shown as its code, message and details, and
- * `reading` answers for the notation. It notes no dropped field.
+ * engine's output with the verdict `unchanged` a host decides, from the text
+ * after LF normalization (contract.ts EngineOutput.unchanged), not the engine's
+ * own, so a check that reads the verdict holds the text, as it does through
+ * designIQ's gate. A refusal is the EngineRefusal it throws, shown as its code,
+ * message and details, and `reading` answers for the notation. It notes no
+ * dropped field.
  */
 export function directHost(reading: KitReading): KitHost {
   return {
-    run: (s, text, task) => engineRun(s.engine, contextOf(s)).run(text, task),
+    run: async (s, text, task) => {
+      const out = await engineRun(s.engine, contextOf(s)).run(text, task);
+      return { ...out, unchanged: lf(out.text) === lf(text) };
+    },
     refusal: (_s, e) =>
       isEngineRefusal(e)
         ? { code: e.code, category: e.category, shown: `${e.code}\n${e.message}\n${JSON.stringify(e.details)}` }

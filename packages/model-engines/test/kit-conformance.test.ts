@@ -10,8 +10,9 @@
  * a refusal's message, a removed context's line that names a value no outline
  * shows fails K9 once a canaried text's own batch removes it, a tidy that says
  * it moved a context it left where it was, or changed a map it left as it was,
- * fails K17). And the timing a bound holds (engine-level.ts: kitBoundOn,
- * kitTimed) is tested here.
+ * fails K17, even where the engine's own verdict says the map changed, since
+ * directHost decides `unchanged` from the text). And the timing a bound holds
+ * (engine-level.ts: kitBoundOn, kitTimed) is tested here.
  *
  * Like the engine-level tests, this file imports nothing of designIQ (pnpm arch:
  * engine-level-tests-import-nothing-of-designiq); engine-kit-toy.test.ts runs
@@ -87,6 +88,12 @@ test("a toy with a bug fails the check there to catch it, run directly: K4, K5, 
     CONFORMANCE.K17(subject(toy({ idleChange: true })), HOST),
     /K17 tidy on .*: an answer that changes nothing has no line of change/,
     "a changed line in an answer that changes nothing fails K17",
+  );
+  await assert.rejects(
+    // directHost decides `unchanged` from the text, as a host does: the engine's own verdict hides no line
+    CONFORMANCE.K17(subject(toy({ idleChange: true, lineVerdict: true })), HOST),
+    /K17 tidy on .*: an answer that changes nothing has no line of change/,
+    "a changed line in an answer that changes nothing fails K17, whatever the engine's own verdict says",
   );
 });
 
