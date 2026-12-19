@@ -6,7 +6,7 @@
  * a map with overlapping contexts (engine-context-map-fixtures.ts); the kit adds a
  * CRLF copy of the first canonical one. The engine runs as designIQ registers it
  * (src/engines.ts) and as a host runs it: through the gate, the change loop and
- * the worker.
+ * the worker. The subject is engine-kit-context-map-subject.ts's.
  *
  * Beside the kit, what designIQ's host adds to the engine: the AppError
  * `context-map-edit/<code>` each refusal becomes (ADR 0010, E13), whatever lint
@@ -23,24 +23,17 @@ import { test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 import { templateFor } from "@designiq/notations/templates";
-import { type CmDocument, serializeDocumentText } from "@miragon/context-maps-schema-model";
+import type { CmDocument } from "@miragon/context-maps-schema-model";
 
-import { ENGINES } from "../src/engines.ts";
 import type { Applied, GateTask } from "../src/index.ts";
 import {
-  BROKEN,
-  BROKEN_AT_X,
-  BROKEN_CONFERENCE,
   CANONICAL_NOTE,
   CONFERENCE,
   ctx,
   DEFAULT_SIZE,
-  firstContext,
-  FIXTURES,
   LARGE_OPS,
   largeMap,
   LEAK,
-  LONG_IDS,
   map,
   OUTLINE_LEAK,
   parsed,
@@ -48,101 +41,22 @@ import {
   pileId,
   pileNearCap,
   pileOf,
-  SMALL,
   stuckAfter50,
-  TAIL,
   TEMPLATE,
-  TWINS,
-  UNREADABLE,
-  WALLED,
 } from "./engine-context-map-fixtures.ts";
 import { input } from "./engine-context-map-inputs.ts";
 import {
-  type Box,
   gate,
   KIT,
   KIT_MAX_DOC_BYTES,
   kitBoundOn,
   kitGateAddsNothing,
   kitRefusalMapped,
-  type KitSubject,
   kitTimed,
   kitTook,
   type Ops,
 } from "./engine-kit.ts";
-
-/** the Context Map engine as designIQ registers it: with the validator's rules it words itself (src/engines.ts) */
-const contextMapEngine = ENGINES["context-map"]!;
-
-const PATH = "kit/map.cm.json";
-
-function boxes(text: string): Box[] {
-  return parsed(text).contexts.map((c) => ({
-    id: c.id,
-    layer: "context",
-    x: c.position.x,
-    y: c.position.y,
-    width: c.size.width,
-    height: c.size.height,
-  }));
-}
-
-const SUBJECT: KitSubject = {
-  engine: contextMapEngine,
-  path: PATH,
-  fixtures: FIXTURES,
-  noop: (text) => {
-    const c = firstContext(text);
-    return c ? [{ op: "set", id: c.id, set: { name: c.label } }] : undefined;
-  },
-  rename: (text) => {
-    const c = firstContext(text);
-    return c ? [{ op: "set", id: c.id, set: { name: `${c.label} renamed` } }] : undefined;
-  },
-  boxes,
-  canaried: [
-    { name: "outline-leak", text: OUTLINE_LEAK, canaries: LEAK },
-    { name: "long ids", text: LONG_IDS, canaries: TAIL },
-  ],
-  batch: (text, n): Ops => {
-    const c = firstContext(text);
-    return Array.from({ length: n }, (_, i) =>
-      i === 0 && c
-        ? { op: "set", id: c.id, set: { name: `Kit ${i}` } }
-        : { op: "add", kind: "generic", name: `Kit ${i}` },
-    );
-  },
-  unreadable: [
-    { name: "broken", text: BROKEN, canary: UNREADABLE },
-    { name: "conference broken at a coordinate", text: BROKEN_CONFERENCE, canary: BROKEN_AT_X },
-  ],
-  inapplicable: {
-    on: SMALL,
-    ops: [{ op: "set", id: "ctx_billing", set: { name: "Invoicing" } }],
-    coEdit: (text) => {
-      const doc = parsed(text);
-      return serializeDocumentText({ ...doc, contexts: doc.contexts.filter((c) => c.id !== "ctx_billing") });
-    },
-  },
-  // K13 (docs/local-designiq-phase-2.md G9): one gated attempt that runs the rules and the placement, an add
-  // placed by default beside a context it connects to. The bound is set from the first CI run of PR 3 (the
-  // test "K13 timings" below prints the figures): every attempt on the 7.7 MB map took at most 518 ms on
-  // ubuntu-latest and 1,040 ms on windows-latest (the add and connect 470 and 842 ms). A later run on
-  // windows-latest took 2,147 ms for the title, so the kit gives that runner KIT_SLOW_RUNNER_FACTOR (5 s).
-  large: { text: largeMap, ops: LARGE_OPS, boundMs: 2_000 },
-  provoke: {
-    usage: { on: SMALL, ops: [{ op: "add", kind: "core", name: "Placed", x: 10 }] },
-    "not-found": { on: SMALL, ops: [{ op: "set", id: "ctx_nowhere", set: { name: "x" } }] },
-    ambiguous: { on: TWINS, ops: [{ op: "set", id: "Orders", set: { team: "Checkout" } }] },
-    exists: { on: SMALL, ops: [{ op: "add", kind: "core", name: "Orders", id: "ctx_orders" }] },
-    rule: {
-      on: CONFERENCE,
-      ops: [{ op: "connect", pattern: "upstream-downstream", upstream: "ctx_cfp", downstream: "ctx_submission" }],
-    },
-    "no-room": { on: WALLED, ops: [{ op: "add", kind: "generic", name: "Squeezed", rightOf: "ctx_a" }] },
-    parse: { on: BROKEN, ops: [{ op: "title", name: "x" }] },
-  },
-};
+import { SUBJECT } from "./engine-kit-context-map-subject.ts";
 
 for (const [name, check] of Object.entries(KIT)) {
   test(`${name} holds for the Context Map engine`, () => check(SUBJECT));

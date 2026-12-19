@@ -4,11 +4,13 @@
  * its fixtures and the few hooks only its notation can answer) and a KitHost,
  * the host's part: how it runs the engine and what it makes of a refusal (run,
  * refusal, provoke, notesDroppedFields), and what its reading of the notation
- * says (KitReading: template, graphIds, errors, catalogNames, jsonDocument). Not
- * a test file itself: kit-conformance.test.ts runs every check on the toy engine
- * (kit-toy.ts) through directHost, which runs an engine directly, without a
- * gate, and designIQ's engine kit (engine-kit.ts) runs them on every registered
- * engine through its gate (DESIGNIQ_HOST).
+ * says (KitReading: template, graphIds, graphChanges, errors, catalogNames,
+ * jsonDocument). Not a test file itself: kit-conformance.test.ts runs every
+ * check on the toy engine (kit-toy.ts) through directHost, which runs an engine
+ * directly, without a gate, and designIQ's engine kit (engine-kit.ts) runs them
+ * on every registered engine through its gate (DESIGNIQ_HOST) and on the four
+ * Miragon engines through directHost with designIQ's reading
+ * (engine-kit-direct.test.ts).
  *
  * A check throws an AssertionError that names the check, the fixture and the op
  * index or id, never a fixture's text or a canary. K5 and K6 run the engine
@@ -136,15 +138,22 @@ export interface KitRefusal {
 /**
  * What a host's reading of the notation says, which the checks need besides the
  * engine: its new model's text (the first text every check runs on, and K10's
- * batch), the ids of a text's model graph (K5), the errors its checks find (K3),
- * its names in the catalog text (K14) and whether it reads the notation as a
- * text JSON document, whose write may drop a field (K11)
+ * batch), the ids of a text's model graph (K5) and those a change makes differ
+ * in it (K8), the errors its checks find (K3), its names in the catalog text
+ * (K14) and whether it reads the notation as a text JSON document, whose write
+ * may drop a field (K11)
  */
 export interface KitReading<S extends KitSubject = KitSubject> {
   /** the notation's new model text, titled "Kit" */
   template(s: S): string;
   /** the ids of the model graph of `text` (with LF line endings), nodes and edges */
   graphIds(s: S, text: string): ReadonlySet<string>;
+  /**
+   * the ids whose node or edge differs between the model graphs of `before` and `after` (with LF line
+   * endings): one only one of the two has, or one whose node or edge the reading compares as changed (its
+   * kind and name, an edge's ends). What a host's safety net holds a change to (K8)
+   */
+  graphChanges(s: S, before: string, after: string): ReadonlySet<string>;
   /** how many errors the host's checks find in `text` */
   errors(s: S, text: string): number;
   /** the notation's noun and refusal prefix in the catalog text */
@@ -219,19 +228,26 @@ export async function thrown(fn: () => Promise<unknown>): Promise<unknown> {
 
 /**
  * A host that runs the engine directly, without a gate: an attempt answers the
- * engine's own output (its own verdict `unchanged` included), a refusal is the
- * EngineRefusal it throws, shown as its code, message and details, and
- * `reading` answers for the notation. It notes no dropped field.
+ * engine's output with the verdict `unchanged` a host decides, from the text
+ * after LF normalization (contract.ts EngineOutput.unchanged), not the engine's
+ * own, so a check that reads the verdict holds the text, as it does through
+ * designIQ's gate. A refusal is the EngineRefusal it throws, shown as its code,
+ * message and details, and `reading` answers for the notation. It notes no
+ * dropped field.
  */
 export function directHost(reading: KitReading): KitHost {
   return {
-    run: (s, text, task) => engineRun(s.engine, contextOf(s)).run(text, task),
+    run: async (s, text, task) => {
+      const out = await engineRun(s.engine, contextOf(s)).run(text, task);
+      return { ...out, unchanged: lf(out.text) === lf(text) };
+    },
     refusal: (_s, e) =>
       isEngineRefusal(e)
         ? { code: e.code, category: e.category, shown: `${e.code}\n${e.message}\n${JSON.stringify(e.details)}` }
         : undefined,
     template: (s) => reading.template(s),
     graphIds: (s, text) => reading.graphIds(s, text),
+    graphChanges: (s, before, after) => reading.graphChanges(s, before, after),
     errors: (s, text) => reading.errors(s, text),
     catalogNames: (s) => reading.catalogNames(s),
     jsonDocument: (s) => reading.jsonDocument(s),
@@ -241,6 +257,14 @@ export function directHost(reading: KitReading): KitHost {
 /** the ids of a text's model graph, nodes and edges, as the host's reading names them */
 const graphIds = (s: KitSubject, reading: KitReading, text: string): ReadonlySet<string> =>
   reading.graphIds(s, lf(text));
+
+/** the ids whose node or edge differs between the model graphs of two texts, as the host's reading compares them */
+const graphChanges = (s: KitSubject, reading: KitReading, before: string, after: string): ReadonlySet<string> =>
+  reading.graphChanges(s, lf(before), lf(after));
+
+/** at most ten ids, then how many more */
+const idList = (ids: readonly string[]): string =>
+  ids.length > 10 ? `${ids.slice(0, 10).join(", ")} and ${ids.length - 10} more` : ids.join(", ");
 
 const boxKey = (b: Box): string => `${b.layer} ${b.x} ${b.y} ${b.width} ${b.height}`;
 
@@ -490,9 +514,21 @@ const K7: ConformanceCheck = async (s, host) => {
   }
 };
 
-/** K8: the graph changes by the declared ids (the gate's safety net), and every box that moved is created or named in format */
+/**
+ * K8: the graph changes by the declared ids, and every box that moved is created or named in format. Every id
+ * whose node or edge differs between a text and the answer on it, as the host's reading compares them
+ * (graphChanges), is one the answer declares created, changed or removed (EngineOutput.ids), which is what a
+ * host's safety net holds a change to. The check asserts it itself, so it holds on a host without a safety net
+ * (directHost) as on designIQ's gate, which refuses such a change before the check sees its answer.
+ */
 const K8: ConformanceCheck = async (s, host) => {
   for (const c of await changes(s, host)) {
+    const declared = new Set([...c.out.ids.created, ...c.out.ids.changed, ...c.out.ids.removed]);
+    const undeclared = [...graphChanges(s, host, c.before, c.out.text)].filter((id) => !declared.has(id)).sort();
+    assert.ok(
+      undeclared.length === 0,
+      `K8 ${c.where}: the answer's ids declare what changed in the graph (${idList(undeclared)})`,
+    );
     const before = new Map(s.boxes(c.before).map((b) => [b.id, boxKey(b)]));
     const created = new Set(c.out.ids.created);
     const format = c.out.report.format ?? [];

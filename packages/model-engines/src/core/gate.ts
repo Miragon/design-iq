@@ -129,14 +129,23 @@ function signatures(graph: ModelGraph): Map<string, string> {
   return new Map([...out].map(([id, list]) => [id, list.sort().join("\n")]));
 }
 
-/** the ids whose node or edge differs between the graphs of `before` and `after` but that `declared` lacks */
-function undeclaredChanges(notation: string, before: string, after: string, declared: ReadonlySet<string>): string[] {
+/**
+ * The ids whose node or edge differs between the graphs of `before` and `after`, sorted: one only one of
+ * them has, or one whose signature changed; none where the notation has no graph. What the safety net holds
+ * to the declared ids, and what designIQ's host for the engine checks answers for K8 (test/engine-kit.ts).
+ */
+export function graphChanges(notation: string, before: string, after: string): string[] {
   const graphBefore = extractModelGraph(notation, before);
   const graphAfter = extractModelGraph(notation, after);
   if (graphBefore === undefined || graphAfter === undefined) return [];
   const a = signatures(graphBefore);
   const b = signatures(graphAfter);
-  return [...new Set([...a.keys(), ...b.keys()])].filter((id) => a.get(id) !== b.get(id) && !declared.has(id)).sort();
+  return [...new Set([...a.keys(), ...b.keys()])].filter((id) => a.get(id) !== b.get(id)).sort();
+}
+
+/** the ids whose node or edge differs between the graphs of `before` and `after` but that `declared` lacks */
+function undeclaredChanges(notation: string, before: string, after: string, declared: ReadonlySet<string>): string[] {
+  return graphChanges(notation, before, after).filter((id) => !declared.has(id));
 }
 
 /** the engine's report in the wire's order, with the findings the change added: the engine's own words first */
