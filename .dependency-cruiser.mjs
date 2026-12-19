@@ -42,10 +42,11 @@ const SUITE_SET_IMPORTS =
  *  decision 6): the ends of a Team Topology's interactions, which the Team Topology engine seats */
 const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
 
-/** the engine-level tests of the S1 set: the kit's (test/kit-*.test.ts) and each Miragon engine's
- *  (test/engine-<notation>*.ts), and what they share (test/engine-level.ts). kit-ids.test.ts, which holds the kit's
- *  copy of processIdFromName to its original, and kit-collected.test.ts, which holds designIQ's registry to its kit
- *  files, are designIQ's own */
+/** the engine-level tests of the S1 set: the kit's (test/kit-*.test.ts, kit-conformance.test.ts among them, with
+ *  the engine checks they run, test/kit-conformance.ts, and the toy engine they run them on, test/kit-toy.ts) and
+ *  each Miragon engine's (test/engine-<notation>*.ts), and what they share (test/engine-level.ts). kit-ids.test.ts,
+ *  which holds the kit's copy of processIdFromName to its original, and kit-collected.test.ts, which holds
+ *  designIQ's registry to its kit files, are designIQ's own */
 const ENGINE_LEVEL_TESTS =
   "^packages/model-engines/test/(engine-level\\.ts$|engine-(context-map|board|value-chain|team-topology)[.-]|kit-(?!ids\\.|collected\\.))";
 /** the engine kit without an engine: src/kit/, of src/core/ the contract, the catalog text and the dropped-fields

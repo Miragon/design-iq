@@ -1197,7 +1197,11 @@ descriptions, the `.mcpb`'s long description, the guard's deny hints) takes them
 Every engine passes the engine kit (`test/engine-kit.ts`, the checks K1 to K18 of the
 [phase 2 plan](local-designiq-phase-2.md#7-engine-kit)) in its own
 `test/engine-kit-<notation>.test.ts`; `test/kit-collected.test.ts` fails when one is missing or
-when a test file sits where the test script does not look.
+when a test file sits where the test script does not look. The kit has two halves: the checks an
+engine passes on its own are `test/kit-conformance.ts`, which takes the engine through host hooks
+(`KitHost`) and imports nothing of designIQ (`test/kit-conformance.test.ts` runs them directly on
+the toy engine of `test/kit-toy.ts`), and `test/engine-kit.ts` runs them through designIQ's host
+(the gate, the AppError, the change loop, the worker) with the checks only that host has.
 
 ### DMN in phase 1
 
@@ -2703,7 +2707,8 @@ modelers ask Claude for its side panel (K3, unchecked), and a person sets a test
 edit turned red to today's result with one button in the decision modeler's Checks card. What
 this section called a conformance kit is the engine kit (`packages/model-engines/test/engine-kit.ts`,
 the checks K1 to K18 of the plan's section 7, renamed because `@miragon/modeler-api` has a
-conformance kit of its own): one `engine-kit-<notation>.test.ts` per engine runs it over the
+conformance kit of its own; the checks an engine passes on its own are now
+`test/kit-conformance.ts`, which `engine-kit.ts` runs through designIQ's host): one `engine-kit-<notation>.test.ts` per engine runs it over the
 notation's template, every fixture the plan names for it, a CRLF copy and a synthetic text near
 the size cap, whose timing (K13) holds through `kitBoundOn`. Two DMN fixtures the engine refuses
 by design are its refusals instead: the DMN 1.2 file is K15's provocation of
