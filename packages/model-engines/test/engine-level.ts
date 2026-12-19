@@ -8,8 +8,9 @@
  * category and details) and the goldens it writes. Not a test file itself.
  *
  * Like the engines, these files import nothing of designIQ: of this package
- * only the engines' folders, src/kit/ and src/core/contract.ts, besides the
- * schema models and zod (pnpm arch: engine-level-tests-import-nothing-of-designiq).
+ * only the engines' folders, src/kit/ and of src/core/ the contract, the catalog
+ * text and the dropped-fields count (contract.ts, catalog.ts, fields.ts), besides
+ * the schema models and zod (pnpm arch: engine-level-tests-import-nothing-of-designiq).
  * A new model's text is a literal there, the bytes of designIQ's template. What
  * designIQ's host adds around an engine (the gate with its checks and its lint,
  * the AppError `<notation>-edit/<code>` a refusal becomes, the change loop, the

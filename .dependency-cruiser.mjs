@@ -417,9 +417,11 @@ export default {
       comment:
         "ADR 0011, S0: the engine-level tests (ENGINE_LEVEL_TESTS) go to Miragon/modeler-suite with the kit and " +
         "the four Miragon engines in S1, so they import what those may: no workspace package or app (@designiq/*, " +
-        "with http-kit and content-core, @miragon/design-iq-*), and of @designiq/model-engines only the kit, the " +
-        "engines' folders and src/core/contract.ts, never the gate, the change loop, the registry (src/engines.ts), " +
-        "the entries or the worker; of test/ only each other, never designIQ's engine kit (engine-kit.ts). They run " +
+        "with http-kit and content-core, @miragon/design-iq-*), and of @designiq/model-engines only what goes with " +
+        "them (SUITE_SET: the kit, the engines' folders and of src/core/ the contract, the catalog text and the " +
+        "dropped-fields count, which the engine checks of kit-conformance.ts render and count with), never the " +
+        "gate, the host's types (core/host-types.ts), the change loop, the registry (src/engines.ts), the entries " +
+        "or the worker; of test/ only each other, never designIQ's engine kit (engine-kit.ts). They run " +
         "an engine directly and assert its EngineRefusal (isEngineRefusal) and its goldens; a new model's text is a " +
         "literal, the bytes of designIQ's template, which engine-kit-<notation>.test.ts holds equal to templateFor. " +
         "What designIQ's host adds (the gate, its lint and checks, the AppError `<notation>-edit/<code>`, the " +
@@ -435,7 +437,7 @@ export default {
           "^@miragon/design-iq-",
           "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
         ],
-        pathNot: [SUITE_SET_IMPORTS, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
+        pathNot: [SUITE_SET, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
       },
     },
     {
