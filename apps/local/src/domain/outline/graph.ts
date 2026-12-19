@@ -20,6 +20,7 @@
  * with a link no view opens (no id) ends in FREE_TEXT_CUT_NOTE instead.
  */
 import { closestElements } from "@designiq/notations/elements";
+import type { GraphModel, Item, Link } from "@designiq/notations/reading/kit/outline";
 
 import { withArticle } from "../article.ts";
 import {
@@ -33,75 +34,8 @@ import {
 } from "./budget.ts";
 import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView } from "./types.ts";
 
-export interface Item {
-  readonly id: string;
-  /** the notation's element type, as find matches it; can be a file's free text (itemLine cuts it) */
-  readonly type: string;
-  /** the overview block it is listed in; absent: counted, not listed */
-  readonly block?: string;
-  readonly name?: string;
-  /** derived ("evo 0.62 vis 0.40 (product)", "collaboration"): never file syntax; a part a file writes (a team,
-   *  a model) is cut at ITEM_TEXT_CAP where the producer builds it, and the detail is shown whole */
-  readonly detail?: string;
-  /** free text (a description, a note, an annotation) */
-  readonly text?: string;
-  /** what it is pinned or attached to */
-  readonly on?: string;
-  /** the container it sits in (a group, a pipeline) */
-  readonly in?: string;
-}
-
-export interface Link {
-  /** an id the document itself keeps: such a link is addressable by view element and found by find */
-  readonly id?: string;
-  readonly from: string;
-  readonly to: string;
-  /** a label the author wrote: free text */
-  readonly label?: string;
-  /** derived: the kind and its decoration ("flow", "customer-supplier · upstream OHS"); a part a file writes (a
-   *  kind, a role, a technology) is cut and a list bounded where the producer builds it, and the detail is shown whole */
-  readonly detail?: string;
-  /** free text (a description) */
-  readonly text?: string;
-}
-
-export interface BlockSpec {
-  readonly key: string;
-  readonly title: string;
-}
-
-/** one source line of an element in view element (Wardley, Event Storming) */
-export interface DslLine {
-  /** 1-based */
-  readonly line: number;
-  /** the line's own text without comments: an exact part of the file */
-  readonly text: string;
-  /** whether `text` is only the line's first ELEMENT_TEXT_CAP characters */
-  readonly cut?: boolean;
-}
-
-export interface GraphModel {
-  /** the model's own title, null when it carries none */
-  readonly title: string | null;
-  /** short derived facts shown after the title ("level process") */
-  readonly titleDetail?: string;
-  readonly blocks: readonly BlockSpec[];
-  readonly items: readonly Item[];
-  readonly links: readonly Link[];
-  readonly linkNoun: readonly [singular: string, plural: string];
-  /** lines after the outline (a parse warning), already safe */
-  readonly notes?: readonly string[];
-  /** container id → what it holds, besides the items whose `in` or `on` names it */
-  readonly holds?: ReadonlyMap<string, readonly string[]>;
-  /** pairs of ids the notation relates without a link (a Team Topology interaction and each
-   *  team it sits between): view around walks them */
-  readonly ties?: ReadonlyArray<readonly [string, string]>;
-  /** element id → its neighbours in words, already safe (a Team Topology team: the teams its
-   *  interactions connect it to); view element lists them */
-  readonly neighbours?: ReadonlyMap<string, readonly string[]>;
-  /** view element: the element's own DSL lines */
-  readonly dslLines?: (item: Item) => readonly DslLine[];
-}
+// the shapes are the reading kit's (ADR 0011, decision 16); every outline module keeps taking them from here
+export type { BlockSpec, DslLine, GraphModel, Item, Link } from "@designiq/notations/reading/kit/outline";
 
 export type Refuse = (code: Extract<OutlineResult, { ok: false }>["code"], message: string) => OutlineResult;
 

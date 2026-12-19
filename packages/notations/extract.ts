@@ -23,35 +23,11 @@ export { XMLValidator } from "fast-xml-parser";
 
 import { BPMN_DI_ARTIFACT_TAGS, BPMN_FLOW_NODE_TAGS, BPMN_SUB_CONTAINER_TAGS } from "./bpmn-kinds.ts";
 import { byExtension, byId, modelStem, type NotationDescriptor } from "./index.ts";
+import type { ModelEdge, ModelGraph, ModelNode } from "./reading/kit/graph.ts";
 import { interactionEnds } from "./team-topology.ts";
 
-export interface ModelNode {
-  id: string;
-  /** notation-level element type, namespace prefix stripped (e.g. "userTask", "decision", "component") */
-  type: string;
-  name?: string;
-  extra?: Record<string, unknown>;
-}
-
-export interface ModelEdge {
-  id: string;
-  from: string;
-  to: string;
-  /** e.g. "sequenceFlow", "messageFlow", "informationRequirement", "dependency", "connection" */
-  kind: string;
-  name?: string;
-  /** notation-level edge detail that is not identity/direction (integration
-   *  roles on a context-map relationship, …) — absent for most notations */
-  extra?: Record<string, unknown>;
-}
-
-export interface ModelGraph {
-  notation: string;
-  nodes: ModelNode[];
-  edges: ModelEdge[];
-  /** notation-specific context that is not graph-shaped (lanes, pools, hit policies …) */
-  meta?: Record<string, unknown>;
-}
+// the graph is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
+export type { ModelEdge, ModelGraph, ModelNode } from "./reading/kit/graph.ts";
 
 const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", removeNSPrefix: true });
 

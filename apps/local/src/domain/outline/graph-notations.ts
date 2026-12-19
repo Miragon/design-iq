@@ -13,28 +13,13 @@
  * its mode only when it is one of the notation's three: a file the schema
  * model refuses can hold any text there.
  */
-import type { ModelEdge, ModelGraph, ModelNode } from "@designiq/notations/extract";
+import type { ModelGraph, ModelNode } from "@designiq/notations/extract";
+import { idOf, type NotationOutline, str, titleOf } from "@designiq/notations/reading/kit/outline";
 import { interactionMode } from "@designiq/notations/team-topology";
 
 import { cut } from "./budget.ts";
-import type { GraphModel, Item, Link } from "./graph.ts";
+import type { Item, Link } from "./graph.ts";
 import { ITEM_TEXT_CAP } from "./types.ts";
-
-export interface NotationOutline {
-  readonly model: GraphModel;
-  readonly counts: Record<string, number>;
-}
-
-/** a value shown as text: a non-empty string or a finite number, nothing else */
-export const str = (value: unknown): string | undefined =>
-  typeof value === "string" && value !== ""
-    ? value
-    : typeof value === "number" && Number.isFinite(value)
-      ? String(value)
-      : undefined;
-
-const idOf = (node: ModelNode | ModelEdge): string => str(node.id) ?? "(no id)";
-const titleOf = (graph: ModelGraph, key = "title"): string | null => str(graph.meta?.[key]) ?? null;
 
 /** an interaction's two teams (`extra.between`), `a` the provider when `provides` */
 interface Ends {

@@ -158,6 +158,7 @@ export default tseslint.config(
       "packages/mcp-kit/widgets.ts",
       "packages/notations/graph.ts",
       "packages/notations/paths.ts",
+      "packages/notations/reading/**/*.ts",
     ],
     rules: { "no-console": "error" },
   },

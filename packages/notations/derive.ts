@@ -19,6 +19,10 @@
  */
 import { kindOf } from "./bpmn-kinds.ts";
 import type { ModelGraph, ModelNode } from "./extract.ts";
+import { counted, type DerivedView } from "./reading/kit/derive.ts";
+
+// the view is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
+export type { DerivedView } from "./reading/kit/derive.ts";
 
 /** a BPMN lane — the closest thing the model has to an owning team/role */
 export interface ProcessRole {
@@ -320,29 +324,6 @@ export function deriveDecision(graph: ModelGraph): DerivedDecision {
 }
 
 // ── the generic view (deriveView) ────────────────────────────────────────────
-
-/**
- * The common core every notation's derived view shares — what listings and
- * generic tools consume. The rich, notation-typed payload (DerivedProcess,
- * DerivedDecision, …) rides in `detail` for consumers that know the notation.
- */
-export interface DerivedView {
-  notation: string;
-  /** the model's own title (pool name, definitions name, …) — null when the
-   *  file carries none (the file stem is the id the caller already has) */
-  name: string | null;
-  /** one deterministic sentence for humans and agents */
-  summary: string;
-  /** listing badges and counts, e.g. { steps: 7, gateways: 2 } */
-  stats: Record<string, number>;
-  detail?: unknown;
-}
-
-/** "3 steps, 1 gateway" — deterministic stats prose for the summary line */
-const counted = (stats: Record<string, number>): string =>
-  Object.entries(stats)
-    .map(([k, v]) => `${v} ${v === 1 ? k.replace(/ies$/, "y").replace(/s$/, "") : k}`)
-    .join(", ");
 
 /** the sticky kinds of an event storming board — the nodes with a place on
  *  the timeline (notes and drawings are annotations). The .storm vocabulary,
