@@ -9,7 +9,9 @@
  * not this checkout's HEAD), list_models and edit_model on a Value Chain (the bundled
  * change worker). Then the zip's guard runs the way its hooks.json says, on a Read of the
  * process's .bpmn, and denies it. A canary in that file shows in no model-visible
- * result and in no output of the guard.
+ * result and in no output of the guard. A server file that bundles kit/manhattan.ts (a
+ * port of diagram-js's routes) carries diagram-js's MIT notice, and one that bundles
+ * path-intersection its MIT licence and its NOTICE, as in the .mcpb.
  *
  * It runs when apps/local/dist/design-iq-local-plugin.zip exists and skips otherwise:
  *
@@ -54,6 +56,38 @@ const PLUGIN_FILES = [
   "skills/designiq-local/SKILL.md",
 ];
 const SERVER_FILES = ["server/change-worker.js", "server/engine-worker.js", "server/index.js", "server/package.json"];
+/**
+ * The notices a server file carries when it bundles the code named: a name of that code the bundle keeps
+ * (minifySyntax only; a number may follow it) and the notice does not contain, and lines of the notice:
+ * diagram-js's MIT notice, which kit/manhattan.ts carries for the routes it ports, read in that file's own
+ * comment to its copyright line (the line alone is in moddle's and moddle-xml's LICENSE too, which every server
+ * file carries), and path-intersection's MIT licence and its NOTICE (Snap.svg, Apache-2.0)
+ */
+const NOTICES = [
+  {
+    code: "kit/manhattan.ts",
+    name: /\bcroppedWaypoints/,
+    lines: [
+      [
+        " * (https://github.com/bpmn-io/diagram-js), which carries this license:",
+        " *",
+        " * The MIT License (MIT)",
+        " *",
+        " * Copyright (c) 2014-present Camunda Services GmbH",
+      ].join("\n"),
+    ],
+  },
+  {
+    code: "path-intersection",
+    name: /\bfindBezierIntersections/,
+    lines: [
+      "Copyright (c) 2017 camunda Services GmbH",
+      "path-intersection is licensed under the MIT license",
+      "Copyright 2013 Adobe Systems Incorporated",
+      "Licensed under the Apache License, Version 2.0",
+    ],
+  },
+];
 
 interface McpJson {
   mcpServers: Record<string, { command: string; args: string[] }>;
@@ -133,6 +167,23 @@ test("the zip: one folder design-iq-local, the plugin and the bundled server, no
     t.diagnostic("no apps/local/dist/mcpb: the server's bytes are not compared");
   }
 });
+
+test(
+  "the notices: every server file that bundles kit/manhattan.ts carries diagram-js's, every one that bundles " +
+    "path-intersection its licence and NOTICE, and one does each",
+  { skip: SKIP },
+  () => {
+    const scripts = SERVER_FILES.filter((f) => f.endsWith(".js")).map((f) => [f, inZip(f)] as const);
+    for (const { code, name, lines } of NOTICES) {
+      const bundling = scripts.filter(([, text]) => name.test(text));
+      assert.ok(bundling.length > 0, `a server file bundles ${code}`);
+      for (const [f, text] of bundling) {
+        for (const line of lines)
+          assert.ok(text.includes(line), `${f}: the notice of ${code}, ${JSON.stringify(line)}`);
+      }
+    }
+  },
+);
 
 test("the copies name node, not npx: .mcp.json, plugin.json and the skill's prerequisite", { skip: SKIP }, () => {
   assert.deepEqual(JSON.parse(inZip(".mcp.json")), {

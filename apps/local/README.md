@@ -95,7 +95,7 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 | `src/adapters/fs/`            | The write path on disk (path gate, bytes kept, lock, compare-and-set, replace), the widget key file, the recent folders (`recents.ts`), the modelers' records (`modelers.ts`: one file per modeler id, written through a temp file and a rename, read fresh, pruned on each mint) and the source of an import (`import-source.ts`: a stat, and a read that never blocks and reads only the file the stat saw)                                                             |
 | `src/adapters/stdio/`         | stdin as whole lines for the SDK's stdio transport (`line-reader.ts`), so the read of a large request costs as much as its bytes, not their square                                                                                                                                                                                                                                                                                                                        |
 | `plugin/`                     | The Claude Code plugin `design-iq-local`: `.mcp.json`, the guard hook (`hooks/guard.mjs`), the skill                                                                                                                                                                                                                                                                                                                                                                      |
-| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the modeler widget (`mcp-app-local.html`) from `apps/web/dist`, which stops the build at its budget, the icon, the manifest (its long description and keywords from `scripts/manifest-text.ts`), the commit it is built from (for `whereami`), the reproducible pack                                                                       |
+| `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the modeler widget (`mcp-app-local.html`) from `apps/web/dist`, which stops the build at its budget, the icon, the manifest (its long description and keywords from `scripts/manifest-text.ts`), the commit it is built from (for `whereami`), its packages' licence notices (`scripts/notices.ts`), the reproducible pack                 |
 | `scripts/icon.ts`, `assets/`  | The `.mcpb`'s icon: `apps/web/public/favicon.svg` rasterized at 512, 64, 128 and 256 pixels (`pnpm build:icon` writes `assets/*.png`), until the brand owners provide a designIQ icon                                                                                                                                                                                                                                                                                     |
 | `scripts/session-check.ts`    | The scripted session check (`pnpm session-check`): 41 tasks of a user's session over the nine notations through the stdio server, on a copy of the example content, with times; no test script or CI job runs it                                                                                                                                                                                                                                                          |
 | `scripts/build-plugin-zip.ts` | The plugin zip (`pnpm build:plugin-zip`): `plugin/` with the `.mcpb`'s server bundled and started with `node`, for tests before npm; `scripts/build-files.ts` holds what both builds share                                                                                                                                                                                                                                                                                |
@@ -151,6 +151,18 @@ this repository such as a tarball, or git refusing the folder), which does not s
 its report names the commit. Run from source the server has no build commit, says
 `build: from source (no build commit)` and runs no git: it runs on the user's content folder,
 where git is no requirement.
+
+Each server file ends with the licence notices of the npm packages it bundles, in one comment:
+`scripts/notices.ts` puts each package's licence files (`LICENSE`, `NOTICE`) before the code of
+its modules as a legal comment, which esbuild moves to the end of the file, so the code stays as
+it is. The build stops when a file bundles a package without its notice, or one that ships no
+licence file and is not named in `WITHOUT_LICENCE_FILE` there (a name there that is no longer
+bundled, or whose package ships a licence file now, gets a warning). It also checks two notices
+by their own lines: diagram-js's MIT notice, which `kit/manhattan.ts` of `@designiq/model-engines`
+carries for the routes it ports, in that file's own comment (moddle's licence has the same
+copyright line), and path-intersection's MIT licence and its `NOTICE` for the code it derives
+from Snap.svg (Apache-2.0). The plugin zip ships the same server files, so it carries the same
+notices.
 
 The pack is reproducible: sorted entries, mode 0644 and one time on every entry, the moment
 `SOURCE_DATE_EPOCH` names (the release sets the tag commit's) or else 1980-01-01 00:00, so the
@@ -230,7 +242,8 @@ bundle to its size budget: packed below 6,000,000 bytes, each `ui://` resource b
 and its `whereami` to the commit of the checkout it runs in (a bundle built at another commit,
 one left in `dist/`, skips that check and says why, and fails it under the flag: build it anew).
 `DESIGNIQ_SMOKE_NODE=<path to node>` runs it with another Node, such as Node 20.
-`test/mcpb-pack.test.ts` holds the pack to its bytes, `test/build-commit.test.ts` the build commit.
+`test/mcpb-pack.test.ts` holds the pack to its bytes, `test/build-commit.test.ts` the build commit,
+`test/notices.test.ts` the licence notices and their check on two packages of its own.
 
 ## The plugin zip for tests
 
