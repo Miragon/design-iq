@@ -2,9 +2,9 @@
  * The subject of designIQ's engine kit (engine-kit.ts) on the Context Map engine:
  * the engine as designIQ registers it, its fixtures and the hooks only its
  * notation can answer. engine-kit-context-map.test.ts runs K1 to K18 on it
- * through designIQ's host. Not a test file itself, so that another test can take
- * the same subject without running that file's tests; designIQ's, since it takes
- * the engine from designIQ's registry.
+ * through designIQ's host, engine-kit-direct.test.ts the engine checks
+ * (kit-conformance.ts) directly. Not a test file itself, so that both take the
+ * same subject; designIQ's, since it takes the engine from designIQ's registry.
  */
 import { serializeDocumentText } from "@miragon/context-maps-schema-model";
 

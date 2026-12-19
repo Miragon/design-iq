@@ -5,10 +5,12 @@
  * the host's part: how it runs the engine and what it makes of a refusal (run,
  * refusal, provoke, notesDroppedFields), and what its reading of the notation
  * says (KitReading: template, graphIds, graphChanges, errors, catalogNames,
- * jsonDocument). Not a test file itself: kit-conformance.test.ts runs every check on the toy engine
- * (kit-toy.ts) through directHost, which runs an engine directly, without a
- * gate, and designIQ's engine kit (engine-kit.ts) runs them on every registered
- * engine through its gate (DESIGNIQ_HOST).
+ * jsonDocument). Not a test file itself: kit-conformance.test.ts runs every
+ * check on the toy engine (kit-toy.ts) through directHost, which runs an engine
+ * directly, without a gate, and designIQ's engine kit (engine-kit.ts) runs them
+ * on every registered engine through its gate (DESIGNIQ_HOST) and on the four
+ * Miragon engines through directHost with designIQ's reading
+ * (engine-kit-direct.test.ts).
  *
  * A check throws an AssertionError that names the check, the fixture and the op
  * index or id, never a fixture's text or a canary. K5 and K6 run the engine

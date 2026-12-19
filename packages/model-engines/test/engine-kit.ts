@@ -355,7 +355,8 @@ const refusalText = (e: unknown): string =>
  * text's model graph (extractModelGraph) and those a change makes differ in it,
  * as the gate's safety net compares them (core/gate.ts graphChanges), the errors
  * checkModel finds, its names in the catalog text (catalogNamesOf) and the
- * descriptor's media kind and doc shape.
+ * descriptor's media kind and doc shape. DESIGNIQ_HOST answers with it, and
+ * engine-kit-direct.test.ts runs the engine checks directly on it.
  */
 export const DESIGNIQ_READING: KitReading = {
   template: templateOf,
