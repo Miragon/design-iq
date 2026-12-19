@@ -39,8 +39,14 @@
  * and says so.
  * The manifest's tool list is what the built bundle answers on tools/list, without the
  * app-only tools. Each server file keeps the legal comments of the code it bundles at its
- * end (legalComments "eof"), and the build fails when a file that bundles kit/manhattan.ts
- * of @designiq/model-engines, a port of diagram-js's routes, lacks diagram-js's MIT notice.
+ * end (legalComments "eof"), and carries the licence files of each npm package it bundles
+ * as one more (noticePlugin, scripts/notices.ts). The build fails when a file bundles a
+ * package without its notice, or one that ships no licence file and is not named in
+ * WITHOUT_LICENCE_FILE (it warns about a stale name there); and, checked by their own
+ * lines, when a file that bundles kit/manhattan.ts of @designiq/model-engines, a port of
+ * diagram-js's routes, lacks diagram-js's MIT notice in that file's own comment (moddle's
+ * licence has the same copyright line), or one that bundles path-intersection lacks its MIT
+ * licence and its NOTICE (code derived from Snap.svg, Apache-2.0).
  *
  * This is a build script, not part of the server: it prints its report on stdout.
  * `pnpm build` does not run it, because it needs apps/web's build output.
@@ -86,6 +92,7 @@ import {
 } from "./build-files.ts";
 import { ICON_DIR, ICON_FILES } from "./icon.ts";
 import { KEYWORDS, LONG_DESCRIPTION } from "./manifest-text.ts";
+import { missingNotices, noticePlugin } from "./notices.ts";
 
 const WIDGETS_DIR = join(SERVER_DIR, "widgets");
 /** designIQ local's one widget file; the Live Host's seven in apps/web/dist stay out of the .mcpb */
@@ -200,18 +207,61 @@ const result = await build({
   // its init call this way, at the cost of the tree shaking those hints allow.
   ignoreAnnotations: true,
   legalComments: "eof",
+  // the licence files of each npm package it bundles, as a legal comment of its own (scripts/notices.ts)
+  plugins: [noticePlugin],
   logLevel: "warning",
   metafile: true,
 });
 if (result.errors.length > 0) fail("esbuild reported errors");
-/** the copyright line of the MIT notice kit/manhattan.ts carries for the diagram-js code it ports */
-const DIAGRAM_JS_NOTICE = "Copyright (c) 2014-present Camunda Services GmbH";
-for (const [file, output] of Object.entries(result.metafile.outputs)) {
-  const ported = Object.keys(output.inputs).some((input) =>
-    input.endsWith("packages/model-engines/src/kit/manhattan.ts"),
+const notices = missingNotices(
+  result.metafile,
+  (file) => readFileSync(resolve(file), "utf8"),
+  (input) => resolve(input),
+);
+if (notices.problems.length > 0) fail(notices.problems.join("\n"));
+for (const line of notices.stale) process.stderr.write(`build:mcpb: warning: ${line}\n`);
+/**
+ * The lines of a notice a server file carries when it bundles an input of the code named, checked on their own:
+ * diagram-js's MIT notice, which kit/manhattan.ts carries for the routes it ports, and path-intersection's MIT
+ * licence and its NOTICE for the code it derives from Snap.svg (Apache-2.0), which noticePlugin adds. One file at
+ * least bundles each, or the check would hold nothing. diagram-js's copyright line alone proves nothing: the
+ * LICENSE of moddle and of moddle-xml holds it too, and noticePlugin puts that into every server file, so the
+ * check reads it in kit/manhattan.ts's own comment, as esbuild keeps it (a file outside node_modules)
+ */
+const REQUIRED_NOTICES = [
+  {
+    code: "kit/manhattan.ts",
+    input: /packages\/model-engines\/src\/kit\/manhattan\.ts$/,
+    what: "diagram-js's MIT notice (legalComments)",
+    lines: [
+      [
+        " * (https://github.com/bpmn-io/diagram-js), which carries this license:",
+        " *",
+        " * The MIT License (MIT)",
+        " *",
+        " * Copyright (c) 2014-present Camunda Services GmbH",
+      ].join("\n"),
+    ],
+  },
+  {
+    code: "path-intersection",
+    input: /node_modules\/path-intersection\//,
+    what: "its MIT licence and its NOTICE (noticePlugin)",
+    lines: [
+      "Copyright (c) 2017 camunda Services GmbH",
+      "path-intersection is licensed under the MIT license",
+      "Copyright 2013 Adobe Systems Incorporated",
+    ],
+  },
+] as const;
+for (const { code, input, what, lines } of REQUIRED_NOTICES) {
+  const bundling = Object.entries(result.metafile.outputs).filter(([, o]) =>
+    Object.keys(o.inputs).some((i) => input.test(i)),
   );
-  if (ported && !readFileSync(resolve(file), "utf8").includes(DIAGRAM_JS_NOTICE)) {
-    fail(`${file} bundles kit/manhattan.ts without diagram-js's MIT notice (legalComments)`);
+  if (bundling.length === 0) fail(`no server file bundles ${code}: point REQUIRED_NOTICES at where it went`);
+  for (const [file] of bundling) {
+    const text = readFileSync(resolve(file), "utf8");
+    if (lines.some((line) => !text.includes(line))) fail(`${file} bundles ${code} without ${what}`);
   }
 }
 // a package.json with "type": "module" above the unpacked extension must not make it ESM
@@ -385,6 +435,8 @@ const lines = [
   ...sizes.map(([f, n]) => `  ${kb(n).padStart(10)}  ${f}`),
   `  unpacked ${unpacked} bytes (${kb(unpacked)})`,
   `  packed   ${packed.length} bytes (${kb(packed.length)})`,
+  `  notices  ${notices.carried.length} packages with their licence files, ${notices.without.length} that ship none: ` +
+    notices.without.join(", "),
   `  commit   ${commit}${commit === UNKNOWN_COMMIT ? ` (${NO_COMMIT_WHY})` : ""}`,
   `  time     ${dosTime(time)} on every entry (${process.env.SOURCE_DATE_EPOCH?.trim() ? `SOURCE_DATE_EPOCH ${process.env.SOURCE_DATE_EPOCH.trim()}` : "SOURCE_DATE_EPOCH unset"})`,
   `  sha256   ${sha}`,
