@@ -4,8 +4,8 @@
  * its fixtures and the few hooks only its notation can answer) and a KitHost,
  * the host's part: how it runs the engine and what it makes of a refusal (run,
  * refusal, provoke, notesDroppedFields), and what its reading of the notation
- * says (KitReading: template, graphIds, errors, catalogNames, jsonDocument). Not
- * a test file itself: kit-conformance.test.ts runs every check on the toy engine
+ * says (KitReading: template, graphIds, graphChanges, errors, catalogNames,
+ * jsonDocument). Not a test file itself: kit-conformance.test.ts runs every check on the toy engine
  * (kit-toy.ts) through directHost, which runs an engine directly, without a
  * gate, and designIQ's engine kit (engine-kit.ts) runs them on every registered
  * engine through its gate (DESIGNIQ_HOST).
@@ -136,15 +136,22 @@ export interface KitRefusal {
 /**
  * What a host's reading of the notation says, which the checks need besides the
  * engine: its new model's text (the first text every check runs on, and K10's
- * batch), the ids of a text's model graph (K5), the errors its checks find (K3),
- * its names in the catalog text (K14) and whether it reads the notation as a
- * text JSON document, whose write may drop a field (K11)
+ * batch), the ids of a text's model graph (K5) and those a change makes differ
+ * in it (K8), the errors its checks find (K3), its names in the catalog text
+ * (K14) and whether it reads the notation as a text JSON document, whose write
+ * may drop a field (K11)
  */
 export interface KitReading<S extends KitSubject = KitSubject> {
   /** the notation's new model text, titled "Kit" */
   template(s: S): string;
   /** the ids of the model graph of `text` (with LF line endings), nodes and edges */
   graphIds(s: S, text: string): ReadonlySet<string>;
+  /**
+   * the ids whose node or edge differs between the model graphs of `before` and `after` (with LF line
+   * endings): one only one of the two has, or one whose node or edge the reading compares as changed (its
+   * kind and name, an edge's ends). What a host's safety net holds a change to (K8)
+   */
+  graphChanges(s: S, before: string, after: string): ReadonlySet<string>;
   /** how many errors the host's checks find in `text` */
   errors(s: S, text: string): number;
   /** the notation's noun and refusal prefix in the catalog text */
@@ -232,6 +239,7 @@ export function directHost(reading: KitReading): KitHost {
         : undefined,
     template: (s) => reading.template(s),
     graphIds: (s, text) => reading.graphIds(s, text),
+    graphChanges: (s, before, after) => reading.graphChanges(s, before, after),
     errors: (s, text) => reading.errors(s, text),
     catalogNames: (s) => reading.catalogNames(s),
     jsonDocument: (s) => reading.jsonDocument(s),
@@ -241,6 +249,14 @@ export function directHost(reading: KitReading): KitHost {
 /** the ids of a text's model graph, nodes and edges, as the host's reading names them */
 const graphIds = (s: KitSubject, reading: KitReading, text: string): ReadonlySet<string> =>
   reading.graphIds(s, lf(text));
+
+/** the ids whose node or edge differs between the model graphs of two texts, as the host's reading compares them */
+const graphChanges = (s: KitSubject, reading: KitReading, before: string, after: string): ReadonlySet<string> =>
+  reading.graphChanges(s, lf(before), lf(after));
+
+/** at most ten ids, then how many more */
+const idList = (ids: readonly string[]): string =>
+  ids.length > 10 ? `${ids.slice(0, 10).join(", ")} and ${ids.length - 10} more` : ids.join(", ");
 
 const boxKey = (b: Box): string => `${b.layer} ${b.x} ${b.y} ${b.width} ${b.height}`;
 
@@ -490,9 +506,21 @@ const K7: ConformanceCheck = async (s, host) => {
   }
 };
 
-/** K8: the graph changes by the declared ids (the gate's safety net), and every box that moved is created or named in format */
+/**
+ * K8: the graph changes by the declared ids, and every box that moved is created or named in format. Every id
+ * whose node or edge differs between a text and the answer on it, as the host's reading compares them
+ * (graphChanges), is one the answer declares created, changed or removed (EngineOutput.ids), which is what a
+ * host's safety net holds a change to. The check asserts it itself, so it holds on a host without a safety net
+ * (directHost) as on designIQ's gate, which refuses such a change before the check sees its answer.
+ */
 const K8: ConformanceCheck = async (s, host) => {
   for (const c of await changes(s, host)) {
+    const declared = new Set([...c.out.ids.created, ...c.out.ids.changed, ...c.out.ids.removed]);
+    const undeclared = [...graphChanges(s, host, c.before, c.out.text)].filter((id) => !declared.has(id)).sort();
+    assert.ok(
+      undeclared.length === 0,
+      `K8 ${c.where}: the answer's ids declare what changed in the graph (${idList(undeclared)})`,
+    );
     const before = new Map(s.boxes(c.before).map((b) => [b.id, boxKey(b)]));
     const created = new Set(c.out.ids.created);
     const format = c.out.report.format ?? [];

@@ -4,12 +4,14 @@
  * there: every check runs and passes on the toy through directHost, which runs
  * the engine without a gate, and a toy with a bug fails the check that is there
  * to catch it (nondeterministic ids fail K4, an id a rename changes fails K5, a
- * context moved without a word fails K8, a parse refusal that forwards the
- * parser's message fails K10, since directHost shows a refusal's message, a
- * removed context's line that names a value no outline shows fails K9 once a
- * canaried text's own batch removes it, a tidy that says it moved a context it
- * left where it was, or changed a map it left as it was, fails K17). And the
- * timing a bound holds (engine-level.ts: kitBoundOn, kitTimed) is tested here.
+ * context moved without a word fails K8, and so does an add that declares no id
+ * it creates, since K8 holds the graph to the declared ids on any host, a parse
+ * refusal that forwards the parser's message fails K10, since directHost shows
+ * a refusal's message, a removed context's line that names a value no outline
+ * shows fails K9 once a canaried text's own batch removes it, a tidy that says
+ * it moved a context it left where it was, or changed a map it left as it was,
+ * fails K17). And the timing a bound holds (engine-level.ts: kitBoundOn,
+ * kitTimed) is tested here.
  *
  * Like the engine-level tests, this file imports nothing of designIQ (pnpm arch:
  * engine-level-tests-import-nothing-of-designiq); engine-kit-toy.test.ts runs
@@ -63,6 +65,12 @@ test("a toy with a bug fails the check there to catch it, run directly: K4, K5, 
     CONFORMANCE.K8(subject(toy({ silentMove: true })), HOST),
     /K8 example \d+: .* moved/,
     "a silent move fails K8",
+  );
+  await assert.rejects(
+    // directHost has no safety net: K8 holds the graph to the declared ids itself
+    CONFORMANCE.K8(subject(toy({ undeclared: true })), HOST),
+    /K8 example 0: the answer's ids declare what changed in the graph \(ctx_billing, ctx_payments\)/,
+    "an add that declares no id fails K8",
   );
   await assert.rejects(
     // what directHost shows of a refusal carries its message

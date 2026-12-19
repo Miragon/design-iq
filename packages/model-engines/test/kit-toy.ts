@@ -96,6 +96,8 @@ export interface Bugs {
   renameIds?: boolean;
   /** K8: an add moves a context the report does not name */
   silentMove?: boolean;
+  /** K8: an add declares no id it creates, so the graph changes by an id the answer does not declare */
+  undeclared?: boolean;
   /** K10: a parse refusal forwards the parser's message, which quotes a few characters around the error */
   parseLeak?: boolean;
   /** K9: a removed context's line names its fill, a value no outline shows */
@@ -210,7 +212,7 @@ function opAdd(run: Run, op: Record<string, unknown>, i: number): void {
   });
   report.created.push(`${kind} context ${id} "${name}"`);
   report.format.push(`placed ${id} right of ${neighbour?.id ?? rightmost?.id ?? "the map's origin"}`);
-  ids.created.push(id);
+  if (!bugs.undeclared) ids.created.push(id);
   if (typeof op.as === "string") report.aliases[op.as] = id;
 }
 
@@ -514,15 +516,37 @@ export const TOY_INAPPLICABLE: { readonly on: string; readonly ops: Ops; readonl
 };
 
 /**
+ * A context's and a relationship's identity in the toy's graph, by id: what a
+ * host's reading compares of it, a context's kind and name, a relationship's
+ * pattern, ends and label
+ */
+function signatures(text: string): Map<string, string> {
+  const doc = parse(text);
+  return new Map([
+    ...doc.contexts.map((c): [string, string] => [c.id, JSON.stringify(["context", c.subdomainType ?? null, c.label])]),
+    ...doc.relationships.map((r): [string, string] => [
+      r.id,
+      JSON.stringify(["relationship", r.pattern ?? null, r.from, r.to, r.label ?? null]),
+    ]),
+  ]);
+}
+
+/**
  * The toy's reading of its maps, as a host reads a Context Map: its template (an
- * empty map titled "Kit"), the ids of its contexts and relationships, no checks
- * of its own, and a Context Map's names in the catalog text
+ * empty map titled "Kit"), the ids of its contexts and relationships and those
+ * whose identity (signatures) a change makes differ, no checks of its own, and a
+ * Context Map's names in the catalog text
  */
 export const TOY_READING: KitReading = {
   template: () => map([]),
   graphIds: (_s, text) => {
     const doc = parse(text);
     return new Set([...doc.contexts.map((c) => c.id), ...doc.relationships.map((r) => r.id)]);
+  },
+  graphChanges: (_s, before, after) => {
+    const a = signatures(before);
+    const b = signatures(after);
+    return new Set([...new Set([...a.keys(), ...b.keys()])].filter((id) => a.get(id) !== b.get(id)));
   },
   errors: () => 0,
   catalogNames: () => ({ noun: "Context Map", refusalPrefix: "context-map-edit" }),

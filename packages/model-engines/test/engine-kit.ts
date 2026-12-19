@@ -44,6 +44,7 @@ import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
 
+import { graphChanges } from "../src/core/gate.ts";
 import { ENGINES } from "../src/engines.ts";
 import {
   type Applied,
@@ -75,6 +76,7 @@ import {
   type ConformanceCheck,
   contextOf,
   type KitHost,
+  type KitReading,
   type KitSubject as ConformanceSubject,
   notationOf,
   targetOf,
@@ -136,7 +138,7 @@ export type Check = (subject: KitSubject) => Promise<void>;
 const registryOf = (s: KitSubject): EngineRegistry => ({ [notationOf(s)]: s.engine });
 
 /** the notation's template */
-export function templateOf(s: KitSubject): string {
+export function templateOf(s: ConformanceSubject): string {
   const text = templateFor(notationOf(s), "kit", "Kit");
   assert.ok(text !== undefined, `${notationOf(s)}: the notation has a template`);
   return text;
@@ -337,7 +339,7 @@ export async function kitEdit(
 }
 
 /** the ids of a text's model graph, nodes and edges */
-function graphIds(s: KitSubject, text: string): Set<string> {
+function graphIds(s: ConformanceSubject, text: string): Set<string> {
   const graph = extractModelGraph(notationOf(s), lf(text));
   assert.ok(graph, `${notationOf(s)}: the notation has a model graph`);
   return new Set([...graph.nodes.map((n) => n.id), ...graph.edges.map((e) => e.id)]);
@@ -348,15 +350,36 @@ const refusalText = (e: unknown): string =>
   e instanceof AppError ? `${e.code}\n${e.message}\n${JSON.stringify(e.details ?? {})}` : String(e);
 
 /**
+ * designIQ's reading of a notation, what the engine checks (kit-conformance.ts)
+ * ask of a host besides the engine: its template (templateFor), the ids of a
+ * text's model graph (extractModelGraph) and those a change makes differ in it,
+ * as the gate's safety net compares them (core/gate.ts graphChanges), the errors
+ * checkModel finds, its names in the catalog text (catalogNamesOf) and the
+ * descriptor's media kind and doc shape.
+ */
+export const DESIGNIQ_READING: KitReading = {
+  template: templateOf,
+  graphIds,
+  graphChanges: (s, before, after) => new Set(graphChanges(notationOf(s), before, after)),
+  errors: (s, text) =>
+    (checkModel(text, { path: s.path, notation: notationOf(s) }) ?? []).filter((f) => f.severity === "ERROR").length,
+  catalogNames: (s) => catalogNamesOf(notationOf(s)),
+  jsonDocument: (s) => {
+    const descriptor = byId(notationOf(s));
+    return descriptor?.mediaKind === "json" && descriptor.docShape === "text";
+  },
+};
+
+/**
  * designIQ's host for the engine checks (kit-conformance.ts): an attempt runs
  * through the gate (gate, inline), a refusal is the house AppError
  * `<notation>-edit/<code>` (its category by the status REFUSAL_STATUS names, what
  * it shows refusalText), a provocation the loop's behaviour step gives runs
  * through the whole loop (kitEdit), the gate notes a field a write drops, and the
- * notation's reading is designIQ's: templateFor, extractModelGraph, checkModel's
- * errors, catalogNamesOf and the descriptor's media kind and doc shape.
+ * notation's reading is designIQ's (DESIGNIQ_READING).
  */
 export const DESIGNIQ_HOST: KitHost<KitSubject> = {
+  ...DESIGNIQ_READING,
   run: (s, text, task, lint) => gate(s, text, task, lint),
   refusal: (s, e) => {
     if (!(e instanceof AppError)) return undefined;
@@ -373,15 +396,6 @@ export const DESIGNIQ_HOST: KitHost<KitSubject> = {
     return behaviour ? kitEdit(s, p.on, p.ops, { behaviour }) : gate(s, p.on, { kind: "apply", ops: p.ops });
   },
   notesDroppedFields: true,
-  template: templateOf,
-  graphIds,
-  errors: (s, text) =>
-    (checkModel(text, { path: s.path, notation: notationOf(s) }) ?? []).filter((f) => f.severity === "ERROR").length,
-  catalogNames: (s) => catalogNamesOf(notationOf(s)),
-  jsonDocument: (s) => {
-    const descriptor = byId(notationOf(s));
-    return descriptor?.mediaKind === "json" && descriptor.docShape === "text";
-  },
 };
 
 // ── the checks ──────────────────────────────────────────────────────────────
