@@ -51,8 +51,9 @@ import { byExtension } from "@designiq/notations";
 import type { DerivedDecision } from "@designiq/notations/derive";
 import { hasRefs } from "@designiq/notations/refs";
 
-import type { Applied, EngineOutput } from "../core/contract.ts";
+import type { EngineOutput } from "../core/contract.ts";
 import type { GraphIds } from "../core/graph-ids.ts";
+import type { Applied } from "../core/host-types.ts";
 import type { ChangeRunner, ChangeTask, GatedTask } from "../core/runner.ts";
 import { errorOf, REFS_FAILED, type WorkerReply, type WorkerTask } from "./wire.ts";
 

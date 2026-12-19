@@ -7,8 +7,8 @@
 import type { Validator, ValidatorFinding } from "@miragon/bpmn-cli";
 import { checkModel } from "@miragon/design-iq-validator";
 
-import type { Lint } from "../core/contract.ts";
 import { countedKey, sameProblem } from "../core/findings.ts";
+import type { Lint } from "../core/host-types.ts";
 
 // ── the platform validator inside the engine's transaction ───────────────────
 

@@ -21,6 +21,7 @@
  * of the stdio server.
  */
 export {
+  type BpmnChangeWire,
   type BpmnEditIo,
   type BpmnEditResult,
   type ChangeOptions,
@@ -55,16 +56,12 @@ export {
 } from "./core/change.ts";
 export {
   type AcceptedCase,
-  type Applied,
-  type BehaviourDiff,
-  type BpmnChangeWire,
   type ChangeReport,
   type EngineContext,
   type EngineOutput,
   EngineRefusal,
   type EngineReport,
   isEngineRefusal,
-  type Lint,
   type ModelEngine,
   type ModelLayoutMode,
   type ModelRefs,
@@ -85,6 +82,7 @@ export { type DroppedFields, droppedFields, droppedFieldsNote } from "./core/fie
 export { addedFindings, countedKey, sameProblem } from "./core/findings.ts";
 export { gatedApply, type GateRequest, type GateTask, lf, refusalError } from "./core/gate.ts";
 export { type GraphIds, graphIdsOf } from "./core/graph-ids.ts";
+export type { Applied, BehaviourDiff, Lint } from "./core/host-types.ts";
 export {
   catalogNamesOf,
   editNotationsOf,

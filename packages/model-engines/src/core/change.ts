@@ -23,7 +23,8 @@ import type { PutContentResultWire } from "@designiq/contracts/live-host";
 import { AppError } from "@designiq/http-kit";
 
 import type { BpmnEditIo, ChangeOptions } from "../bpmn/edit.ts";
-import type { BehaviourDiff, ChangeReport, Lint, ToolWords } from "./contract.ts";
+import type { ChangeReport, ToolWords } from "./contract.ts";
+import type { BehaviourDiff, Lint } from "./host-types.ts";
 
 /** attempts in all (the first one and the re-applications on a concurrent change) before the tool reports a conflict */
 export const MAX_ATTEMPTS = 3;
