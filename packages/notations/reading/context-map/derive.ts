@@ -8,9 +8,11 @@
 import { counted, type DerivedView } from "../kit/derive.ts";
 import type { ModelGraph } from "../kit/graph.ts";
 
-/** the context-map vocabulary (@miragon/context-maps-schema-model
- *  SUBDOMAIN_TYPES / RELATIONSHIP_PATTERNS), in the notation's own order —
- *  mirrored here like the storm kinds so this eager module stays zero-dep */
+/**
+ * the context-map vocabulary (@miragon/context-maps-schema-model
+ *  SUBDOMAIN_TYPES / RELATIONSHIP_PATTERNS), in the notation's own order;
+ *  mirrored here like the storm kinds so this eager module stays zero-dep
+ */
 const CM_SUBDOMAIN_TYPES: readonly string[] = ["core", "supporting", "generic"];
 const CM_RELATIONSHIP_PATTERNS: readonly string[] = [
   "partnership",
@@ -25,7 +27,7 @@ export function deriveContextMap(graph: ModelGraph): DerivedView {
   for (const t of CM_SUBDOMAIN_TYPES) stats[t] = graph.nodes.filter((n) => n.type === t).length;
   for (const p of CM_RELATIONSHIP_PATTERNS) stats[p] = graph.edges.filter((e) => e.kind === p).length;
   // "6 contexts (2 core, 2 supporting, 2 generic), 6 relationships (4
-  // upstream-downstream, …)" — the breakdown lists only what is on the map,
+  // upstream-downstream, …)": the breakdown lists only what is on the map,
   // in the notation's own order; the ids stay as they are (no pluralizing)
   const breakdown = (keys: readonly string[]): string => {
     const present = keys.filter((k) => (stats[k] ?? 0) > 0).map((k) => `${stats[k]} ${k}`);
