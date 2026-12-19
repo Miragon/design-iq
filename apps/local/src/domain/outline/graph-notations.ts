@@ -1,12 +1,12 @@
 /**
- * The graph outlines of Team Topology, Context Map, Value Chain and Board,
- * from their ModelGraph (@designiq/notations/extract). A document that misses
- * its schema can hold any JSON where an id, a name or a type belongs: only
- * strings and numbers are shown, never an object, each cut at ITEM_TEXT_CAP
- * (an id, a name, a team's or an element's type where the line is built,
- * itemLine and linkLine; a connection's type, a relationship's pattern, each
- * role and its technology here, where the detail is built, the list of roles
- * after MAX_ROLES), and never what the graph carries for the canvas
+ * The graph outlines of Team Topology, Value Chain and Board, from their
+ * ModelGraph (@designiq/notations/extract); Context Map's is its reading's
+ * (@designiq/notations/reading/context-map/outline, ADR 0011, S1). A document
+ * that misses its schema can hold any JSON where an id, a name or a type
+ * belongs: only strings and numbers are shown, never an object, each cut at
+ * ITEM_TEXT_CAP (an id, a name, a team's or an element's type where the line
+ * is built, itemLine and linkLine; a connection's type here, where the detail
+ * is built), and never what the graph carries for the canvas
  * (positions, sizes, colours). A Team Topology
  * interaction names the two teams it sits on or between in words, read from
  * the canvas by the extract (`extra.between`), never the geometry itself, and
@@ -117,64 +117,6 @@ export function teamTopologyModel(graph: ModelGraph): NotationOutline {
       linkNoun: ["link", "links"],
       ties,
       neighbours,
-    },
-  };
-}
-
-/** a Context Map relationship's roles shown per end; the rest are counted ("+N more") */
-const MAX_ROLES = 8;
-
-export function contextMapModel(graph: ModelGraph): NotationOutline {
-  const items: Item[] = graph.nodes.map((n) => {
-    const name = str(n.name);
-    const team = str(n.extra?.team);
-    const description = str(n.extra?.description);
-    return {
-      id: idOf(n),
-      type: str(n.type) ?? "context",
-      block: "contexts",
-      ...(name ? { name } : {}),
-      ...(team ? { detail: `team "${cut(team)}"` } : {}),
-      ...(description ? { text: description } : {}),
-    };
-  });
-  const roles = (value: unknown): string[] =>
-    Array.isArray(value) ? value.filter((r): r is string => typeof r === "string") : [];
-  /** a list of roles: each cut at 20 characters, the first MAX_ROLES, then "+N more" */
-  const roleList = (list: readonly string[]): string =>
-    list
-      .slice(0, MAX_ROLES)
-      .map((r) => cut(r, 20))
-      .join(", ") + (list.length > MAX_ROLES ? ` +${list.length - MAX_ROLES} more` : "");
-  const links: Link[] = graph.edges.map((e) => {
-    const upstream = roles(e.extra?.upstreamRoles);
-    const downstream = roles(e.extra?.downstreamRoles);
-    const technology = str(e.extra?.implementationTechnology);
-    const description = str(e.extra?.description);
-    const label = str(e.name);
-    const detail = [
-      cut(str(e.kind) ?? "relationship", ITEM_TEXT_CAP),
-      ...(upstream.length > 0 ? [`upstream ${roleList(upstream)}`] : []),
-      ...(downstream.length > 0 ? [`downstream ${roleList(downstream)}`] : []),
-      ...(technology ? [`via "${cut(technology)}"`] : []),
-    ].join(" · ");
-    return {
-      id: idOf(e),
-      from: str(e.from) ?? "",
-      to: str(e.to) ?? "",
-      detail,
-      ...(label ? { label } : {}),
-      ...(description ? { text: description } : {}),
-    };
-  });
-  return {
-    counts: { contexts: items.length, relationships: links.length },
-    model: {
-      title: titleOf(graph),
-      blocks: [{ key: "contexts", title: "contexts" }],
-      items,
-      links,
-      linkNoun: ["relationship", "relationships"],
     },
   };
 }

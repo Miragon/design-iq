@@ -766,6 +766,9 @@ importers:
       '@miragon/board-schema-model':
         specifier: 0.2.0
         version: 0.2.0
+      '@miragon/context-maps-schema-model':
+        specifier: 0.5.1
+        version: 0.5.1(zod@4.6.7)
       '@miragon/wardley-dsl':
         specifier: 0.10.0
         version: 0.10.0(zod@4.6.7)
@@ -782,9 +785,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@miragon/context-maps-schema-model':
-        specifier: 0.5.1
-        version: 0.5.1(zod@4.6.7)
       '@miragon/event-storming-dsl':
         specifier: 0.4.0
         version: 0.4.0(zod@4.6.7)

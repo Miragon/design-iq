@@ -28,14 +28,18 @@
     "./team-topology": "./team-topology.ts",
     "./xml-losses": "./xml-losses.ts",
     "./reading/kit/findings": "./reading/kit/findings.ts",
-    "./reading/kit/outline": "./reading/kit/outline.ts"
+    "./reading/kit/outline": "./reading/kit/outline.ts",
+    "./reading/context-map/findings": "./reading/context-map/findings.ts",
+    "./reading/context-map/outline": "./reading/context-map/outline.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts"
   },
+  "//": "@miragon/context-maps-schema-model is a dependency: Context Map's findings (reading/context-map/findings.ts) load it at run time, and the Live Host's image installs with --prod (apps/live-host/Dockerfile), which links no devDependency. Both published packages inline @designiq/notations: the validator, which loads the findings, declares the schema model itself (its own '//'); the MCP server loads only extract and derive, and the reading's extract, derive and outline import no package, so its dist gains none.",
   "dependencies": {
     "@miragon/board-schema-model": "0.2.0",
+    "@miragon/context-maps-schema-model": "0.5.1",
     "@miragon/wardley-dsl": "0.10.0",
     "@miragon/wardley-schema-model": "0.6.1",
     "fast-xml-parser": "5.12.1",
@@ -43,7 +47,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@miragon/context-maps-schema-model": "0.5.1",
     "@miragon/event-storming-dsl": "0.4.0",
     "@miragon/team-topologies-schema-model": "0.24.1",
     "@miragon/value-chain-schema-model": "0.7.3",
