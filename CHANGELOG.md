@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.22.1](https://github.com/Miragon/design-iq/compare/v5.22.0...v5.22.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **decisions:** a decision without an id no longer crashes the analysis ([#607](https://github.com/Miragon/design-iq/issues/607)) ([dc0723f](https://github.com/Miragon/design-iq/commit/dc0723f8cf4e8a71a0393f944382c99a053436c7))
+* **decisions:** the DRD loop reads a string as its column's type as dmn-js-simulation 0.8.0 does ([#590](https://github.com/Miragon/design-iq/issues/590)) ([147caba](https://github.com/Miragon/design-iq/commit/147caba4d683c24d42d10021c9214a4a89ff8a47))
+
 ## [5.22.0](https://github.com/Miragon/design-iq/compare/v5.21.0...v5.22.0) (2026-12-15)
 
 
