@@ -368,7 +368,7 @@ Answered on 2026-12-19 in [#755][ms755] ([the comment][ms755c]):
 - The code owner reviews these pull requests, without a second reviewer.
 - The S0 releases wait in [#742][ms742] until the kit's pull request has merged, so that one
   release carries both.
-- Windows CI (the issue's decision 10) stays open.
+- Windows CI (the issue's decision 10): a job in the suite, below.
 
 | Repository      | Pull request                                                                                                    | Notes                                                                                                                                                                                                                                                                                                                                                                                             |
 | --------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -418,7 +418,23 @@ the ratchet, the suite's full lint finds 12 errors in Context Map's reading set 
 Before the suite's kit pull request: the kit's conformance run directly on the four engines, in a
 test pull request; path-intersection's MIT notice and its NOTICE kept in the `.mcpb`, as
 diagram-js's now is; and the kit's `findLast` (`packages/model-engines/src/kit/ops.ts:113`,
-ES2023), where the suite's shared packages compile with `lib` ES2022.
+ES2023), where the suite's shared packages compile with `lib` ES2022. They merged as
+[#618][pr618], [#619][pr619] and [#620][pr620], the last with the suite's lint for the kit, the
+readings and Context Map's engine.
+
+Decided on 2026-12-19 for the kit's pull request, [Miragon/modeler-suite#766 feat: add
+@miragon/modeler-operations][ms766], which copies 21 files from designIQ `88f47b9`:
+
+- `@miragon/modeler-operations` is ESM only. `path-intersection` 4.2.1, which the routes import,
+  is ESM only, and a CommonJS build breaks them; `require(esm)` loads the kit from Node 22.12.
+- The suite's tooling is the seventh reason of "moved as measured": Prettier at width 100 and the
+  test runner's lines (`node:test` to Vitest), applied by the copy recipe the pull request shows.
+- Windows CI (decision 10): `operations-windows`, a `windows-latest` job of the suite's `ci.yml`,
+  runs the tests of every operations package.
+- The kit compiles with `lib` ES2023.
+
+From that day until the kit's swap, `test/frozen-for-upstream.test.ts` holds those 21 files to
+their bytes at `88f47b9` (`test/fixtures/frozen/modeler-suite-766.sha256`).
 
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
@@ -772,11 +788,15 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr614]: https://github.com/Miragon/design-iq/pull/614
 [pr615]: https://github.com/Miragon/design-iq/pull/615
 [pr616]: https://github.com/Miragon/design-iq/pull/616
+[pr618]: https://github.com/Miragon/design-iq/pull/618
+[pr619]: https://github.com/Miragon/design-iq/pull/619
+[pr620]: https://github.com/Miragon/design-iq/pull/620
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
 [ms759]: https://github.com/Miragon/modeler-suite/pull/759
 [ms760]: https://github.com/Miragon/modeler-suite/pull/760
+[ms766]: https://github.com/Miragon/modeler-suite/pull/766
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008
 [bm2957]: https://github.com/Miragon/bpmn-modeler/issues/2957

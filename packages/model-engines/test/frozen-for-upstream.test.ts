@@ -13,8 +13,8 @@
  * is added by a small designIQ pull request on the day the suite's pull request
  * opens, and the swap's pull request removes it. The digests are of the bytes
  * as committed, with LF line ends, like the engine goldens (CI checks out with
- * core.autocrlf false). The list is empty until the first suite copy opens; the
- * self-test below shows the check works while it is.
+ * core.autocrlf false). The self-test below shows the check works on a tree of
+ * its own, whatever the list holds.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -32,7 +32,27 @@ type Frozen = {
   roots: readonly string[];
 };
 
-const FROZEN: readonly Frozen[] = [];
+const FROZEN: readonly Frozen[] = [
+  {
+    // @miragon/modeler-operations, the kit and the reading kit (ADR 0011, S1)
+    upstream: "Miragon/modeler-suite#766",
+    from: "88f47b93b144cd29984d5dc900b98ecd3f9ac708",
+    roots: [
+      "packages/model-engines/src/kit",
+      "packages/model-engines/src/core/contract.ts",
+      "packages/model-engines/src/core/catalog.ts",
+      "packages/model-engines/src/core/fields.ts",
+      "packages/model-engines/test/engine-level.ts",
+      "packages/model-engines/test/kit-conformance.ts",
+      "packages/model-engines/test/kit-toy.ts",
+      "packages/model-engines/test/kit-inputs.ts",
+      "packages/model-engines/test/kit-conformance.test.ts",
+      "packages/model-engines/test/kit-geometry.test.ts",
+      "packages/model-engines/test/fixtures/kit-toy",
+      "packages/notations/reading/kit",
+    ],
+  },
+];
 
 /** the repository's root */
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
