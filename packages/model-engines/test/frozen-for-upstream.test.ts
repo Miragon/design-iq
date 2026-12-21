@@ -34,9 +34,10 @@ type Frozen = {
 
 const FROZEN: readonly Frozen[] = [
   {
-    // @miragon/modeler-operations, the kit and the reading kit (ADR 0011, S1)
+    // @miragon/modeler-operations, the kit and the reading kit (ADR 0011, S1), copied again on the
+    // suite's rules (Miragon/modeler-suite#728) from the commit below
     upstream: "Miragon/modeler-suite#766",
-    from: "88f47b93b144cd29984d5dc900b98ecd3f9ac708",
+    from: "94d15e3a1d3bb3e2bf62022dc83f2a9f4396b1b3",
     roots: [
       "packages/model-engines/src/kit",
       "packages/model-engines/src/core/contract.ts",
@@ -44,7 +45,10 @@ const FROZEN: readonly Frozen[] = [
       "packages/model-engines/src/core/fields.ts",
       "packages/model-engines/test/engine-level.ts",
       "packages/model-engines/test/kit-conformance.ts",
+      "packages/model-engines/test/kit-drawing.ts",
+      "packages/model-engines/test/kit-subject.ts",
       "packages/model-engines/test/kit-toy.ts",
+      "packages/model-engines/test/kit-toy-map.ts",
       "packages/model-engines/test/kit-inputs.ts",
       "packages/model-engines/test/kit-conformance.test.ts",
       "packages/model-engines/test/kit-geometry.test.ts",
