@@ -43,40 +43,60 @@ export const LAYOUT_PROMISES: Readonly<Record<ModelLayoutMode, string>> = {
 /** how many of the catalog's examples the text shows */
 const EXAMPLES_SHOWN = 2;
 
-/** `phrase` with "a" or "an" before it */
-const withArticle = (phrase: string): string => `${/^[aeiou]/i.test(phrase) ? "an" : "a"} ${phrase}`;
-
 /** `tidy (keeps ...); repair (moves ...)`: a notation's layout modes with their promises */
 export function layoutModesText(modes: readonly ModelLayoutMode[]): string {
   return modes.length > 0 ? modes.map((m) => `${m} (${LAYOUT_PROMISES[m]})`).join("; ") : "none";
 }
 
-/** the ops table: `add      kind* name* id as ...`, one line per op */
-function opsLines(engine: ModelEngine): string {
-  const { ops } = engine.catalog;
-  const width = Math.max(...ops.map((o) => o.op.length));
-  return ops.map((o) => `${o.op.padEnd(width)}  ${o.doc}`).join("\n");
+/**
+ * The catalog text of one engine (catalogText): its ops table, kinds, placement
+ * words, id patterns, examples, refusal codes and layout modes
+ */
+class CatalogText {
+  readonly #engine: ModelEngine;
+
+  constructor(engine: ModelEngine) {
+    this.#engine = engine;
+  }
+
+  /** `phrase` with "a" or "an" before it */
+  static #withArticle(phrase: string): string {
+    return `${/^[aeiou]/i.test(phrase) ? "an" : "a"} ${phrase}`;
+  }
+
+  /** the ops table: `add      kind* name* id as ...`, one line per op */
+  #opsLines(): string {
+    const { ops } = this.#engine.catalog;
+    const width = Math.max(...ops.map((o) => o.op.length));
+    return ops.map((o) => `${o.op.padEnd(width)}  ${o.doc}`).join("\n");
+  }
+
+  /** what `words.edit` takes for the engine's notation, and its layout modes, in the host's `names` */
+  text(words: ToolWords, names: CatalogNames): string {
+    const engine = this.#engine;
+    const { catalog } = engine;
+    const model = CatalogText.#withArticle(names.noun);
+    const prefix = names.refusalPrefix;
+    const kinds = Object.entries(catalog.kinds).map(([key, values]) => `${key}: ${values.join(", ")}`);
+    return [
+      `${words.edit} on ${model}: operations on the ids ${words.outline} shows, applied in their order as one ` +
+        'transaction. An op names an element by its id, by a "$name" an earlier op gave it with "as", or by its ' +
+        "exact unique name. Positions are computed: an op names its neighbours, never coordinates. New ids are " +
+        "readable and deterministic, and no change renames an id.",
+      `Ops (* = required):\n${this.#opsLines()}`,
+      ...(kinds.length > 0 ? [`Kinds: ${kinds.join("; ")}.`] : []),
+      ...(catalog.placement.length > 0 ? [`Placement: ${catalog.placement.join(", ")}.`] : []),
+      ...(catalog.ids.length > 0 ? [`New ids: ${catalog.ids.join(", ")}.`] : []),
+      ...catalog.examples.slice(0, EXAMPLES_SHOWN).map((e) => `Example: ${JSON.stringify(e.ops)}`),
+      ...(catalog.refusals.length > 0
+        ? [`Refusals: ${catalog.refusals.map((code) => `${prefix}/${code}`).join(", ")}.`]
+        : []),
+      `Layout modes (${words.layout}): ${layoutModesText(engine.layoutModes)}.`,
+    ].join("\n\n");
+  }
 }
 
 /** what `words.edit` takes for `engine`'s notation, and its layout modes, in the host's `names` */
 export function catalogText(engine: ModelEngine, words: ToolWords, names: CatalogNames): string {
-  const { catalog } = engine;
-  const model = withArticle(names.noun);
-  const prefix = names.refusalPrefix;
-  const kinds = Object.entries(catalog.kinds).map(([key, values]) => `${key}: ${values.join(", ")}`);
-  return [
-    `${words.edit} on ${model}: operations on the ids ${words.outline} shows, applied in their order as one ` +
-      'transaction. An op names an element by its id, by a "$name" an earlier op gave it with "as", or by its ' +
-      "exact unique name. Positions are computed: an op names its neighbours, never coordinates. New ids are " +
-      "readable and deterministic, and no change renames an id.",
-    `Ops (* = required):\n${opsLines(engine)}`,
-    ...(kinds.length > 0 ? [`Kinds: ${kinds.join("; ")}.`] : []),
-    ...(catalog.placement.length > 0 ? [`Placement: ${catalog.placement.join(", ")}.`] : []),
-    ...(catalog.ids.length > 0 ? [`New ids: ${catalog.ids.join(", ")}.`] : []),
-    ...catalog.examples.slice(0, EXAMPLES_SHOWN).map((e) => `Example: ${JSON.stringify(e.ops)}`),
-    ...(catalog.refusals.length > 0
-      ? [`Refusals: ${catalog.refusals.map((code) => `${prefix}/${code}`).join(", ")}.`]
-      : []),
-    `Layout modes (${words.layout}): ${layoutModesText(engine.layoutModes)}.`,
-  ].join("\n\n");
+  return new CatalogText(engine).text(words, names);
 }

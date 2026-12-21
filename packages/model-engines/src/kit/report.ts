@@ -26,10 +26,67 @@ export function cut(text: string, cap: number = NAME_CAP): string {
 
 /** one character of white space as `\s` and trim know it: the regex decides for the few above Latin-1 */
 const SPACE = /^\s$/;
-const isSpace = (code: number): boolean =>
-  code === 0x20 ||
-  (code >= 0x09 && code <= 0x0d) ||
-  ((code === 0xa0 || code >= 0x1680) && SPACE.test(String.fromCharCode(code)));
+
+/**
+ * The fold of a text longer than its cap (folded): the code points kept so far,
+ * and where the cut falls
+ */
+class Folding {
+  readonly #text: string;
+  readonly #cap: number;
+  readonly #keep: number;
+  #out = "";
+  #points = 0;
+  // the length of `out` when it held `keep` code points
+  #kept = 0;
+
+  constructor(text: string, cap: number) {
+    this.#text = text;
+    this.#cap = cap;
+    this.#keep = Math.max(1, cap - 1);
+  }
+
+  static #isSpace(code: number): boolean {
+    return (
+      code === 0x20 ||
+      (code >= 0x09 && code <= 0x0d) ||
+      ((code === 0xa0 || code >= 0x1680) && SPACE.test(String.fromCharCode(code)))
+    );
+  }
+
+  #add(part: string): void {
+    this.#out += part;
+    this.#points++;
+    if (this.#points === this.#keep) this.#kept = this.#out.length;
+  }
+
+  /** the text folded, cut after its first `keep` code points and "…" where it has more than `cap` */
+  fold(): string {
+    const text = this.#text;
+    const cap = this.#cap;
+    // white space after a code point: one space, if a code point follows it
+    let space = false;
+    for (let i = 0; i < text.length && this.#points <= cap;) {
+      const code = text.charCodeAt(i);
+      if (Folding.#isSpace(code)) {
+        space = this.#points > 0;
+        i++;
+        continue;
+      }
+      if (space) {
+        this.#add(" ");
+        space = false;
+        if (this.#points > cap) break;
+      }
+      // a surrogate pair is one code point, a lone surrogate one of its own
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      const width = code >= 0xd800 && code <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? 2 : 1;
+      this.#add(text.slice(i, i + width));
+      i += width;
+    }
+    return this.#points <= cap ? this.#out : `${this.#out.slice(0, this.#kept)}…`;
+  }
+}
 
 /**
  * `text` with its white space folded to one space and trimmed, whole if that
@@ -41,37 +98,7 @@ const isSpace = (code: number): boolean =>
 export function folded(text: string, cap: number): string {
   // no more characters than cap: no more code points either, so nothing to cut
   if (text.length <= cap) return text.replace(/\s+/g, " ").trim();
-  const keep = Math.max(1, cap - 1);
-  let out = "";
-  let points = 0;
-  // the length of `out` when it held `keep` code points
-  let kept = 0;
-  // white space after a code point: one space, if a code point follows it
-  let space = false;
-  const add = (part: string): void => {
-    out += part;
-    points++;
-    if (points === keep) kept = out.length;
-  };
-  for (let i = 0; i < text.length && points <= cap;) {
-    const code = text.charCodeAt(i);
-    if (isSpace(code)) {
-      space = points > 0;
-      i++;
-      continue;
-    }
-    if (space) {
-      add(" ");
-      space = false;
-      if (points > cap) break;
-    }
-    // a surrogate pair is one code point, a lone surrogate one of its own
-    const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
-    const width = code >= 0xd800 && code <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? 2 : 1;
-    add(text.slice(i, i + width));
-    i += width;
-  }
-  return points <= cap ? out : `${out.slice(0, kept)}…`;
+  return new Folding(text, cap).fold();
 }
 
 /** whether a line shows `id` whole: only then may an op skeleton a refusal offers name it */
