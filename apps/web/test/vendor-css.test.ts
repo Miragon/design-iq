@@ -460,8 +460,9 @@ test("a token sheet without its layer fails the value check: team-topologies-ren
  * The modeler shell's sheet, which each Miragon spec's load() brings for the
  * shell's Keyboard shortcuts… dialog (notations/miragon/menu-content.ts). The SPA
  * does not scope it: the dialog lies in the top layer, and every rule of the
- * sheet keys on a class of the shell's own or on `[data-chrome=palette]`,
- * which only the shell's chrome sets on a palette. So it reaches only the
+ * sheet keys on a class or a `data-cd-shell-*` attribute of the shell's own
+ * (0.17's prerendered start screen) or on `[data-chrome=palette]`, which only
+ * the shell's chrome sets on a palette. So it reaches only the
  * shell's dialog and the rows the renderers draw with the shell's legend
  * classes into designIQ's own Legend panel, where lib/miragon-legend.css'
  * more specific rules set what the shell's set.
@@ -481,7 +482,10 @@ function rulesOf(sheet: Root): Rule[] {
 test("the modeler shell's sheet styles nothing but the shell's own classes", () => {
   const foreign = rulesOf(shellSheet)
     .flatMap((rule) => rule.selectors)
-    .filter((selector) => !/\.cd-shell(?![\w-])|\.cd-shell-[\w-]+|\[data-chrome="?palette"?\]/.test(selector));
+    .filter(
+      (selector) =>
+        !/\.cd-shell(?![\w-])|\.cd-shell-[\w-]+|\[data-cd-shell-[\w-]+\]|\[data-chrome="?palette"?\]/.test(selector),
+    );
   assert.deepEqual(foreign, []);
 });
 
