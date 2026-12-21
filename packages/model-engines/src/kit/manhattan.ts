@@ -81,19 +81,23 @@ export function pointsOnLine(p: Point | undefined, q: Point | undefined, r: Poin
   return Math.abs(val / dist) <= accuracy;
 }
 
-interface Trbl {
+/**
+ * The edges of a box (LayoutUtil asTRBL): its top, right, bottom and left,
+ * a point's all at the point
+ */
+class Trbl {
   readonly top: number;
   readonly right: number;
   readonly bottom: number;
   readonly left: number;
-}
 
-const asTrbl = (bounds: Box): Trbl => ({
-  top: bounds.y,
-  right: bounds.x + (bounds.width || 0),
-  bottom: bounds.y + (bounds.height || 0),
-  left: bounds.x,
-});
+  constructor(bounds: Box) {
+    this.top = bounds.y;
+    this.right = bounds.x + (bounds.width || 0);
+    this.bottom = bounds.y + (bounds.height || 0);
+    this.left = bounds.x;
+  }
+}
 
 /**
  * LayoutUtil getOrientation: where `rect` lies with respect to `reference`
@@ -101,8 +105,8 @@ const asTrbl = (bounds: Box): Trbl => ({
  */
 export function getOrientation(rect: Box, reference: Box, padding: number | Point = 0): string {
   const pad = typeof padding === "object" ? padding : { x: padding || 0, y: padding || 0 };
-  const r = asTrbl(rect);
-  const ref = asTrbl(reference);
+  const r = new Trbl(rect);
+  const ref = new Trbl(reference);
   const top = r.bottom + pad.y <= ref.top;
   const right = r.left - pad.x >= ref.right;
   const bottom = r.top - pad.y >= ref.bottom;
@@ -119,9 +123,6 @@ const MIN_SEGMENT_LENGTH = 20;
 const POINT_ORIENTATION_PADDING = 5;
 const ORIENTATION_THRESHOLD: Readonly<Record<string, number>> = { "h:h": 20, "v:v": 20, "h:v": -10, "v:h": -10 };
 
-/** a RegExp test as diagram-js runs it: on the value as a string, `undefined` included */
-const matches = (pattern: RegExp, value: string | undefined): boolean => pattern.test(String(value));
-
 const TURN: Readonly<Record<string, RegExp>> = { t: /top/, r: /right/, b: /bottom/, l: /left/, h: /./, v: /./ };
 const STRAIGHT: Readonly<Record<string, RegExp>> = {
   t: /top/,
@@ -132,134 +133,148 @@ const STRAIGHT: Readonly<Record<string, RegExp>> = {
   v: /top|bottom/,
 };
 
-const needsTurn = (orientation: string, startDirection: string): boolean =>
-  !matches(TURN[startDirection]!, orientation);
-
-const canLayoutStraight = (direction: string, targetOrientation: string): boolean =>
-  matches(STRAIGHT[direction]!, targetOrientation);
-
 interface Segment {
   readonly waypoints: Point[];
   readonly directions: Directions;
   readonly turnNextDirections: boolean;
 }
 
-function getSegmentBendpoints(a: Point, b: Point, directions: Directions): Segment {
-  const orientation = getOrientation(b, a, POINT_ORIENTATION_PADDING);
-  const startDirection = directions.split(":")[0]!;
-  const xmid = round((b.x - a.x) / 2 + a.x);
-  const ymid = round((b.y - a.y) / 2 + a.y);
-  let segmentEnd: Point;
-  let segmentDirections: Directions;
-  const layoutStraight = canLayoutStraight(startDirection, orientation);
-  const layoutHorizontal = /h|r|l/.test(startDirection);
-  let turnNextDirections = false;
-  if (layoutStraight) {
-    segmentEnd = layoutHorizontal ? { x: xmid, y: a.y } : { x: a.x, y: ymid };
-    segmentDirections = layoutHorizontal ? "h:h" : "v:v";
-  } else {
-    const layoutTurn = needsTurn(orientation, startDirection);
-    segmentDirections = layoutHorizontal ? "h:v" : "v:h";
-    if (layoutTurn) {
-      if (layoutHorizontal) {
-        turnNextDirections = ymid === a.y;
-        segmentEnd = {
-          x: a.x + MIN_SEGMENT_LENGTH * (/l/.test(startDirection) ? -1 : 1),
-          y: turnNextDirections ? ymid + MIN_SEGMENT_LENGTH : ymid,
-        };
-      } else {
-        turnNextDirections = xmid === a.x;
-        segmentEnd = {
-          x: turnNextDirections ? xmid + MIN_SEGMENT_LENGTH : xmid,
-          y: a.y + MIN_SEGMENT_LENGTH * (/t/.test(startDirection) ? -1 : 1),
-        };
-      }
+/**
+ * The bendpoints of a manhattan connection from point `a` to point `b`
+ * (ManhattanLayout getBendpoints and the segments it joins)
+ */
+class Bendpoints {
+  readonly #a: Point;
+  readonly #b: Point;
+
+  constructor(a: Point, b: Point) {
+    this.#a = a;
+    this.#b = b;
+  }
+
+  /** a RegExp test as diagram-js runs it: on the value as a string, `undefined` included */
+  static matches(pattern: RegExp, value: string | undefined): boolean {
+    return pattern.test(String(value));
+  }
+
+  static #needsTurn(orientation: string, startDirection: string): boolean {
+    return !Bendpoints.matches(TURN[startDirection]!, orientation);
+  }
+
+  static #canLayoutStraight(direction: string, targetOrientation: string): boolean {
+    return Bendpoints.matches(STRAIGHT[direction]!, targetOrientation);
+  }
+
+  static #invertDirections(directions: Directions): Directions {
+    return directions.split(":").reverse().join(":");
+  }
+
+  static isExplicitDirections(directions: Directions): boolean {
+    return /t|r|b|l/.test(directions);
+  }
+
+  /** ManhattanLayout getSegmentBendpoints: the segment that leaves `a` */
+  #segment(directions: Directions): Segment {
+    const a = this.#a;
+    const b = this.#b;
+    const orientation = getOrientation(b, a, POINT_ORIENTATION_PADDING);
+    const startDirection = directions.split(":")[0]!;
+    const xmid = round((b.x - a.x) / 2 + a.x);
+    const ymid = round((b.y - a.y) / 2 + a.y);
+    let segmentEnd: Point;
+    let segmentDirections: Directions;
+    const layoutStraight = Bendpoints.#canLayoutStraight(startDirection, orientation);
+    const layoutHorizontal = /h|r|l/.test(startDirection);
+    let turnNextDirections = false;
+    if (layoutStraight) {
+      segmentEnd = layoutHorizontal ? { x: xmid, y: a.y } : { x: a.x, y: ymid };
+      segmentDirections = layoutHorizontal ? "h:h" : "v:v";
     } else {
-      segmentEnd = { x: xmid, y: ymid };
+      const layoutTurn = Bendpoints.#needsTurn(orientation, startDirection);
+      segmentDirections = layoutHorizontal ? "h:v" : "v:h";
+      if (layoutTurn) {
+        if (layoutHorizontal) {
+          turnNextDirections = ymid === a.y;
+          segmentEnd = {
+            x: a.x + MIN_SEGMENT_LENGTH * (/l/.test(startDirection) ? -1 : 1),
+            y: turnNextDirections ? ymid + MIN_SEGMENT_LENGTH : ymid,
+          };
+        } else {
+          turnNextDirections = xmid === a.x;
+          segmentEnd = {
+            x: turnNextDirections ? xmid + MIN_SEGMENT_LENGTH : xmid,
+            y: a.y + MIN_SEGMENT_LENGTH * (/t/.test(startDirection) ? -1 : 1),
+          };
+        }
+      } else {
+        segmentEnd = { x: xmid, y: ymid };
+      }
     }
+    return {
+      waypoints: [...new Bendpoints(a, segmentEnd).between(segmentDirections), segmentEnd],
+      directions: segmentDirections,
+      turnNextDirections,
+    };
   }
-  return {
-    waypoints: [...getBendpoints(a, segmentEnd, segmentDirections), segmentEnd],
-    directions: segmentDirections,
-    turnNextDirections,
-  };
-}
 
-const invertDirections = (directions: Directions): Directions => directions.split(":").reverse().join(":");
-
-function getEndSegment(a: Point, b: Point, directions: Directions): Segment {
-  const inverted = getSegmentBendpoints(b, a, invertDirections(directions));
-  return {
-    waypoints: inverted.waypoints.slice().reverse(),
-    directions: invertDirections(inverted.directions),
-    turnNextDirections: inverted.turnNextDirections,
-  };
-}
-
-function getMidSegment(startSegment: Segment, endSegment: Segment): Point[] {
-  let startDirection = startSegment.directions.split(":")[1]!;
-  let endDirection = endSegment.directions.split(":")[0]!;
-  if (startSegment.turnNextDirections) startDirection = startDirection === "h" ? "v" : "h";
-  if (endSegment.turnNextDirections) endDirection = endDirection === "h" ? "v" : "h";
-  return getBendpoints(
-    startSegment.waypoints[startSegment.waypoints.length - 1]!,
-    endSegment.waypoints[0]!,
-    `${startDirection}:${endDirection}`,
-  );
-}
-
-/** layouts with at most two bendpoints */
-function getSimpleBendpoints(a: Point, b: Point, directions: Directions): Point[] {
-  const xmid = round((b.x - a.x) / 2 + a.x);
-  const ymid = round((b.y - a.y) / 2 + a.y);
-  if (directions === "h:v") return [{ x: b.x, y: a.y }];
-  if (directions === "v:h") return [{ x: a.x, y: b.y }];
-  if (directions === "h:h") {
-    return [
-      { x: xmid, y: a.y },
-      { x: xmid, y: b.y },
-    ];
+  /** ManhattanLayout getEndSegment: the segment that comes into `b` */
+  #endSegment(directions: Directions): Segment {
+    const inverted = new Bendpoints(this.#b, this.#a).#segment(Bendpoints.#invertDirections(directions));
+    return {
+      waypoints: inverted.waypoints.slice().reverse(),
+      directions: Bendpoints.#invertDirections(inverted.directions),
+      turnNextDirections: inverted.turnNextDirections,
+    };
   }
-  if (directions === "v:v") {
-    return [
-      { x: a.x, y: ymid },
-      { x: b.x, y: ymid },
-    ];
-  }
-  throw new Error("invalid directions: can only handle varians of [hv]:[hv]");
-}
 
-const isExplicitDirections = (directions: Directions): boolean => /t|r|b|l/.test(directions);
-
-/** the bendpoints of a manhattan connection between two points */
-function getBendpoints(a: Point, b: Point, directions: Directions = "h:h"): Point[] {
-  if (isExplicitDirections(directions)) {
-    const startSegment = getSegmentBendpoints(a, b, directions);
-    const endSegment = getEndSegment(a, b, directions);
-    return [...startSegment.waypoints, ...getMidSegment(startSegment, endSegment), ...endSegment.waypoints];
+  /** ManhattanLayout getMidSegment: what joins the start and the end segment */
+  static #midSegment(startSegment: Segment, endSegment: Segment): Point[] {
+    let startDirection = startSegment.directions.split(":")[1]!;
+    let endDirection = endSegment.directions.split(":")[0]!;
+    if (startSegment.turnNextDirections) startDirection = startDirection === "h" ? "v" : "h";
+    if (endSegment.turnNextDirections) endDirection = endDirection === "h" ? "v" : "h";
+    return new Bendpoints(startSegment.waypoints[startSegment.waypoints.length - 1]!, endSegment.waypoints[0]!).between(
+      `${startDirection}:${endDirection}`,
+    );
   }
-  return getSimpleBendpoints(a, b, directions);
+
+  /** ManhattanLayout getSimpleBendpoints: layouts with at most two bendpoints */
+  #simple(directions: Directions): Point[] {
+    const a = this.#a;
+    const b = this.#b;
+    const xmid = round((b.x - a.x) / 2 + a.x);
+    const ymid = round((b.y - a.y) / 2 + a.y);
+    if (directions === "h:v") return [{ x: b.x, y: a.y }];
+    if (directions === "v:h") return [{ x: a.x, y: b.y }];
+    if (directions === "h:h") {
+      return [
+        { x: xmid, y: a.y },
+        { x: xmid, y: b.y },
+      ];
+    }
+    if (directions === "v:v") {
+      return [
+        { x: a.x, y: ymid },
+        { x: b.x, y: ymid },
+      ];
+    }
+    throw new Error("invalid directions: can only handle varians of [hv]:[hv]");
+  }
+
+  /** ManhattanLayout getBendpoints: the bendpoints of a manhattan connection between the two points */
+  between(directions: Directions = "h:h"): Point[] {
+    if (Bendpoints.isExplicitDirections(directions)) {
+      const startSegment = this.#segment(directions);
+      const endSegment = this.#endSegment(directions);
+      return [...startSegment.waypoints, ...Bendpoints.#midSegment(startSegment, endSegment), ...endSegment.waypoints];
+    }
+    return this.#simple(directions);
+  }
 }
 
 /** ManhattanLayout connectPoints: a and b joined by horizontal and vertical segments */
 export function connectPoints(a: Point, b: Point, directions?: Directions): Point[] {
-  return withoutRedundantPoints([a, ...getBendpoints(a, b, directions), b]);
-}
-
-function getDirections(orientation: string, defaultLayout: Directions): Directions {
-  if (isExplicitDirections(defaultLayout)) return defaultLayout;
-  switch (orientation) {
-    case "intersect":
-      return "t:t";
-    case "top":
-    case "bottom":
-      return "v:v";
-    case "left":
-    case "right":
-      return "h:h";
-    default:
-      return defaultLayout;
-  }
+  return withoutRedundantPoints([a, ...new Bendpoints(a, b).between(directions), b]);
 }
 
 const INVERTED: Readonly<Record<string, string>> = {
@@ -273,35 +288,70 @@ const INVERTED: Readonly<Record<string, string>> = {
   "bottom-left": "top-right",
 };
 
-function getDockingPoint(point: Point, rectangle: Rect, dockingDirection: string, targetOrientation?: string): Point {
-  let direction = dockingDirection;
-  if (direction === "h") direction = matches(/left/, targetOrientation) ? "l" : "r";
-  if (direction === "v") direction = matches(/top/, targetOrientation) ? "t" : "b";
-  if (direction === "t") return { x: point.x, y: rectangle.y };
-  if (direction === "r") return { x: rectangle.x + rectangle.width, y: point.y };
-  if (direction === "b") return { x: point.x, y: rectangle.y + rectangle.height };
-  if (direction === "l") return { x: rectangle.x, y: point.y };
-  throw new Error(`unexpected dockingDirection: <${direction}>`);
+/** where a route between two rectangles starts and ends: a rectangle's centre where it names none */
+export interface RouteEnds {
+  readonly start?: Point | undefined;
+  readonly end?: Point | undefined;
 }
 
-/** ManhattanLayout connectRectangles: two rectangles joined by a manhattan route between their dockings */
-export function connectRectangles(
-  source: Rect,
-  target: Rect,
-  start: Point | undefined,
-  end: Point | undefined,
-  hints: { readonly preferredLayouts?: readonly string[] } = {},
-): Point[] {
-  const preferredLayout = (hints.preferredLayouts ?? []).filter((l) => l !== "straight")[0] || "h:h";
-  const threshold = ORIENTATION_THRESHOLD[preferredLayout] || 0;
-  const orientation = getOrientation(source, target, threshold);
-  const directions = getDirections(orientation, preferredLayout);
-  const from = start ?? midOf(source);
-  const to = end ?? midOf(target);
-  const [startDirection, endDirection] = directions.split(":") as [string, string];
-  const startDocking = getDockingPoint(from, source, startDirection, INVERTED[orientation]);
-  const endDocking = getDockingPoint(to, target, endDirection, orientation);
-  return connectPoints(startDocking, endDocking, directions);
+/**
+ * A manhattan route from a source rectangle to a target rectangle, docked at
+ * their sides (ManhattanLayout connectRectangles)
+ */
+export class RectanglesRoute {
+  readonly #source: Rect;
+  readonly #target: Rect;
+
+  constructor(source: Rect, target: Rect) {
+    this.#source = source;
+    this.#target = target;
+  }
+
+  /** ManhattanLayout getDirections */
+  static #directions(orientation: string, defaultLayout: Directions): Directions {
+    if (Bendpoints.isExplicitDirections(defaultLayout)) return defaultLayout;
+    switch (orientation) {
+      case "intersect":
+        return "t:t";
+      case "top":
+      case "bottom":
+        return "v:v";
+      case "left":
+      case "right":
+        return "h:h";
+      default:
+        return defaultLayout;
+    }
+  }
+
+  /** ManhattanLayout getDockingPoint */
+  static #dockingPoint(point: Point, rectangle: Rect, dockingDirection: string, targetOrientation?: string): Point {
+    let direction = dockingDirection;
+    if (direction === "h") direction = Bendpoints.matches(/left/, targetOrientation) ? "l" : "r";
+    if (direction === "v") direction = Bendpoints.matches(/top/, targetOrientation) ? "t" : "b";
+    if (direction === "t") return { x: point.x, y: rectangle.y };
+    if (direction === "r") return { x: rectangle.x + rectangle.width, y: point.y };
+    if (direction === "b") return { x: point.x, y: rectangle.y + rectangle.height };
+    if (direction === "l") return { x: rectangle.x, y: point.y };
+    throw new Error(`unexpected dockingDirection: <${direction}>`);
+  }
+
+  /** ManhattanLayout connectRectangles: the two rectangles joined by a manhattan route between their dockings */
+  connect(ends: RouteEnds = {}, hints: { readonly preferredLayouts?: readonly string[] } = {}): Point[] {
+    const source = this.#source;
+    const target = this.#target;
+    const { start, end } = ends;
+    const preferredLayout = (hints.preferredLayouts ?? []).filter((l) => l !== "straight")[0] || "h:h";
+    const threshold = ORIENTATION_THRESHOLD[preferredLayout] || 0;
+    const orientation = getOrientation(source, target, threshold);
+    const directions = RectanglesRoute.#directions(orientation, preferredLayout);
+    const from = start ?? midOf(source);
+    const to = end ?? midOf(target);
+    const [startDirection, endDirection] = directions.split(":") as [string, string];
+    const startDocking = RectanglesRoute.#dockingPoint(from, source, startDirection, INVERTED[orientation]);
+    const endDocking = RectanglesRoute.#dockingPoint(to, target, endDirection, orientation);
+    return connectPoints(startDocking, endDocking, directions);
+  }
 }
 
 /** ManhattanLayout withoutRedundantPoints: the waypoints without those on the line through their neighbours */
@@ -316,16 +366,28 @@ export function withoutRedundantPoints(waypoints: readonly Point[]): Point[] {
 
 // ── CroppingConnectionDocking ───────────────────────────────────────────────
 
-/** min-dash sortBy: a stable insertion by the key, compared as strings */
-function sortBy<T>(items: readonly T[], key: (item: T) => string): T[] {
-  const sorted: { d: string; v: T }[] = [];
-  for (const v of items) {
-    const d = key(v);
-    const at = sorted.findIndex((entry) => d < entry.d);
-    if (at === -1) sorted.push({ d, v });
-    else sorted.splice(at, 0, { d, v });
+/**
+ * Items in min-dash sortBy's order: a stable insertion by a key, compared as
+ * strings
+ */
+class SortedBy<T> {
+  readonly #items: readonly T[];
+
+  constructor(items: readonly T[]) {
+    this.#items = items;
   }
-  return sorted.map((entry) => entry.v);
+
+  /** min-dash sortBy: a stable insertion by the key, compared as strings */
+  key(key: (item: T) => string): T[] {
+    const sorted: { d: string; v: T }[] = [];
+    for (const v of this.#items) {
+      const d = key(v);
+      const at = sorted.findIndex((entry) => d < entry.d);
+      if (at === -1) sorted.push({ d, v });
+      else sorted.splice(at, 0, { d, v });
+    }
+    return sorted.map((entry) => entry.v);
+  }
 }
 
 /**
@@ -350,7 +412,7 @@ export function elementLineIntersection(elementPath: Outline, linePath: Outline,
     return roundPoint(intersections[0]!);
   }
   if (intersections.length > 1) {
-    intersections = sortBy(intersections, (i) => {
+    intersections = new SortedBy(intersections).key((i) => {
       let distance: number | string = Math.floor(i.t2 * 100) || 1;
       distance = 100 - distance;
       distance = (distance < 10 ? "0" : "") + distance;
