@@ -24,7 +24,7 @@ export function kebabOf(name: string): string {
     .replace(/\u00df/g, "ss")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, ""); // each run is one "-" by now: one at either end at most
 }
 
 /**

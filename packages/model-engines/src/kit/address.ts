@@ -39,9 +39,12 @@ export interface AddressSpace<T extends Named> {
 /** what a not-found refusal of a reference of a new id's shape adds: a dry run's answer names ids it never saved */
 export const DRY_RUN_IDS = "ids a dry run answered were never saved";
 
-/** an id pattern of a catalog (`rel_<up>_<down>`) as a regular expression: each placeholder one or more id characters */
+/**
+ * an id pattern of a catalog (`rel_<up>_<down>`) as a regular expression: each placeholder one or
+ * more id characters; a placeholder holds no `<`, so the split stays linear on any pattern
+ */
 function idShape(pattern: string): RegExp {
-  const parts = pattern.split(/<[^>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const parts = pattern.split(/<[^<>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return new RegExp(`^${parts.join("[A-Za-z0-9_.-]+")}$`);
 }
 

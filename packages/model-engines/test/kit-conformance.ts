@@ -286,9 +286,12 @@ function overlaps(boxes: readonly Box[]): Set<string> {
 const names = (line: string, id: string): boolean =>
   new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
 
-/** a catalog id pattern ("ctx_<slug>", "rel_<up>_<down>") as a regular expression */
+/**
+ * a catalog id pattern ("ctx_<slug>", "rel_<up>_<down>") as a regular expression; a placeholder
+ * holds no `<`, so the split stays linear on any pattern
+ */
 function idPattern(pattern: string): RegExp {
-  const parts = pattern.split(/<[^>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const parts = pattern.split(/<[^<>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return new RegExp(`^${parts.join("[A-Za-z0-9_.-]+")}$`);
 }
 
