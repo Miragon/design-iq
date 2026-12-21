@@ -12,7 +12,7 @@ import tseslint from "typescript-eslint";
 
 // Miragon/modeler-suite's lint ratchet (its tooling/eslint.mjs, complexityRatchet): what moves there by
 // ADR 0011 holds its limits here first, so that it moves as measured. A PR that readies more code for the
-// suite adds its files to the two blocks below.
+// suite adds its files to the blocks below.
 const linesAtMost = (max) => ["error", { max, skipBlankLines: true, skipComments: true }];
 function suiteRatchet(files) {
   return {
@@ -23,6 +23,22 @@ function suiteRatchet(files) {
       "max-depth": ["error", 6],
       "max-lines-per-function": linesAtMost(150),
       "max-lines": linesAtMost(1000),
+    },
+  };
+}
+// ... and the suite's limits since its Oxlint (tooling/oxlint.mjs, sourceLimits) for what it has copied
+// already: the kit of Miragon/modeler-suite#766. Its rule that every function has an owner (C11), with no
+// class of static members alone, has no ESLint rule: the copy recipe's run of the suite's Oxlint checks it.
+function suiteLimits(files) {
+  return {
+    files,
+    ignores: ["**/*.{test,spec}.{ts,tsx}"],
+    rules: {
+      complexity: ["error", 25],
+      "max-depth": ["error", 6],
+      "max-lines-per-function": linesAtMost(100),
+      "max-lines": linesAtMost(500),
+      "max-params": ["error", 4],
     },
   };
 }
@@ -191,13 +207,13 @@ export default tseslint.config(
   },
   // what S1 of ADR 0011 moves to Miragon/modeler-suite: the engine kit, its conformance and its toy engine,
   // Context Map's engine and the readings with their kit
-  suiteRatchet([
+  suiteLimits([
     "packages/model-engines/src/kit/**/*.ts",
     "packages/model-engines/src/core/{contract,catalog,fields}.ts",
-    "packages/model-engines/test/{kit-conformance,kit-toy,engine-level}.ts",
-    "packages/model-engines/src/context-map/**/*.ts",
-    "packages/notations/reading/**/*.ts",
+    "packages/model-engines/test/{engine-level,kit-*}.ts",
+    "packages/notations/reading/kit/**/*.ts",
   ]),
+  suiteRatchet(["packages/model-engines/src/context-map/**/*.ts", "packages/notations/reading/**/*.ts"]),
   // ... with their tests: the kit's (KIT_SET in .dependency-cruiser.mjs, without designIQ's own kit-ids and
   // kit-collected), Context Map's engine-level tests and the reading-level tests
   suiteRules(
