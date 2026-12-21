@@ -30,7 +30,7 @@ const RULE_FREE = new Set(["title", "move"]);
  * of the refused one (without hints, so the check runs once).
  */
 function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: boolean): EngineOutput {
-  const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, ctx.words.operations);
   const doc = readMap(text, ctx.words);
   const canonical = isCanonical(text, writeMap(doc));
   const before = rulesOf(doc);

@@ -43,7 +43,7 @@ function written(text: string, doc: TtDocument, what: string): string {
 
 /** one batch on a text */
 function run(text: string, raw: readonly unknown[], ctx: EngineContext): EngineOutput {
-  const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, ctx.words.operations);
   const { doc, notes } = read(text, ctx);
   const batch = new TopologyBatch(doc);
   batch.apply(ops);

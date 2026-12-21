@@ -54,7 +54,7 @@ function checkWritten(doc: BoardDoc, before: ReadonlySet<string>, created: reado
 }
 
 function run(text: string, raw: readonly unknown[], ctx: EngineContext, files: BoardFiles): EngineOutput {
-  const ops = parseOps(raw, SPECS, MOVE_HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: MOVE_HINTS, formats: FORMATS }, ctx.words.operations);
   const doc = new BoardDoc(readBoard(text, ctx.words));
   const canonical = isCanonical(text, writeBoard(doc.board));
   const drawn = drawnIds(doc);

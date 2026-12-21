@@ -41,44 +41,6 @@ export interface ParsedOp<T = Record<string, unknown>> {
   readonly value: T;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
-
-/** a path as words: `set.upstreamRoles[0]` */
-const pathWords = (path: readonly PropertyKey[]): string =>
-  path.reduce<string>(
-    (out, p) => (typeof p === "number" ? `${out}[${p}]` : `${out}${out === "" ? "" : "."}${cut(String(p), WORD_CAP)}`),
-    "",
-  );
-
-/** the value at `path` of `value` */
-function valueAt(value: unknown, path: readonly PropertyKey[]): unknown {
-  let at: unknown = value;
-  for (const p of path) {
-    if (at === null || typeof at !== "object") return undefined;
-    at = (at as Record<PropertyKey, unknown>)[p];
-  }
-  return at;
-}
-
-/** a schema without its optional wrapper */
-function unwrapped(schema: unknown): unknown {
-  let s = schema as { unwrap?: () => unknown; def?: { type?: string } } | undefined;
-  while (s?.def?.type === "optional" && typeof s.unwrap === "function") s = s.unwrap() as typeof s;
-  return s;
-}
-
-/** the keys the object schema at `path` of `schema` takes */
-function keysAt(schema: z.ZodObject, path: readonly PropertyKey[]): string[] {
-  let at: unknown = schema;
-  for (const p of path) {
-    const shape = (unwrapped(at) as { shape?: Record<string, unknown> } | undefined)?.shape;
-    if (shape === undefined || typeof p !== "string") return [];
-    at = shape[p];
-  }
-  const shape = (unwrapped(at) as { shape?: Record<string, unknown> } | undefined)?.shape;
-  return shape ? Object.keys(shape).filter((k) => k !== "op") : [];
-}
-
 const KIND_WORDS: Readonly<Record<string, string>> = {
   string: "a string",
   number: "a number",
@@ -87,71 +49,142 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
   object: "an object",
 };
 
-/** a zod issue in words: path, code and the schema's own keys and values, never its message */
-function issueWords(
-  issue: z.core.$ZodIssue,
-  op: Record<string, unknown>,
-  spec: OpSpec,
-  formats: Readonly<Record<string, string>>,
-): string {
-  const path = issue.path;
-  const where = pathWords(path);
-  switch (issue.code) {
-    case "unrecognized_keys": {
-      const keys = issue.keys.map((k) => cut(k, WORD_CAP)).join(", ");
-      const takes = keysAt(spec.schema, path).join(", ");
-      return where === ""
-        ? `no key ${keys}; ${spec.op} takes ${takes}`
-        : `${where} has no key ${keys}; it takes ${takes}`;
+/**
+ * A zod issue of an operation, in words: its path, code and the schema's own
+ * keys and values, never zod's message
+ */
+class OpIssue {
+  readonly #issue: z.core.$ZodIssue;
+  readonly #op: Record<string, unknown>;
+
+  constructor(issue: z.core.$ZodIssue, op: Record<string, unknown>) {
+    this.#issue = issue;
+    this.#op = op;
+  }
+
+  /** a path as words: `set.upstreamRoles[0]` */
+  static #pathWords(path: readonly PropertyKey[]): string {
+    return path.reduce<string>(
+      (out, p) =>
+        typeof p === "number" ? `${out}[${p}]` : `${out}${out === "" ? "" : "."}${cut(String(p), WORD_CAP)}`,
+      "",
+    );
+  }
+
+  /** the value at `path` of `value` */
+  static #valueAt(value: unknown, path: readonly PropertyKey[]): unknown {
+    let at: unknown = value;
+    for (const p of path) {
+      if (at === null || typeof at !== "object") return undefined;
+      at = (at as Record<PropertyKey, unknown>)[p];
     }
-    case "invalid_type":
-      if (valueAt(op, path) === undefined) return `${where} is required`;
-      return `${where} is ${KIND_WORDS[issue.expected] ?? `of type ${issue.expected}`}`;
-    case "invalid_value":
-      return `${where} is one of ${issue.values.map((v) => String(v)).join(", ")}`;
-    case "invalid_format": {
-      const key = path.findLast((p) => typeof p === "string");
-      const format = typeof key === "string" && Object.hasOwn(formats, key) ? formats[key] : undefined;
-      return `${where} is ${format ?? "not in the form it takes"}`;
+    return at;
+  }
+
+  /** a schema without its optional wrapper */
+  static #unwrapped(schema: unknown): unknown {
+    let s = schema as { unwrap?: () => unknown; def?: { type?: string } } | undefined;
+    while (s?.def?.type === "optional" && typeof s.unwrap === "function") s = s.unwrap() as typeof s;
+    return s;
+  }
+
+  /** the keys the object schema at `path` of `schema` takes */
+  static #keysAt(schema: z.ZodObject, path: readonly PropertyKey[]): string[] {
+    let at: unknown = schema;
+    for (const p of path) {
+      const shape = (OpIssue.#unwrapped(at) as { shape?: Record<string, unknown> } | undefined)?.shape;
+      if (shape === undefined || typeof p !== "string") return [];
+      at = shape[p];
     }
-    case "too_small":
-      if (issue.origin === "string") return `${where} is not empty`;
-      if (issue.origin === "array") {
-        return issue.exact ? `${where} names exactly ${issue.minimum}` : `${where} names at least ${issue.minimum}`;
+    const shape = (OpIssue.#unwrapped(at) as { shape?: Record<string, unknown> } | undefined)?.shape;
+    return shape ? Object.keys(shape).filter((k) => k !== "op") : [];
+  }
+
+  /** the issue in words: path, code and the schema's own keys and values, never its message */
+  words(spec: OpSpec, formats: Readonly<Record<string, string>>): string {
+    const issue = this.#issue;
+    const op = this.#op;
+    const path = issue.path;
+    const where = OpIssue.#pathWords(path);
+    switch (issue.code) {
+      case "unrecognized_keys": {
+        const keys = issue.keys.map((k) => cut(k, WORD_CAP)).join(", ");
+        const takes = OpIssue.#keysAt(spec.schema, path).join(", ");
+        return where === ""
+          ? `no key ${keys}; ${spec.op} takes ${takes}`
+          : `${where} has no key ${keys}; it takes ${takes}`;
       }
-      return `${where} is too small`;
-    case "too_big":
-      if (issue.origin === "array") {
-        return issue.exact ? `${where} names exactly ${issue.maximum}` : `${where} names at most ${issue.maximum}`;
+      case "invalid_type":
+        if (OpIssue.#valueAt(op, path) === undefined) return `${where} is required`;
+        return `${where} is ${KIND_WORDS[issue.expected] ?? `of type ${issue.expected}`}`;
+      case "invalid_value":
+        return `${where} is one of ${issue.values.map((v) => String(v)).join(", ")}`;
+      case "invalid_format": {
+        const key = path.findLast((p) => typeof p === "string");
+        const format = typeof key === "string" && Object.hasOwn(formats, key) ? formats[key] : undefined;
+        return `${where} is ${format ?? "not in the form it takes"}`;
       }
-      return `${where} is too long`;
-    default:
-      return `${where === "" ? "the operation" : where} is not valid here`;
+      case "too_small":
+        if (issue.origin === "string") return `${where} is not empty`;
+        if (issue.origin === "array") {
+          return issue.exact ? `${where} names exactly ${issue.minimum}` : `${where} names at least ${issue.minimum}`;
+        }
+        return `${where} is too small`;
+      case "too_big":
+        if (issue.origin === "array") {
+          return issue.exact ? `${where} names exactly ${issue.maximum}` : `${where} names at most ${issue.maximum}`;
+        }
+        return `${where} is too long`;
+      default:
+        return `${where === "" ? "the operation" : where} is not valid here`;
+    }
   }
 }
 
-/** a key of `op` or of its `set` that places by numbers */
-function coordinateKey(op: Record<string, unknown>): string | undefined {
-  const keys = [...Object.keys(op), ...(isObject(op.set) ? Object.keys(op.set) : [])];
-  return keys.find((k) => COORDINATE_KEYS.includes(k));
+/**
+ * What an engine's operations may be: the `specs` of its ops, its `placement`
+ * (the notation's neighbour words, which a coordinate's refusal offers instead)
+ * and its `formats` (what a value of a format must look like, by its key:
+ * "fill": "a hex colour")
+ */
+export interface OpGrammar {
+  readonly specs: readonly OpSpec[];
+  readonly placement: readonly string[];
+  readonly formats?: Readonly<Record<string, string>>;
 }
 
 /**
- * Every operation of a batch checked against its spec, in order: the first that
- * fails is refused `usage` with its index. `placement`: the notation's neighbour
- * words, which a coordinate's refusal offers instead; `operations`: the host's
- * tool that lists the ops; `formats`: what a value of a format must look like,
- * by its key ("fill": "a hex colour").
+ * The check of one operation of a batch against an engine's grammar; a refusal
+ * names `operations`, the host's tool that lists the ops
  */
-export function parseOps(
-  ops: readonly unknown[],
-  specs: readonly OpSpec[],
-  placement: readonly string[],
-  operations: string,
-  formats: Readonly<Record<string, string>> = {},
-): ParsedOp[] {
-  return ops.map((raw, index) => {
-    if (!isObject(raw) || typeof raw.op !== "string") {
+class OpReader {
+  readonly #specs: readonly OpSpec[];
+  readonly #placement: readonly string[];
+  readonly #formats: Readonly<Record<string, string>>;
+  readonly #operations: string;
+
+  constructor(grammar: OpGrammar, operations: string) {
+    this.#specs = grammar.specs;
+    this.#placement = grammar.placement;
+    this.#formats = grammar.formats ?? {};
+    this.#operations = operations;
+  }
+
+  static #isObject(v: unknown): v is Record<string, unknown> {
+    return v !== null && typeof v === "object" && !Array.isArray(v);
+  }
+
+  /** a key of `op` or of its `set` that places by numbers */
+  static #coordinateKey(op: Record<string, unknown>): string | undefined {
+    const keys = [...Object.keys(op), ...(OpReader.#isObject(op.set) ? Object.keys(op.set) : [])];
+    return keys.find((k) => COORDINATE_KEYS.includes(k));
+  }
+
+  /** operation `index` of the batch as its spec takes it, or its `usage` refusal */
+  read(raw: unknown, index: number): ParsedOp {
+    const specs = this.#specs;
+    const operations = this.#operations;
+    if (!OpReader.#isObject(raw) || typeof raw.op !== "string") {
       throw new EngineRefusal(
         "usage",
         `op ${index}: an operation is an object whose "op" names it (${operations} lists them)`,
@@ -170,10 +203,10 @@ export function parseOps(
         { op: index },
       );
     }
-    if (coordinateKey(raw) !== undefined) {
+    if (OpReader.#coordinateKey(raw) !== undefined) {
       throw new EngineRefusal(
         "usage",
-        `${opAt(index, verb)}: positions are computed; name a neighbour (${joinWords(placement, "or")}) instead`,
+        `${opAt(index, verb)}: positions are computed; name a neighbour (${joinWords(this.#placement, "or")}) instead`,
         "usage",
         { op: index },
       );
@@ -181,10 +214,23 @@ export function parseOps(
     const parsed = spec.schema.safeParse(raw);
     if (!parsed.success) {
       const issue = parsed.error.issues[0]!;
-      throw new EngineRefusal("usage", `${opAt(index, verb)}: ${issueWords(issue, raw, spec, formats)}`, "usage", {
-        op: index,
-      });
+      throw new EngineRefusal(
+        "usage",
+        `${opAt(index, verb)}: ${new OpIssue(issue, raw).words(spec, this.#formats)}`,
+        "usage",
+        { op: index },
+      );
     }
     return { index, verb, value: parsed.data as Record<string, unknown> };
-  });
+  }
+}
+
+/**
+ * Every operation of a batch checked against its spec in the engine's
+ * `grammar`, in order: the first that fails is refused `usage` with its index.
+ * `operations`: the host's tool that lists the ops.
+ */
+export function parseOps(ops: readonly unknown[], grammar: OpGrammar, operations: string): ParsedOp[] {
+  const reader = new OpReader(grammar, operations);
+  return ops.map((raw, index) => reader.read(raw, index));
 }

@@ -56,7 +56,7 @@ function written(text: string, ctx: EngineContext, run: (chain: Chain) => Pass):
  * that op in place of the refused one (without hints, so the check runs once).
  */
 function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: boolean): EngineOutput {
-  const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, ctx.words.operations);
   const doc = readChain(text, ctx.words);
   const canonical = isCanonical(text, writeChain(doc));
   const passes = (send: Record<string, unknown>, op: number): boolean => {

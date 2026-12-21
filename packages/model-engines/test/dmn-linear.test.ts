@@ -167,7 +167,7 @@ async function applied(
     });
   }
   const batch = new DmnBatch(doc.root, doc.ids, moddle());
-  const parsed = parseOps(ops, SPECS, HINTS, "edit_model", FORMATS);
+  const parsed = parseOps(ops, { specs: SPECS, placement: HINTS, formats: FORMATS }, "edit_model");
   let refusal: EngineRefusal | undefined;
   reads = 0;
   const work = counted(() => {
