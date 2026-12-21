@@ -13,7 +13,7 @@
 
 # Both base stages by digest: a tag can be moved under us. Dependabot (docker) raises
 # the digest with the tag, in both FROM lines at once.
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS base
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
 # pnpm at exactly the version of the root package.json's "packageManager": Node 26
 # no longer bundles Corepack, and an unpinned install would run whatever version
 # was published last (test/dockerfile.test.ts holds the two together)
@@ -78,7 +78,7 @@ RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter "@designiq/l
   && ln -s ../../../decisions packages/validator/node_modules/@designiq/decisions \
   && rm -r pnpm-workspace.yaml pnpm-lock.yaml .npmrc patches
 
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 LABEL org.opencontainers.image.title="designIQ Live Host" \
   org.opencontainers.image.description="Collaborative modeling and architecture with AI — live, Git-native, with every model a file in your repo." \
   org.opencontainers.image.source="https://github.com/Miragon/design-iq" \
