@@ -11,13 +11,14 @@
 import { byId } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
 import { extractModelGraph, type ModelGraph, parseXml, XMLValidator } from "@designiq/notations/extract";
+import { contextMapModel } from "@designiq/notations/reading/context-map/outline";
 
 import { withArticle } from "../article.ts";
 import { cut } from "./budget.ts";
 import { dmnCounts, dmnModel, dmnView } from "./dmn.ts";
 import { stormModel } from "./event-storming.ts";
 import { graphView, type Refuse, type ViewContext } from "./graph.ts";
-import { boardModel, contextMapModel, teamTopologyModel, valueChainModel } from "./graph-notations.ts";
+import { boardModel, teamTopologyModel, valueChainModel } from "./graph-notations.ts";
 import { jsonErrorLine } from "./json-error.ts";
 import { markdownCounts, markdownModel, markdownView } from "./markdown.ts";
 import {

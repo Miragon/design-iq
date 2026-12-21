@@ -42,12 +42,33 @@ const SUITE_SET_IMPORTS =
  *  decision 6): the ends of a Team Topology's interactions, which the Team Topology engine seats */
 const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
 
-/** the engine-level tests of the S1 set: the kit's (test/kit-*.test.ts) and each Miragon engine's
- *  (test/engine-<notation>*.ts), and what they share (test/engine-level.ts). kit-ids.test.ts, which holds the kit's
- *  copy of processIdFromName to its original, and kit-collected.test.ts, which holds designIQ's registry to its kit
- *  files, are designIQ's own */
+/** the engine-level tests of the S1 set: the kit's (test/kit-*.test.ts, kit-conformance.test.ts among them, with
+ *  the engine checks they run, test/kit-conformance.ts, the toy engine they run them on, test/kit-toy.ts, and the
+ *  list of the files they read, test/kit-inputs.ts) and each Miragon engine's (test/engine-<notation>*.ts, among
+ *  them the list of the files they read, test/engine-<notation>-inputs.ts), and what they share
+ *  (test/engine-level.ts). kit-ids.test.ts, which holds the kit's copy of processIdFromName to its original,
+ *  kit-collected.test.ts, which holds designIQ's registry to its kit files, engine-in.test.ts, which holds the
+ *  engines' inputs to their originals, fence.test.ts, which sees what this cruise cannot (a JSON import, a path out
+ *  of the package), and frozen-for-upstream.test.ts are designIQ's own */
 const ENGINE_LEVEL_TESTS =
   "^packages/model-engines/test/(engine-level\\.ts$|engine-(context-map|board|value-chain|team-topology)[.-]|kit-(?!ids\\.|collected\\.))";
+/** the engine kit without an engine: src/kit/, of src/core/ the contract, the catalog text and the dropped-fields
+ *  count, and of test/ what the kit's tests share (engine-level.ts) and the kit's own files (ENGINE_LEVEL_TESTS'
+ *  kit branch: kit-conformance.ts, kit-toy.ts, kit-inputs.ts and the kit's engine-level tests) */
+const KIT_SET =
+  "^packages/model-engines/(src/(kit/|core/(contract|catalog|fields)\\.ts$)|test/(engine-level\\.ts$|kit-(?!ids\\.|collected\\.)))";
+
+/** what Miragon/modeler-suite takes of @designiq/notations in S1 of ADR 0011: each notation's reading (extract,
+ *  derive, findings and outline, reading/<notation>/, Context Map first) and the reading kit they share */
+const READING_SET = "^packages/notations/reading/";
+/** the reading kit (decision 16): the graph, the derived view, a finding's shape and the outline's shapes */
+const READING_KIT = "^packages/notations/reading/kit/";
+/** the reading modules the SPA loads (derive.ts imports them eagerly, extract.ts in its chunks) and that
+ *  @miragon/design-iq-mcp inlines with extract.ts and derive.ts: the kit and a notation's extract, derive and outline */
+const READING_ZERO_DEP = "^packages/notations/reading/(kit/|context-map/(extract|derive|outline)\\.ts$)";
+/** the reading-level tests, which go with the readings: test/reading-<notation>*.ts (designIQ's own tests of the same
+ *  output through extract.ts and derive.ts are test/<notation>-golden.test.ts) */
+const READING_LEVEL_TESTS = "^packages/notations/test/reading-";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
@@ -417,9 +438,11 @@ export default {
       comment:
         "ADR 0011, S0: the engine-level tests (ENGINE_LEVEL_TESTS) go to Miragon/modeler-suite with the kit and " +
         "the four Miragon engines in S1, so they import what those may: no workspace package or app (@designiq/*, " +
-        "with http-kit and content-core, @miragon/design-iq-*), and of @designiq/model-engines only the kit, the " +
-        "engines' folders and src/core/contract.ts, never the gate, the change loop, the registry (src/engines.ts), " +
-        "the entries or the worker; of test/ only each other, never designIQ's engine kit (engine-kit.ts). They run " +
+        "with http-kit and content-core, @miragon/design-iq-*), and of @designiq/model-engines only what goes with " +
+        "them (SUITE_SET: the kit, the engines' folders and of src/core/ the contract, the catalog text and the " +
+        "dropped-fields count, which the engine checks of kit-conformance.ts render and count with), never the " +
+        "gate, the host's types (core/host-types.ts), the change loop, the registry (src/engines.ts), the entries " +
+        "or the worker; of test/ only each other, never designIQ's engine kit (engine-kit.ts). They run " +
         "an engine directly and assert its EngineRefusal (isEngineRefusal) and its goldens; a new model's text is a " +
         "literal, the bytes of designIQ's template, which engine-kit-<notation>.test.ts holds equal to templateFor. " +
         "What designIQ's host adds (the gate, its lint and checks, the AppError `<notation>-edit/<code>`, the " +
@@ -435,7 +458,7 @@ export default {
           "^@miragon/design-iq-",
           "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
         ],
-        pathNot: [SUITE_SET_IMPORTS, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
+        pathNot: [SUITE_SET, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
       },
     },
     {
@@ -447,6 +470,107 @@ export default {
         "(suite-set-team-topology-ends-only).",
       from: { path: ENGINE_LEVEL_TESTS, pathNot: "^packages/model-engines/test/engine-team-topology[.-]" },
       to: { path: TEAM_TOPOLOGY_ENDS },
+    },
+    {
+      name: "kit-names-no-notation",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: the engine kit (KIT_SET: src/kit/, the contract, the catalog text and the dropped-fields " +
+        "count, the conformance of kit-conformance.ts, its toy engine and the kit's engine-level tests) serves " +
+        "every notation's engine, so it names none: no engine's folder (context-map, board, value-chain, " +
+        "team-topology, bpmn, dmn), no engine's engine-level test or fixture, no notation's schema model, DSL, " +
+        "renderer or CML package and not @miragon/bpmn-cli. An engine brings its notation to the kit, as the " +
+        "subject of the engine checks, never the other way round. Type-only imports count.",
+      from: { path: KIT_SET },
+      to: {
+        path: [
+          "^packages/model-engines/src/(context-map|board|value-chain|team-topology|bpmn|dmn)/",
+          "^packages/model-engines/test/engine-(context-map|board|value-chain|team-topology|dmn|bpmn)",
+          "(^|/)node_modules/@miragon/[^/]+-(schema-model|dsl|renderer|cml)/",
+          "(^|/)node_modules/@miragon/bpmn-cli/",
+        ],
+      },
+    },
+    {
+      name: "reading-set-imports-nothing-of-designiq",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: each notation's reading (packages/notations/reading/<notation>/: extract, derive, findings, " +
+        "outline) and the reading kit they share (reading/kit/: the graph, the derived view, a finding's shape and " +
+        "the outline's shapes of decision 16) go to Miragon/modeler-suite beside the engines, a reading into its " +
+        "operations package (Context Map's into @miragon/context-maps-operations), the kit into " +
+        "@miragon/modeler-operations, copied as they are but for their import paths. So they import no workspace " +
+        "package or app (@designiq/*, @miragon/design-iq-*) and of @designiq/notations nothing outside reading/: " +
+        "designIQ's extract.ts and derive.ts, the validator's notation modules and designIQ local's outline import " +
+        'them and hand off, never the reverse. A notation id they write ("context-map") is designIQ\'s until the ' +
+        "swap maps it (decision 7). Type-only imports count.",
+      from: { path: READING_SET },
+      to: {
+        path: [
+          "^(apps|packages)/",
+          "^@designiq/",
+          "^@miragon/design-iq-",
+          "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
+        ],
+        pathNot: [READING_SET],
+      },
+    },
+    {
+      name: "reading-kit-imports-no-notation",
+      severity: "error",
+      comment:
+        "The reading kit (reading/kit/) knows no notation, as the suite's kit does not (its no-notation fence): it " +
+        "imports no notation's reading and no npm package, so no schema model or DSL reaches the shapes every " +
+        "reading shares. Type-only imports count.",
+      from: { path: READING_KIT },
+      to: { path: ["^packages/notations/reading/", "(^|/)node_modules/"], pathNot: [READING_KIT] },
+    },
+    {
+      name: "reading-set-does-no-io",
+      severity: "error",
+      comment:
+        "A reading turns a model's text into its graph, its view, its findings or its outline and is handed that " +
+        "text: it reads no file and runs in a browser as well (the SPA loads the kit and Context Map's extract " +
+        "and derive), so nothing in the reading set imports a Node builtin (fs, node:fs, fs/promises, path, " +
+        "worker_threads, ...). Type-only imports are erased and pass.",
+      from: { path: READING_SET },
+      to: { dependencyTypesNot: ["type-only"], path: "^(node:)?[a-z_/]+$" },
+    },
+    {
+      name: "reading-loads-no-package-where-the-spa-loads-it",
+      severity: "error",
+      comment:
+        "The reading modules the SPA loads (derive.ts imports the kit and Context Map's derive eagerly, rule " +
+        "notations-index-and-derive-stay-browser-safe; extract.ts, with Context Map's extract, is in web chunks) and " +
+        "that @miragon/design-iq-mcp inlines with extract.ts and derive.ts (packages/mcp/tsdown.config.ts) import no " +
+        "npm package (READING_ZERO_DEP): a schema model there would put itself and zod into the SPA's first chunk, " +
+        "and tsdown would copy it into the MCP server's dist without a word, since that package does not declare " +
+        "it. A notation's findings, which load its schema model, are a module of their own " +
+        "(reading/<notation>/findings.ts) that only the validator imports. Type-only imports are erased and pass.",
+      from: { path: READING_ZERO_DEP },
+      to: { dependencyTypesNot: ["type-only"], path: "(^|/)node_modules/" },
+    },
+    {
+      name: "reading-level-tests-import-nothing-of-designiq",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: the reading-level tests (READING_LEVEL_TESTS, test/reading-<notation>*.ts) go to " +
+        "Miragon/modeler-suite with the reading they test, as the engine-level tests go with the engines, so they " +
+        "import what it may: the reading set and each other, no workspace package or app (@designiq/*, " +
+        "@miragon/design-iq-*) and nothing else of @designiq/notations. They call a reading directly and read the " +
+        "files their inputs module declares (test/reading-<notation>-inputs.ts), inside the package. designIQ's own " +
+        "tests of the same output through extract.ts and derive.ts (test/<notation>-golden.test.ts) stay. " +
+        "Type-only imports count.",
+      from: { path: READING_LEVEL_TESTS },
+      to: {
+        path: [
+          "^(apps|packages)/",
+          "^@designiq/",
+          "^@miragon/design-iq-",
+          "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
+        ],
+        pathNot: [READING_SET, READING_LEVEL_TESTS],
+      },
     },
     {
       name: "one-bpmn-engine",
@@ -828,6 +952,9 @@ export default {
       // NB: scope the dist-exclusion to workspace paths — a bare "(^|/)dist/" also
       // matches node_modules/**/dist/ and silently turns npm imports "unknown".
       path: [
+        // the cruise reads no JSON, so no rule sees a JSON import: for the sets that import nothing of designIQ
+        // (the rules named -import(s)-nothing-of-designiq), packages/model-engines/test/fence.test.ts reads their
+        // files' TypeScript AST for a JSON import and for a relative path out of their package
         "\\.(css|svg|json)$",
         "^(apps|packages)/.*?/dist/",
         "^apps/vscode/(out|\\.vscode-test)/",

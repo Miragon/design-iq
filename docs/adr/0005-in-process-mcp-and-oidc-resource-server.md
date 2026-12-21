@@ -2,7 +2,10 @@
 
 - **Status:** accepted (2026-07-24), amended (2026-08-03, 2026-08-04 and 2026-09-04, see below);
   the consequence "the web app's GitHub-OAuth login is untouched" is superseded by
-  [ADR 0007](0007-idp-only-login-and-no-auth-mode.md) (2026-09-12): the IdP is the one login
+  [ADR 0007](0007-idp-only-login-and-no-auth-mode.md) (2026-09-12): the IdP is the one login.
+  Extended by [ADR 0011](0011-modeling-tools-in-the-modeler-suite.md) (2026-12-18): this `/mcp`
+  becomes designIQ's only MCP server, built on Miragon/modeler-suite's tool modules; its transport,
+  sign-in and resource server stay as decided here.
 - **Context:** adversarially reviewed against a fully built alternative (a
   separate broker-based MCP server); the review's confirmed findings drove this
   decision

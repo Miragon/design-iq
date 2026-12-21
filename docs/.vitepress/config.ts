@@ -91,6 +91,7 @@ export default miragonDocs({
         { text: "0008 Rename to designIQ", link: "/adr/0008-rename-to-designiq" },
         { text: "0009 BPMN editing via bpmn-cli", link: "/adr/0009-bpmn-editing-through-bpmn-cli" },
         { text: "0010 designIQ local", link: "/adr/0010-local-designiq" },
+        { text: "0011 Tools in modeler-suite", link: "/adr/0011-modeling-tools-in-the-modeler-suite" },
       ],
     },
   ],

@@ -26,8 +26,11 @@
  * DESIGNIQ_SMOKE_NODE names another node binary to run the bundle with (Node 20, the
  * manifest's floor). The manifest is held to what an install dialog shows (the icon, the
  * docs page, where to get support) and the bundle to its size budget: packed below
- * 6,000,000 bytes, each ui:// resource below 2,500,000. A failing assertion names the
- * step, never a canary or the key.
+ * 6,000,000 bytes, each ui:// resource below 2,500,000. A server file that bundles
+ * kit/manhattan.ts of @designiq/model-engines (a port of diagram-js's routes) carries
+ * diagram-js's MIT notice, and one that bundles path-intersection its MIT licence and its
+ * NOTICE (code derived from Snap.svg, Apache-2.0), which scripts/notices.ts puts in. A
+ * failing assertion names the step, never a canary or the key.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -60,6 +63,24 @@ const PACKED_BUDGET = 6_000_000;
 const DOCS = "https://miragon.github.io/design-iq/designiq-local";
 const NODE = process.env.DESIGNIQ_SMOKE_NODE?.trim() || process.execPath;
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
+/**
+ * diagram-js's MIT notice as kit/manhattan.ts's own comment says it, to its copyright line: that line alone is in the
+ * LICENSE of moddle and moddle-xml too, which every server file carries (scripts/notices.ts)
+ */
+const DIAGRAM_JS_NOTICE = [
+  " * (https://github.com/bpmn-io/diagram-js), which carries this license:",
+  " *",
+  " * The MIT License (MIT)",
+  " *",
+  " * Copyright (c) 2014-present Camunda Services GmbH",
+].join("\n");
+/** lines of path-intersection's notice: its MIT licence's copyright, its NOTICE's first line and Snap.svg's copyright */
+const PATH_INTERSECTION_NOTICE = [
+  "Copyright (c) 2017 camunda Services GmbH",
+  "path-intersection is licensed under the MIT license",
+  "Copyright 2013 Adobe Systems Incorporated",
+  "Licensed under the Apache License, Version 2.0",
+];
 
 const BPMN = "processes/order-to-cash.bpmn";
 const DMN = "processes/credit-limit-check.dmn";
@@ -185,6 +206,46 @@ test(
       "the bundle holds the icon, the server, its two workers and the modeler widget, nothing else",
     );
     t.diagnostic(`packed ${statSync(BUNDLE).size} bytes, unpacked ${sizeOf(install)} bytes`);
+  },
+);
+
+test(
+  "diagram-js's MIT notice: every server file that bundles kit/manhattan.ts carries it, and one does",
+  { skip: SKIP },
+  () => {
+    const server = join(install, "server");
+    // croppedWaypoints is kit/manhattan.ts's own name, which the bundle keeps (minifySyntax
+    // only; a number may follow it) and the notice does not contain
+    const ported = readdirSync(server)
+      .filter((f) => f.endsWith(".js"))
+      .filter((f) => /\bcroppedWaypoints/.test(readFileSync(join(server, f), "utf8")));
+    assert.ok(ported.length > 0, "a server file bundles kit/manhattan.ts");
+    for (const f of ported) {
+      assert.ok(
+        readFileSync(join(server, f), "utf8").includes(DIAGRAM_JS_NOTICE),
+        `server/${f}: diagram-js's MIT notice`,
+      );
+    }
+  },
+);
+
+test(
+  "path-intersection's MIT licence and NOTICE: every server file that bundles path-intersection carries them, and one does",
+  { skip: SKIP },
+  () => {
+    const server = join(install, "server");
+    // findBezierIntersections is path-intersection's own name, which the bundle keeps (minifySyntax only; a
+    // number may follow it) and its notice does not contain
+    const bundling = readdirSync(server)
+      .filter((f) => f.endsWith(".js"))
+      .filter((f) => /\bfindBezierIntersections/.test(readFileSync(join(server, f), "utf8")));
+    assert.ok(bundling.length > 0, "a server file bundles path-intersection");
+    for (const f of bundling) {
+      const text = readFileSync(join(server, f), "utf8");
+      for (const line of PATH_INTERSECTION_NOTICE) {
+        assert.ok(text.includes(line), `server/${f}: path-intersection's notice, ${JSON.stringify(line)}`);
+      }
+    }
   },
 );
 

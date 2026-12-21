@@ -32,11 +32,13 @@ import {
 import type { Finding as PlatformFinding } from "@miragon/design-iq-validator";
 
 import { type Attempt, type AttemptContext, changeModel, type ChangeResult, type ChangeTool } from "../core/change.ts";
-import type { BpmnChangeWire, Lint, ToolWords } from "../core/contract.ts";
+import type { ChangeReport, ToolWords } from "../core/contract.ts";
+import type { Lint } from "../core/host-types.ts";
 import { DRY_RUN_IDS, oneOff } from "../kit/address.ts";
 import type { BpmnEngineRunner } from "./tasks.ts";
 
-export type { BpmnChangeWire };
+/** the BPMN change on the wire, unchanged: a ChangeReport with its layout score */
+export type BpmnChangeWire = ChangeReport & { layout: { score: number; before?: number } };
 
 export interface BpmnEditIo {
   read(path: string): Promise<Pick<ContentWire, "path" | "content" | "baseVersion">>;

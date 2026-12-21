@@ -9,7 +9,6 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import {
   type BoundedContext,
@@ -20,6 +19,7 @@ import {
 } from "@miragon/context-maps-schema-model";
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
+import { input } from "./engine-context-map-inputs.ts";
 import { engineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 export const PATH = "kit/map.cm.json";
@@ -35,9 +35,6 @@ export const TEMPLATE = `{
   "relationships": []
 }
 `;
-
-export const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-export const WEB = "../../../apps/web/test/browser/fixtures/context-map/";
 
 export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
@@ -77,7 +74,7 @@ export const parsed = (text: string): CmDocument => {
 // ── the fixtures ────────────────────────────────────────────────────────────
 
 /** notations' fixture: it lacks its final newline, so it is not in canonical form (F22) */
-export const CONFERENCE = read("../../notations/test/fixtures/conference.cm.json");
+export const CONFERENCE = input("conference.cm.json");
 
 /** the outline-leak test's map (apps/local/test/outline-leak.test.ts), canaries where no result shows them */
 export const LEAK = Array.from({ length: 6 }, canary);
@@ -158,16 +155,16 @@ export const AT_THE_BOUND = map([
 /** every fixture: whether it is in the engine's canonical form, whether it carries foreign fields */
 export const FIXTURES: readonly { name: string; text: string; canonical: boolean; foreign?: boolean }[] = [
   { name: "conference", text: CONFERENCE, canonical: false },
-  { name: "conference-planner", text: read(`${WEB}conference-planner.cm`), canonical: true },
-  { name: "conference-planner.loose", text: read(`${WEB}conference-planner.loose.cm`), canonical: false },
-  { name: "order-fulfilment", text: read(`${WEB}order-fulfilment.cm`), canonical: true },
+  { name: "conference-planner", text: input("conference-planner.cm"), canonical: true },
+  { name: "conference-planner.loose", text: input("conference-planner.loose.cm"), canonical: false },
+  { name: "order-fulfilment", text: input("order-fulfilment.cm"), canonical: true },
   {
     name: "order-fulfilment.foreign",
-    text: read(`${WEB}order-fulfilment.foreign.cm`),
+    text: input("order-fulfilment.foreign.cm"),
     canonical: false,
     foreign: true,
   },
-  { name: "order-fulfilment.loose", text: read(`${WEB}order-fulfilment.loose.cm`), canonical: false },
+  { name: "order-fulfilment.loose", text: input("order-fulfilment.loose.cm"), canonical: false },
   { name: "outline-leak", text: OUTLINE_LEAK, canonical: false, foreign: true },
   { name: "overlapping", text: OVERLAPPING, canonical: true },
   { name: "at the bound", text: AT_THE_BOUND, canonical: true },

@@ -1,0 +1,41 @@
+{
+  "counts": {
+    "contexts": 2,
+    "relationships": 1
+  },
+  "model": {
+    "title": "Orders",
+    "blocks": [
+      {
+        "key": "contexts",
+        "title": "contexts"
+      }
+    ],
+    "items": [
+      {
+        "id": "billing",
+        "type": "context",
+        "block": "contexts",
+        "name": "Billing"
+      },
+      {
+        "id": "orders",
+        "type": "context",
+        "block": "contexts",
+        "name": "Orders"
+      }
+    ],
+    "links": [
+      {
+        "id": "rel_orders_billing",
+        "from": "orders",
+        "to": "billing",
+        "detail": "customer-supplier · upstream OHS, PL · downstream ACL, CF · via \"REST over HTTPS with OAuth2 client credentials and JSON\""
+      }
+    ],
+    "linkNoun": [
+      "relationship",
+      "relationships"
+    ]
+  }
+}

@@ -5,5 +5,5 @@
     // browser-safe; node types here only affect the typecheck, not the bundle
     "types": ["node"]
   },
-  "include": ["*.ts", "test"]
+  "include": ["*.ts", "reading", "test"]
 }

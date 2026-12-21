@@ -31,7 +31,8 @@ import { AppError } from "@designiq/http-kit";
 
 import { cut, joinWords, opAt } from "../kit/report.ts";
 import type { Attempt, ModelEditIo } from "./change.ts";
-import type { AcceptedCase, Applied, BehaviourDiff, ChangeReport } from "./contract.ts";
+import type { AcceptedCase, ChangeReport } from "./contract.ts";
+import type { Applied, BehaviourDiff } from "./host-types.ts";
 
 /** the most cases one batch accepts: a change that turns more red is a person's to make, in the modeler */
 export const MAX_ACCEPT = 100;

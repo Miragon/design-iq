@@ -7,13 +7,13 @@
  * deriveView, markdownSections).
  */
 
+// free text's cap per item is the reading kit's (ADR 0011, decision 16)
+export { ITEM_TEXT_CAP } from "@designiq/notations/reading/kit/outline";
+
 /** a result's default size in bytes (UTF-8): a summary first, then "+N more" with the view that shows the rest */
 export const OUTLINE_BUDGET = 6 * 1024;
 /** one Markdown section's text per call is paged at this many bytes (decided 2026-12-04) */
 export const SECTION_PAGE = 8 * 1024;
-/** free text (documentation, annotations, notes) is cut per item to about this many characters, and so is
- *  every other part of a line a file writes (an id, a name, a type, a detail) */
-export const ITEM_TEXT_CAP = 120;
 
 export type OutlineView =
   /** the default: the whole model, summarised to the budget */

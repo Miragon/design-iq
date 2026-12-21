@@ -1,31 +1,27 @@
 /**
- * Context Map (`.cm.json`): the file parsed with the schema model its canvas opens it with, a
- * refusal an ERROR `context-map/schema`, the strategic-DDD rules WARNs `context-map/semantics`.
+ * Context Map (`.cm.json`): the findings of its reading (@designiq/notations/reading/context-map/findings)
+ * in the validator's words. A refusal of the schema model its canvas opens it with is an ERROR
+ * `context-map/schema` per issue, named by its JSON path; a finding of the strategic-DDD rules is a
+ * WARN `context-map/semantics` that names its relationship and ends in its rule. The rule ids stay
+ * literals here, where rule-ids.test.ts finds them.
  */
-import {
-  parseDocumentText as parseContextMap,
-  validateDocument as contextMapRules,
-} from "@miragon/context-maps-schema-model";
+import { type ContextMapFindingCode, contextMapFindings } from "@designiq/notations/reading/context-map/findings";
 
 import type { Finding } from "../finding.ts";
 import { schemaError } from "../schema.ts";
 
-/**
- * The schema model refuses what the canvas cannot draw (a repeated or
- * reserved id among them), the rest of its strategic-DDD rules are
- * advisory: the canvas opens the map and marks the finding, so a save must
- * not refuse it either.
- */
+/** the reading's code of a schema refusal; every other code is a rule's name */
+const UNREADABLE: ContextMapFindingCode = "document-unreadable";
+
 export function checkContextMap(raw: string, file: string): Finding[] {
-  const parsed = parseContextMap(raw);
-  if (!parsed.ok) {
-    return (parsed.issues ?? [{ path: [], message: parsed.error }]).map(schemaError("context-map/schema", file));
-  }
-  const { errors, warnings } = contextMapRules(parsed.document);
-  return [...errors, ...warnings].map((finding): Finding => ({
-    severity: "WARN",
-    ruleId: "context-map/semantics",
-    file,
-    message: `${finding.relationshipId === undefined ? "" : `relationship "${finding.relationshipId}": `}${finding.message} (${finding.rule})`,
-  }));
+  return contextMapFindings(raw).map((finding): Finding =>
+    finding.code === UNREADABLE
+      ? schemaError("context-map/schema", file)({ path: finding.path ?? [], message: finding.message })
+      : {
+          severity: finding.severity,
+          ruleId: "context-map/semantics",
+          file,
+          message: `${finding.relationshipId === undefined ? "" : `relationship "${finding.relationshipId}": `}${finding.message} (${finding.code})`,
+        },
+  );
 }

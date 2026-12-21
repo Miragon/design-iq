@@ -4,10 +4,48 @@
 // (no-explicit-any) is a WARN ratchet. Prettier owns formatting (config last).
 import js from "@eslint/js";
 import prettier from "eslint-config-prettier";
+import jsdoc from "eslint-plugin-jsdoc";
 import reactHooks from "eslint-plugin-react-hooks";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
 import globals from "globals";
 import tseslint from "typescript-eslint";
+
+// Miragon/modeler-suite's lint ratchet (its tooling/eslint.mjs, complexityRatchet): what moves there by
+// ADR 0011 holds its limits here first, so that it moves as measured. A PR that readies more code for the
+// suite adds its files to the two blocks below.
+const linesAtMost = (max) => ["error", { max, skipBlankLines: true, skipComments: true }];
+function suiteRatchet(files) {
+  return {
+    files,
+    ignores: ["**/*.{test,spec}.{ts,tsx}"],
+    rules: {
+      complexity: ["error", 40],
+      "max-depth": ["error", 6],
+      "max-lines-per-function": linesAtMost(150),
+      "max-lines": linesAtMost(1000),
+    },
+  };
+}
+// ... and the suite's rules for every TypeScript file, tests included (its TYPESCRIPT_RULES on the recommended
+// sets both configs share), where they are stricter than designIQ's: the jsdoc rules (a block comment of more
+// than one line keeps its text off the `/**` and `*/` lines; the rule's autofix moves it), no-explicit-any as an
+// error, an unused rest sibling counted as unused and preserve-caught-error. The suite copies these files as they
+// are, so they pass its lint here first.
+function suiteRules(files, ignores = []) {
+  return {
+    files,
+    ignores,
+    plugins: { jsdoc },
+    rules: {
+      "jsdoc/check-alignment": "error",
+      "jsdoc/multiline-blocks": "error",
+      "jsdoc/no-multi-asterisks": "error",
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+      "preserve-caught-error": "error",
+    },
+  };
+}
 
 export default tseslint.config(
   {
@@ -141,6 +179,7 @@ export default tseslint.config(
       "packages/mcp-kit/widgets.ts",
       "packages/notations/graph.ts",
       "packages/notations/paths.ts",
+      "packages/notations/reading/**/*.ts",
     ],
     rules: { "no-console": "error" },
   },
@@ -150,6 +189,29 @@ export default tseslint.config(
     files: ["apps/local/src/**/*.ts"],
     rules: { "no-console": ["error", { allow: ["error", "warn"] }] },
   },
+  // what S1 of ADR 0011 moves to Miragon/modeler-suite: the engine kit, its conformance and its toy engine,
+  // Context Map's engine and the readings with their kit
+  suiteRatchet([
+    "packages/model-engines/src/kit/**/*.ts",
+    "packages/model-engines/src/core/{contract,catalog,fields}.ts",
+    "packages/model-engines/test/{kit-conformance,kit-toy,engine-level}.ts",
+    "packages/model-engines/src/context-map/**/*.ts",
+    "packages/notations/reading/**/*.ts",
+  ]),
+  // ... with their tests: the kit's (KIT_SET in .dependency-cruiser.mjs, without designIQ's own kit-ids and
+  // kit-collected), Context Map's engine-level tests and the reading-level tests
+  suiteRules(
+    [
+      "packages/model-engines/src/kit/**/*.ts",
+      "packages/model-engines/src/core/{contract,catalog,fields}.ts",
+      "packages/model-engines/test/{engine-level,kit-*}.ts",
+      "packages/model-engines/src/context-map/**/*.ts",
+      "packages/model-engines/test/engine-context-map*.ts",
+      "packages/notations/reading/**/*.ts",
+      "packages/notations/test/reading-*.ts",
+    ],
+    ["packages/model-engines/test/kit-{ids,collected}.test.ts"],
+  ),
   // ── architecture complement (see .dependency-cruiser.mjs) — rules a dependency
   //    graph can't see, because they're globals/properties, not imports.
   // 1) env access belongs in the composition roots (server.ts) — WARN ratchet:

@@ -4,7 +4,10 @@
   the save gate, see Consequences; 2026-10-14, #248: on bpmn-cli 0.7.0 a design model's
   decision links keep the file's spelling, see decision 4; 2026-10-31, #378: what bpmn-cli
   0.9.0 changes, see decisions 1 to 3 and Consequences); the tools stay opt-in
-  (`LIVE_MCP_BPMN_EDIT=1`) until the A/B gate below has run with this engine
+  (`LIVE_MCP_BPMN_EDIT=1`) until the A/B gate below has run with this engine.
+  Changed by [ADR 0011](0011-modeling-tools-in-the-modeler-suite.md) (2026-12-18): bpmn-cli stays
+  the BPMN engine; the glue in `@designiq/model-engines` moves to `@miragon/bpmn-operations` in
+  Miragon/modeler-suite in that ADR's stage S4.
 - **Context:** issue [#236](https://github.com/Miragon/design-iq/issues/236), the follow-up
   to PR [#218](https://github.com/Miragon/design-iq/pull/218) (`@bpmiq/bpmn-edit`, an editor
   of its own on bpmn-moddle, unmerged; its ADR was numbered 0008, a number main has since

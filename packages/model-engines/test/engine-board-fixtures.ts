@@ -11,17 +11,16 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { type BoardSnapshot, encodeBoard, parseBoardText, projectBoard } from "@miragon/board-schema-model";
 
 import { boardEngine } from "../src/board/engine.ts";
 import type { BoardFiles } from "../src/board/files.ts";
 import type { ModelEngine, ModelRefs } from "../src/core/contract.ts";
+import { input } from "./engine-board-inputs.ts";
 import { engineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 export const PATH = "processes/kit.board";
-export const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
 /**
@@ -124,7 +123,7 @@ export const REFS: ModelRefs = {
 // ── the fixtures ────────────────────────────────────────────────────────────
 
 /** packages/notations' board: a group of two models with an arrow, two models below, a note, an image */
-export const OVERVIEW = read("../../notations/test/fixtures/overview.board");
+export const OVERVIEW = input("overview.board");
 
 /** two notes and an arrow */
 export const SMALL = board({

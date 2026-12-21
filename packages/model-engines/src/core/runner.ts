@@ -19,8 +19,9 @@
  */
 import type { RefContext } from "@designiq/content-core";
 
-import type { Applied, EngineContext, EngineOutput, Lint, ModelLayoutMode, ToolWords } from "./contract.ts";
+import type { EngineContext, EngineOutput, ModelLayoutMode, ToolWords } from "./contract.ts";
 import type { GateTask } from "./gate.ts";
+import type { Applied, Lint } from "./host-types.ts";
 import { engineFor, type EngineRegistry } from "./registry.ts";
 
 export type ChangeTask =

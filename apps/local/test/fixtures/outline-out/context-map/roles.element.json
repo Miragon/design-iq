@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "maps/roles.cm.json · Context Map · 2 contexts, 1 relationship\nrel_ab: a -> b customer-supplier yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy… · upstream R1, R2, R3, R4, R5, R6, R7, R8 +4 more · via \"gRPC\"\nfrom context a \"A\"\nto context b \"B\"\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "contexts": 2,
+    "relationships": 1
+  }
+}

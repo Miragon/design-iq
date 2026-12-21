@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "maps/conference.cm.json · Context Map · 6 contexts, 6 relationships\ntitle \"Conference event planner — context map\"\ncontexts (6):\n  generic ctx_auth \"User Access\" team \"Platform Team\" · Registration and authentication for speakers and attendees.\n  supporting ctx_cfp \"CfP Management\" team \"Program Team\" · Runs the call for papers and exposes the public submission API.\n  core ctx_evaluation \"Session Evaluation\" team \"Review Team\" · Scoring and selection of submitted sessions.\n  generic ctx_notification \"Notification Handling\" team \"Platform Team\" · Sends emails to speakers and attendees, conforming to the schedule events.\n  core ctx_schedule \"Schedule Management\" team \"Program Team\" · Builds and publishes the conference schedule.\n  supporting ctx_submission \"Submission Handling\" team \"Program Team\" · Owns proposals once submitted; the hub other contexts integrate with.\nrelationships (6):\n  rel_auth_cfp: ctx_auth -> ctx_cfp (identity) upstream-downstream · upstream OHS · downstream ACL\n  rel_cfp_submission: ctx_cfp -> ctx_submission (proposal model) shared-kernel\n  rel_evaluation_schedule: ctx_evaluation -> ctx_schedule (accepted sessions) customer-supplier · upstream PL\n  rel_schedule_notification: ctx_schedule -> ctx_notification (schedule events) upstream-downstream · upstream OHS, PL · downstream CF\n  rel_submission_evaluation: ctx_submission -> ctx_evaluation (submissions API) upstream-downstream · upstream OHS · downstream ACL · via \"RESTful HTTP\"\n  rel_submission_schedule: ctx_submission -> ctx_schedule upstream-downstream · upstream OHS · downstream ACL",
+  "truncated": false,
+  "counts": {
+    "contexts": 6,
+    "relationships": 6
+  }
+}
