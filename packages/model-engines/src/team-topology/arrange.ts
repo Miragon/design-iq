@@ -44,7 +44,7 @@ import {
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
 
-import { type Rect, type Size, SWEEP_TRIES, within } from "../kit/geometry.ts";
+import { type Rect, Rectangle, type Size, SWEEP_TRIES } from "../kit/geometry.ts";
 
 /** the gap between two columns, between two lanes, beside the stream-aligned teams, and above a platform */
 export const COLUMN_GAP = 80;
@@ -186,7 +186,7 @@ export function arrangementAlong(teams: readonly TeamNode[], moving: ReadonlySet
 /** the first element of `doc` (teams, interactions, flows, annotations, each in the file's order) outside BOUND, or undefined */
 export function outside(doc: TtDocument): string | undefined {
   for (const list of [doc.nodes, doc.interactions, doc.flows, doc.annotations]) {
-    for (const e of list) if (!within(rectOf(e), BOUND)) return e.id;
+    for (const e of list) if (!new Rectangle(rectOf(e)).within(BOUND)) return e.id;
   }
   return undefined;
 }
@@ -290,7 +290,7 @@ export function stepPast<T>(
   let rect = start;
   let past: T | undefined;
   for (let i = 0; i < SWEEP_TRIES; i++) {
-    if (!within(rect, BOUND)) return undefined;
+    if (!new Rectangle(rect).within(BOUND)) return undefined;
     const found = hits(rect);
     if (found.length === 0) return { rect, swept: i > 0, ...(past !== undefined ? { past } : {}) };
     const far = (b: Rect): number =>

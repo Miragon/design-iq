@@ -40,7 +40,7 @@ import type { Arrangement, InteractionEnds } from "@designiq/notations/team-topo
 import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
-import { overlaps, type Rect, RectIndex, type Size, SWEEP_TRIES, within } from "../kit/geometry.ts";
+import { type Rect, Rectangle, RectIndex, type Size, SWEEP_TRIES } from "../kit/geometry.ts";
 import { cut, idList } from "../kit/report.ts";
 import {
   arrangementOf,
@@ -288,7 +288,7 @@ export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnd
     const gap = gapOf(dir);
     let rect = start;
     for (let n = 0; n <= doc.nodes.length; n++) {
-      if (!within(rect, BOUND)) return undefined;
+      if (!new Rectangle(rect).within(BOUND)) return undefined;
       const hits = kept.all(rect).map((h) => h.rect);
       if (hits.length === 0) return rect;
       rect =
@@ -312,15 +312,15 @@ export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnd
         seat !== undefined &&
         seat.facing.aFirst &&
         seat.facing.arrangement === ends.arrangement &&
-        overlaps(seat, a) &&
-        overlaps(seat, b)
+        new Rectangle(seat).overlaps(a) &&
+        new Rectangle(seat).overlaps(b)
       );
     });
 
   /** whether `t` at `rect` covers an interaction that is not its own and that its old box did not cover */
   const coversOther = (t: TeamNode, rect: Rect, old: Rect): boolean => {
     const mine = new Set((own.get(t.id) ?? []).map((i) => i.id));
-    return interactions.all(rect).some((h) => !mine.has(h.value) && !overlaps(old, h.rect));
+    return interactions.all(rect).some((h) => !mine.has(h.value) && !new Rectangle(old).overlaps(h.rect));
   };
 
   const format: string[] = [];
@@ -522,7 +522,7 @@ function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, wid
   let cursor = columns ? origin.x : origin.y;
   for (const [k, t] of streams.entries()) {
     const rect = columns ? { x: cursor, y: origin.y, ...t.size } : { x: origin.x, y: cursor, ...t.size };
-    if (!within(rect, BOUND)) throw noRoomFor("redraw", t.id);
+    if (!new Rectangle(rect).within(BOUND)) throw noRoomFor("redraw", t.id);
     cursor = Math.round(columns ? right(rect) + gap : bottom(rect) + gap);
     put(t.id, rect);
     say(t, `redrew ${cut(t.id)} as ${columns ? "column" : "lane"} ${k + 1}`);
@@ -553,7 +553,10 @@ function draw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, wid
     const alike =
       column.x - wasColumn.x === rect.x - wasPlatform.x && column.y - wasColumn.y === rect.y - wasPlatform.y;
     if (alike) return true;
-    const teamsAt = (r: Rect): string[] => [...placed.all(r).map((h) => h.value), ...(overlaps(r, rect) ? [t.id] : [])];
+    const teamsAt = (r: Rect): string[] => [
+      ...placed.all(r).map((h) => h.value),
+      ...(new Rectangle(r).overlaps(rect) ? [t.id] : []),
+    ];
     return seatOn({ id: w.column, box: column }, { id: t.id, box: rect }, w.size, teamsAt, w.arrangement).ok;
   };
   const laid: { id: string; rect: Rect }[] = [];

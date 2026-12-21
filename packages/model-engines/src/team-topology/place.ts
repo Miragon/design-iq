@@ -80,16 +80,14 @@ import {
 
 import { EngineRefusal, isEngineRefusal, type RefusalDetails } from "../core/contract.ts";
 import {
-  beside,
   NEAR,
-  overlaps,
   type Rect,
+  Rectangle,
   RectIndex,
   type Side,
   SIDE_WORDS,
   type Size,
   SWEEP_TRIES,
-  within,
 } from "../kit/geometry.ts";
 import { cut, idList, opAt, whole } from "../kit/report.ts";
 import {
@@ -303,7 +301,8 @@ class Scene {
       if (!this.#changed.has(id) && accept(id, this.#elements.get(id)!.kind)) out.add(id);
     }
     for (const [id, box] of this.#changed) {
-      if (!this.unplaced.has(id) && overlaps(rect, box) && accept(id, this.#elements.get(id)!.kind)) out.add(id);
+      if (!this.unplaced.has(id) && new Rectangle(rect).overlaps(box) && accept(id, this.#elements.get(id)!.kind))
+        out.add(id);
     }
     return [...out].sort(byIdOrder);
   }
@@ -634,7 +633,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       const out = new Set(
         scene.hits(rect, (id, kind) => kind !== "interaction" && id !== self && id !== cause && !moves.has(id)),
       );
-      for (const [id, box] of moves) if (id !== self && overlaps(rect, box)) out.add(id);
+      for (const [id, box] of moves) if (id !== self && new Rectangle(rect).overlaps(box)) out.add(id);
       return [...out].sort(byIdOrder);
     };
     const queue: { id: string; room: Rect; cause: string }[] = shapesOver(room, cause).map((id) => ({
@@ -646,12 +645,12 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     while (queue.length > 0) {
       const next = queue.shift()!;
       const current = boxNow(next.id);
-      if (!overlaps(current, next.room)) continue;
+      if (!new Rectangle(current).overlaps(next.room)) continue;
       const moved =
         dir === "right"
           ? { ...current, x: Math.round(right(next.room) + NOTE_GAP) }
           : { ...current, y: Math.round(bottom(next.room) + NOTE_GAP) };
-      if (!within(moved, BOUND)) return { ok: false, why: "bound" };
+      if (!new Rectangle(moved).within(BOUND)) return { ok: false, why: "bound" };
       moves.set(next.id, moved);
       by.set(next.id, next.cause);
       if (moves.size > MAX_PUSHED || ++steps > MAX_PUSH_STEPS) return { ok: false, why: "count" };
@@ -738,7 +737,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
    */
   function slotBeside(ids: readonly string[], size: Size, side: Side, anchor: string): { rect: Rect; gap: number } {
     const a = scene.box(anchor);
-    const centred = (gap: number) => ({ rect: beside(a, size, side, gap), gap });
+    const centred = (gap: number) => ({ rect: new Rectangle(a).beside(size, side, gap), gap });
     const shapes = ids.filter((id) => scene.kind(id) !== "interaction");
     if (shapes.length === 0) return centred(hintGap(side));
     if (shapes.every((id) => scene.kind(id) === "annotation")) {
@@ -750,7 +749,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const last = members.at(-1);
     if (last === undefined && side === "above" && scene.team(anchor)?.type === "platform") {
       // the first stream-aligned team: above the platform, left-aligned with it, as placeStream puts it
-      return { rect: { ...beside(a, size, side, STACK_GAP), x: Math.round(a.x) }, gap: STACK_GAP };
+      return { rect: { ...new Rectangle(a).beside(size, side, STACK_GAP), x: Math.round(a.x) }, gap: STACK_GAP };
     }
     if (!along(orientation, side) || last === undefined) return centred(hintGap(side));
     if (scene.team(anchor)?.type !== "stream-aligned") {
@@ -760,7 +759,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       const end = members.reduce((max, t) => Math.max(max, far(rectOf(t))), Number.NEGATIVE_INFINITY);
       if (far(a) < end) return centred(hintGap(side));
     }
-    const rect = beside(a, size, side, gap);
+    const rect = new Rectangle(a).beside(size, side, gap);
     const lined =
       orientation === "columns"
         ? { ...rect, y: Math.round(last.position.y) }
@@ -851,7 +850,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       : { x: Math.round(lastBox.x), y: Math.round(bottom(lastBox) + arrangement.gap), width: w, height: h };
     const what = columns ? "the next column" : "the next lane";
     let past: string | undefined;
-    for (let i = 0; i < SWEEP_TRIES && within(slot, BOUND); i++) {
+    for (let i = 0; i < SWEEP_TRIES && new Rectangle(slot).within(BOUND); i++) {
       const hits = scene.hits(slot);
       const tail =
         past === undefined
@@ -907,7 +906,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const on = target !== undefined && scene.placed(target) ? target : undefined;
     const all = boundsOf(scene.shapes()) ?? { ...ORIGIN, width: 0, height: 0 };
     const start = on
-      ? beside(scene.box(on), sizeOf(size), "rightOf", NOTE_GAP)
+      ? new Rectangle(scene.box(on)).beside(sizeOf(size), "rightOf", NOTE_GAP)
       : { x: Math.round(right(all) + NOTE_GAP), y: Math.round(all.y), width: size.width, height: size.height };
     const found = sweepPast(start, "down", NOTE_GAP);
     const where = on ? `right of ${cut(on)}` : "right of the teams";
@@ -967,7 +966,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const skip = new Set([...ids, ...follow, ...reseat]);
     // next to the neighbour or nowhere: past what lies there, it would still lie between the two
     const slot = slotBeside(ids, sizeOf(group), side, anchor).rect;
-    if (!within(slot, BOUND)) {
+    if (!new Rectangle(slot).within(BOUND)) {
       const send = sendSide({ ...r, ids }, side, anchor, { op: "move", ids });
       throw new EngineRefusal(
         "no-room",
@@ -1337,7 +1336,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
   for (const list of [doc.nodes, doc.interactions, doc.flows, doc.annotations]) {
     for (const e of list) {
       const box = changed.get(e.id);
-      if (box !== undefined && !within(box, BOUND)) throw outsideRefusal(e.id, "the placement");
+      if (box !== undefined && !new Rectangle(box).within(BOUND)) throw outsideRefusal(e.id, "the placement");
     }
   }
 

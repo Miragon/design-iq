@@ -38,60 +38,79 @@ export const SIDE_WORDS: Readonly<Record<Side, string>> = {
 /** the slots a sweep tries at most, the first one included */
 export const SWEEP_TRIES = 50;
 
-/** whether `rect` lies within plus or minus `limit` on both axes, its far edges included */
-export function within(rect: Rect, limit: number): boolean {
-  return rect.x >= -limit && rect.y >= -limit && rect.x + rect.width <= limit && rect.y + rect.height <= limit;
-}
-
-/** whether `a` and `b` overlap, or come closer than `margin` */
-export function overlaps(a: Rect, b: Rect, margin = 0): boolean {
-  return !(
-    a.x + a.width + margin <= b.x ||
-    b.x + b.width + margin <= a.x ||
-    a.y + a.height + margin <= b.y ||
-    b.y + b.height + margin <= a.y
-  );
-}
-
-/** the first of `obstacles` that `rect` overlaps (closer than `margin`), or undefined when it is free */
-export function blocker<T extends Rect>(rect: Rect, obstacles: Iterable<T>, margin = 0): T | undefined {
-  for (const o of obstacles) if (overlaps(rect, o, margin)) return o;
-  return undefined;
-}
-
-/** a box of `size` on `side` of `anchor`, `gap` away, centred on the anchor's other axis */
-export function beside(anchor: Rect, size: Size, side: Side, gap: number): Rect {
-  const cx = Math.round(anchor.x + anchor.width / 2 - size.width / 2);
-  const cy = Math.round(anchor.y + anchor.height / 2 - size.height / 2);
-  switch (side) {
-    case "rightOf":
-      return { x: Math.round(anchor.x + anchor.width + gap), y: cy, ...size };
-    case "leftOf":
-      return { x: Math.round(anchor.x - gap - size.width), y: cy, ...size };
-    case "below":
-      return { x: cx, y: Math.round(anchor.y + anchor.height + gap), ...size };
-    case "above":
-      return { x: cx, y: Math.round(anchor.y - gap - size.height), ...size };
-  }
+/** how a sweep moves on: `step` from one slot to the next, the `margin` a slot keeps to an obstacle, the `limit` it stays within */
+export interface SweepStride {
+  readonly step: { readonly dx: number; readonly dy: number };
+  readonly margin?: number;
+  readonly limit?: number;
 }
 
 /**
- * `start`, or the first slot after it, `step` apart, that no obstacle blocks and
- * that lies within `limit` (a notation's coordinate bound: a slot past it is
- * blocked too); undefined after SWEEP_TRIES slots. `swept`: whether it had to move.
+ * A rect and what placement asks of it: whether it lies within a bound,
+ * overlaps another or is blocked, the box beside it and the sweep from it
  */
-export function sweep(
-  start: Rect,
-  obstacles: readonly Rect[],
-  step: { readonly dx: number; readonly dy: number },
-  margin = 0,
-  limit = Number.POSITIVE_INFINITY,
-): { rect: Rect; swept: boolean } | undefined {
-  for (let i = 0; i < SWEEP_TRIES; i++) {
-    const rect = { ...start, x: start.x + i * step.dx, y: start.y + i * step.dy };
-    if (within(rect, limit) && blocker(rect, obstacles, margin) === undefined) return { rect, swept: i > 0 };
+export class Rectangle {
+  readonly #rect: Rect;
+
+  constructor(rect: Rect) {
+    this.#rect = rect;
   }
-  return undefined;
+
+  /** whether the rect lies within plus or minus `limit` on both axes, its far edges included */
+  within(limit: number): boolean {
+    const rect = this.#rect;
+    return rect.x >= -limit && rect.y >= -limit && rect.x + rect.width <= limit && rect.y + rect.height <= limit;
+  }
+
+  /** whether the rect and `b` overlap, or come closer than `margin` */
+  overlaps(b: Rect, margin = 0): boolean {
+    const a = this.#rect;
+    return !(
+      a.x + a.width + margin <= b.x ||
+      b.x + b.width + margin <= a.x ||
+      a.y + a.height + margin <= b.y ||
+      b.y + b.height + margin <= a.y
+    );
+  }
+
+  /** the first of `obstacles` that the rect overlaps (closer than `margin`), or undefined when it is free */
+  blocker<T extends Rect>(obstacles: Iterable<T>, margin = 0): T | undefined {
+    for (const o of obstacles) if (this.overlaps(o, margin)) return o;
+    return undefined;
+  }
+
+  /** a box of `size` on `side` of the rect, `gap` away, centred on the rect's other axis */
+  beside(size: Size, side: Side, gap: number): Rect {
+    const anchor = this.#rect;
+    const cx = Math.round(anchor.x + anchor.width / 2 - size.width / 2);
+    const cy = Math.round(anchor.y + anchor.height / 2 - size.height / 2);
+    switch (side) {
+      case "rightOf":
+        return { x: Math.round(anchor.x + anchor.width + gap), y: cy, ...size };
+      case "leftOf":
+        return { x: Math.round(anchor.x - gap - size.width), y: cy, ...size };
+      case "below":
+        return { x: cx, y: Math.round(anchor.y + anchor.height + gap), ...size };
+      case "above":
+        return { x: cx, y: Math.round(anchor.y - gap - size.height), ...size };
+    }
+  }
+
+  /**
+   * the rect, or the first slot after it, `step` apart, that no obstacle blocks and
+   * that lies within `limit` (a notation's coordinate bound: a slot past it is
+   * blocked too); undefined after SWEEP_TRIES slots. `swept`: whether it had to move.
+   */
+  sweep(obstacles: readonly Rect[], stride: SweepStride): { rect: Rect; swept: boolean } | undefined {
+    const start = this.#rect;
+    const { step, margin = 0, limit = Number.POSITIVE_INFINITY } = stride;
+    for (let i = 0; i < SWEEP_TRIES; i++) {
+      const rect = { ...start, x: start.x + i * step.dx, y: start.y + i * step.dy };
+      const slot = new Rectangle(rect);
+      if (slot.within(limit) && slot.blocker(obstacles, margin) === undefined) return { rect, swept: i > 0 };
+    }
+    return undefined;
+  }
 }
 
 /** the cell size of a RectIndex's finest grid, and the most cells one rect is filed under in any of its grids */
@@ -110,9 +129,13 @@ const SMALL_CELL = 16_384;
 
 type CellMap = Map<number | string, number[]>;
 
-/** a cell's key in a grid's map */
-const cellKey = (x: number, y: number): number | string =>
-  x > -SMALL_CELL && x < SMALL_CELL && y > -SMALL_CELL && y < SMALL_CELL ? x * (2 * SMALL_CELL) + y : `${x},${y}`;
+/** the edges of a span of cells, in coordinates */
+interface Edges {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
 
 /** one grid of a RectIndex */
 interface Grid {
@@ -178,9 +201,17 @@ export class RectIndex<T> {
   #y1 = 0;
   /** the query being answered: its rect and margin, the first hit so far and, for `all`, every hit */
   #query: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  #queryRectangle = new Rectangle(this.#query);
   #margin = 0;
   #best = Number.POSITIVE_INFINITY;
   #found: Set<number> | undefined;
+
+  /** a cell's key in a grid's map */
+  static #cellKey(x: number, y: number): number | string {
+    return x > -SMALL_CELL && x < SMALL_CELL && y > -SMALL_CELL && y < SMALL_CELL
+      ? x * (2 * SMALL_CELL) + y
+      : `${x},${y}`;
+  }
 
   /** grid `level`, made (with every grid below it) if it is not yet */
   #grid(level: number): Grid {
@@ -191,13 +222,14 @@ export class RectIndex<T> {
   }
 
   /**
-   * the cells of `size` from `left` to `right` and from `top` to `bottom`, kept
+   * the cells of `size` from `left` to `right` and from `top` to `bottom` of `edges`, kept
    * in #x0 to #y1; answers how many (a negative width or height may give none,
    * or a product of two negative counts: a span with no column or no row, which
    * #file and #walk pass over at once, however many rows or columns it has), or
    * NaN where a cell number is past a safe integer
    */
-  #span(left: number, top: number, right: number, bottom: number, size: number): number {
+  #span(edges: Edges, size: number): number {
+    const { left, top, right, bottom } = edges;
     const x0 = Math.floor(left / size);
     const x1 = Math.floor(right / size);
     const y0 = Math.floor(top / size);
@@ -219,7 +251,7 @@ export class RectIndex<T> {
 
   /** the cells of `size` that rect `r` covers (see #span) */
   #spanOf(r: Rect, size: number): number {
-    return this.#span(r.x, r.y, r.x + r.width, r.y + r.height, size);
+    return this.#span({ left: r.x, top: r.y, right: r.x + r.width, bottom: r.y + r.height }, size);
   }
 
   /** files rect `i` in `cells` under the cells of the last #span: none where it has no column or no row */
@@ -227,7 +259,7 @@ export class RectIndex<T> {
     if (this.#x1 < this.#x0 || this.#y1 < this.#y0) return;
     for (let x = this.#x0; x <= this.#x1; x++) {
       for (let y = this.#y0; y <= this.#y1; y++) {
-        const key = cellKey(x, y);
+        const key = RectIndex.#cellKey(x, y);
         const cell = cells.get(key);
         if (cell) cell.push(i);
         else cells.set(key, [i]);
@@ -294,8 +326,8 @@ export class RectIndex<T> {
   #visit(i: number): void {
     const found = this.#found;
     if (found === undefined) {
-      if (i < this.#best && overlaps(this.#query, this.#items[i]!.rect, this.#margin)) this.#best = i;
-    } else if (!found.has(i) && overlaps(this.#query, this.#items[i]!.rect, this.#margin)) found.add(i);
+      if (i < this.#best && this.#queryRectangle.overlaps(this.#items[i]!.rect, this.#margin)) this.#best = i;
+    } else if (!found.has(i) && this.#queryRectangle.overlaps(this.#items[i]!.rect, this.#margin)) found.add(i);
   }
 
   /** checks every rect in `cells` under the cells of the last #span: none where it has no column or no row */
@@ -303,7 +335,7 @@ export class RectIndex<T> {
     if (cells.size === 0 || this.#x1 < this.#x0 || this.#y1 < this.#y0) return;
     for (let x = this.#x0; x <= this.#x1; x++) {
       for (let y = this.#y0; y <= this.#y1; y++) {
-        const cell = cells.get(cellKey(x, y));
+        const cell = cells.get(RectIndex.#cellKey(x, y));
         if (cell !== undefined) for (const i of cell) this.#visit(i);
       }
     }
@@ -325,7 +357,7 @@ export class RectIndex<T> {
     let entries = 0;
     for (let x = x0; x <= x1; x++) {
       for (let y = y0; y <= y1; y++) {
-        entries += cells.get(cellKey(x, y))?.length ?? 0;
+        entries += cells.get(RectIndex.#cellKey(x, y))?.length ?? 0;
         if (entries > limit) return false;
       }
     }
@@ -357,14 +389,14 @@ export class RectIndex<T> {
   }
 
   /**
-   * checks the members of `grid` that a query from `left` to `right` and from
-   * `top` to `bottom` may overlap: those under its cells there, or every one
+   * checks the members of `grid` that a query within `edges` (from left to right
+   * and from top to bottom) may overlap: those under its cells there, or every one
    * where they are fewer than those cells, or than the entries those cells hold
    */
-  #walkOrScan(grid: Grid, left: number, top: number, right: number, bottom: number): void {
+  #walkOrScan(grid: Grid, edges: Edges): void {
     const members = grid.members;
     if (members.length === 0) return;
-    if (this.#span(left, top, right, bottom, grid.size) <= members.length && this.#few(grid.cells, members.length)) {
+    if (this.#span(edges, grid.size) <= members.length && this.#few(grid.cells, members.length)) {
       this.#walk(grid.cells);
     } else for (const i of members) this.#visit(i);
   }
@@ -384,7 +416,10 @@ export class RectIndex<T> {
     const left = q.x - margin;
     const top = q.y - margin;
     for (const i of this.#anywhere) this.#visit(i);
-    const cells = this.#span(left, top, left + (q.width + 2 * margin), top + (q.height + 2 * margin), CELL);
+    const cells = this.#span(
+      { left, top, right: left + (q.width + 2 * margin), bottom: top + (q.height + 2 * margin) },
+      CELL,
+    );
     if (Number.isNaN(cells)) {
       for (let i = 0; i < this.#items.length; i++) this.#visit(i);
       return;
@@ -392,12 +427,13 @@ export class RectIndex<T> {
     const plain = q.width >= 0 && q.height >= 0 && margin >= 0;
     const right = q.x + q.width + margin;
     const bottom = q.y + q.height + margin;
+    const edges: Edges = { left, top, right, bottom };
     const grids = this.#grids;
     if (cells <= MAX_CELLS) {
       this.#walkFine();
       for (let level = 1; level < grids.length; level++) {
         const grid = grids[level]!;
-        if (plain) this.#walkOrScan(grid, left, top, right, bottom);
+        if (plain) this.#walkOrScan(grid, edges);
         else for (const i of grid.members) this.#visit(i);
       }
       return;
@@ -405,21 +441,21 @@ export class RectIndex<T> {
     // too large for the finest grid: the first grid where it covers at most MAX_CELLS cells, with the finer
     // grids' members filed there too
     let level = 1;
-    while (level <= TOP && !(this.#span(left, top, right, bottom, CELL * COARSER ** level) <= MAX_CELLS)) level++;
+    while (level <= TOP && !(this.#span(edges, CELL * COARSER ** level) <= MAX_CELLS)) level++;
     if (!plain || level > TOP) {
       for (let i = 0; i < this.#items.length; i++) this.#visit(i);
       return;
     }
     const grid = this.#grid(level);
     const under = this.#under(level);
-    this.#walkOrScan(grid, left, top, right, bottom);
-    this.#span(left, top, right, bottom, grid.size);
+    this.#walkOrScan(grid, edges);
+    this.#span(edges, grid.size);
     let finer = 0;
     for (let g = 0; g < level; g++) finer += grids[g]!.members.length;
     if (this.#few(under, finer)) this.#walk(under);
     else for (let g = 0; g < level; g++) for (const i of grids[g]!.members) this.#visit(i);
     for (let coarser = level + 1; coarser < grids.length; coarser++) {
-      this.#walkOrScan(grids[coarser]!, left, top, right, bottom);
+      this.#walkOrScan(grids[coarser]!, edges);
     }
     for (const i of this.#negative) this.#visit(i);
   }
@@ -427,6 +463,7 @@ export class RectIndex<T> {
   /** the first rect added that overlaps `rect` (closer than `margin`), or undefined */
   first(rect: Rect, margin = 0): { rect: Rect; value: T } | undefined {
     this.#query = rect;
+    this.#queryRectangle = new Rectangle(rect);
     this.#margin = margin;
     this.#best = Number.POSITIVE_INFINITY;
     this.#found = undefined;
@@ -438,6 +475,7 @@ export class RectIndex<T> {
   all(rect: Rect, margin = 0): { rect: Rect; value: T }[] {
     const found = new Set<number>();
     this.#query = rect;
+    this.#queryRectangle = new Rectangle(rect);
     this.#margin = margin;
     this.#found = found;
     this.#ask();
@@ -494,9 +532,6 @@ interface Walk<T> {
   readonly ways: number;
 }
 
-/** a box as a walk passes it, in its lane: where it is */
-const boxKey = (r: Rect): string => `${r.x},${r.y}`;
-
 /**
  * Tidy's walk: the elements in the order given (the engine's reading order),
  * each kept where it ends; one that overlaps one already kept moves off the first
@@ -521,71 +556,99 @@ const boxKey = (r: Rect): string => `${r.x},${r.y}`;
  * moving past every one above it) keeps none and costs what its moves cost.
  */
 export function walkApart<T>(items: readonly T[], rules: TidyRules<T>): Walked<T>[] {
+  return new TidyWalk(items, rules).walk();
+}
+
+/**
+ * One tidy walk (walkApart) over the elements in the engine's reading order,
+ * under the engine's rules
+ */
+class TidyWalk<T> {
+  readonly #items: readonly T[];
+  readonly #rules: TidyRules<T>;
+
+  constructor(items: readonly T[], rules: TidyRules<T>) {
+    this.#items = items;
+    this.#rules = rules;
+  }
+
+  /** a box as a walk passes it, in its lane: where it is */
+  static #boxKey(r: Rect): string {
+    return `${r.x},${r.y}`;
+  }
+
   /** the lane of a box: its size, and what else the engine's moves keep */
-  const laneOf = (r: Rect): string => `${r.width},${r.height},${rules.lane?.(r) ?? ""}`;
-  const lanes = items.map((item) => laneOf(rules.rectOf(item)));
-  /** for each element, the leftmost x an element after it in its lane starts at */
-  const reach = new Float64Array(items.length);
-  const leftmost = new Map<string, number>();
-  for (let i = items.length - 1; i >= 0; i--) {
-    const lane = lanes[i]!;
-    reach[i] = leftmost.get(lane) ?? Number.POSITIVE_INFINITY;
-    leftmost.set(lane, Math.min(reach[i]!, rules.rectOf(items[i]!).x));
+  #laneOf(r: Rect): string {
+    return `${r.width},${r.height},${this.#rules.lane?.(r) ?? ""}`;
   }
-  const kept = new RectIndex<T>();
-  /** by lane, where the walks went on from the boxes they passed */
-  const walks = new Map<string, Map<string, Walk<T>>>();
-  const walked: Walked<T>[] = [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i]!;
-    const inLane = walks.get(lanes[i]!);
-    let first: T | undefined;
-    let ways = 0;
-    let moves = 0;
-    /**
-     * the boxes the element passed that an element still to come can come to
-     * (no walk goes left, so every box after the first of them is one too), the
-     * element it overlapped at each and the ways it went on
-     */
-    const passed: { box: string; hit: T; ways: number }[] = [];
-    const from = reach[i]!;
-    let at = rules.rectOf(item);
-    for (;;) {
-      /** the key of the box the element is at, where a walk may have passed it or one may come to it */
-      let box = inLane !== undefined || at.x >= from ? boxKey(at) : undefined;
-      const walk = box === undefined ? undefined : inLane?.get(box);
-      if (box !== undefined && walk !== undefined) {
-        if (at.x >= from) passed.push({ box, hit: walk.hit, ways: walk.ways });
-        first ??= walk.hit;
-        ways |= walk.ways;
-        rules.put(item, walk.to);
+
+  walk(): Walked<T>[] {
+    const items = this.#items;
+    const rules = this.#rules;
+    const lanes = items.map((item) => this.#laneOf(rules.rectOf(item)));
+    /** for each element, the leftmost x an element after it in its lane starts at */
+    const reach = new Float64Array(items.length);
+    const leftmost = new Map<string, number>();
+    for (let i = items.length - 1; i >= 0; i--) {
+      const lane = lanes[i]!;
+      reach[i] = leftmost.get(lane) ?? Number.POSITIVE_INFINITY;
+      leftmost.set(lane, Math.min(reach[i]!, rules.rectOf(items[i]!).x));
+    }
+    const kept = new RectIndex<T>();
+    /** by lane, where the walks went on from the boxes they passed */
+    const walks = new Map<string, Map<string, Walk<T>>>();
+    const walked: Walked<T>[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      const inLane = walks.get(lanes[i]!);
+      let first: T | undefined;
+      let ways = 0;
+      let moves = 0;
+      /**
+       * the boxes the element passed that an element still to come can come to
+       * (no walk goes left, so every box after the first of them is one too), the
+       * element it overlapped at each and the ways it went on
+       */
+      const passed: { box: string; hit: T; ways: number }[] = [];
+      const from = reach[i]!;
+      let at = rules.rectOf(item);
+      for (;;) {
+        /** the key of the box the element is at, where a walk may have passed it or one may come to it */
+        let box = inLane !== undefined || at.x >= from ? TidyWalk.#boxKey(at) : undefined;
+        const walk = box === undefined ? undefined : inLane?.get(box);
+        if (box !== undefined && walk !== undefined) {
+          if (at.x >= from) passed.push({ box, hit: walk.hit, ways: walk.ways });
+          first ??= walk.hit;
+          ways |= walk.ways;
+          rules.put(item, walk.to);
+          at = rules.rectOf(item);
+          box = undefined;
+        }
+        const hit = kept.first(at)?.value;
+        if (hit === undefined) break;
+        first ??= hit;
+        if (moves === TIDY_MOVES) throw rules.stuck(item, hit);
+        const step = rules.move(item, at, hit);
+        if (at.x >= from) passed.push({ box: box ?? TidyWalk.#boxKey(at), hit, ways: step.ways });
+        ways |= step.ways;
+        rules.put(item, step.to);
         at = rules.rectOf(item);
-        box = undefined;
+        moves++;
       }
-      const hit = kept.first(at)?.value;
-      if (hit === undefined) break;
-      first ??= hit;
-      if (moves === TIDY_MOVES) throw rules.stuck(item, hit);
-      const step = rules.move(item, at, hit);
-      if (at.x >= from) passed.push({ box: box ?? boxKey(at), hit, ways: step.ways });
-      ways |= step.ways;
-      rules.put(item, step.to);
-      at = rules.rectOf(item);
-      moves++;
-    }
-    // every box the element passed leads to where it ended, with the ways it went from there on
-    if (passed.length > 0) {
-      let lane = inLane;
-      if (lane === undefined) walks.set(lanes[i]!, (lane = new Map()));
-      let on = 0;
-      for (let j = passed.length - 1; j >= 0; j--) {
-        const p = passed[j]!;
-        on |= p.ways;
-        lane.set(p.box, { to: at, hit: p.hit, ways: on });
+      // every box the element passed leads to where it ended, with the ways it went from there on
+      if (passed.length > 0) {
+        let lane = inLane;
+        if (lane === undefined) walks.set(lanes[i]!, (lane = new Map()));
+        let on = 0;
+        for (let j = passed.length - 1; j >= 0; j--) {
+          const p = passed[j]!;
+          on |= p.ways;
+          lane.set(p.box, { to: at, hit: p.hit, ways: on });
+        }
       }
+      if (first !== undefined) walked.push({ item, first, ways });
+      kept.add(at, item);
     }
-    if (first !== undefined) walked.push({ item, first, ways });
-    kept.add(at, item);
+    return walked;
   }
-  return walked;
 }

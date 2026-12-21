@@ -31,18 +31,14 @@ import {
 
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import {
-  beside,
-  blocker,
   NEAR,
-  overlaps,
   type Rect,
+  Rectangle,
   type Side,
   SIDE_WORDS,
   type Size,
-  sweep,
   TIDY_MOVES,
   walkApart,
-  within,
 } from "../kit/geometry.ts";
 import { cut, idList, opAt, whole } from "../kit/report.ts";
 import type { Hint } from "./ops.ts";
@@ -81,7 +77,11 @@ const step = (side: Side): { dx: number; dy: number } => ({ dx: 0, dy: side === 
 
 /** a slot next to `anchor` on `side`, swept until free, inside the bounds */
 const slot = (anchor: Rect, size: Size, side: Side, others: readonly Rect[]) =>
-  sweep(beside(anchor, size, side, GAP), others, step(side), MARGIN, BOUND);
+  new Rectangle(new Rectangle(anchor).beside(size, side, GAP)).sweep(others, {
+    step: step(side),
+    margin: MARGIN,
+    limit: BOUND,
+  });
 
 /**
  * A move's slot: the one next to `anchor` on `side` as it is, never swept. Undefined
@@ -95,9 +95,9 @@ function nextTo(
   others: readonly BoundedContext[],
   taken: string[],
 ): { rect: Rect; swept: boolean } | undefined {
-  const rect = beside(anchor, size, side, GAP);
-  if (!within(rect, BOUND)) return undefined;
-  for (const o of others) if (overlaps(rect, rectOf(o), MARGIN)) taken.push(o.id);
+  const rect = new Rectangle(anchor).beside(size, side, GAP);
+  if (!new Rectangle(rect).within(BOUND)) return undefined;
+  for (const o of others) if (new Rectangle(rect).overlaps(rectOf(o), MARGIN)) taken.push(o.id);
   taken.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return taken.length === 0 ? { rect, swept: false } : undefined;
 }
@@ -285,11 +285,11 @@ function gridCell(others: readonly Rect[], size: { width: number; height: number
       y: GRID.y + Math.floor(i / GRID.columns) * GRID.height,
       ...size,
     };
-    if (within(rect, BOUND) && blocker(rect, others, MARGIN) === undefined) return rect;
+    if (new Rectangle(rect).within(BOUND) && new Rectangle(rect).blocker(others, MARGIN) === undefined) return rect;
   }
   const bottom = others.reduce<number>((max, r) => Math.max(max, r.y + r.height), GRID.y);
   const below = { x: GRID.x, y: Math.round(bottom + GRID.height - size.height), ...size };
-  return within(below, BOUND) ? below : undefined;
+  return new Rectangle(below).within(BOUND) ? below : undefined;
 }
 
 const byReadingOrder = (a: BoundedContext, b: BoundedContext): number =>
@@ -313,7 +313,7 @@ export function tidy(doc: CmDocument, words: ToolWords): string[] {
     },
     move: (c, at, hit) => {
       const to = { ...at, x: Math.round(hit.position.x + hit.size.width + GAP) };
-      if (!within(to, BOUND)) {
+      if (!new Rectangle(to).within(BOUND)) {
         throw new EngineRefusal(
           "no-room",
           `tidy: no room right of ${cut(hit.id)} for ${cut(c.id)} inside the map's bounds; move ${cut(c.id)} ` +
@@ -442,7 +442,7 @@ export function redraw(doc: CmDocument): string[] {
           y = GRID.y;
           width = 0;
         }
-        if (!within({ x, y, ...c.size }, BOUND)) {
+        if (!new Rectangle({ x, y, ...c.size }).within(BOUND)) {
           throw new EngineRefusal(
             "no-room",
             "redraw: the map does not fit inside its bounds in layers; tidy keeps the drawing instead",
