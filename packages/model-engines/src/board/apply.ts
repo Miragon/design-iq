@@ -21,7 +21,7 @@
 import { EngineRefusal, isEngineRefusal, type ModelRefs, type ToolWords } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
 import type { Rect, Size } from "../kit/geometry.ts";
-import { NEAR, overlaps } from "../kit/geometry.ts";
+import { NEAR, Rectangle } from "../kit/geometry.ts";
 import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
@@ -584,7 +584,7 @@ export class BoardBatch implements AddressSpace<Named> {
     const held = new Set(members);
     const inTheWay = this.doc
       .childrenOf(undefined)
-      .filter((s) => !held.has(s) && overlaps(rect, this.doc.rect(s)))
+      .filter((s) => !held.has(s) && new Rectangle(rect).overlaps(this.doc.rect(s)))
       .sort();
     if (inTheWay.length > 0) {
       throw new EngineRefusal(

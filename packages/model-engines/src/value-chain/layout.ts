@@ -22,12 +22,12 @@ import type { ConnectionType, ElementType } from "@miragon/value-chain-schema-mo
 
 import {
   connectPoints,
-  connectRectangles,
   croppedWaypoints,
   midOf,
   type Outline,
   outlineOf,
   type Point,
+  RectanglesRoute,
   withoutRedundantPoints,
 } from "../kit/manhattan.ts";
 
@@ -229,7 +229,9 @@ function hierarchyWaypoints(parent: VcShape, child: VcShape, rake: Routing["rake
     const turn = from.x <= left - RAKE_CLEARANCE ? from.x : left - RAKE_INSET;
     return withoutRedundantPoints([from, { x: from.x, y: bar }, { x: turn, y: bar }, { x: turn, y: to.y }, to]);
   }
-  return withoutRedundantPoints(connectRectangles(parent, child, from, to, { preferredLayouts: ["v:v"] }));
+  return withoutRedundantPoints(
+    new RectanglesRoute(parent, child).connect({ start: from, end: to }, { preferredLayouts: ["v:v"] }),
+  );
 }
 
 const finite = (points: readonly Point[]): boolean => points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y));

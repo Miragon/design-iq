@@ -19,13 +19,13 @@ import {
 } from "@miragon/value-chain-schema-model";
 
 import { valueChainEngine } from "../src/value-chain/engine.ts";
-import { engineRun, KIT_WORDS } from "./engine-level.ts";
+import { DirectEngineRun, KIT_WORDS } from "./engine-level.ts";
 import { input } from "./engine-value-chain-inputs.ts";
 
 export const PATH = "kit/chain.vc.json";
 
 /** the Value Chain engine, run directly on texts under PATH with designIQ local's tool words */
-export const CHAIN = engineRun(valueChainEngine, { path: PATH, words: KIT_WORDS });
+export const CHAIN = new DirectEngineRun(valueChainEngine, { path: PATH, words: KIT_WORDS });
 
 /** a new value chain titled "Kit": designIQ's template, byte for byte */
 export const TEMPLATE = `{

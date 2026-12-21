@@ -70,17 +70,13 @@ import {
 import { WorkerRunner } from "../src/node.ts";
 import { KIT_WORDS, type Ops } from "./engine-level.ts";
 import {
-  apply,
   assertNoLeak,
   CONFORMANCE,
   type ConformanceCheck,
-  contextOf,
   type KitHost,
   type KitReading,
+  KitRun,
   type KitSubject as ConformanceSubject,
-  notationOf,
-  targetOf,
-  texts,
   thrown,
 } from "./kit-conformance.ts";
 
@@ -135,12 +131,12 @@ export type Check = (subject: KitSubject) => Promise<void>;
 
 // ── running an engine as a host does ────────────────────────────────────────
 
-const registryOf = (s: KitSubject): EngineRegistry => ({ [notationOf(s)]: s.engine });
+const registryOf = (s: KitSubject): EngineRegistry => ({ [new KitRun(s).notation()]: s.engine });
 
 /** the notation's template */
 export function templateOf(s: ConformanceSubject): string {
-  const text = templateFor(notationOf(s), "kit", "Kit");
-  assert.ok(text !== undefined, `${notationOf(s)}: the notation has a template`);
+  const text = templateFor(new KitRun(s).notation(), "kit", "Kit");
+  assert.ok(text !== undefined, `${new KitRun(s).notation()}: the notation has a template`);
   return text;
 }
 
@@ -153,7 +149,7 @@ export function gate(
   runner: ChangeRunner = new InlineRunner(registryOf(s)),
 ): Promise<Applied> {
   return gatedApply(text, {
-    notation: notationOf(s),
+    notation: new KitRun(s).notation(),
     engine: s.engine,
     runner,
     task,
@@ -166,7 +162,9 @@ export function gate(
 
 /** the engine's own output on a task, as the gate hands it the text */
 const engineOutput = (s: KitSubject, text: string, task: GateTask): Promise<EngineOutput> =>
-  task.kind === "apply" ? apply(s, text, task.ops as Ops) : s.engine.layout(lf(text), task.mode, contextOf(s));
+  task.kind === "apply"
+    ? new KitRun(s).apply(text, task.ops as Ops)
+    : s.engine.layout(lf(text), task.mode, new KitRun(s).context());
 
 /**
  * That the gate answers `task` on `text` with what the engine answers, its text,
@@ -225,7 +223,7 @@ export async function kitRefusalMapped(
   for (const lint of ["block", "warn"] as const) {
     const e = await thrown(() => gate(s, text, task, lint));
     assert.ok(e instanceof AppError, `${where}, lint ${lint}: the gate refuses it with the house AppError`);
-    assert.equal(e.code, `${notationOf(s)}-edit/${refused.code}`, `${where}, lint ${lint}: the code`);
+    assert.equal(e.code, `${new KitRun(s).notation()}-edit/${refused.code}`, `${where}, lint ${lint}: the code`);
     assert.equal(e.status, REFUSAL_STATUS[refused.category], `${where}, lint ${lint}: the category's status`);
     assert.equal(e.expose, true, `${where}, lint ${lint}: exposed`);
     assert.equal(e.message, refused.message, `${where}, lint ${lint}: the engine's message`);
@@ -340,8 +338,8 @@ export async function kitEdit(
 
 /** the ids of a text's model graph, nodes and edges */
 function graphIds(s: ConformanceSubject, text: string): Set<string> {
-  const graph = extractModelGraph(notationOf(s), lf(text));
-  assert.ok(graph, `${notationOf(s)}: the notation has a model graph`);
+  const graph = extractModelGraph(new KitRun(s).notation(), lf(text));
+  assert.ok(graph, `${new KitRun(s).notation()}: the notation has a model graph`);
   return new Set([...graph.nodes.map((n) => n.id), ...graph.edges.map((e) => e.id)]);
 }
 
@@ -361,12 +359,13 @@ const refusalText = (e: unknown): string =>
 export const DESIGNIQ_READING: KitReading = {
   template: templateOf,
   graphIds,
-  graphChanges: (s, before, after) => new Set(graphChanges(notationOf(s), before, after)),
+  graphChanges: (s, before, after) => new Set(graphChanges(new KitRun(s).notation(), before, after)),
   errors: (s, text) =>
-    (checkModel(text, { path: s.path, notation: notationOf(s) }) ?? []).filter((f) => f.severity === "ERROR").length,
-  catalogNames: (s) => catalogNamesOf(notationOf(s)),
+    (checkModel(text, { path: s.path, notation: new KitRun(s).notation() }) ?? []).filter((f) => f.severity === "ERROR")
+      .length,
+  catalogNames: (s) => catalogNamesOf(new KitRun(s).notation()),
   jsonDocument: (s) => {
-    const descriptor = byId(notationOf(s));
+    const descriptor = byId(new KitRun(s).notation());
     return descriptor?.mediaKind === "json" && descriptor.docShape === "text";
   },
 };
@@ -384,7 +383,7 @@ export const DESIGNIQ_HOST: KitHost<KitSubject> = {
   run: (s, text, task, lint) => gate(s, text, task, lint),
   refusal: (s, e) => {
     if (!(e instanceof AppError)) return undefined;
-    const prefix = `${notationOf(s)}-edit/`;
+    const prefix = `${new KitRun(s).notation()}-edit/`;
     return {
       code: e.code.startsWith(prefix) ? e.code.slice(prefix.length) : e.code,
       category: e.status >= 500 ? "internal" : e.status === 400 ? "usage" : "model",
@@ -403,7 +402,7 @@ export const DESIGNIQ_HOST: KitHost<KitSubject> = {
 
 /** K1: an empty batch on a canonical text is unchanged and writes nothing (CRLF too); a non-canonical one is normalized with a note */
 const loopK1: Check = async (s) => {
-  for (const f of texts(s, DESIGNIQ_HOST)) {
+  for (const f of new KitRun(s).texts(DESIGNIQ_HOST)) {
     const io = memoryIo(f.text);
     const out = await edit(s, io, []);
     assert.ok(out.ok, `K1 ${f.name}: answered`);
@@ -426,7 +425,7 @@ const loopK10: Check = async (s) => {
     const io = memoryIo(t.text);
     const e = await thrown(() => edit(s, io, s.batch(templateOf(s), 1)));
     assert.ok(e instanceof AppError, `K10 ${t.name}: refused`);
-    assert.equal(e.code, `${notationOf(s)}-edit/parse`, `K10 ${t.name}: the parse refusal`);
+    assert.equal(e.code, `${new KitRun(s).notation()}-edit/parse`, `K10 ${t.name}: the parse refusal`);
     assertNoLeak(`K10 ${t.name}`, refusalText(e), [t.canary]);
     assert.equal(io.doc(), t.text, `K10 ${t.name}: unchanged`);
     assert.equal(io.writes, 0, `K10 ${t.name}: nothing written`);
@@ -440,7 +439,7 @@ const K12: Check = async (s) => {
   // the co-editor retitles the document, a different title each time
   const titles: string[] = [text];
   for (let i = 1; i <= MAX_ATTEMPTS; i++) {
-    titles.push((await apply(s, titles[i - 1]!, [{ op: "title", name: `Co-edited ${i}` }])).text);
+    titles.push((await new KitRun(s).apply(titles[i - 1]!, [{ op: "title", name: `Co-edited ${i}` }])).text);
   }
   const chain = (t: string): string => titles[titles.indexOf(t) + 1] ?? t;
 
@@ -514,10 +513,10 @@ async function outcome(fn: () => Promise<unknown>): Promise<unknown> {
  * engine is the one registered for its notation.
  */
 const K16: Check = async (s) => {
-  const notation = notationOf(s);
+  const notation = new KitRun(s).notation();
   assert.equal(engineFor(ENGINES, notation), s.engine, `K16: the worker runs ${notation}'s registered engine`);
   const cases: { name: string; text: string; task: GateTask; lint: Lint }[] = [];
-  for (const f of texts(s, DESIGNIQ_HOST)) {
+  for (const f of new KitRun(s).texts(DESIGNIQ_HOST)) {
     cases.push({ name: `${f.name}: an empty batch`, text: f.text, task: { kind: "apply", ops: [] }, lint: "block" });
     const rename = s.rename(f.text);
     if (rename)
@@ -529,7 +528,7 @@ const K16: Check = async (s) => {
   for (const [i, ex] of s.engine.catalog.examples.entries()) {
     cases.push({
       name: `example ${i}`,
-      text: targetOf(s, DESIGNIQ_HOST, ex.on),
+      text: new KitRun(s).target(DESIGNIQ_HOST, ex.on),
       task: { kind: "apply", ops: ex.ops },
       lint: "block",
     });
@@ -571,7 +570,7 @@ const K16: Check = async (s) => {
           `K16 ${c.name}: the graph's ids in the worker are the inline ones`,
         );
       }
-      const ctx = contextOf(s);
+      const ctx = new KitRun(s).context();
       const task: ChangeTask =
         c.task.kind === "apply"
           ? { kind: "apply", notation, text: lf(c.text), ops: c.task.ops, ctx }

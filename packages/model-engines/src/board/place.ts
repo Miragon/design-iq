@@ -34,7 +34,7 @@
  * would not draw (a sum past what JSON keeps is written as null).
  */
 import { EngineRefusal } from "../core/contract.ts";
-import { blocker, overlaps, type Rect, RectIndex, type Size, within } from "../kit/geometry.ts";
+import { type Rect, Rectangle, RectIndex, type Size } from "../kit/geometry.ts";
 import { cut, opAt } from "../kit/report.ts";
 import type { BoardDoc } from "./doc.ts";
 import type { SideHint } from "./ops.ts";
@@ -77,7 +77,8 @@ const originOf = (doc: BoardDoc, parent: string | undefined): { x: number; y: nu
   parent === undefined ? { x: 0, y: 0 } : doc.abs(parent);
 
 /** whether a box in coordinates with origin `o` lies inside the board's bounds (NaN and Infinity do not) */
-const insideAt = (o: { x: number; y: number }, r: Rect): boolean => within({ ...r, x: o.x + r.x, y: o.y + r.y }, BOUND);
+const insideAt = (o: { x: number; y: number }, r: Rect): boolean =>
+  new Rectangle({ ...r, x: o.x + r.x, y: o.y + r.y }).within(BOUND);
 
 /** whether a box in `parent`'s coordinates lies inside the board's bounds */
 export const inBounds = (doc: BoardDoc, parent: string | undefined, r: Rect): boolean =>
@@ -158,7 +159,7 @@ export function cellSlot(doc: BoardDoc, group: string, size: Size, except?: stri
   const row = members.filter((m) => m.y < lastTop + size.height && m.y + m.height > lastTop);
   if (row.length < COLUMNS) {
     const beside = { x: maxOf(row.map((m) => m.x + m.width)) + CELL_GAP, y: lastTop, ...size };
-    if (blocker(beside, members) === undefined) return beside;
+    if (new Rectangle(beside).blocker(members) === undefined) return beside;
   }
   return { x: PAD.side, y: maxOf(members.map((m) => m.y + m.height)) + CELL_GAP, ...size };
 }
@@ -203,7 +204,7 @@ export function sideSlot(
   const fits = placeIn(doc, parent);
   for (let i = 0; i < TRIES; i++) {
     const rect = { ...start, y: start.y + i * dy };
-    if (fits(rect) && blocker(rect, others, MARGIN) === undefined) return { rect, swept: i > 0 };
+    if (fits(rect) && new Rectangle(rect).blocker(others, MARGIN) === undefined) return { rect, swept: i > 0 };
   }
   return undefined;
 }
@@ -226,7 +227,7 @@ export function nextTo(
   const rect = besideOf(doc.rect(anchor), size, side);
   if (!placeIn(doc, parent)(rect)) return undefined;
   for (const id of doc.childrenOf(parent)) {
-    if (id !== except && overlaps(rect, doc.rect(id), MARGIN)) taken.push(id);
+    if (id !== except && new Rectangle(rect).overlaps(doc.rect(id), MARGIN)) taken.push(id);
   }
   taken.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
   return taken.length === 0 ? { rect, swept: false } : undefined;
@@ -300,7 +301,7 @@ class SiblingGrid {
   overlapping(r: Rect): string[] {
     const found = new Set<string>();
     const check = (id: string): void => {
-      if (!found.has(id) && overlaps(r, this.#boxes.get(id)!)) found.add(id);
+      if (!found.has(id) && new Rectangle(r).overlaps(this.#boxes.get(id)!)) found.add(id);
     };
     for (const id of this.#oversized) check(id);
     const keys = this.#keys(r);
@@ -331,7 +332,7 @@ class Siblings {
     if (this.#grid) return this.#grid.overlapping(r);
     return this.#doc
       .childrenOf(this.#parent)
-      .filter((id) => overlaps(r, this.#doc.rect(id)))
+      .filter((id) => new Rectangle(r).overlaps(this.#doc.rect(id)))
       .sort();
   }
 
@@ -372,7 +373,7 @@ export function settle(doc: BoardDoc, before: ReadonlyMap<string, Rect | undefin
       for (const s of siblings.overlapping(mr)) {
         if (s === m) continue;
         const sr = doc.rect(s);
-        if (mb !== undefined && overlaps(mb, sr)) continue;
+        if (mb !== undefined && new Rectangle(mb).overlaps(sr)) continue;
         if (--budget < 0) throw tooManyPushes(at, cause.get(m)!);
         const right = mb === undefined ? sr.x >= mr.x : sr.x >= mb.x + mb.width;
         const x = Math.round(right ? mr.x + mr.width + CELL_GAP : sr.x);

@@ -24,9 +24,90 @@ const PLACE_WORDS: ReadonlySet<string> = new Set(["position", "size"]);
 /** how many keys were dropped where: "inside a position", "inside an element", "in the document" */
 export type DroppedFields = ReadonlyMap<string, number>;
 
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+/** where a walk of `droppedFields` is: under which key, inside which element, and whether at its top level */
+interface WalkPlace {
+  readonly key: string | undefined;
+  /** inside an element, and whether the operations declare it */
+  readonly element: { declared: boolean } | undefined;
+  /** at its top level */
+  readonly top: boolean;
+}
 
-const idOf = (v: unknown): string | undefined => (isObject(v) && typeof v.id === "string" ? v.id : undefined);
+/**
+ * The count of droppedFields: the keys of a document that its write lacks, by
+ * place, but those the operations asked to lose
+ */
+class DroppedFieldsCount {
+  readonly #declared: ReadonlySet<string>;
+  readonly #removed: ReadonlySet<string>;
+  readonly #counts = new Map<string, number>();
+
+  constructor(declared: ReadonlySet<string>, removed: ReadonlySet<string>) {
+    this.#declared = declared;
+    this.#removed = removed;
+  }
+
+  get counts(): DroppedFields {
+    return this.#counts;
+  }
+
+  static #isObject(v: unknown): v is Record<string, unknown> {
+    return v !== null && typeof v === "object" && !Array.isArray(v);
+  }
+
+  static #idOf(v: unknown): string | undefined {
+    return DroppedFieldsCount.#isObject(v) && typeof v.id === "string" ? v.id : undefined;
+  }
+
+  #count(place: string): void {
+    this.#counts.set(place, (this.#counts.get(place) ?? 0) + 1);
+  }
+
+  /** a list that held only elements the operations removed, or nothing: leaving it out loses nothing */
+  #emptied(v: unknown): boolean {
+    return (
+      Array.isArray(v) &&
+      v.every((item) => {
+        const id = DroppedFieldsCount.#idOf(item);
+        return id !== undefined && this.#removed.has(id);
+      })
+    );
+  }
+
+  /** counts the keys of `b` that `a` lacks, at `place` */
+  walk(b: unknown, a: unknown, place: WalkPlace): void {
+    const { key, element, top } = place;
+    const idOf = DroppedFieldsCount.#idOf;
+    if (Array.isArray(b) && Array.isArray(a)) {
+      const byId = new Map(a.flatMap((item) => (idOf(item) === undefined ? [] : [[idOf(item)!, item] as const])));
+      b.forEach((item, i) => {
+        const id = idOf(item);
+        if (id === undefined) {
+          if (i < a.length) this.walk(item, a[i], { key, element, top: false });
+          return;
+        }
+        // an element that is gone is a removal, not a dropped field
+        if (byId.has(id))
+          this.walk(item, byId.get(id), { key, element: { declared: this.#declared.has(id) }, top: true });
+      });
+      return;
+    }
+    if (!DroppedFieldsCount.#isObject(b) || !DroppedFieldsCount.#isObject(a)) return;
+    for (const k of Object.keys(b)) {
+      if (Object.hasOwn(a, k)) {
+        this.walk(b[k], a[k], { key: k, element, top: false });
+      } else if (!(top && element?.declared) && !this.#emptied(b[k])) {
+        this.#count(
+          key !== undefined && PLACE_WORDS.has(key) && !top
+            ? `inside a ${key}`
+            : element
+              ? "inside an element"
+              : "in the document",
+        );
+      }
+    }
+  }
+}
 
 /**
  * The keys of `before` (a parsed JSON document) that `after` lacks, counted by
@@ -39,68 +120,42 @@ export function droppedFields(
   declared: ReadonlySet<string>,
   removed: ReadonlySet<string> = new Set(),
 ): DroppedFields {
-  const counts = new Map<string, number>();
-  const count = (place: string): void => {
-    counts.set(place, (counts.get(place) ?? 0) + 1);
-  };
-  /** a list that held only elements the operations removed, or nothing: leaving it out loses nothing */
-  const emptied = (v: unknown): boolean =>
-    Array.isArray(v) &&
-    v.every((item) => {
-      const id = idOf(item);
-      return id !== undefined && removed.has(id);
-    });
-
-  /** `element`: inside an element, and whether the operations declare it; `top`: at its top level */
-  const walk = (
-    b: unknown,
-    a: unknown,
-    key: string | undefined,
-    element: { declared: boolean } | undefined,
-    top: boolean,
-  ): void => {
-    if (Array.isArray(b) && Array.isArray(a)) {
-      const byId = new Map(a.flatMap((item) => (idOf(item) === undefined ? [] : [[idOf(item)!, item] as const])));
-      b.forEach((item, i) => {
-        const id = idOf(item);
-        if (id === undefined) {
-          if (i < a.length) walk(item, a[i], key, element, false);
-          return;
-        }
-        // an element that is gone is a removal, not a dropped field
-        if (byId.has(id)) walk(item, byId.get(id), key, { declared: declared.has(id) }, true);
-      });
-      return;
-    }
-    if (!isObject(b) || !isObject(a)) return;
-    for (const k of Object.keys(b)) {
-      if (Object.hasOwn(a, k)) {
-        walk(b[k], a[k], k, element, false);
-      } else if (!(top && element?.declared) && !emptied(b[k])) {
-        count(
-          key !== undefined && PLACE_WORDS.has(key) && !top
-            ? `inside a ${key}`
-            : element
-              ? "inside an element"
-              : "in the document",
-        );
-      }
-    }
-  };
-  walk(before, after, undefined, undefined, true);
-  return counts;
+  const count = new DroppedFieldsCount(declared, removed);
+  count.walk(before, after, { key: undefined, element: undefined, top: true });
+  return count.counts;
 }
 
-const fields = (n: number): string => `${n} ${n === 1 ? "field" : "fields"}`;
+/**
+ * The note of a write that drops fields: how many, and where
+ */
+class DroppedFieldsNote {
+  readonly #dropped: DroppedFields;
+  readonly #label: string;
+
+  constructor(dropped: DroppedFields, label: string) {
+    this.#dropped = dropped;
+    this.#label = label;
+  }
+
+  static #fields(n: number): string {
+    return `${n} ${n === 1 ? "field" : "fields"}`;
+  }
+
+  /** the note; undefined when the write drops none */
+  text(): string | undefined {
+    const label = this.#label;
+    const places = [...this.#dropped.entries()].sort(([a], [b]) => a.localeCompare(b));
+    if (places.length === 0) return undefined;
+    const total = places.reduce((sum, [, n]) => sum + n, 0);
+    if (places.length === 1) {
+      return `the write drops ${DroppedFieldsNote.#fields(total)} ${places[0]![0]} that the ${label} format does not keep`;
+    }
+    const where = places.map(([place, n]) => `${n} ${place}`).join(", ");
+    return `the write drops ${DroppedFieldsNote.#fields(total)} that the ${label} format does not keep (${where})`;
+  }
+}
 
 /** the note of a write that drops fields; undefined when it drops none */
 export function droppedFieldsNote(dropped: DroppedFields, label: string): string | undefined {
-  const places = [...dropped.entries()].sort(([a], [b]) => a.localeCompare(b));
-  if (places.length === 0) return undefined;
-  const total = places.reduce((sum, [, n]) => sum + n, 0);
-  if (places.length === 1) {
-    return `the write drops ${fields(total)} ${places[0]![0]} that the ${label} format does not keep`;
-  }
-  const where = places.map(([place, n]) => `${n} ${place}`).join(", ");
-  return `the write drops ${fields(total)} that the ${label} format does not keep (${where})`;
+  return new DroppedFieldsNote(dropped, label).text();
 }

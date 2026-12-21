@@ -436,6 +436,20 @@ Decided on 2026-12-19 for the kit's pull request, [Miragon/modeler-suite#766 fea
 From that day until the kit's swap, `test/frozen-for-upstream.test.ts` holds those 21 files to
 their bytes at `88f47b9` (`test/fixtures/frozen/modeler-suite-766.sha256`).
 
+Decided on 2026-12-21, for the second copy ([Miragon/modeler-suite#728][ms728], the suite's
+architecture rules): the suite holds every package to rules the first copy did not meet (every
+function has an owner, no class of static members alone, complexity 25, 100 lines per function, 500
+per file, four parameters, three or more exported functions on one type are a class). designIQ
+reworks the copied files first, as an extraction, and the suite copies them again with the same
+recipe, so its review still diffs the copy to zero; there is no exception for the kit. The rework
+changes the kit's API, a breaking change of `@miragon/modeler-operations` 0.x: `Rectangle` replaces
+`within`, `overlaps`, `blocker`, `beside` and `sweep` (`sweep` takes a `SweepStride`),
+`RectanglesRoute` replaces `connectRectangles`, `parseOps` takes an `OpGrammar`, `KitRun` replaces
+`apply`, `contextOf`, `notationOf`, `targetOf` and `texts`, and `DirectEngineRun` replaces
+`engineRun`; designIQ's engines and tests call the new ones. The copy set grows by
+`test/kit-drawing.ts`, `test/kit-subject.ts` and `test/kit-toy-map.ts`, split off for the file
+limit, and the frozen test holds 24 files from then on.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -797,6 +811,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [ms759]: https://github.com/Miragon/modeler-suite/pull/759
 [ms760]: https://github.com/Miragon/modeler-suite/pull/760
 [ms766]: https://github.com/Miragon/modeler-suite/pull/766
+[ms728]: https://github.com/Miragon/modeler-suite/issues/728
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008
 [bm2957]: https://github.com/Miragon/bpmn-modeler/issues/2957

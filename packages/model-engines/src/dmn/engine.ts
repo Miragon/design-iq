@@ -52,7 +52,7 @@ export async function runBatch(
     timings?.set(name, (timings.get(name) ?? 0) + now - mark);
     mark = now;
   };
-  const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, ctx.words.operations);
   const doc = await readDmn(text);
   step("read");
   const batch = new DmnBatch(doc.root, doc.ids, moddle());

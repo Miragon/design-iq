@@ -104,12 +104,6 @@ const threadMs = ((): (() => number) | undefined => {
   }
 })();
 
-/** the time every thread of the process ran, in ms */
-const processMs = (): number => {
-  const { user, system } = process.cpuUsage();
-  return (user + system) / 1000;
-};
-
 /** what kitTimed runs on and how: the clock (the calling thread's by default) and the input of each run */
 export interface KitTimedOptions<I> {
   readonly clock?: KitClock;
@@ -135,6 +129,11 @@ export async function kitTimed<T, I = undefined>(
 ): Promise<KitTiming<T>> {
   const wanted = options.clock ?? "thread";
   const clock: KitClock = wanted === "thread" && threadMs === undefined ? "wall" : wanted;
+  /** the time every thread of the process ran, in ms */
+  const processMs = (): number => {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / 1000;
+  };
   const read = clock === "thread" ? threadMs! : clock === "process" ? processMs : () => performance.now();
   const { fresh } = options;
   const given = options.input as I;
@@ -195,18 +194,38 @@ export interface EngineRun {
   refusal(text: string, task: Ops | EngineTask): Promise<EngineRefusal>;
 }
 
-/** `engine` on texts, every call handed `ctx` */
-export function engineRun(engine: ModelEngine, ctx: EngineContext): EngineRun {
-  const run = (text: string, task: EngineTask): Promise<EngineOutput> =>
-    task.kind === "apply" ? engine.apply(lf(text), task.ops, ctx) : engine.layout(lf(text), task.mode, ctx);
-  return {
-    ctx,
-    run,
-    apply: (text, ops) => run(text, { kind: "apply", ops }),
-    layout: (text, mode) => run(text, { kind: "layout", mode }),
-    refusal: (text, task) =>
-      refused(() => run(text, Array.isArray(task) ? { kind: "apply", ops: task as Ops } : (task as EngineTask))),
-  };
+/**
+ * An engine run directly on texts, every call handed one context: what an
+ * engine-level test runs an engine through.
+ */
+export class DirectEngineRun implements EngineRun {
+  readonly ctx: EngineContext;
+  readonly #engine: ModelEngine;
+
+  constructor(engine: ModelEngine, ctx: EngineContext) {
+    this.#engine = engine;
+    this.ctx = ctx;
+  }
+
+  run(text: string, task: EngineTask): Promise<EngineOutput> {
+    return task.kind === "apply"
+      ? this.#engine.apply(lf(text), task.ops, this.ctx)
+      : this.#engine.layout(lf(text), task.mode, this.ctx);
+  }
+
+  apply(text: string, ops: Ops): Promise<EngineOutput> {
+    return this.run(text, { kind: "apply", ops });
+  }
+
+  layout(text: string, mode: ModelLayoutMode): Promise<EngineOutput> {
+    return this.run(text, { kind: "layout", mode });
+  }
+
+  refusal(text: string, task: Ops | EngineTask): Promise<EngineRefusal> {
+    return refused(() =>
+      this.run(text, Array.isArray(task) ? { kind: "apply", ops: task as Ops } : (task as EngineTask)),
+    );
+  }
 }
 
 /** the EngineRefusal a call throws; anything else it throws, or an answer, fails the test */

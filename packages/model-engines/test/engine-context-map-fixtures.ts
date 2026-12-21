@@ -20,12 +20,12 @@ import {
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
 import { input } from "./engine-context-map-inputs.ts";
-import { engineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "./engine-level.ts";
+import { DirectEngineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 export const PATH = "kit/map.cm.json";
 
 /** the engine, run directly on texts under PATH with designIQ local's tool words */
-export const CONTEXT_MAP = engineRun(contextMapEngine, { path: PATH, words: KIT_WORDS });
+export const CONTEXT_MAP = new DirectEngineRun(contextMapEngine, { path: PATH, words: KIT_WORDS });
 
 /** a new Context Map titled "Kit": designIQ's template, byte for byte */
 export const TEMPLATE = `{

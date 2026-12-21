@@ -22,7 +22,7 @@ import {
 import { BOUND, rectOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { TEAM_KINDS } from "../src/team-topology/ops.ts";
-import { engineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
+import { DirectEngineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 
 export const PATH = "kit/topology.tt";
@@ -269,7 +269,7 @@ export const TEMPLATE = `{
 `;
 
 /** the Team Topology engine, run directly on texts under PATH with designIQ local's tool words */
-export const TOPOLOGY = engineRun(teamTopologyEngine, { path: PATH, words: KIT_WORDS });
+export const TOPOLOGY = new DirectEngineRun(teamTopologyEngine, { path: PATH, words: KIT_WORDS });
 
 // ── the seeded walks ────────────────────────────────────────────────────────
 

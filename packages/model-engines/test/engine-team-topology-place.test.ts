@@ -59,7 +59,7 @@ import { arrangementOf, BOUND, endsOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { freshInteraction, freshTeam, placeAll } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
-import { engineRun, KIT_WORDS, refused as refusedAsync } from "./engine-level.ts";
+import { DirectEngineRun, KIT_WORDS, refused as refusedAsync } from "./engine-level.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 import {
   apart,
@@ -80,7 +80,7 @@ import {
 } from "./engine-team-topology-place-fixtures.ts";
 
 /** the engine run directly on texts under `path`, with designIQ local's tool words */
-const runOn = (path = "kit/topology.tt") => engineRun(teamTopologyEngine, { path, words: KIT_WORDS });
+const runOn = (path = "kit/topology.tt") => new DirectEngineRun(teamTopologyEngine, { path, words: KIT_WORDS });
 const TOPOLOGY = runOn();
 
 const layout = (text: string, mode: ModelLayoutMode, path?: string): Promise<EngineOutput> =>

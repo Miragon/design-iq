@@ -39,12 +39,6 @@ export interface AddressSpace<T extends Named> {
 /** what a not-found refusal of a reference of a new id's shape adds: a dry run's answer names ids it never saved */
 export const DRY_RUN_IDS = "ids a dry run answered were never saved";
 
-/** an id pattern of a catalog (`rel_<up>_<down>`) as a regular expression: each placeholder one or more id characters */
-function idShape(pattern: string): RegExp {
-  const parts = pattern.split(/<[^>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${parts.join("[A-Za-z0-9_.-]+")}$`);
-}
-
 /** the op a reference stands in */
 export interface At {
   readonly op: number;
@@ -62,27 +56,42 @@ const CANDIDATES = 5;
  */
 export const SEARCH_CELLS = 8_000_000;
 
-/** the edit distance of two strings (Levenshtein), at most `limit + 1`; `work.cells` counts the cells it fills */
-function distance(a: string, b: string, limit: number, work: { cells: number }): number {
-  if (Math.abs(a.length - b.length) > limit) return limit + 1;
-  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    let best = i;
-    for (let j = 1; j <= b.length; j++) {
-      const value = Math.min(previous[j]! + 1, row[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-      row.push(value);
-      best = Math.min(best, value);
-    }
-    work.cells += b.length;
-    if (best > limit) return limit + 1;
-    previous = row;
-  }
-  return previous[b.length]!;
-}
+/**
+ * Edit distances (Levenshtein) between references and ids, and the cells of the
+ * distance tables they filled, which bound a search
+ */
+class EditDistances {
+  #cells = 0;
 
-/** what the search compares of a reference or an id: its first NAME_CAP characters, the most the outline shows of an id */
-const shown = (text: string): string => text.slice(0, NAME_CAP).toLowerCase();
+  /** the cells of the distance tables filled so far */
+  get cells(): number {
+    return this.#cells;
+  }
+
+  /** what the search compares of a reference or an id: its first NAME_CAP characters, the most the outline shows of an id */
+  static shown(text: string): string {
+    return text.slice(0, NAME_CAP).toLowerCase();
+  }
+
+  /** the edit distance of two strings (Levenshtein), at most `limit + 1`; `cells` counts the cells it fills */
+  between(a: string, b: string, limit: number): number {
+    if (Math.abs(a.length - b.length) > limit) return limit + 1;
+    let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      let best = i;
+      for (let j = 1; j <= b.length; j++) {
+        const value = Math.min(previous[j]! + 1, row[j - 1]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+        row.push(value);
+        best = Math.min(best, value);
+      }
+      this.#cells += b.length;
+      if (best > limit) return limit + 1;
+      previous = row;
+    }
+    return previous[b.length]!;
+  }
+}
 
 /**
  * Up to CANDIDATES ids closest to `ref` with their distances, closest first, then
@@ -92,13 +101,13 @@ const shown = (text: string): string => text.slice(0, NAME_CAP).toLowerCase();
  * answers at once.
  */
 export function closestScored(ref: string, ids: Iterable<string>): [distance: number, id: string][] {
-  const wanted = shown(ref);
+  const wanted = EditDistances.shown(ref);
   const limit = Math.max(3, Math.ceil(wanted.length / 2));
   const scored: [number, string][] = [];
-  const work = { cells: 0 };
+  const work = new EditDistances();
   for (const id of ids) {
     if (work.cells >= SEARCH_CELLS) break;
-    const d = distance(wanted, shown(id), limit, work);
+    const d = work.between(wanted, EditDistances.shown(id), limit);
     if (d <= limit) scored.push([d, id]);
   }
   return scored.sort(([a, x], [b, y]) => a - b || x.localeCompare(y)).slice(0, CANDIDATES);
@@ -108,21 +117,48 @@ export function closestScored(ref: string, ids: Iterable<string>): [distance: nu
 export const closestIds = (ref: string, ids: Iterable<string>): string[] => closestScored(ref, ids).map(([, id]) => id);
 
 /**
- * `text` without its trailing digits, by a loop: a regular expression anchored at the end
- * (`/\d+$/`) tries again from every digit of a run that does not end the text, which an id
- * from the file can hold many thousands of
+ * A reference an operation gives, as a not-found refusal weighs it: whether it is
+ * an id's numbered sibling, whether it has the shape of a new id
  */
-function withoutNumber(text: string): string {
-  let end = text.length;
-  while (end > 0 && text.charCodeAt(end - 1) >= 48 && text.charCodeAt(end - 1) <= 57) end--;
-  return text.slice(0, end);
-}
+class Reference {
+  readonly #ref: string;
 
-/** a numbered sibling: two ids that differ in their trailing number alone (`Rule_x_1`, `Rule_x_2`), as an engine numbers a new one */
-function numbered(ref: string, id: string): boolean {
-  if (ref === id) return false;
-  const stem = withoutNumber(ref);
-  return stem.length < ref.length && stem === withoutNumber(id);
+  constructor(ref: string) {
+    this.#ref = ref;
+  }
+
+  /**
+   * `text` without its trailing digits, by a loop: a regular expression anchored at the end
+   * (`/\d+$/`) tries again from every digit of a run that does not end the text, which an id
+   * from the file can hold many thousands of
+   */
+  static #withoutNumber(text: string): string {
+    let end = text.length;
+    while (end > 0 && text.charCodeAt(end - 1) >= 48 && text.charCodeAt(end - 1) <= 57) end--;
+    return text.slice(0, end);
+  }
+
+  /**
+   * an id pattern of a catalog (`rel_<up>_<down>`) as a regular expression: each placeholder one or
+   * more id characters; a placeholder holds no `<`, so the split stays linear on any pattern
+   */
+  static #idShape(pattern: string): RegExp {
+    const parts = pattern.split(/<[^<>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp(`^${parts.join("[A-Za-z0-9_.-]+")}$`);
+  }
+
+  /** a numbered sibling: two ids that differ in their trailing number alone (`Rule_x_1`, `Rule_x_2`), as an engine numbers a new one */
+  numbered(id: string): boolean {
+    const ref = this.#ref;
+    if (ref === id) return false;
+    const stem = Reference.#withoutNumber(ref);
+    return stem.length < ref.length && stem === Reference.#withoutNumber(id);
+  }
+
+  /** whether the reference has the shape of id `pattern` of a catalog */
+  hasShape(pattern: string): boolean {
+    return Reference.#idShape(pattern).test(this.#ref);
+  }
 }
 
 /**
@@ -130,7 +166,11 @@ function numbered(ref: string, id: string): boolean {
  * the outline shows) and not its numbered sibling, which an engine gives a new element of the same name
  */
 export function oneOff(ref: string, ids: readonly string[]): boolean {
-  return ids.some((id) => !numbered(ref, id) && distance(shown(ref), shown(id), 1, { cells: 0 }) <= 1);
+  return ids.some(
+    (id) =>
+      !new Reference(ref).numbered(id) &&
+      new EditDistances().between(EditDistances.shown(ref), EditDistances.shown(id), 1) <= 1,
+  );
 }
 
 /** what a reference resolved to, and the note a name's resolution adds */
@@ -185,9 +225,9 @@ export function resolve<T extends Named>(ref: string, at: At, space: AddressSpac
   );
   const candidates = scored.map(([, id]) => id);
   // the shape of a new id, no typo of one there and nothing the file holds or held: perhaps one a dry run answered
-  const typo = scored.some(([d, id]) => d <= 1 && !numbered(ref, id));
+  const typo = scored.some(([d, id]) => d <= 1 && !new Reference(ref).numbered(id));
   const unsaved =
-    !typo && (space.newIds ?? []).some((pattern) => idShape(pattern).test(ref)) && space.held?.(ref) !== true;
+    !typo && (space.newIds ?? []).some((pattern) => new Reference(ref).hasShape(pattern)) && space.held?.(ref) !== true;
   throw new EngineRefusal(
     "not-found",
     `${where}: no ${space.what} ${cut(ref)}${unsaved ? `; ${DRY_RUN_IDS}` : ""}` +
