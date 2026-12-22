@@ -346,7 +346,7 @@ test("a move to a named side goes there, whatever line runs there; near takes a 
   assert.deepEqual([caught.format, at(caught.doc, "ctx_x")], [["moved ctx_x near ctx_a, right of it"], [360, 0]]);
 });
 
-test("the wider gap refuses nothing: where 160 has no room a move, an add and a batch go by the gap of 50", async () => {
+test("the wider gap refuses nothing: where 160 has no room a move, an add, a batch and tidy go by the gap of 50", async () => {
   // every context of the conference map to every side of every other one, Schedule Management's 270 below included
   const ids = parsed(CONFERENCE).contexts.map((c) => c.id);
   for (const id of ids) {
@@ -366,6 +366,8 @@ test("the wider gap refuses nothing: where 160 has no room a move, an add and a 
   assert.deepEqual([added.format, at(added.doc, "ctx_x")], [["placed ctx_x right of ctx_a"], [999_750, 0]]);
   const moved = await placed(edge, [{ op: "move", ids: ["ctx_b"], rightOf: "ctx_a" }]);
   assert.deepEqual(at(moved.doc, "ctx_b"), [999_750, 0]);
+  const over = map([ctx("ctx_a", "A", 999_500, 0), ctx("ctx_b", "B", 999_510, 0)], [related("ctx_a", "ctx_b")]);
+  assert.deepEqual(at(parsed((await CONTEXT_MAP.layout(over, "tidy")).text), "ctx_b"), [999_750, 0]);
 
   // ctx_z takes both slots next to where the wider gap puts ctx_b, though ctx_b itself has room there: 50 for both
   const row = map(
@@ -436,6 +438,21 @@ test("a move of two or three contexts sent again changes nothing: none was place
   }
   // a line-up below one of the map's contexts has no room where another one lies in its way; near one there always is
   assert.ok(asked > 800, `${asked} moves sent again`);
+});
+
+test("tidy: 160 off a context it is related to, 50 off any other, in a pile too, and a second one changes nothing", async () => {
+  const pile = map(
+    ["a", "b", "c", "d"].map((id) => ctx(`ctx_${id}`, id.toUpperCase(), 40, 40)),
+    [related("ctx_a", "ctx_b"), related("ctx_a", "ctx_c"), related("ctx_c", "ctx_d")],
+  );
+  const tidied = await CONTEXT_MAP.layout(pile, "tidy");
+  const doc = parsed(tidied.text);
+  // ctx_c comes to stand next to ctx_b, which it is not related to
+  assert.deepEqual(
+    doc.contexts.map((c) => c.position.x),
+    [40, 400, 650, 1010],
+  );
+  assert.equal((await CONTEXT_MAP.layout(tidied.text, "tidy")).unchanged, true);
 });
 
 // ── generated maps ──────────────────────────────────────────────────────────

@@ -20,7 +20,8 @@
  * nothing and gets no line. Nothing else moves: relationships store no geometry.
  *
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
- * right, in reading order, at most 50 moves a context; `redraw` lays the map out
+ * right, in reading order, at most 50 moves a context, by GAP off a context it is
+ * related to and by CLOSE off any other; `redraw` lays the map out
  * anew in layers by upstream depth, left to right, partners in one layer. Every
  * context that moved is named in a format line, in words and ids cut as the
  * outline cuts them, never a number of the file; so is one whose position or
@@ -33,7 +34,7 @@ import { NEAR, type Rect, Rectangle, SIDE_WORDS, TIDY_MOVES, walkApart } from ".
 import { cut, idList, opAt, whole } from "../kit/report.ts";
 import { Scene } from "./lines.ts";
 import type { Hint } from "./ops.ts";
-import { BOUND, type Found, GAP, GRID, GridCells, NeighbourSlots } from "./slots.ts";
+import { BOUND, CLOSE, type Found, GAP, GRID, GridCells, NeighbourSlots } from "./slots.ts";
 
 /** a new context's size: every subdomain type's default */
 export const CONTEXT_SIZE = { width: 200, height: 110 } as const;
@@ -70,7 +71,7 @@ const noRoomOnMap = (c: BoundedContext, request: PlaceRequest | undefined): Engi
  * Runs `lay` with the gap that has room for a relationship's marks, and where that
  * is `no-room` once more from where the contexts stood, by the rule that looks at
  * the contexts alone, at the gap of CLOSE. So neither the wider gap nor a line ever
- * refuses a batch, not even through where it puts the contexts before the
+ * refuses a batch or a tidy, not even through where it puts the contexts before the
  * one without room, and what is refused is refused by that rule.
  */
 function withRoom(doc: CmDocument, lay: (wide: boolean) => string[]): string[] {
@@ -252,25 +253,50 @@ function defaultAnchors(doc: CmDocument, id: string): string[] {
 const byReadingOrder = (a: BoundedContext, b: BoundedContext): number =>
   a.position.x - b.position.x || a.position.y - b.position.y || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/** the contexts each one has a relationship with */
+function relatedTo(doc: CmDocument): ReadonlyMap<string, ReadonlySet<string>> {
+  const related = new Map(doc.contexts.map((c) => [c.id, new Set<string>()]));
+  for (const { from, to } of doc.relationships) {
+    related.get(from)?.add(to);
+    related.get(to)?.add(from);
+  }
+  return related;
+}
+
 /**
  * tidy: in reading order, a context that overlaps one already kept goes right
- * past it until it overlaps none, on the kit's walk (walkApart), each time by the
- * gap of an add: the two then stand next to each other, and a relationship between
- * them needs the same room for its letters and chips. At most TIDY_MOVES moves a
- * context (3.5's bound on a sweep), and a pile is taken apart in one step a
- * context. One that still overlaps after them, or would go past the map's bounds,
- * is `no-room`, and the caller moves it with an op first (`words`: the host's
- * tools). One still overlapping after its moves sits in a pile too tight for tidy:
- * its refusal offers redraw too, which lays such a map out in one call.
+ * past it until it overlaps none, on the kit's walk (walkApart): by GAP off one it
+ * is related to, since the two then stand next to each other and the line between
+ * them needs the same room for its letters and chips, else by CLOSE, so that it
+ * runs into no more of its row than it has to. A context the walk takes along to
+ * where another ended leaves that one by the gap of the two, so the gaps differ
+ * within a pile and none is left overlapping. At most TIDY_MOVES moves a context
+ * (3.5's bound on a sweep), and a pile is taken apart in one step a context. One
+ * that still overlaps after them, or would go past the map's bounds, with CLOSE
+ * for every gap too (withRoom), is `no-room`, and the caller moves it with an op
+ * first (`words`: the host's tools). One still overlapping after its moves sits in
+ * a pile too tight for tidy: its refusal offers redraw too, which lays such a map
+ * out in one call.
  */
 export function tidy(doc: CmDocument, words: ToolWords): string[] {
+  const related = relatedTo(doc);
+  return withRoom(doc, (wide) =>
+    tidyWalk(doc, words, (c, hit) => (wide && related.get(c.id)!.has(hit.id) ? GAP : CLOSE)),
+  );
+}
+
+function tidyWalk(
+  doc: CmDocument,
+  words: ToolWords,
+  gap: (c: BoundedContext, hit: BoundedContext) => number,
+): string[] {
   const walked = walkApart([...doc.contexts].sort(byReadingOrder), {
     rectOf,
     put: (c, r) => {
       c.position = { x: r.x, y: r.y };
     },
     move: (c, at, hit) => {
-      const to = { ...at, x: Math.round(hit.position.x + hit.size.width + GAP) };
+      const to = { ...at, x: Math.round(hit.position.x + hit.size.width + gap(c, hit)) };
       if (!new Rectangle(to).within(BOUND)) {
         throw new EngineRefusal(
           "no-room",

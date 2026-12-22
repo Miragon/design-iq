@@ -773,7 +773,7 @@ test("tidy takes a pile apart in one pass: every context at one spot, or 1 right
     const out = await CONTEXT_MAP.layout(pileOf(120, at), "tidy");
     const doc = parsed(out.text);
     for (const [i, c] of doc.contexts.entries()) {
-      assert.deepEqual([c.id, c.position.x, c.position.y], [pileId(i), 40 + 360 * i, 40], `${name}: one row, in order`);
+      assert.deepEqual([c.id, c.position.x, c.position.y], [pileId(i), 40 + 250 * i, 40], `${name}: one row, in order`);
     }
     assert.deepEqual(
       out.report.format,
@@ -800,8 +800,8 @@ test("tidy: a context takes on only the walk of one of its size, so a smaller on
   assert.deepEqual(
     parsed(out.text).contexts.map((c) => [c.id, c.position.x, c.position.y]),
     [
-      ["ctx_a", 760, 40],
-      ["ctx_b", 1120, 40],
+      ["ctx_a", 650, 40],
+      ["ctx_b", 900, 40],
       ["ctx_c", 40, 40],
       ["ctx_wide", 0, 120],
     ],
@@ -821,7 +821,7 @@ test("tidy moves a context at most 50 times: one that still overlaps is no-room"
   assert.equal(e.message, stuckAfter50(51, 50));
   // one context fewer: the last moves 50 times, right of the 50 before it
   const fifty = parsed((await CONTEXT_MAP.layout(column(51), "tidy")).text);
-  assert.deepEqual(fifty.contexts.at(-1)!.position, { x: 40 + 360 * 50, y: 90 });
+  assert.deepEqual(fifty.contexts.at(-1)!.position, { x: 40 + 250 * 50, y: 90 });
   // the refusal's other way: redraw takes the column apart in one call, so tidy then finds nothing to move
   const redrawn = await CONTEXT_MAP.layout(column(60), "redraw");
   assert.equal((await CONTEXT_MAP.layout(redrawn.text, "tidy")).unchanged, true);
