@@ -1,19 +1,21 @@
 /**
  * Where the Context Map engine puts a context (docs/local-designiq-phase-2.md,
  * 3.5 and 4.1): after the batch's model ops, one deterministic placement pass in
- * op order. A context with a hint goes 50 to that side of its neighbour, on its
- * centre line; one without goes right of its upstream (or its partner), the way
- * the modeler's autoPlace appends, else into the next free cell of the grid a CML
- * import lays out (3 columns, 320 by 220). A new context's taken slot sweeps on by
- * 30 (up for `above`, down otherwise); `near` takes the first side free as it is,
- * else the first side a sweep frees (right, below, left, above). A hint that finds
- * no room in SWEEP_TRIES slots, or none inside the schema model's bounds, is
- * `no-room`. A move never sweeps: past what lies next to the neighbour, the
- * context would stand next to that instead, so a taken slot is `no-room`, naming
- * what lies there (`near`: no side free as it is). The contexts of one move line
- * up, each next to the one before (apply.ts). A moved context that stands where
- * its hint puts it changes nothing and gets no line. Nothing else moves:
- * relationships store no geometry.
+ * op order, each context on a slot of slots.ts. A context with a hint goes the gap
+ * (GAP) to that side of its neighbour, on its centre line; one without goes right
+ * of its upstream (or its partner), the way the modeler's autoPlace appends, or
+ * around it where right of it is full, else into the grid a CML import lays out (3
+ * columns, 320 by 220). A slot off every relationship's line goes before one that
+ * is only free of other contexts. A new context's slot sweeps on by 30 (up for
+ * `above`, down otherwise) to the next; `near` takes the first side clean as it is,
+ * else the first a sweep makes clean, else the first free one (right, below, left,
+ * above). A hint that finds no room in SWEEP_TRIES slots, or none inside the schema
+ * model's bounds, is `no-room`; a line in the way never is. A move never sweeps:
+ * past what lies next to the neighbour, the context would stand next to that
+ * instead, so a taken slot is `no-room`, naming what lies there (`near`: no side
+ * free as it is). The contexts of one move line up, each next to the one before
+ * (apply.ts). A moved context that stands where its hint puts it changes nothing
+ * and gets no line. Nothing else moves: relationships store no geometry.
  *
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
  * right, in reading order, at most 50 moves a context; `redraw` lays the map out
@@ -22,41 +24,17 @@
  * outline cuts them, never a number of the file; so is one whose position or
  * size the write rounds (the format keeps two decimals).
  */
-import {
-  type BoundedContext,
-  type CmDocument,
-  isSymmetricPattern,
-  MAX_COORDINATE,
-} from "@miragon/context-maps-schema-model";
+import { type BoundedContext, type CmDocument, isSymmetricPattern } from "@miragon/context-maps-schema-model";
 
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import {
-  NEAR,
-  type Rect,
-  Rectangle,
-  type Side,
-  SIDE_WORDS,
-  type Size,
-  TIDY_MOVES,
-  walkApart,
-} from "../kit/geometry.ts";
+import { NEAR, type Rect, Rectangle, SIDE_WORDS, TIDY_MOVES, walkApart } from "../kit/geometry.ts";
 import { cut, idList, opAt, whole } from "../kit/report.ts";
+import type { Scene } from "./lines.ts";
 import type { Hint } from "./ops.ts";
+import { BOUND, type Found, GAP, GRID, GridCells, NeighbourSlots } from "./slots.ts";
 
 /** a new context's size: every subdomain type's default */
 export const CONTEXT_SIZE = { width: 200, height: 110 } as const;
-/** the gap to a neighbour, as the modeler's autoPlace keeps it */
-const GAP = 50;
-/** how far a sweep steps */
-const STEP = 30;
-/** the room a placed context keeps around it */
-const MARGIN = 20;
-/** the CML import's grid: columns, cell size, origin */
-const GRID = { columns: 3, width: 320, height: 220, x: 60, y: 80 } as const;
-/** the grid cells a default placement tries before it goes below everything */
-const GRID_TRIES = 300;
-/** the schema model's bound for a coordinate: no context of the engine's reaches past it, its far edges included */
-const BOUND = MAX_COORDINATE;
 
 /** a request of the placement pass: a new context to place, or one to move */
 export interface PlaceRequest {
@@ -68,39 +46,13 @@ export interface PlaceRequest {
   readonly skeleton?: Record<string, unknown>;
 }
 
+/** what a line adds for a slot a sweep moved on to */
+const along = (found: Found): string => (found.swept ? ", further along where it was free" : "");
+
 /** how many ids a refusal names of what lies in a slot before it counts the rest */
 const FEW = 3;
 
 const rectOf = (c: BoundedContext): Rect => ({ x: c.position.x, y: c.position.y, ...c.size });
-
-const step = (side: Side): { dx: number; dy: number } => ({ dx: 0, dy: side === "above" ? -STEP : STEP });
-
-/** a slot next to `anchor` on `side`, swept until free, inside the bounds */
-const slot = (anchor: Rect, size: Size, side: Side, others: readonly Rect[]) =>
-  new Rectangle(new Rectangle(anchor).beside(size, side, GAP)).sweep(others, {
-    step: step(side),
-    margin: MARGIN,
-    limit: BOUND,
-  });
-
-/**
- * A move's slot: the one next to `anchor` on `side` as it is, never swept. Undefined
- * where a context lies there (`taken` gets its ids, in id order) or the slot lies
- * past the bounds (`taken` stays empty)
- */
-function nextTo(
-  anchor: Rect,
-  size: Size,
-  side: Side,
-  others: readonly BoundedContext[],
-  taken: string[],
-): { rect: Rect; swept: boolean } | undefined {
-  const rect = new Rectangle(anchor).beside(size, side, GAP);
-  if (!new Rectangle(rect).within(BOUND)) return undefined;
-  for (const o of others) if (new Rectangle(rect).overlaps(rectOf(o), MARGIN)) taken.push(o.id);
-  taken.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return taken.length === 0 ? { rect, swept: false } : undefined;
-}
 
 /** no free place on the whole map inside its bounds for a context of a request */
 const noRoomOnMap = (c: BoundedContext, request: PlaceRequest | undefined): EngineRefusal =>
@@ -124,17 +76,17 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
   const format: string[] = [];
   const pending = new Map(requests.filter((r) => r.verb === "add").map((r) => [r.id, r]));
 
-  /** the contexts placed, but `except` */
-  const placed = (except: string): BoundedContext[] =>
-    doc.contexts.filter((c) => c.id !== except && !unplaced.has(c.id));
-  const obstacles = (except: string): Rect[] => placed(except).map(rectOf);
+  /** the contexts that have a place, and the map's relationships */
+  const boxes = new Map(doc.contexts.filter((c) => !unplaced.has(c.id)).map((c) => [c.id, rectOf(c)]));
+  const scene: Scene = { boxes, relationships: doc.relationships };
 
   const put = (c: BoundedContext, rect: Rect): void => {
     c.position = { x: rect.x, y: rect.y };
     unplaced.delete(c.id);
+    boxes.set(c.id, rectOf(c));
   };
 
-  /** a new context's default place: right of its upstream or partner, else the grid; a hint of the other wins */
+  /** a new context's default place: next to its upstream or partner, else the grid; a hint of the other wins */
   const placeDefault = (c: BoundedContext, request: PlaceRequest | undefined): void => {
     for (const anchor of defaultAnchors(doc, c.id)) {
       const a = byId.get(anchor);
@@ -144,16 +96,16 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
         if (inProgress.has(anchor) || pending.get(anchor)?.hint?.anchor === c.id) continue;
         place(anchor);
       }
-      const found = slot(rectOf(a), c.size, "rightOf", obstacles(c.id));
+      const slots = new NeighbourSlots(scene, c, anchor, "add");
+      const side = slots.byDefault();
+      const found = side && slots.on(side);
       if (found) {
         put(c, found.rect);
-        format.push(
-          `placed ${cut(c.id)} right of ${cut(anchor)}${found.swept ? ", further along where it was free" : ""}`,
-        );
+        format.push(`placed ${cut(c.id)} ${SIDE_WORDS[side]} ${cut(anchor)}${along(found)}`);
         return;
       }
     }
-    const cell = gridCell(obstacles(c.id), c.size);
+    const cell = new GridCells(scene, c).next();
     if (cell === undefined) throw noRoomOnMap(c, request);
     put(c, cell);
     format.push(`placed ${cut(c.id)} in the next free cell of the map's grid`);
@@ -171,40 +123,22 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
     if (unplaced.has(anchor) && !inProgress.has(anchor)) place(anchor);
     if (unplaced.has(anchor)) {
       // the anchor waits on this context: it has no place yet to be next to
-      const cell = gridCell(obstacles(c.id), c.size);
+      const cell = new GridCells(scene, c).next();
       if (cell === undefined) throw noRoomOnMap(c, request);
       put(c, cell);
       format.push(`placed ${cut(c.id)} in the next free cell of the map's grid; ${cut(anchor)} had no place yet`);
       return;
     }
-    const others = placed(c.id);
-    const move = request.verb === "move";
-    const swept = new Map<Side, ReturnType<typeof slot>>();
-    /** what lies next to the anchor on a side, where a move would go */
-    const lying = new Map<Side, string[]>();
-    /** the slot on a side: a new context's swept until free, a moved one's as it is (each side looked at once) */
-    const on = (s: Side): ReturnType<typeof slot> => {
-      if (!swept.has(s)) {
-        const taken: string[] = [];
-        swept.set(
-          s,
-          move ? nextTo(rectOf(a), c.size, s, others, taken) : slot(rectOf(a), c.size, s, others.map(rectOf)),
-        );
-        lying.set(s, taken);
-      }
-      return swept.get(s);
-    };
-    // near: the first side free as it is, else the first side a sweep frees, in NEAR's order
-    const side: Side | undefined =
-      kind === "near" ? (NEAR.find((s) => on(s)?.swept === false) ?? NEAR.find((s) => on(s) !== undefined)) : kind;
-    const found = side === undefined ? undefined : on(side);
+    const slots = new NeighbourSlots(scene, c, anchor, request.verb);
+    const side = kind === "near" ? slots.near() : kind;
+    const found = side && slots.on(side);
     if (side === undefined || found === undefined) {
       // another side with room, for a hint that named one side
-      const other = side === undefined ? undefined : NEAR.find((s) => s !== side && on(s) !== undefined);
+      const other = side === undefined ? undefined : NEAR.find((s) => s !== side && slots.on(s) !== undefined);
       // the op to send instead names the anchor and the moved context: only ids a line shows whole
       const sendable = whole(anchor) && (request.verb === "add" || whole(c.id));
       const send = other && sendable && request.skeleton ? { ...request.skeleton, [other]: anchor } : undefined;
-      const taken = side === undefined ? [] : (lying.get(side) ?? []);
+      const taken = side === undefined ? [] : slots.taken(side);
       if (side !== undefined && taken.length > 0) {
         // a move: what lies next to the neighbour would still lie between the two past it
         const them = taken.length === 1 ? "it" : "them";
@@ -235,7 +169,7 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
     const where =
       kind === "near" ? `near ${cut(anchor)}, ${SIDE_WORDS[side]} it` : `${SIDE_WORDS[side]} ${cut(anchor)}`;
     const verb = request.verb === "add" ? "placed" : "moved";
-    format.push(`${verb} ${cut(c.id)} ${where}${found.swept ? ", further along where it was free" : ""}`);
+    format.push(`${verb} ${cut(c.id)} ${where}${along(found)}`);
   };
 
   function place(id: string, request = pending.get(id)): void {
@@ -265,7 +199,7 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
   return format;
 }
 
-/** the contexts a new context goes right of by default: its upstreams, then its symmetric partners, by relationship id */
+/** the contexts a new context goes next to by default: its upstreams, then its symmetric partners, by relationship id */
 function defaultAnchors(doc: CmDocument, id: string): string[] {
   const rels = [...doc.relationships].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const upstreams = rels
@@ -277,33 +211,19 @@ function defaultAnchors(doc: CmDocument, id: string): string[] {
   return [...new Set([...upstreams, ...partners])];
 }
 
-/** the first grid cell free for `size`, or a place below everything; undefined when that lies past the bounds */
-function gridCell(others: readonly Rect[], size: { width: number; height: number }): Rect | undefined {
-  for (let i = 0; i < GRID_TRIES; i++) {
-    const rect = {
-      x: GRID.x + (i % GRID.columns) * GRID.width,
-      y: GRID.y + Math.floor(i / GRID.columns) * GRID.height,
-      ...size,
-    };
-    if (new Rectangle(rect).within(BOUND) && new Rectangle(rect).blocker(others, MARGIN) === undefined) return rect;
-  }
-  const bottom = others.reduce<number>((max, r) => Math.max(max, r.y + r.height), GRID.y);
-  const below = { x: GRID.x, y: Math.round(bottom + GRID.height - size.height), ...size };
-  return new Rectangle(below).within(BOUND) ? below : undefined;
-}
-
 const byReadingOrder = (a: BoundedContext, b: BoundedContext): number =>
   a.position.x - b.position.x || a.position.y - b.position.y || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
  * tidy: in reading order, a context that overlaps one already kept goes right
- * past it until it overlaps none, on the kit's walk (walkApart): at most
- * TIDY_MOVES moves a context (3.5's bound on a sweep), and a pile is taken apart
- * in one step a context. One that still overlaps after them, or would go past
- * the map's bounds, is `no-room`, and the caller moves it with an op first
- * (`words`: the host's tools). One still overlapping after its moves sits in a
- * pile too tight for tidy: its refusal offers redraw too, which lays such a map
- * out in one call.
+ * past it until it overlaps none, on the kit's walk (walkApart), each time by the
+ * gap of an add: the two then stand next to each other, and a relationship between
+ * them needs the same room for its letters and chips. At most TIDY_MOVES moves a
+ * context (3.5's bound on a sweep), and a pile is taken apart in one step a
+ * context. One that still overlaps after them, or would go past the map's bounds,
+ * is `no-room`, and the caller moves it with an op first (`words`: the host's
+ * tools). One still overlapping after its moves sits in a pile too tight for tidy:
+ * its refusal offers redraw too, which lays such a map out in one call.
  */
 export function tidy(doc: CmDocument, words: ToolWords): string[] {
   const walked = walkApart([...doc.contexts].sort(byReadingOrder), {

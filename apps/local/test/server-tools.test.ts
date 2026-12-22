@@ -627,7 +627,11 @@ test("edit_model on a Context Map through the shipped engine: add, set, a dry ru
     "add: created",
   );
   assert.deepEqual(added.aliases, ["$pay = ctx_payments"], "add: the alias");
-  assert.deepEqual(added.drawing, ["placed ctx_payments right of ctx_submission"], "add: where it went");
+  assert.deepEqual(
+    added.drawing,
+    ["placed ctx_payments right of ctx_submission, further along where it was free"],
+    "add: where it went, past the line right of its upstream",
+  );
   assert.ok(
     added.warnings.some((w) => w.startsWith("protect-or-cooperate: rel_submission_payments: ")),
     "add: the rule's warning, in the engine's words",

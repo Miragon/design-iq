@@ -19,7 +19,7 @@
       "id": "ctx_00000001",
       "label": "Context 1",
       "position": {
-        "x": 290,
+        "x": 400,
         "y": 40
       },
       "size": {
@@ -32,7 +32,7 @@
       "id": "ctx_00000002",
       "label": "Context 2",
       "position": {
-        "x": 540,
+        "x": 760,
         "y": 40
       },
       "size": {
@@ -45,7 +45,7 @@
       "id": "ctx_00000003",
       "label": "Context 3",
       "position": {
-        "x": 790,
+        "x": 1120,
         "y": 40
       },
       "size": {
@@ -58,7 +58,7 @@
       "id": "ctx_00000004",
       "label": "Context 4",
       "position": {
-        "x": 1040,
+        "x": 1480,
         "y": 40
       },
       "size": {

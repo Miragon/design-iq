@@ -1,0 +1,447 @@
+/**
+ * Where the Context Map engine puts a context (src/context-map/slots.ts and
+ * lines.ts, docs/local-designiq-phase-2.md 3.5 and 4.1), judged by the drawing a
+ * person sees (engine-context-map-drawing.ts): the gap to a neighbour holds the
+ * letters and role chips of every relationship the rules allow; a new context
+ * takes a slot no relationship's line runs through and from which its own line
+ * runs clear, next to a neighbour, around a hub and in the grid; where there is
+ * none, the free slot it took before, never a refusal; a move to a named side
+ * goes there whatever lines run there. A property check holds the same over
+ * generated maps, against slots this file works out itself.
+ *
+ * Like the engine's other engine-level tests it imports nothing of designIQ. The
+ * placed maps are goldens too (engine-context-map.test.ts, place-*.cm.json).
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { BoundedContext, CmDocument, Relationship } from "@miragon/context-maps-schema-model";
+
+import type { Rect, Side } from "../src/kit/geometry.ts";
+import { DrawnMap } from "./engine-context-map-drawing.ts";
+import {
+  CONFERENCE,
+  CONTEXT_MAP,
+  ctx,
+  HUB_OPS,
+  IDENTITY_OPS,
+  map,
+  parsed,
+  TEMPLATE,
+} from "./engine-context-map-fixtures.ts";
+import { input } from "./engine-context-map-inputs.ts";
+import { kitBoundOn, kitTimed, kitTook, type Ops } from "./engine-level.ts";
+
+const SIDES: readonly Side[] = ["rightOf", "below", "leftOf", "above"];
+const WORDS: Readonly<Record<Side, string>> = {
+  rightOf: "right of",
+  leftOf: "left of",
+  below: "below",
+  above: "above",
+};
+const ALONG = ", further along where it was free";
+
+interface Placed {
+  readonly doc: CmDocument;
+  readonly drawn: DrawnMap;
+  readonly format: readonly string[];
+}
+
+async function placed(text: string, ops: Ops): Promise<Placed> {
+  const out = await CONTEXT_MAP.apply(text, ops);
+  const doc = parsed(out.text);
+  return { doc, drawn: new DrawnMap(doc), format: out.report.format ?? [] };
+}
+
+const at = (doc: CmDocument, id: string): [number, number] => {
+  const { x, y } = doc.contexts.find((c) => c.id === id)!.position;
+  return [x, y];
+};
+
+const related = (from: string, to: string, extra: Partial<Relationship> = {}): Partial<Relationship> => ({
+  id: `rel_${from.slice(4)}_${to.slice(4)}`,
+  from,
+  to,
+  pattern: "upstream-downstream",
+  ...extra,
+});
+
+/** an add named X, hinted or not, and a relationship that makes it a downstream of `upstream` */
+const downstream = (upstream: string, hint: Record<string, string> = {}): Ops => [
+  { op: "add", kind: "generic", name: "X", as: "$x", ...hint },
+  {
+    op: "connect",
+    pattern: "upstream-downstream",
+    upstream,
+    downstream: "$x",
+    set: { upstreamRoles: ["OHS", "PL"], downstreamRoles: ["ACL"] },
+  },
+];
+
+test("N1: Payments goes right of Submission Handling, off the line between two others and with room for its marks", async () => {
+  const { doc, drawn, format } = await placed(CONFERENCE, [
+    { op: "add", kind: "generic", name: "Payments", as: "$pay" },
+    {
+      op: "connect",
+      pattern: "customer-supplier",
+      upstream: "ctx_submission",
+      downstream: "$pay",
+      set: { downstreamRoles: ["ACL"] },
+    },
+  ]);
+  assert.deepEqual(format, [`placed ctx_payments right of ctx_submission${ALONG}`]);
+  assert.deepEqual(drawn.problems("ctx_payments"), [], "nothing overlaps, no line under a box, every mark shows");
+  const [payments, submission] = [drawn.box("ctx_payments"), drawn.box("ctx_submission")];
+  assert.ok(payments.x >= submission.x + submission.width + 160, "right of it, the gap between them");
+  assert.ok(payments.y - submission.y <= payments.x - submission.x, "and no further below than right of it");
+  // the supplier's end is Submission Handling's: the renderer writes its S there, the customer's C at Payments
+  const rel = doc.relationships.find((r) => r.id === "rel_submission_payments")!;
+  assert.deepEqual([rel.from, rel.to], ["ctx_submission", "ctx_payments"]);
+  // where the rule before put it, the line from Session Evaluation to Schedule Management ran under it
+  const before = structuredClone(doc);
+  before.contexts.find((c) => c.id === "ctx_payments")!.position = { x: 890, y: 300 };
+  const problems = new DrawnMap(before).problems("ctx_payments");
+  assert.ok(problems.includes("rel_evaluation_schedule runs under ctx_payments"), "the line under it");
+  assert.ok(problems.includes("ctx_submission covers rel_submission_payments's downstream roles"), "the hidden chip");
+});
+
+/** the roles of a relationship the schema model's rules let through (CF and OHS not in customer-supplier, ACL or CF) */
+const ROLES: readonly Partial<Relationship>[] = [
+  ...[undefined, ["OHS"], ["PL"], ["OHS", "PL"]].flatMap((up) =>
+    [undefined, ["ACL"], ["CF"]].map((down) => ({ pattern: "upstream-downstream", up, down })),
+  ),
+  ...[undefined, ["PL"]].flatMap((up) =>
+    [undefined, ["ACL"]].map((down) => ({ pattern: "customer-supplier", up, down })),
+  ),
+  ...["partnership", "shared-kernel", "separate-ways"].map((pattern) => ({ pattern, up: undefined, down: undefined })),
+].map(
+  ({ pattern, up, down }) =>
+    ({
+      pattern,
+      ...(up ? { upstreamRoles: up } : {}),
+      ...(down ? { downstreamRoles: down } : {}),
+    }) as Partial<Relationship>,
+);
+
+test("the gap: next to a neighbour every letter and role chip the rules allow shows, on each side", async () => {
+  for (const { pattern, upstreamRoles, downstreamRoles } of ROLES) {
+    const symmetric = ["partnership", "shared-kernel", "separate-ways"].includes(pattern!);
+    for (const side of SIDES) {
+      const { drawn, format } = await placed(map([ctx("ctx_a", "A", 0, 0)]), [
+        { op: "add", kind: "core", name: "X", [side]: "ctx_a", as: "$x" },
+        {
+          op: "connect",
+          pattern,
+          ...(symmetric ? { between: ["ctx_a", "$x"] } : { upstream: "ctx_a", downstream: "$x" }),
+          set: { ...(upstreamRoles ? { upstreamRoles } : {}), ...(downstreamRoles ? { downstreamRoles } : {}) },
+        },
+      ]);
+      const what = `${pattern} ${upstreamRoles?.join("+") ?? "-"} ${downstreamRoles?.join("+") ?? "-"} ${side}`;
+      assert.deepEqual(format, [`placed ctx_x ${WORDS[side]} ctx_a`], what);
+      assert.deepEqual(drawn.problems("ctx_x"), [], what);
+    }
+  }
+  // the widest pair needs the gap: at 120, what redraw keeps between two layers, a chip covers another
+  const narrow = map(
+    [ctx("ctx_a", "A", 0, 0), ctx("ctx_x", "X", 320, 0)],
+    [related("ctx_a", "ctx_x", { upstreamRoles: ["OHS", "PL"], downstreamRoles: ["ACL"] })],
+  );
+  assert.deepEqual(new DrawnMap(parsed(narrow)).problems("ctx_x"), [
+    "rel_a_x's downstream roles covers its upstream roles",
+  ]);
+});
+
+/** ctx_a, and right of it a line from ctx_up to ctx_down that crosses the slot next to it */
+const CROSSED = map(
+  [ctx("ctx_a", "A", 0, 0), ctx("ctx_up", "Up", 400, -400), ctx("ctx_down", "Down", 400, 300)],
+  [related("ctx_up", "ctx_down")],
+);
+
+test("a sweep goes on past a free slot a line runs through, and past one its own line leaves through another context", async () => {
+  // free next to ctx_a, but on the line from ctx_up to ctx_down: below ctx_down is the first clean one
+  const right = await placed(CROSSED, downstream("ctx_a", { rightOf: "ctx_a" }));
+  assert.deepEqual(right.format, [`placed ctx_x right of ctx_a${ALONG}`]);
+  assert.deepEqual(right.drawn.problems("ctx_x"), []);
+  assert.equal(at(right.doc, "ctx_x")[0], 360, "still in the column right of ctx_a");
+  // not related to ctx_a, it has no line of its own to keep clear: the first slot past ctx_down will do
+  const loose = await placed(CROSSED, [{ op: "add", kind: "core", name: "X", rightOf: "ctx_a" }]);
+  assert.deepEqual(loose.format, [`placed ctx_x right of ctx_a${ALONG}`]);
+  assert.deepEqual(loose.drawn.problems("ctx_x"), []);
+  assert.ok(at(loose.doc, "ctx_x")[1] < at(right.doc, "ctx_x")[1], "nearer than with a line that has to pass ctx_down");
+  // nothing in the way: the slot next to ctx_a as it is
+  const left = await placed(CROSSED, downstream("ctx_a", { leftOf: "ctx_a" }));
+  assert.deepEqual([left.format, at(left.doc, "ctx_x")], [["placed ctx_x left of ctx_a"], [-360, 0]]);
+});
+
+test("without a hint a new context goes right of its upstream while it faces it, else around it, a hub's downstreams too", async () => {
+  const right = await placed(map([ctx("ctx_a", "A", 0, 0)]), downstream("ctx_a"));
+  assert.deepEqual([right.format, at(right.doc, "ctx_x")], [["placed ctx_x right of ctx_a"], [360, 0]]);
+  // the first clean slot right of ctx_a lies far below ctx_down: no longer right of it, so below it
+  const around = await placed(CROSSED, downstream("ctx_a"));
+  assert.deepEqual([around.format, at(around.doc, "ctx_x")], [["placed ctx_x below ctx_a"], [0, 270]]);
+  assert.deepEqual(around.drawn.problems("ctx_x"), []);
+
+  const hub = await placed(TEMPLATE, HUB_OPS);
+  assert.deepEqual(hub.format, [
+    "placed ctx_hub in the next free cell of the map's grid",
+    "placed ctx_client_1 right of ctx_hub",
+    `placed ctx_client_2 right of ctx_hub${ALONG}`,
+    `placed ctx_client_3 right of ctx_hub${ALONG}`,
+    "placed ctx_client_4 below ctx_hub",
+    "placed ctx_client_5 left of ctx_hub",
+    "placed ctx_client_6 above ctx_hub",
+    `placed ctx_client_7 right of ctx_hub${ALONG}`,
+  ]);
+  for (const c of hub.doc.contexts) assert.deepEqual(hub.drawn.problems(c.id), [], c.id);
+});
+
+test("the grid: the first cell off every line, from which the context's own lines run clear, unless that is far", async () => {
+  // the first cell, 60 80, is free, but the line from ctx_l to ctx_r runs through it
+  const [l, r] = [ctx("ctx_l", "L", -400, 80), ctx("ctx_r", "R", 400, 80)];
+  const crossed = await placed(map([l, r], [related("ctx_l", "ctx_r")]), [{ op: "add", kind: "core", name: "X" }]);
+  assert.deepEqual(crossed.format, ["placed ctx_x in the next free cell of the map's grid"]);
+  assert.deepEqual(at(crossed.doc, "ctx_x"), [700, 80], "past the cell ctx_r takes, in the same row");
+  assert.deepEqual(crossed.drawn.problems("ctx_x"), []);
+  const unrelated = await placed(map([l, r]), [{ op: "add", kind: "core", name: "X" }]);
+  assert.deepEqual(at(unrelated.doc, "ctx_x"), [60, 80], "without the relationship the first cell");
+
+  // an upstream of a context already on the map: from the first cell its line would run under two others
+  const identity = await placed(CONFERENCE, IDENTITY_OPS);
+  assert.deepEqual(identity.format, ["placed ctx_identity in the next free cell of the map's grid"]);
+  assert.deepEqual(identity.drawn.problems("ctx_identity"), []);
+  assert.notDeepEqual(at(identity.doc, "ctx_identity"), [60, 80]);
+
+  // the cell next to its downstream leaves no room for the chips of both ends: the next one, as far as it is clean
+  const upstream = await placed(map([ctx("ctx_a", "A", 60, 80)]), [
+    { op: "add", kind: "generic", name: "X", as: "$x" },
+    {
+      op: "connect",
+      pattern: "upstream-downstream",
+      upstream: "$x",
+      downstream: "ctx_a",
+      set: { upstreamRoles: ["OHS", "PL"], downstreamRoles: ["ACL"] },
+    },
+  ]);
+  assert.deepEqual(upstream.drawn.problems("ctx_x"), []);
+  assert.deepEqual(at(upstream.doc, "ctx_x"), [700, 80]);
+
+  // a line down each column of the grid, past every cell looked at: the first free cell, as before
+  const columns = [160, 480, 800].flatMap((x, i) => [
+    ctx(`ctx_top_${i}`, `Top ${i}`, x - 100, -400),
+    ctx(`ctx_end_${i}`, `End ${i}`, x - 100, 5000),
+  ]);
+  const lines = [0, 1, 2].map((i) => related(`ctx_top_${i}`, `ctx_end_${i}`));
+  const far = await placed(map(columns, lines), [{ op: "add", kind: "core", name: "X" }]);
+  assert.deepEqual(at(far.doc, "ctx_x"), [60, 80]);
+});
+
+test("near: the first side clean as it is, then the first a sweep makes clean, then the first free one as before", async () => {
+  const near = { near: "ctx_a" };
+  // right lies on a line: below, though right is free
+  const below = await placed(CROSSED, downstream("ctx_a", near));
+  assert.deepEqual(below.format, ["placed ctx_x near ctx_a, below it"]);
+  assert.deepEqual(below.drawn.problems("ctx_x"), []);
+  // every side is taken or on a line: a sweep right finds a clean slot before one below, left or above does
+  const ring = [
+    ctx("ctx_a", "A", 0, 0),
+    ctx("ctx_r", "R", 360, 0),
+    ctx("ctx_d", "D", 0, 270),
+    ctx("ctx_l", "L", -360, 0),
+    ctx("ctx_u", "U", 0, -270),
+  ];
+  const swept = await placed(map(ring), downstream("ctx_a", near));
+  assert.deepEqual(swept.format, [`placed ctx_x near ctx_a, right of it${ALONG}`]);
+  assert.deepEqual(swept.drawn.problems("ctx_x"), []);
+  // no side has a clean slot, a tall net of lines around ctx_a: the first side free as it is, right
+  const caught = await placed(CAUGHT, downstream("ctx_a", near));
+  assert.deepEqual([caught.format, at(caught.doc, "ctx_x")], [["placed ctx_x near ctx_a, right of it"], [360, 0]]);
+});
+
+/** ctx_a inside a net of long lines: every slot next to it, however far swept, lies on one of them */
+const CAUGHT = map(
+  [
+    ctx("ctx_a", "A", 0, 0),
+    ...[-260, 100, 460].flatMap((x, i) => [
+      ctx(`ctx_top_${i}`, `Top ${i}`, x - 100, -4000),
+      ctx(`ctx_end_${i}`, `End ${i}`, x - 100, 4000),
+    ]),
+  ],
+  [0, 1, 2].map((i) => related(`ctx_top_${i}`, `ctx_end_${i}`)),
+);
+
+test("where no slot is clean a new context takes the free one it took before, on every hint and without one", async () => {
+  for (const side of SIDES) {
+    const { format, doc } = await placed(CAUGHT, downstream("ctx_a", { [side]: "ctx_a" }));
+    assert.deepEqual(format, [`placed ctx_x ${WORDS[side]} ctx_a`], side);
+    const spot = { rightOf: [360, 0], below: [0, 270], leftOf: [-360, 0], above: [0, -270] }[side];
+    assert.deepEqual(at(doc, "ctx_x"), spot, side);
+  }
+  const { format } = await placed(CAUGHT, downstream("ctx_a"));
+  assert.deepEqual(format, ["placed ctx_x right of ctx_a"]);
+});
+
+test("a move to a named side goes there, whatever line runs there; near takes a clean side, else a free one", async () => {
+  const text = (base: string): string => {
+    const doc = parsed(base);
+    return map([...doc.contexts, ctx("ctx_x", "X", 3000, 3000)], [...doc.relationships, related("ctx_a", "ctx_x")]);
+  };
+  const right = await placed(text(CROSSED), [{ op: "move", ids: ["ctx_x"], rightOf: "ctx_a" }]);
+  assert.deepEqual([right.format, at(right.doc, "ctx_x")], [["moved ctx_x right of ctx_a"], [360, 0]]);
+  const near = await placed(text(CROSSED), [{ op: "move", ids: ["ctx_x"], near: "ctx_a" }]);
+  assert.deepEqual([near.format, at(near.doc, "ctx_x")], [["moved ctx_x near ctx_a, below it"], [0, 270]]);
+  const caught = await placed(text(CAUGHT), [{ op: "move", ids: ["ctx_x"], near: "ctx_a" }]);
+  assert.deepEqual([caught.format, at(caught.doc, "ctx_x")], [["moved ctx_x near ctx_a, right of it"], [360, 0]]);
+});
+
+test("a context that stands where its hint puts it stays, on a line or not, and nothing else ever moves", async () => {
+  for (const [base, hint] of [
+    [CROSSED, "rightOf"],
+    [CROSSED, "near"],
+    [CAUGHT, "near"],
+    [CAUGHT, "above"],
+  ] as const) {
+    const moved = await CONTEXT_MAP.apply(
+      (await CONTEXT_MAP.apply(base, downstream("ctx_a", { below: "ctx_a" }))).text,
+      [{ op: "move", ids: ["ctx_x"], [hint]: "ctx_a" }],
+    );
+    const again = await CONTEXT_MAP.apply(moved.text, [{ op: "move", ids: ["ctx_x"], [hint]: "ctx_a" }]);
+    assert.deepEqual([again.unchanged, again.report.format], [true, undefined], hint);
+    const still = (doc: CmDocument): BoundedContext[] => doc.contexts.filter((c) => c.id !== "ctx_x");
+    assert.deepEqual(still(parsed(moved.text)), still(parsed(base)), `${hint}: every other context where it was`);
+  }
+});
+
+// ── generated maps ──────────────────────────────────────────────────────────
+
+/** a stream of numbers from 0 to 1, the same for one seed (mulberry32) */
+function* numbers(seed: number): Generator<number, never> {
+  let state = seed;
+  for (;;) {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    yield ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  }
+}
+
+/** a map of 4 to 12 contexts, none closer than 20 to another, and as many relationships as a drawn map has, or more */
+function generated(seed: number): string {
+  const stream = numbers(seed);
+  const upTo = (n: number): number => Math.floor(stream.next().value * n);
+  const contexts: ReturnType<typeof ctx>[] = [];
+  const n = 4 + upTo(9);
+  for (let tries = 0; contexts.length < n && tries < 500; tries++) {
+    const c = ctx(`ctx_${contexts.length}`, `C${contexts.length}`, upTo(140) * 10, upTo(110) * 10);
+    const gone = contexts.some(
+      ({ position: p }) => Math.abs(p.x - c.position.x) < 220 && Math.abs(p.y - c.position.y) < 130,
+    );
+    if (!gone) contexts.push(c);
+  }
+  const pairs = contexts.flatMap((a, i) => contexts.slice(i + 1).map((b) => [a.id, b.id] as const));
+  const share = 0.1 + stream.next().value * 0.3;
+  return map(
+    contexts,
+    pairs
+      .filter(() => stream.next().value < share)
+      .map(([a, b]) => related(a, b, { upstreamRoles: ["OHS"], downstreamRoles: ["ACL"] })),
+  );
+}
+
+/** the slots a sweep tries on a side of `anchor` for a context of the default size, in order */
+function slotsOf(anchor: Rect, side: Side): Rect[] {
+  const [width, height] = [200, 110];
+  const x = { rightOf: anchor.x + 360, leftOf: anchor.x - 360, below: anchor.x, above: anchor.x }[side];
+  const y = { rightOf: anchor.y, leftOf: anchor.y, below: anchor.y + 270, above: anchor.y - 270 }[side];
+  const step = side === "above" ? -30 : 30;
+  return Array.from({ length: 50 }, (_, i) => ({ x, y: y + i * step, width, height }));
+}
+
+test("generated maps: a placement is clean wherever a slot it could take is, free always, and the same each time", async () => {
+  let [cleanOnes, swept, without] = [0, 0, 0];
+  for (let seed = 1; seed <= 100; seed++) {
+    const text = generated(seed);
+    const before = new DrawnMap(parsed(text));
+    const ids = parsed(text).contexts.map((c) => c.id);
+    const anchor = ids[seed % ids.length]!;
+    const free = (slot: Rect): boolean => ids.every((id) => !before.overlap(slot, before.box(id), 20));
+    /** the first slot of a side that is free, and clean with a pixel to spare for the walk's points */
+    const cleanOn = (side: Side): Rect | undefined =>
+      slotsOf(before.box(anchor), side).find((s) => free(s) && before.clean("ctx_x", s, [anchor], 1));
+    for (const hint of [...SIDES, "near", undefined] as const) {
+      const what = `map ${seed}, ${hint ?? "no hint"} of ${anchor}`;
+      const ops = downstream(anchor, hint === undefined ? {} : { [hint]: anchor });
+      const { doc, drawn, format } = await placed(text, ops);
+      const slot = drawn.box("ctx_x");
+      assert.ok(free(slot), `${what}: free of every other context`);
+      assert.deepEqual(doc.contexts.filter((c) => c.id !== "ctx_x").sort(byId), parsed(text).contexts.sort(byId), what);
+      assert.deepEqual(at((await placed(text, ops)).doc, "ctx_x"), at(doc, "ctx_x"), `${what}: the same again`);
+      const sides = hint === undefined || hint === "near" ? SIDES : [hint];
+      const available = sides.map(cleanOn).filter((s) => s !== undefined);
+      if (available.length === 0) {
+        without++;
+        continue;
+      }
+      cleanOnes++;
+      assert.ok(before.clean("ctx_x", slot, [anchor], -1), `${what}: clean, as a slot it could take is`);
+      assert.deepEqual(drawn.problems("ctx_x"), [], `${what}: nothing a person would see wrong`);
+      // a side whose first slot is clean is taken as it is: no sweep goes on without a reason
+      const asItIs = sides.filter((s) => {
+        const first = slotsOf(before.box(anchor), s)[0]!;
+        return free(first) && before.clean("ctx_x", first, [anchor], 1);
+      });
+      if (hint !== undefined && asItIs.length > 0) assert.doesNotMatch(format[0]!, /further along/, what);
+      if (format[0]!.endsWith(ALONG)) swept++;
+    }
+  }
+  // the maps ask all of it: clean slots taken, some of them swept to, and maps where a side has none
+  assert.ok(cleanOnes > 500 && swept > 50 && without > 10, `${cleanOnes} clean, ${swept} swept, ${without} without`);
+});
+
+const byId = (a: BoundedContext, b: BoundedContext): number => (a.id < b.id ? -1 : 1);
+
+test("a batch of 50 ops on a map of a thousand contexts and a thousand long lines: well under a second", async (t) => {
+  const stream = numbers(7);
+  const id = (i: number): string => `ctx_${String(i).padStart(4, "0")}`;
+  const contexts = Array.from({ length: 1000 }, (_, i) => ctx(id(i), id(i), (i % 32) * 620, Math.floor(i / 32) * 420));
+  const pairs = new Set<string>();
+  while (pairs.size < 1000) {
+    const [a, b] = [0, 1].map(() => Math.floor(stream.next().value * 1000)).sort((x, y) => x - y) as [number, number];
+    if (a !== b) pairs.add(`${a} ${b}`);
+  }
+  const text = map(
+    contexts,
+    [...pairs].map((p) => {
+      const [a, b] = p.split(" ").map(Number) as [number, number];
+      return related(id(a), id(b));
+    }),
+  );
+  // before the slots looked at lines, each of these took 20 to 80 ms on the machine this was built on, and does still
+  const bound = kitBoundOn(1_000);
+  const batches: readonly [string, Ops][] = [
+    ["near", Array.from({ length: 50 }, (_, i) => ({ op: "add", kind: "core", name: `X${i}`, near: id(i * 19) }))],
+    ["the grid", Array.from({ length: 50 }, (_, i) => ({ op: "add", kind: "core", name: `X${i}` }))],
+    ["an upstream", Array.from({ length: 25 }, (_, i) => downstreamOf(id(i * 37), i)).flat()],
+  ];
+  for (const [what, ops] of batches) {
+    const timing = await kitTimed(bound, () => CONTEXT_MAP.apply(text, ops));
+    t.diagnostic(`${process.platform}: 50 ops placed by ${what}: ${kitTook(timing)}`);
+    assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
+  }
+});
+
+const downstreamOf = (upstream: string, i: number): Ops => [
+  { op: "add", kind: "core", name: `X${i}`, as: `$x${i}` },
+  { op: "connect", pattern: "upstream-downstream", upstream, downstream: `$x${i}` },
+];
+
+test("the maps the modeler drew: a new downstream of any context, hinted or not, has nothing in its way", async () => {
+  for (const name of ["conference.cm.json", "conference-planner.cm", "order-fulfilment.cm"] as const) {
+    const text = input(name);
+    for (const c of parsed(text).contexts) {
+      for (const hint of [{}, { near: c.id }] as Record<string, string>[]) {
+        const { drawn } = await placed(text, downstream(c.id, hint));
+        assert.deepEqual(drawn.problems("ctx_x"), [], `${name}, ${c.id}, ${JSON.stringify(hint)}`);
+      }
+    }
+  }
+});

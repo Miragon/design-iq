@@ -191,8 +191,8 @@ async function tidyRefusal(text: string, lint: "block" | "warn" = "block"): Prom
  * K13 (docs/local-designiq-phase-2.md, section 7 and G9) on the worst files tidy
  * meets: a hand-written or imported map near the cap with every context at one
  * spot, or every context 1 right of the one before. Tidy pushes a pile apart into
- * one row, which reaches the map's bound after 4,000 contexts of the default size
- * (19,608 of a size of 1 by 1, which pass each other in steps of 51), so it is
+ * one row, which reaches the map's bound after 2,778 contexts of the default size
+ * (6,211 of a size of 1 by 1, which pass each other in steps of 161), so it is
  * no-room there. The slant's context 200 is the first that starts clear of the
  * first one: it comes to boxes whose walks led one context on, so it moves once
  * every second context and is no-room after 50 moves (3.5's bound). One gated
@@ -202,14 +202,14 @@ async function tidyRefusal(text: string, lint: "block" | "warn" = "block"): Prom
 test("K13: tidy on a pile near the cap, one gated attempt each", async (t) => {
   const bound = kitBoundOn(SUBJECT.large.boundMs!);
   for (const [what, at, size, message] of [
-    ["every context at one spot", () => ({ x: 40, y: 40 }), DEFAULT_SIZE, pastTheBound(4_000)],
+    ["every context at one spot", () => ({ x: 40, y: 40 }), DEFAULT_SIZE, pastTheBound(2_778)],
     [
       "a tight slant, every context 1 right of the one before",
       (i: number) => ({ x: 40 + i, y: 40 }),
       DEFAULT_SIZE,
       stuckAfter50(200, 101),
     ],
-    ["every context at one spot, each 1 by 1", () => ({ x: 40, y: 40 }), { width: 1, height: 1 }, pastTheBound(19_608)],
+    ["every context at one spot, each 1 by 1", () => ({ x: 40, y: 40 }), { width: 1, height: 1 }, pastTheBound(6_211)],
   ] as const) {
     await t.test(what, async (t) => {
       const text = pileNearCap(at, size);
@@ -226,15 +226,15 @@ test("K13: tidy on a pile near the cap, one gated attempt each", async (t) => {
 
 /** the contexts of a tight column: each 1 below the one before */
 const COLUMN = 51;
-/** how far apart columns stand: a column's row, once tidied, is 50 * 250 + 200 wide */
-const COLUMN_SPREAD = 13_000;
+/** how far apart columns stand: a column's row, once tidied, is 50 * 360 + 200 wide */
+const COLUMN_SPREAD = 18_500;
 
 /**
  * K13 on the costly path where tidy answers: a map near the cap in columns of
  * 51 contexts, each 1 below the one before. Every context but the first of a
  * column moves once past each one above it, the last 50 times (the most tidy
  * gives), and ends in a row right of its column's first. The columns stand side
- * by side, 150 in a row and rows of them below, or one below another at the same
+ * by side, 100 in a row and rows of them below, or one below another at the same
  * x, so no context comes to a box another one passed: every move is a step of
  * its own, and the walk keeps none of them. One gated attempt each, timed as the
  * piles above.
@@ -253,7 +253,7 @@ test("K13: tidy near the cap where every context of a tight column moves, one ga
   for (const [what, corner] of [
     [
       "columns side by side",
-      (c: number) => ({ x: -990_000 + (c % 150) * COLUMN_SPREAD, y: -990_000 + Math.floor(c / 150) * 300 }),
+      (c: number) => ({ x: -990_000 + (c % 100) * COLUMN_SPREAD, y: -990_000 + Math.floor(c / 100) * 300 }),
     ],
     ["columns one below another", (c: number) => ({ x: 40, y: -990_000 + c * 200 })],
   ] as const) {
@@ -273,7 +273,7 @@ test("K13: tidy near the cap where every context of a tight column moves, one ga
       const doc = parsed(out.text);
       const expected = (i: number): { x: number; y: number } => {
         const start = at(i);
-        return { x: start.x + 250 * (i % COLUMN), y: start.y };
+        return { x: start.x + 360 * (i % COLUMN), y: start.y };
       };
       assert.ok(
         doc.contexts.every(
