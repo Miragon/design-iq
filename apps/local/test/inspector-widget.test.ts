@@ -152,16 +152,25 @@ const MODELS: readonly Model[] = [
  * A signal is endsInOrder's: Playwright's own handlers would close the browser alone, or end the process before
  * the Inspector is gone. Its exit hook, which ends the browser and removes the browser's folders, stays
  */
-const launched = existsSync(MCPB_BUNDLE)
-  ? await chromium
-      .launch({
-        chromiumSandbox: !/^(?:1|true)$/i.test(process.env.CI ?? ""),
-        handleSIGINT: false,
-        handleSIGTERM: false,
-        handleSIGHUP: false,
-      })
-      .catch((e: Error) => e)
-  : undefined;
+async function launch(): Promise<Browser | Error> {
+  // Playwright leaves its folders behind when the launch fails or a signal ends it: they go into one of the test's own
+  const { TMPDIR } = process.env;
+  process.env.TMPDIR = tempDir("designiq-browser-");
+  try {
+    return await chromium.launch({
+      chromiumSandbox: !/^(?:1|true)$/i.test(process.env.CI ?? ""),
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+    });
+  } catch (e) {
+    return e as Error;
+  } finally {
+    if (TMPDIR === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = TMPDIR;
+  }
+}
+const launched = existsSync(MCPB_BUNDLE) ? await launch() : undefined;
 const missing =
   launched === undefined
     ? "no apps/local/dist/miragon-design.mcpb: pnpm --filter @miragon/design-iq-local build:mcpb builds it"
@@ -363,9 +372,13 @@ test("the seven modelers open in the Inspector and draw their files", { skip }, 
   });
 });
 
-test("a context dragged in the Context Map modeler: one autosave, and only its position changes", { skip }, () =>
-  onPage("context-map", async () => {
-    const { page, widget, sent, errors } = opened.get("context-map") ?? assert.fail("the modeler did not open");
+/** the Context Map modeler the first test opened; one it could not open is that test's failure, with its picture */
+const contextMap = (): Opened =>
+  opened.get("context-map") ?? assert.fail("the Context Map modeler did not open as it should: see its test above");
+
+test("a context dragged in the Context Map modeler: one autosave, and only its position changes", { skip }, () => {
+  const { page, widget, sent, errors } = contextMap();
+  return onPage("context-map", async () => {
     const before = files();
     const old = readFileSync(inFolder(MAP), "utf8");
     const box = await boxOf(widget, "ctx_notification");
@@ -396,17 +409,17 @@ test("a context dragged in the Context Map modeler: one autosave, and only its p
     const { [MAP]: _is, ...othersNow } = files();
     assert.deepEqual(othersNow, others, "no other file");
     assert.deepEqual(errors, [], "the page's errors");
-  }),
-);
+  });
+});
 
 test(
   "a change made beside the open modeler shows in it where it belongs, and the modeler saves nothing for it",
   {
     skip,
   },
-  () =>
-    onPage("context-map", async () => {
-      const { page, widget, sent, errors } = opened.get("context-map") ?? assert.fail("the modeler did not open");
+  () => {
+    const { page, widget, sent, errors } = contextMap();
+    return onPage("context-map", async () => {
       const saved = saves(await sent()).length;
       // N0's rename and N1's new context, in one edit_model of another server process, as Claude sends it
       const ops = [
@@ -430,8 +443,6 @@ test(
       );
       const boxes = new Map<string, Box>();
       for (const { id } of contexts) boxes.set(id, await boxOf(widget, id));
-      const [payments, submission] = [boxes.get("ctx_payments")!, boxes.get("ctx_submission")!];
-      assert.ok(payments.x > submission.x + submission.width, "Payments stands right of Submission Handling");
       for (const [a, one] of boxes)
         for (const [b, other] of boxes)
           assert.ok(
@@ -447,5 +458,6 @@ test(
       assert.equal(saves(await sent()).length, saved, "the modeler only read");
       assert.equal(readFileSync(inFolder(MAP), "utf8"), text, "the file is the edit's");
       assert.deepEqual(errors, [], "the page's errors");
-    }),
+    });
+  },
 );

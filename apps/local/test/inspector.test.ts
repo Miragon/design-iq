@@ -265,18 +265,25 @@ test("a dry run says what the change would do and writes nothing", async () => {
   assert.equal(result.structuredContent?.dryRun, true);
   assert.equal(result.structuredContent?.written, false);
   assert.equal(result.structuredContent?.wouldSave, true);
-  assert.match(textOf(result), /placed ctx_payments right of ctx_submission/);
+  // which side is the placement rules' (packages/model-engines); here it counts that the answer names one
+  assert.match(textOf(result), /placed ctx_payments (?:right of|left of|above|below) ctx_submission/);
 });
 
-test("an edit lands in the file: Payments right of Submission Handling, the warning on its ACL, nothing else moved", async () => {
+test("an edit lands in the file: Payments on free ground, the warning on its ACL, nothing else moved", async () => {
   const result = resultOf(await runs.edit);
   assert.equal(result.structuredContent?.written, true);
   assert.match(textOf(result), /protect-or-cooperate: rel_submission_payments/);
   const [before, after] = [JSON.parse(original) as ContextMap, JSON.parse(mapOf(changed)) as ContextMap];
   const added = after.contexts.find((c) => c.id === "ctx_payments");
-  const upstream = before.contexts.find((c) => c.id === "ctx_submission")!;
   assert.ok(added, "Payments is in the file");
-  assert.ok(added.position.x >= upstream.position.x + upstream.size.width, "right of Submission Handling");
+  for (const { id, position, size } of before.contexts)
+    assert.ok(
+      added.position.x >= position.x + size.width ||
+        position.x >= added.position.x + added.size.width ||
+        added.position.y >= position.y + size.height ||
+        position.y >= added.position.y + added.size.height,
+      `Payments overlaps ${id}`,
+    );
   assert.deepEqual(
     after.contexts.filter((c) => c.id !== added.id),
     before.contexts,

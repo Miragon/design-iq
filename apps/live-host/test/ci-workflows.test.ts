@@ -401,7 +401,10 @@ test("validate.yml tests the published packages on the oldest Node their engines
 test("validate.yml's validate job passes only when every gate passed, and always reports", () => {
   const job = validate.jobs.validate!;
   assert.equal(job.if, "always()");
-  assert.deepEqual([job.needs].flat().sort(), ["checks", "image", "packages-node-22", "vscode"]);
+  const gates = [job.needs].flat() as string[];
+  assert.deepEqual(gates.sort(), ["checks", "image", "packages-node-22", "vscode"]);
+  // a gate that waited for an advisory job would be skipped with it, and a skipped gate fails validate
+  for (const gate of gates) assert.equal(validate.jobs[gate]?.needs, undefined, `${gate} waits for no other job`);
   const [step] = steps(job);
   const run = (results: string) => runStep(step!, scratch, { RESULTS: results, NEEDS: "{}" }).status;
   assert.equal(run("success success success success"), 0);
