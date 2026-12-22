@@ -288,6 +288,59 @@ test("the grid: the first cell off every line, from which the context's own line
   assert.deepEqual(at(far.doc, "ctx_x"), [60, 80]);
 });
 
+test("a batch: a context keeps clear of the lines the ones before it brought, and of the boxes its own lines pass", async () => {
+  const connect = (upstream: string, down: string): Ops[number] => ({
+    op: "connect",
+    pattern: "upstream-downstream",
+    upstream,
+    downstream: down,
+  });
+  const x = { op: "add", kind: "core", name: "X", as: "$x" } as const;
+  const [a, b] = [ctx("ctx_a", "A", 60, 80), ctx("ctx_b", "B", 380, 80)];
+  const c = (width: number, height: number): Partial<BoundedContext> =>
+    ctx("ctx_c", "C", 700, 80, { size: { width, height } });
+  for (const [what, base, ops, said] of [
+    [
+      "Y's lines, drawn when Y got its place: X, placed after it, does not go below it, on the one to B",
+      map([
+        ctx("ctx_a", "A", 810, 170),
+        ctx("ctx_b", "B", 590, 920),
+        ctx("ctx_c", "C", 680, 490, { size: { width: 448, height: 361 } }),
+      ]),
+      [
+        x,
+        { op: "add", kind: "core", name: "Y", as: "$y", near: "ctx_a" },
+        { op: "connect", pattern: "partnership", between: ["$y", "ctx_a"] },
+        connect("$y", "ctx_b"),
+        connect("$y", "$x"),
+      ],
+      "placed ctx_x left of ctx_y",
+    ],
+    [
+      "Y's line to X, which stands above A: it does not run under A, though A is not beside Y's slots",
+      map([a, b, c(487, 256)]),
+      [{ ...x, above: "ctx_a" }, { op: "add", kind: "core", name: "Y", as: "$y" }, connect("$y", "$x")],
+      undefined,
+    ],
+    [
+      "X's line from B, its upstream: from left of A it does not run under A",
+      map([a, b]),
+      [{ ...x, leftOf: "ctx_a" }, connect("ctx_b", "$x")],
+      `placed ctx_x left of ctx_a${ALONG}`,
+    ],
+    [
+      "C, whose move fell away with its neighbour: it stays in X's way, and so does its line to A",
+      map([a, b, c(614, 512)], [related("ctx_c", "ctx_a")]),
+      [x, { op: "move", ids: ["ctx_c"], rightOf: "ctx_b" }, { op: "remove", ids: ["ctx_b"] }],
+      undefined,
+    ],
+  ] as [string, string, Ops, string | undefined][]) {
+    const { doc, drawn, format } = await placed(base, ops);
+    for (const { id } of doc.contexts) assert.deepEqual(drawn.problems(id), [], `${what}: ${id}`);
+    if (said !== undefined) assert.ok(format.includes(said), `${what}: ${format.join("; ")}`);
+  }
+});
+
 test("near: the first side clean as it is, then the first a sweep makes clean, then the first free one as before", async () => {
   const near = { near: "ctx_a" };
   // right lies on a line: below, though right is free
@@ -580,7 +633,6 @@ test("a batch of 50 ops on a map of a thousand contexts and a thousand long line
       return related(id(a), id(b));
     }),
   );
-  // before the slots looked at lines, each of these took 20 to 80 ms on the machine this was built on, and does still
   const bound = kitBoundOn(1_000);
   for (const [what, ops] of batches(
     (i) => id(i * 19),
@@ -596,7 +648,8 @@ test("a batch of 50 ops on a map of a thousand contexts and a thousand long line
  * K13's bound (docs/local-designiq-phase-2.md, G9) on the worst drawing for a slot: 40,000 lines, 5.2 MB, from a row
  * far up on the right to a column far down on the left. The box around each holds every slot next to ctx_a and the
  * grid, though none runs near one, and behind them in the file stand three long lines that every slot next to ctx_a
- * lies on, so that a sweep finds no clean one. Looked at slot by slot, the batches took up to 38 s.
+ * lies on, so that a sweep finds no clean one. A sweep that tested every line for every slot would take many times
+ * the bound.
  */
 test("K13: a batch of 50 ops among 40,000 lines that pass every slot by", async (t) => {
   const id = (i: number): string => `ctx_${String(i).padStart(5, "0")}`;

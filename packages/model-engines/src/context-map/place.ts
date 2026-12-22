@@ -107,8 +107,9 @@ function placementPass(
 
   /**
    * The contexts still waiting for their move: nothing keeps clear of where they and their lines are, since they are
-   * gone from there when the batch is done. So a move looks only at what stays and at the moves before it, and the
-   * same batch sent again finds every context where it puts it.
+   * gone from there when the batch is done. So a move looks only at what stays and at the contexts moved before it, and
+   * the same move sent again finds every context where it puts it. A batch that later moves the neighbour an earlier
+   * move named says no such thing: the earlier one goes by where that neighbour stood.
    */
   const waiting = new Set(
     requests.filter((r) => wide && r.verb === "move" && byId.has(r.hint!.anchor)).map((r) => r.id),
