@@ -235,11 +235,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/validator
       '@miragon/event-storming-dsl':
-        specifier: 0.4.0
-        version: 0.4.0(zod@4.6.7)
+        specifier: 0.5.0
+        version: 0.5.0(zod@4.6.7)
       '@miragon/wardley-dsl':
-        specifier: 0.10.0
-        version: 0.10.0(zod@4.6.7)
+        specifier: 0.11.0
+        version: 0.11.0(zod@4.6.7)
       '@modelcontextprotocol/ext-apps':
         specifier: 2.1.0
         version: 2.1.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.5.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -351,32 +351,32 @@ importers:
         specifier: 5.3.1
         version: 5.3.1
       '@miragon/board-renderer':
-        specifier: 0.2.2
-        version: 0.2.2(@types/react@19.3.4)(@xyflow/react@12.12.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(yjs@13.6.33)
+        specifier: 0.3.0
+        version: 0.3.0(@types/react@19.3.4)(@xyflow/react@12.12.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(yjs@13.6.33)
       '@miragon/context-maps-cml':
-        specifier: 0.1.8
-        version: 0.1.8(zod@4.6.7)
+        specifier: 0.1.9
+        version: 0.1.9(zod@4.6.7)
       '@miragon/context-maps-renderer':
-        specifier: 0.10.1
-        version: 0.10.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
+        specifier: 0.10.2
+        version: 0.10.2(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
       '@miragon/event-storming-renderer':
-        specifier: 0.11.0
-        version: 0.11.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
+        specifier: 0.11.1
+        version: 0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
       '@miragon/modeler-api':
         specifier: 2.0.0
         version: 2.0.0
       '@miragon/modeler-shell':
-        specifier: 0.17.0
-        version: 0.17.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.1)
+        specifier: 0.18.0
+        version: 0.18.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.1)
       '@miragon/team-topologies-renderer':
-        specifier: 0.24.1
-        version: 0.24.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
+        specifier: 0.25.0
+        version: 0.25.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
       '@miragon/value-chain-renderer':
-        specifier: 0.11.1
-        version: 0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
+        specifier: 0.12.0
+        version: 0.12.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
       '@miragon/wardley-renderer':
-        specifier: 0.19.0
-        version: 0.19.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
+        specifier: 0.19.1
+        version: 0.19.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)
       '@modelcontextprotocol/client':
         specifier: 2.5.0
         version: 2.5.0
@@ -635,11 +635,11 @@ importers:
   packages/mcp:
     dependencies:
       '@miragon/board-schema-model':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.3.0
+        version: 0.3.0
       '@miragon/wardley-dsl':
-        specifier: 0.10.0
-        version: 0.10.0(zod@4.6.7)
+        specifier: 0.11.0
+        version: 0.11.0(zod@4.6.7)
       '@miragon/wardley-schema-model':
         specifier: 0.6.1
         version: 0.6.1(zod@4.6.7)
@@ -727,23 +727,23 @@ importers:
         specifier: workspace:*
         version: link:../notations
       '@miragon/board-schema-model':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.3.0
+        version: 0.3.0
       '@miragon/bpmn-cli':
         specifier: 0.10.0
         version: 0.10.0
       '@miragon/context-maps-schema-model':
-        specifier: 0.5.1
-        version: 0.5.1(zod@4.6.7)
+        specifier: 0.6.0
+        version: 0.6.0(zod@4.6.7)
       '@miragon/design-iq-validator':
         specifier: workspace:*
         version: link:../validator
       '@miragon/team-topologies-schema-model':
-        specifier: 0.24.1
-        version: 0.24.1(zod@4.6.7)
+        specifier: 0.25.0
+        version: 0.25.0(zod@4.6.7)
       '@miragon/value-chain-schema-model':
-        specifier: 0.7.3
-        version: 0.7.3(zod@4.6.7)
+        specifier: 0.8.0
+        version: 0.8.0(zod@4.6.7)
       dmn-moddle:
         specifier: 12.3.0
         version: 12.3.0
@@ -767,14 +767,14 @@ importers:
   packages/notations:
     dependencies:
       '@miragon/board-schema-model':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.3.0
+        version: 0.3.0
       '@miragon/context-maps-schema-model':
-        specifier: 0.5.1
-        version: 0.5.1(zod@4.6.7)
+        specifier: 0.6.0
+        version: 0.6.0(zod@4.6.7)
       '@miragon/wardley-dsl':
-        specifier: 0.10.0
-        version: 0.10.0(zod@4.6.7)
+        specifier: 0.11.0
+        version: 0.11.0(zod@4.6.7)
       '@miragon/wardley-schema-model':
         specifier: 0.6.1
         version: 0.6.1(zod@4.6.7)
@@ -789,14 +789,14 @@ importers:
         version: 4.6.7
     devDependencies:
       '@miragon/event-storming-dsl':
-        specifier: 0.4.0
-        version: 0.4.0(zod@4.6.7)
+        specifier: 0.5.0
+        version: 0.5.0(zod@4.6.7)
       '@miragon/team-topologies-schema-model':
-        specifier: 0.24.1
-        version: 0.24.1(zod@4.6.7)
+        specifier: 0.25.0
+        version: 0.25.0(zod@4.6.7)
       '@miragon/value-chain-schema-model':
-        specifier: 0.7.3
-        version: 0.7.3(zod@4.6.7)
+        specifier: 0.8.0
+        version: 0.8.0(zod@4.6.7)
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -856,23 +856,23 @@ importers:
   packages/validator:
     dependencies:
       '@miragon/board-schema-model':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.3.0
+        version: 0.3.0
       '@miragon/context-maps-schema-model':
-        specifier: 0.5.1
-        version: 0.5.1(zod@4.6.7)
+        specifier: 0.6.0
+        version: 0.6.0(zod@4.6.7)
       '@miragon/event-storming-dsl':
-        specifier: 0.4.0
-        version: 0.4.0(zod@4.6.7)
+        specifier: 0.5.0
+        version: 0.5.0(zod@4.6.7)
       '@miragon/team-topologies-schema-model':
-        specifier: 0.24.1
-        version: 0.24.1(zod@4.6.7)
+        specifier: 0.25.0
+        version: 0.25.0(zod@4.6.7)
       '@miragon/value-chain-schema-model':
-        specifier: 0.7.3
-        version: 0.7.3(zod@4.6.7)
+        specifier: 0.8.0
+        version: 0.8.0(zod@4.6.7)
       '@miragon/wardley-dsl':
-        specifier: 0.10.0
-        version: 0.10.0(zod@4.6.7)
+        specifier: 0.11.0
+        version: 0.11.0(zod@4.6.7)
       '@miragon/wardley-schema-model':
         specifier: 0.6.1
         version: 0.6.1(zod@4.6.7)
@@ -1892,16 +1892,16 @@ packages:
     resolution: {integrity: sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==}
     engines: {node: '>=22.12.0'}
 
-  '@miragon/board-renderer@0.2.2':
-    resolution: {integrity: sha512-1QK+SaRVv3urI+7NRcRMi+K2CCO0JLrQ+Iy0xkYA3c5I0vizVVl+ZCuWfPzJ05uFEllE1GgaRY17C0azfBwpEA==}
+  '@miragon/board-renderer@0.3.0':
+    resolution: {integrity: sha512-xDqu4ybNZRMuWmuiiwx0zrt6jmpUTMa2VY7Zf6X1HGf2iYx6VFiKyZQn++YJxxxsyViWMFaGCTXOoxJkOsCYIQ==}
     peerDependencies:
       '@xyflow/react': ~12.12.1
       react: ^19.0.0
       react-dom: ^19.0.0
       yjs: ^13.6.0
 
-  '@miragon/board-schema-model@0.2.0':
-    resolution: {integrity: sha512-WTKRqeDcu91XM48DvvGgucZxF+DhkIs4OMPznZ4AIGg/dQoMbxX7sBhEcQrbYo4TIyuw8DnycVIkqoxjwfB3qw==}
+  '@miragon/board-schema-model@0.3.0':
+    resolution: {integrity: sha512-UAmC8FF1fX5VvRgBmG+9GUNIY3tBHt7j9yT2GNZXBlNRX0FJEGOu8f8K3x6D8qPBck985zbSfQNN3Nj+EzbRWA==}
 
   '@miragon/bpmn-cli@0.10.0':
     resolution: {integrity: sha512-GITEDEK5dNZHd+Yi/lOAq6RDurNGBs635mo3yJg/nPdOCWe4+4p+1XNcB7KtJDkU+zX3BvCcn8BVX2VRqZH4gw==}
@@ -1914,19 +1914,19 @@ packages:
     peerDependencies:
       bpmnlint: '>=11.14.0'
 
-  '@miragon/context-maps-cml@0.1.8':
-    resolution: {integrity: sha512-irUUZE0AH8EVoNWDGDj62EAtIL5PqaMqjCqQHEjcF9xb3N6oDIZrlGcbOvZb6EP5lsK3WfxXc/GJnyxuGQQlgQ==}
+  '@miragon/context-maps-cml@0.1.9':
+    resolution: {integrity: sha512-pHC6Fa3QIWHnDMxZkPv2Re7Rd09CEwe7ju/Rsf2awwdDsLUHDinUNmIBPU+sBrfKlzbY3LxQZdGxc4Q4mFp94Q==}
 
-  '@miragon/context-maps-renderer@0.10.1':
-    resolution: {integrity: sha512-minbb88V7Zeg4jUJ9WZ0dkkMDz82t1vum8HkIBMliyp3BH6BF0LvTzjFmjGnzxjpvpjMkCYtil1SyoIp+PGlUw==}
+  '@miragon/context-maps-renderer@0.10.2':
+    resolution: {integrity: sha512-3QRmOT07rHqtOgiLd2neoBFcYyf//C44kXuZSM4JZGLYxSGzf7v6qkHB2iIs6gs0ibhhLoZPgW3cnrRC0OZq0A==}
     peerDependencies:
       diagram-js: ^15.26.0
       didi: ^11.0.0 || ^12.0.0
       tiny-svg: ^4.1.4
       zod: ^4.5.0
 
-  '@miragon/context-maps-schema-model@0.5.1':
-    resolution: {integrity: sha512-orTEXgGlWxzXaI4cAeIHu2AGqF0UrOin7lB8CHETCiyHn9ZZD9mqn4Q2/y8A4j0p6e/emDKqEzMZLbgyxvMh7Q==}
+  '@miragon/context-maps-schema-model@0.6.0':
+    resolution: {integrity: sha512-CRwx6u6Gu/BRrUAo68Pm8rSRXfx2e79wkcq/VCckUWRrmAOMr1E228qN0SYu6a/qPsI9wB9pqi5M0WFrOohNLw==}
     peerDependencies:
       zod: ^4.5.0
 
@@ -1939,11 +1939,11 @@ packages:
       vitepress-plugin-mermaid: ^2.0.17
       vue: 3.5.46
 
-  '@miragon/event-storming-dsl@0.4.0':
-    resolution: {integrity: sha512-IWTgoG2DGQ5u6oVmpq5BU+C5n2c2rnRWQKLdZMryLDbv1gm75ZTlPxSY9pC3/vYn0Ojr62JjyqIHt0zwRwZrww==}
+  '@miragon/event-storming-dsl@0.5.0':
+    resolution: {integrity: sha512-Drv2/XPEbDZcODrI1d7kmswktppIB0VKdXYjecNGchgt4bXd2jQc/sTnvoNhV1b6IanhhHPmCNHfWYmsagIYLA==}
 
-  '@miragon/event-storming-renderer@0.11.0':
-    resolution: {integrity: sha512-19yDNWRNkk0bBSTQoiEMk2RWal+VXfMiDAdbtb0Lh8n1+ZWnx9JPOfR+jWqcrycqgdo4AHTHC0IHphUzYlO/OA==}
+  '@miragon/event-storming-renderer@0.11.1':
+    resolution: {integrity: sha512-9KvXgyRUYWol3rUBzYaJorXzvuJVmKKkH1jiHyBMSQBl/dLAcwK2SrvYFGOETizVlbRa/cq6br413znyo8Te3g==}
     peerDependencies:
       diagram-js: ^15.28.0
       didi: ^11.0.0 || ^12.0.0
@@ -1957,8 +1957,8 @@ packages:
   '@miragon/modeler-api@2.0.0':
     resolution: {integrity: sha512-VfEKJvvWZVFCEHf1lNHp1cAXhkbG+b/CkzYjbozC68CFL05CjR4Wskn5bh30LsAZu0N+tQo99fP0BUivx242VA==}
 
-  '@miragon/modeler-shell@0.17.0':
-    resolution: {integrity: sha512-2yxj+valSSP0DbhhC6YTVek/AtBEUU1mOfOQd+8eNTsgp4o7kbMf3kIuChvNuZRX/Sv2vedArGxvwtSbqdlzyA==}
+  '@miragon/modeler-shell@0.18.0':
+    resolution: {integrity: sha512-2wekaKLM2c3fESl8+76DLbOBLO8xWy/Z5EEh34Mp90LZQEqLuMEGSLqimhc1i+oxvF7nEusxZZ5HybvSK/bQVQ==}
     engines: {node: '>=20'}
     hasBin: true
     peerDependencies:
@@ -1970,39 +1970,39 @@ packages:
       playwright-core:
         optional: true
 
-  '@miragon/team-topologies-renderer@0.24.1':
-    resolution: {integrity: sha512-+NelqsylBNKwR6p7g8DnU/A9H9od4NoSN5QcfM+L+pPLmLizT5TxQ158POoksCuimF5apQiTc8YYNyn0iv+z+A==}
+  '@miragon/team-topologies-renderer@0.25.0':
+    resolution: {integrity: sha512-W6QAWYwpkCjCnLFU4bp8cKCCuFtHAoRj2WuC2dr+UjglEqcR5Ic4tqG1DEMnGy6rWUIlxFUbhavTLQOBisvaRw==}
     peerDependencies:
       diagram-js: ^15.28.0
       didi: ^11.0.0 || ^12.0.0
       tiny-svg: ^4.1.4
       zod: ^4.6.0
 
-  '@miragon/team-topologies-schema-model@0.24.1':
-    resolution: {integrity: sha512-0QUGjKD8PCBd0Zebo5bH5AJ9zZZCYfL+LemWMdO9AakveSdwjx1QU2WUFx+J3DGPcswt5jFirJrqTFHNgq72kA==}
+  '@miragon/team-topologies-schema-model@0.25.0':
+    resolution: {integrity: sha512-Z2TSQ2566MmuewN368hI0HaR4SZv/564IUe7SWQlZr72h+zTOJhbHm2gdcao0RStwGn2+MTibbpvs2/ymg+ZdA==}
     peerDependencies:
       zod: ^4.6.0
 
-  '@miragon/value-chain-renderer@0.11.1':
-    resolution: {integrity: sha512-/oOlDhl1uQhuXTkuc1SGyu2oy7WGW1V6j7PMAn0hT5G888bDEZ5qFUQqvfvJQpQxKqIEFaw7D8yaoEGTrOqq9w==}
+  '@miragon/value-chain-renderer@0.12.0':
+    resolution: {integrity: sha512-Yq1sp/sc0nmwoE2j2dws4eQfgFtImPd4cLpZAc810UrIaYG96i81mLmXzyqGq4XqSuD34JfiiwOIHc4Dfmyh0Q==}
     peerDependencies:
       diagram-js: ^15.28.0
       didi: ^11.0.0 || ^12.0.0
       tiny-svg: ^4.1.4
       zod: ^4.6.0
 
-  '@miragon/value-chain-schema-model@0.7.3':
-    resolution: {integrity: sha512-GRtvOm/JgfYnzUVMuGo0GZ9qiIVqgYl4k4ZD/HC/j00mbezhVbRrGcNFrEdG1rQBLzLr9c4oXU5JhwXxvZOJYg==}
+  '@miragon/value-chain-schema-model@0.8.0':
+    resolution: {integrity: sha512-gxcSi/ZGyQtf7F4xy2eRDyoczX+h/Ft6xm6hZbwEvNs9FBjtwF9madBj8pdBJ7Rx6H5lH1Uo6zayBeoFRNd14g==}
     peerDependencies:
       zod: ^4.6.0
 
-  '@miragon/wardley-dsl@0.10.0':
-    resolution: {integrity: sha512-pkI//dYtj/GFObYztyfrh4bhUNndD1b7Qr23C0Vi3bwjs0P0hDmzQqkEHDeffvkT4nptEgAmdBAPhgB6b1pqlw==}
+  '@miragon/wardley-dsl@0.11.0':
+    resolution: {integrity: sha512-DsxG5tZtUHFUOt5yn3bxO6eCCfRdI0zfG9SiwbYOhzOqu5VMjgFg6shV88DK6SK3ExP1NM7TnVTQkmkb5xkq0g==}
     peerDependencies:
       zod: ^4.6.0
 
-  '@miragon/wardley-renderer@0.19.0':
-    resolution: {integrity: sha512-oQoF4NJ0uU3MneoZRoBXfg36pjYXSTipC19tbuc6eh3ubb7Di9o4fb70oul1z0NPYN7x+4JkhJCSQYcWZHXXKA==}
+  '@miragon/wardley-renderer@0.19.1':
+    resolution: {integrity: sha512-QurrUWireDVGNDqpXc4WEPdE0TgzYf3W3LEpuLXEH9IEDdu+mvpML8dBEnZoLI7LpxEqZvOjg9uYvsOwqGpE9A==}
     peerDependencies:
       diagram-js: ^15.26.0
       didi: ^11.0.0 || ^12.0.0
@@ -8017,9 +8017,9 @@ snapshots:
     dependencies:
       '@chevrotain/types': 13.2.0
 
-  '@miragon/board-renderer@0.2.2(@types/react@19.3.4)(@xyflow/react@12.12.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(yjs@13.6.33)':
+  '@miragon/board-renderer@0.3.0(@types/react@19.3.4)(@xyflow/react@12.12.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(yjs@13.6.33)':
     dependencies:
-      '@miragon/board-schema-model': 0.2.0
+      '@miragon/board-schema-model': 0.3.0
       '@miragon/modeler-api': 2.0.0
       '@xyflow/react': 12.12.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dompurify: 3.5.1
@@ -8031,7 +8031,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@miragon/board-schema-model@0.2.0': {}
+  '@miragon/board-schema-model@0.3.0': {}
 
   '@miragon/bpmn-cli@0.10.0':
     dependencies:
@@ -8053,15 +8053,15 @@ snapshots:
     transitivePeerDependencies:
       - moddle
 
-  '@miragon/context-maps-cml@0.1.8(zod@4.6.7)':
+  '@miragon/context-maps-cml@0.1.9(zod@4.6.7)':
     dependencies:
-      '@miragon/context-maps-schema-model': 0.5.1(zod@4.6.7)
+      '@miragon/context-maps-schema-model': 0.6.0(zod@4.6.7)
     transitivePeerDependencies:
       - zod
 
-  '@miragon/context-maps-renderer@0.10.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
+  '@miragon/context-maps-renderer@0.10.2(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
     dependencies:
-      '@miragon/context-maps-schema-model': 0.5.1(zod@4.6.7)
+      '@miragon/context-maps-schema-model': 0.6.0(zod@4.6.7)
       '@miragon/modeler-api': 2.0.0
       diagram-js: 15.30.1
       diagram-js-direct-editing: 3.6.0(diagram-js@15.30.1)
@@ -8069,7 +8069,7 @@ snapshots:
       tiny-svg: 4.1.4
       zod: 4.6.7
 
-  '@miragon/context-maps-schema-model@0.5.1(zod@4.6.7)':
+  '@miragon/context-maps-schema-model@0.6.0(zod@4.6.7)':
     dependencies:
       nanoid: 6.0.2
       zod: 4.6.7
@@ -8083,15 +8083,15 @@ snapshots:
       vitepress-plugin-mermaid: 2.0.17(mermaid@12.3.0)(vitepress@1.6.4(@algolia/client-search@5.60.0)(@types/node@26.6.12)(jiti@2.7.0)(lightningcss@1.33.0)(postcss@8.5.35)(search-insights@2.17.3)(typescript@6.0.3)(yaml@2.9.1))
       vue: 3.5.46(typescript@6.0.3)
 
-  '@miragon/event-storming-dsl@0.4.0(zod@4.6.7)':
+  '@miragon/event-storming-dsl@0.5.0(zod@4.6.7)':
     dependencies:
       '@miragon/event-storming-schema-model': 0.3.1(zod@4.6.7)
     transitivePeerDependencies:
       - zod
 
-  '@miragon/event-storming-renderer@0.11.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
+  '@miragon/event-storming-renderer@0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
     dependencies:
-      '@miragon/event-storming-dsl': 0.4.0(zod@4.6.7)
+      '@miragon/event-storming-dsl': 0.5.0(zod@4.6.7)
       '@miragon/event-storming-schema-model': 0.3.1(zod@4.6.7)
       '@miragon/modeler-api': 2.0.0
       clsx: 2.1.1
@@ -8107,48 +8107,48 @@ snapshots:
 
   '@miragon/modeler-api@2.0.0': {}
 
-  '@miragon/modeler-shell@0.17.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.1)':
+  '@miragon/modeler-shell@0.18.0(@vscode/test-electron@3.1.0)(playwright-core@1.66.1)':
     optionalDependencies:
       '@vscode/test-electron': 3.1.0
       playwright-core: 1.66.1
 
-  '@miragon/team-topologies-renderer@0.24.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
+  '@miragon/team-topologies-renderer@0.25.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
     dependencies:
       '@miragon/modeler-api': 2.0.0
-      '@miragon/team-topologies-schema-model': 0.24.1(zod@4.6.7)
+      '@miragon/team-topologies-schema-model': 0.25.0(zod@4.6.7)
       diagram-js: 15.30.1
       didi: 12.0.0
       tiny-svg: 4.1.4
       zod: 4.6.7
 
-  '@miragon/team-topologies-schema-model@0.24.1(zod@4.6.7)':
+  '@miragon/team-topologies-schema-model@0.25.0(zod@4.6.7)':
     dependencies:
       nanoid: 6.0.2
       zod: 4.6.7
 
-  '@miragon/value-chain-renderer@0.11.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
+  '@miragon/value-chain-renderer@0.12.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
     dependencies:
       '@miragon/modeler-api': 2.0.0
-      '@miragon/value-chain-schema-model': 0.7.3(zod@4.6.7)
+      '@miragon/value-chain-schema-model': 0.8.0(zod@4.6.7)
       diagram-js: 15.30.1
       diagram-js-direct-editing: 3.6.0(diagram-js@15.30.1)
       didi: 12.0.0
       tiny-svg: 4.1.4
       zod: 4.6.7
 
-  '@miragon/value-chain-schema-model@0.7.3(zod@4.6.7)':
+  '@miragon/value-chain-schema-model@0.8.0(zod@4.6.7)':
     dependencies:
       zod: 4.6.7
 
-  '@miragon/wardley-dsl@0.10.0(zod@4.6.7)':
+  '@miragon/wardley-dsl@0.11.0(zod@4.6.7)':
     dependencies:
       '@miragon/wardley-schema-model': 0.6.1(zod@4.6.7)
       zod: 4.6.7
 
-  '@miragon/wardley-renderer@0.19.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
+  '@miragon/wardley-renderer@0.19.1(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
     dependencies:
       '@miragon/modeler-api': 2.0.0
-      '@miragon/wardley-dsl': 0.10.0(zod@4.6.7)
+      '@miragon/wardley-dsl': 0.11.0(zod@4.6.7)
       '@miragon/wardley-schema-model': 0.6.1(zod@4.6.7)
       clsx: 2.1.1
       diagram-js: 15.30.1

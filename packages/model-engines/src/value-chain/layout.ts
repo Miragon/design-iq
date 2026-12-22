@@ -1,6 +1,6 @@
 /**
  * The Value Chain layouter (docs/local-designiq-phase-2.md, 4.3, PR 7a, E21 (c)):
- * a port of @miragon/value-chain-renderer 0.11.1's VcLayouter (`layoutConnection`,
+ * a port of @miragon/value-chain-renderer 0.12.0's VcLayouter (`layoutConnection`,
  * dist/index.js:953) with the outlines its renderer crops a route at
  * (`getShapePath`, `getConnectionPath`, draw/geometry.ts's chevron and ellipse),
  * so that a route the engine writes is the route the canvas draws:

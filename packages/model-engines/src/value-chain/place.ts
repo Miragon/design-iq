@@ -2,7 +2,7 @@
  * Where the Value Chain engine puts an element and what its layout modes do
  * (docs/local-designiq-phase-2.md, 3.5 and 4.3, PR 7a):
  *
- * - `appendSlot`: the append rules of @miragon/value-chain-renderer 0.11.1
+ * - `appendSlot`: the append rules of @miragon/value-chain-renderer 0.12.0
  *   (VcAutoPlaceBehavior): a step in sequence goes right of its source, an org
  *   unit below it, a sub-step below its parent, right of the last child where the
  *   children sit in a row, else below the lowest; past what is in the way it

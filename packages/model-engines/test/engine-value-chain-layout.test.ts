@@ -1,6 +1,6 @@
 /**
  * The Value Chain layouter (docs/local-designiq-phase-2.md, PR 7a and 4.3): the
- * port of @miragon/value-chain-renderer 0.11.1's VcLayouter and append rules in
+ * port of @miragon/value-chain-renderer 0.12.0's VcLayouter and append rules in
  * src/value-chain/, with the layout modes `tidy`, `redraw` (PR 7b) and `repair`,
  * run directly, as Miragon/modeler-suite will run it (ADR 0011, S1). Its
  * operations are engine-value-chain.test.ts's.
