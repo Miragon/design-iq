@@ -1942,7 +1942,7 @@ erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin 
 von N7 prüft die CI im MCP Inspector, einem MCP-Apps-Host, der nicht von designIQ ist
 ([README](../apps/local/README.md#in-the-mcp-inspector)):
 
-- `apps/local/test/inspector-widget.test.ts` (Job `local-mcpb`) öffnet mit dem gebauten `.mcpb`
+- `apps/local/test/inspector-widget.test.ts` (Job `local-widget`) öffnet mit dem gebauten `.mcpb`
   alle sieben Modeler in Chromium, verschiebt in der Context Map einen Kontext mit der Maus,
   vergleicht die Datei und lässt einen zweiten Prozess umbenennen und Payments anlegen, während
   der Modeler offen ist.
