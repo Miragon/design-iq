@@ -20,7 +20,14 @@ import { relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { SERVER_NAME } from "../src/domain/names.ts";
-import { bundledServer, INSPECTOR_VERSION, sourceServer, startWebInspector, widgetBuilt } from "../test/inspector.ts";
+import {
+  bundledServer,
+  endsInOrder,
+  INSPECTOR_VERSION,
+  sourceServer,
+  startWebInspector,
+  widgetBuilt,
+} from "../test/inspector.ts";
 import { exampleWithFixtures } from "../test/mcp-session.ts";
 import { tempDir } from "../test/temp-dir.ts";
 import { MCPB_BUNDLE } from "./build-files.ts";
@@ -46,19 +53,12 @@ if (values.bundle && !existsSync(MCPB_BUNDLE))
 if (!values.bundle && !widgetBuilt())
   stopped("The modeler widget is not built: pnpm --filter @designiq/web build builds it");
 
+// from here on: Ctrl+C while the Inspector still starts leaves nothing behind either
+const ending = endsInOrder(0);
 const dir = tempDir("designiq-inspect-");
 const content = named ?? exampleWithFixtures();
 const server = values.bundle ? await bundledServer(content, dir) : sourceServer(content, dir);
 const web = await startWebInspector(server, dir);
-
-let stopping = false;
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-  process.on(signal, () => {
-    if (stopping) return;
-    stopping = true;
-    // tempDir removes what it made when this process exits, so the server is gone first
-    void web.stop().then(() => process.exit(0));
-  });
 
 console.log(`MCP Inspector ${INSPECTOR_VERSION} with designIQ local
 
@@ -71,4 +71,4 @@ console.log(`MCP Inspector ${INSPECTOR_VERSION} with designIQ local
 `);
 
 await web.ended;
-if (!stopping) stopped(`The Inspector ended by itself:\n${web.log()}`);
+if (!ending()) stopped(`The Inspector ended by itself:\n${web.log()}`);

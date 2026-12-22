@@ -134,9 +134,9 @@ pnpm --filter @miragon/design-iq-local inspect --bundle      # the built .mcpb i
 It prints the address to open. There, connect `designiq-local` with its switch; a modeler opens
 in the Apps tab: "Open Context Map modeler", the path of a model
 (`processes/conference.cm.json` in the throwaway folder), "Open App". The Inspector listens on
-127.0.0.1 alone, and Ctrl+C ends it and the server and removes what both wrote. Neither reads
-nor writes `~/.mcp-inspector`, the keychain or the state of the designIQ local you use
-(`test/inspector.ts`).
+127.0.0.1 alone, and Ctrl+C, also while it starts, ends it and the server and removes what both
+wrote. Neither reads nor writes `~/.mcp-inspector`, the keychain or the state of the designIQ
+local you use (`test/inspector.ts`).
 
 Two tests use it without a person:
 

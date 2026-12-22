@@ -15,6 +15,9 @@
  *
  * The web client binds 127.0.0.1 on free ports: one for the page, one for the MCP Apps sandbox (its
  * second origin) and one for apps with an origin of their own, which designIQ local does not ask for.
+ *
+ * A caller that endsInOrder() leaves none of this behind either when it is ended before its time: no
+ * Inspector, no server, no folder.
  */
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -109,6 +112,61 @@ function inspectorEnv(dir: string): NodeJS.ProcessEnv {
   };
 }
 
+// ── processes, and their end ────────────────────────────────────────────────
+
+const STOPS_WITHIN = 5_000;
+
+/** the Inspector's processes that run now, each with what brings it to its end and settles once it is gone */
+const running = new Map<ChildProcess, () => Promise<void>>();
+
+/** a signal, or a runner that is gone, is ending this process: no run of the CLI starts any more */
+let ending = false;
+
+const exited = (child: ChildProcess): Promise<void> =>
+  new Promise((done) => {
+    if (child.exitCode !== null || child.signalCode !== null) done();
+    else child.once("exit", () => done());
+  });
+
+/** settles when `child` has ended: by itself or by `signal`, if one is given, and killed when it takes too long */
+async function endOf(child: ChildProcess, signal?: NodeJS.Signals): Promise<void> {
+  if (signal !== undefined) child.kill(signal);
+  const late = setTimeout(() => child.kill("SIGKILL"), STOPS_WITHIN);
+  await exited(child);
+  clearTimeout(late);
+}
+
+/** keeps `child` in `running` while it runs */
+function started(child: ChildProcess, end: () => Promise<void>): void {
+  running.set(child, end);
+  child.once("exit", () => running.delete(child));
+}
+
+// an exit that waits for nobody (an exception nobody caught): the Inspector ends its servers itself
+process.once("exit", () => {
+  for (const child of running.keys()) child.kill("SIGTERM");
+});
+
+/**
+ * Has this process end in order, with `code`, when a signal tells it to: first the Inspectors and with them their
+ * servers, then process.exit, whose hooks remove the folders (temp-dir.ts), which nobody writes to any more. By
+ * default a signal ends a process without its exit hooks: the Inspector and its servers would run on and the folders
+ * stay. The same when stdout is gone: that is a test file whose runner was ended, by SIGHUP or SIGKILL without a
+ * signal to it, and node:test ends it at its next report, without the exit hooks as well.
+ *
+ * Call it before the first folder is made. The answer says whether that end has begun.
+ */
+export function endsInOrder(code: number): () => boolean {
+  const end = (): void => {
+    if (ending) return;
+    ending = true;
+    void Promise.all([...running.values()].map((stop) => stop())).then(() => process.exit(code));
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, end);
+  process.stdout.on("error", end);
+  return () => ending;
+}
+
 // ── the CLI ─────────────────────────────────────────────────────────────────
 
 export interface CliAnswer {
@@ -127,12 +185,15 @@ export function inspectorCli(server: StdioServer, dir: string): Cli {
   const env = inspectorEnv(dir);
   return (...args) =>
     new Promise((done) => {
+      if (ending) return;
       const child = execFile(
         process.execPath,
         [LAUNCHER, "--cli", "--config", config, "--server", SERVER_NAME, ...args],
         { env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true },
         (error, stdout, stderr) => done({ status: error ? (child.exitCode ?? -1) : 0, stdout, stderr }),
       );
+      // left to finish, a second or two: ended by a signal it would leave its server to end after it, still writing
+      started(child, () => endOf(child));
     });
 }
 
@@ -165,13 +226,6 @@ async function freePorts(count: number): Promise<number[]> {
 }
 
 const STARTS_WITHIN = 30_000;
-const STOPS_WITHIN = 5_000;
-
-const exited = (child: ChildProcess): Promise<void> =>
-  new Promise((done) => {
-    if (child.exitCode !== null || child.signalCode !== null) done();
-    else child.once("exit", () => done());
-  });
 
 /** the Inspector's web client on `server`, listening; it connects when the page asks it to */
 export async function startWebInspector(server: StdioServer, dir: string): Promise<WebInspector> {
@@ -191,16 +245,8 @@ export async function startWebInspector(server: StdioServer, dir: string): Promi
   let printed = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (d: Buffer) => (printed += String(d)));
   const ended = exited(child);
-  // a caller that ends without stop() (a hook that threw) leaves no Inspector and no server behind
-  const orphaned = (): boolean => child.kill("SIGTERM");
-  process.once("exit", orphaned);
-  void ended.then(() => process.off("exit", orphaned));
-  const stop = async (): Promise<void> => {
-    child.kill("SIGTERM");
-    const late = setTimeout(() => child.kill("SIGKILL"), STOPS_WITHIN);
-    await ended;
-    clearTimeout(late);
-  };
+  const stop = (): Promise<void> => endOf(child, "SIGTERM");
+  started(child, stop);
 
   const url = `http://127.0.0.1:${page}`;
   let gone = false;

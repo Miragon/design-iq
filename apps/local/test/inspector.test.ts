@@ -34,9 +34,12 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 
 import { SERVER_NAME, SERVER_TITLE } from "../src/domain/names.ts";
-import { type Cli, type CliAnswer, inspectorCli, sourceServer } from "./inspector.ts";
+import { type Cli, type CliAnswer, endsInOrder, inspectorCli, sourceServer } from "./inspector.ts";
 import { APP_ONLY, exampleWithFixtures, FILE_SYNTAX, OPEN_TOOLS, widgetFixture } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
+
+// a run that is ended (Ctrl+C, a timeout) leaves no process and no folder behind
+endsInOrder(1);
 
 const MAP = "processes/conference.cm.json";
 

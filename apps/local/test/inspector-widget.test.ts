@@ -43,9 +43,19 @@ import { MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { type Browser, chromium, type Frame, type Page } from "playwright";
 
 import { DIST, MCPB_BUNDLE } from "../scripts/build-files.ts";
-import { bundledServer, type Cli, inspectorCli, startWebInspector, type WebInspector } from "./inspector.ts";
+import {
+  bundledServer,
+  type Cli,
+  endsInOrder,
+  inspectorCli,
+  startWebInspector,
+  type WebInspector,
+} from "./inspector.ts";
 import { exampleWithFixtures } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
+
+// a run that is ended (Ctrl+C, a timeout) leaves no process and no folder behind
+endsInOrder(1);
 
 const SHOTS = join(DIST, "inspector");
 const REQUIRED = process.env.DESIGNIQ_SMOKE_REQUIRED?.trim() === "1";
@@ -133,10 +143,19 @@ const MODELS: readonly Model[] = [
 
 /**
  * Chromium runs with its sandbox, which Playwright leaves off by default. CI is the exception, as for the
- * conformance kit (chromiumSandbox of apps/web/vitest.browser.config.ts says why GitHub's runners deny it)
+ * conformance kit (chromiumSandbox of apps/web/vitest.browser.config.ts says why GitHub's runners deny it).
+ * A signal is endsInOrder's: Playwright's own handlers would close the browser alone, or end the process before
+ * the Inspector is gone. Its exit hook, which ends the browser and removes the browser's folders, stays
  */
 const launched = existsSync(MCPB_BUNDLE)
-  ? await chromium.launch({ chromiumSandbox: !/^(?:1|true)$/i.test(process.env.CI ?? "") }).catch((e: Error) => e)
+  ? await chromium
+      .launch({
+        chromiumSandbox: !/^(?:1|true)$/i.test(process.env.CI ?? ""),
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+      })
+      .catch((e: Error) => e)
   : undefined;
 const missing =
   launched === undefined
