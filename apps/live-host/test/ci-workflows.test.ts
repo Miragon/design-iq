@@ -13,7 +13,7 @@
  *   image, which SECURITY.md verifies against the workflow and the tag that released it.
  * - validate.yml runs the tests on the Node major of the image, the published packages on the Node
  *   their engines promise, boots the image for a change that reaches it, builds designIQ local's
- *   .mcpb and runs its suite on macOS and its portable suite with the .mcpb on Windows, with the
+ *   .mcpb, opens its modelers in the MCP Inspector and runs its suite on macOS and its portable suite with the .mcpb on Windows, with the
  *   tests of the packages it runs (notations, content-core, model-engines, decisions), for a
  *   change that reaches designIQ local, and reports the check the ruleset of main requires
  *   (validate) on every pull request, after every gate.
@@ -568,9 +568,34 @@ test("validate.yml gates local-mcpb, local-macos and local-windows with one scri
     const all = steps(validate.jobs[job]);
     const after = all.slice(all.indexOf(localReach(job)) + 1);
     assert.ok(after.length > 0, job);
+    // a step may wait for a failure besides, never instead
     for (const step of after)
-      assert.equal(step.if, "steps.reach.outputs.run == 'true'", `${job}: ${step.name ?? step.uses ?? step.run}`);
+      assert.equal(
+        step.if?.replace(/^failure\(\) && /, ""),
+        "steps.reach.outputs.run == 'true'",
+        `${job}: ${step.name ?? step.uses ?? step.run}`,
+      );
   }
+});
+
+test("validate.yml opens the modelers of the .mcpb it built in the MCP Inspector, and keeps the pictures of a failure", () => {
+  const all = steps(validate.jobs["local-mcpb"]);
+  const at = (what: string, found: (step: Step) => boolean | undefined): number => {
+    const index = all.findIndex(found);
+    assert.ok(index >= 0, what);
+    return index;
+  };
+  const built = at("the .mcpb", (step) => step.run?.includes("build:mcpb"));
+  const browser = at("the browser", (step) => step.run?.includes("playwright install"));
+  const driven = at("the check", (step) => step.run?.includes("test/inspector-widget.test.ts"));
+  const pictures = at("the pictures", (step) => step.if?.startsWith("failure()"));
+  assert.ok(built < browser && browser < driven && driven < pictures, "in this order");
+  // the browser of the Playwright the check runs, which each package pins for itself
+  assert.match(all[browser]!.run!, /^pnpm --filter @miragon\/design-iq-local exec playwright install .*\bchromium$/);
+  assert.equal(all[driven]!.env?.DESIGNIQ_SMOKE_REQUIRED, "1", "it runs, never skips");
+  assert.equal(all[driven]!["continue-on-error"], undefined, "a failure fails the job");
+  assert.ok(uses(all[pictures]!, "actions/upload-artifact"));
+  assert.equal(all[pictures]!.with?.path, "apps/local/dist/inspector", "where the check leaves them");
 });
 
 test("validate.yml runs designIQ local's portable suite on windows-latest with the .mcpb local-mcpb built, advisory", () => {
