@@ -8,8 +8,7 @@
  * engine wrote and the schema model refuses is the engine's bug.
  */
 import { type CmDocument, parseDocumentText, serializeDocumentText } from "@miragon/context-maps-schema-model";
-
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
+import { EngineRefusal, type ToolWords } from "@miragon/modeler-operations";
 
 /** the map a text holds, or the parse refusal, which points to the host's `words.validate` */
 export function readMap(text: string, words: ToolWords): CmDocument {

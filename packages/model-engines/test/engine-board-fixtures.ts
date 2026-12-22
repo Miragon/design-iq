@@ -13,12 +13,12 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
 import { type BoardSnapshot, encodeBoard, parseBoardText, projectBoard } from "@miragon/board-schema-model";
+import type { ModelEngine, ModelRefs } from "@miragon/modeler-operations";
+import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { boardEngine } from "../src/board/engine.ts";
 import type { BoardFiles } from "../src/board/files.ts";
-import type { ModelEngine, ModelRefs } from "../src/core/contract.ts";
 import { input } from "./engine-board-inputs.ts";
-import { DirectEngineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 export const PATH = "processes/kit.board";
 export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;

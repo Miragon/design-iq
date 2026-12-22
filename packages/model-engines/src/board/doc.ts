@@ -12,8 +12,8 @@
  * sorts there whatever keys the file holds.
  */
 import { fractionalIndexBetween, isNodeAttrs } from "@miragon/board-schema-model";
+import type { Rect } from "@miragon/modeler-operations";
 
-import type { Rect } from "../kit/geometry.ts";
 import type { Attrs, Board } from "./read.ts";
 
 /** a node's type as the canvas knows it */

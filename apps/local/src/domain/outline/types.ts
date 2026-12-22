@@ -8,7 +8,7 @@
  */
 
 // free text's cap per item is the reading kit's (ADR 0011, decision 16)
-export { ITEM_TEXT_CAP } from "@designiq/notations/reading/kit/outline";
+export { ITEM_TEXT_CAP } from "@miragon/modeler-operations";
 
 /** a result's default size in bytes (UTF-8): a summary first, then "+N more" with the view that shows the rest */
 export const OUTLINE_BUDGET = 6 * 1024;

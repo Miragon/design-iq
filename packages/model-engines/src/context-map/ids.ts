@@ -6,8 +6,7 @@
  * property) is never taken.
  */
 import { isReservedId } from "@miragon/context-maps-schema-model";
-
-import { freeId, idFromName, slugOf } from "../kit/ids.ts";
+import { freeId, idFromName, slugOf } from "@miragon/modeler-operations";
 
 /** a new context's id */
 export const contextId = (name: string, taken: (id: string) => boolean): string =>

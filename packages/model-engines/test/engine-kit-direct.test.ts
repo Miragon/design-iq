@@ -30,14 +30,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import {
+  CONFORMANCE,
+  directHost,
+  type KitReading,
+  type KitSubject,
+  toy,
+  TOY_READING,
+  toySubject,
+} from "@miragon/modeler-operations/conformance";
+
 import { DESIGNIQ_READING } from "./engine-kit.ts";
 import { SUBJECT as BOARD } from "./engine-kit-board-subject.ts";
 import { SUBJECT as CONTEXT_MAP } from "./engine-kit-context-map-subject.ts";
 import { SUBJECT as TEAM_TOPOLOGY, TTM_JSON } from "./engine-kit-team-topology-subject.ts";
 import { SUBJECT as VALUE_CHAIN } from "./engine-kit-value-chain-subject.ts";
-import { CONFORMANCE, directHost, type KitReading, type KitSubject } from "./kit-conformance.ts";
 import { input } from "./kit-inputs.ts";
-import { toy, TOY_READING, toySubject } from "./kit-toy.ts";
 
 /** designIQ's engines run directly, on designIQ's reading of their notations */
 const HOST = directHost(DESIGNIQ_READING);

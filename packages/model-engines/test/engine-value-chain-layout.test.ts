@@ -31,12 +31,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import {
+  type EngineOutput,
+  type EngineRefusal,
+  isEngineRefusal,
+  type ModelLayoutMode,
+} from "@miragon/modeler-operations";
+import type { EngineTask } from "@miragon/modeler-operations/conformance";
 import { COORDINATE_LIMIT } from "@miragon/value-chain-schema-model";
 
-import { type EngineOutput, type EngineRefusal, isEngineRefusal, type ModelLayoutMode } from "../src/core/contract.ts";
 import { appendSlot } from "../src/value-chain/place.ts";
 import { chainOf, writeChanged, writeLaidOut } from "../src/value-chain/read.ts";
-import type { EngineTask } from "./engine-level.ts";
 import {
   boundsOf,
   chain,

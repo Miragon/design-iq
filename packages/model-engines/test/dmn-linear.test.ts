@@ -27,6 +27,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { cut, parseOps } from "@miragon/modeler-operations";
+
 import { addedFindings, analysisOf } from "../src/dmn/analysis.ts";
 import { DmnBatch } from "../src/dmn/apply.ts";
 import { tableProblems } from "../src/dmn/cells.ts";
@@ -34,8 +36,6 @@ import { redraw } from "../src/dmn/layout.ts";
 import { FORMATS, HINTS, SPECS } from "../src/dmn/ops.ts";
 import { type DefinitionsElement, moddle, readDmn } from "../src/dmn/read.ts";
 import { type EngineRefusal, isEngineRefusal } from "../src/index.ts";
-import { parseOps } from "../src/kit/ops.ts";
-import { cut } from "../src/kit/report.ts";
 
 const NS = `xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"`;
 

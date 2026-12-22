@@ -16,9 +16,7 @@ import {
   validateDocument,
   type ValidationReport,
 } from "@miragon/context-maps-schema-model";
-
-import { EngineRefusal, type RefusalDetails } from "../core/contract.ts";
-import { cut, opAt, whole } from "../kit/report.ts";
+import { cut, EngineRefusal, opAt, type RefusalDetails, whole } from "@miragon/modeler-operations";
 
 /** who a finding is the doing of: the op that caused it (apply.ts, MapBatch.rules), and that op's verb */
 export interface Attribution {

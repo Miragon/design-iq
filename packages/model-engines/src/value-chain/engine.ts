@@ -10,10 +10,9 @@
  * and a file that was not in it is normalized with a note. Layout: `tidy` and
  * `repair` (place.ts), `redraw` (redraw.ts).
  */
-import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "../core/contract.ts";
-import { EngineRefusal } from "../core/contract.ts";
-import { canonicalNote, isCanonical } from "../kit/canonical.ts";
-import { parseOps } from "../kit/ops.ts";
+import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "@miragon/modeler-operations";
+import { canonicalNote, EngineRefusal, isCanonical, parseOps } from "@miragon/modeler-operations";
+
 import { ChainBatch } from "./apply.ts";
 import { CATALOG, FORMATS, HINTS, SPECS } from "./ops.ts";
 import { type Pass, repair, rounded, tidy } from "./place.ts";

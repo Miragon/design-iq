@@ -21,14 +21,15 @@ import { XMLParser } from "fast-xml-parser";
 // lives HERE, once)
 export { XMLValidator } from "fast-xml-parser";
 
+import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operations";
+
 import { BPMN_DI_ARTIFACT_TAGS, BPMN_FLOW_NODE_TAGS, BPMN_SUB_CONTAINER_TAGS } from "./bpmn-kinds.ts";
 import { byExtension, byId, modelStem, type NotationDescriptor } from "./index.ts";
 import { extractContextMap } from "./reading/context-map/extract.ts";
-import type { ModelEdge, ModelGraph, ModelNode } from "./reading/kit/graph.ts";
 import { interactionEnds } from "./team-topology.ts";
 
 // the graph is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
-export type { ModelEdge, ModelGraph, ModelNode } from "./reading/kit/graph.ts";
+export type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operations";
 
 const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_", removeNSPrefix: true });
 

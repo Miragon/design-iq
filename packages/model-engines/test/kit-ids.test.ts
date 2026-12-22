@@ -11,8 +11,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { processIdFromName } from "@designiq/notations";
-
-import { kebabOf, slugOf } from "../src/kit/ids.ts";
+import { kebabOf, slugOf } from "@miragon/modeler-operations";
 
 /** names of every kind: ASCII, umlauts, digits, leading digits, punctuation, empty, very long, other scripts */
 const NAMES: readonly string[] = [

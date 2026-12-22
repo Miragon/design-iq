@@ -29,14 +29,20 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { cut, type EngineOutput, type EngineRefusal, isEngineRefusal } from "@miragon/modeler-operations";
+import {
+  KIT_FILE_SYNTAX,
+  kitBoundOn,
+  kitTimed,
+  kitTook,
+  type Ops,
+  refused,
+} from "@miragon/modeler-operations/conformance";
 import { type TeamNode, type TeamType, type TtDocument } from "@miragon/team-topologies-schema-model";
 
-import { type EngineOutput, type EngineRefusal, isEngineRefusal } from "../src/core/contract.ts";
-import { cut } from "../src/kit/report.ts";
 import { arrangementOf, BOUND, endsOf, rectOf } from "../src/team-topology/arrange.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { INTERACTION_MODES, TEAM_KINDS } from "../src/team-topology/ops.ts";
-import { KIT_FILE_SYNTAX, kitBoundOn, kitTimed, kitTook, type Ops, refused } from "./engine-level.ts";
 import {
   AT_THE_BOUND,
   boxes,

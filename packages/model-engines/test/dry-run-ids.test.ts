@@ -16,11 +16,10 @@ import type { RefContext } from "@designiq/content-core";
 import { byId } from "@designiq/notations";
 import { templateFor } from "@designiq/notations/templates";
 import { BpmnError } from "@miragon/bpmn-cli";
+import { type EngineRefusal, isEngineRefusal, oneOff } from "@miragon/modeler-operations";
 
 import { engineError } from "../src/bpmn/edit.ts";
-import { type EngineRefusal, isEngineRefusal } from "../src/core/contract.ts";
 import { ENGINES } from "../src/engines.ts";
-import { oneOff } from "../src/kit/address.ts";
 import { kitTimed, kitTook } from "./engine-kit.ts";
 
 const CLAUSE = "ids a dry run answered were never saved";

@@ -6,7 +6,7 @@
  * Miragon/modeler-suite takes in S1 of ADR 0011 carries none of them; they go
  * with the gate, the change loop and the runner to the server core in S2.
  */
-import type { ChangeReport, EngineOutput } from "./contract.ts";
+import type { ChangeReport, EngineOutput } from "@miragon/modeler-operations";
 
 /** the save gate's mode: "block" refuses errors, "warn" reports them */
 export type Lint = "block" | "warn";

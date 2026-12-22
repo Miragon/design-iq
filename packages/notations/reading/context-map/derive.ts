@@ -5,8 +5,8 @@
  * notation id "context-map". Pure and browser-safe (the SPA loads it eagerly through derive.ts):
  * no package.
  */
-import { counted, type DerivedView } from "../kit/derive.ts";
-import type { ModelGraph } from "../kit/graph.ts";
+import type { ModelGraph } from "@miragon/modeler-operations";
+import { counted, type DerivedView } from "@miragon/modeler-operations";
 
 /**
  * the context-map vocabulary (@miragon/context-maps-schema-model

@@ -20,7 +20,7 @@
  * with a link no view opens (no id) ends in FREE_TEXT_CUT_NOTE instead.
  */
 import { closestElements } from "@designiq/notations/elements";
-import type { GraphModel, Item, Link } from "@designiq/notations/reading/kit/outline";
+import type { GraphModel, Item, Link } from "@miragon/modeler-operations";
 
 import { withArticle } from "../article.ts";
 import {
@@ -35,7 +35,7 @@ import {
 import { ITEM_TEXT_CAP, type OutlineResult, type OutlineView } from "./types.ts";
 
 // the shapes are the reading kit's (ADR 0011, decision 16); every outline module keeps taking them from here
-export type { BlockSpec, DslLine, GraphModel, Item, Link } from "@designiq/notations/reading/kit/outline";
+export type { BlockSpec, DslLine, GraphModel, Item, Link } from "@miragon/modeler-operations";
 
 export type Refuse = (code: Extract<OutlineResult, { ok: false }>["code"], message: string) => OutlineResult;
 

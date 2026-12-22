@@ -57,6 +57,16 @@ const PLUGIN_FILES = [
 ];
 const SERVER_FILES = ["server/change-worker.js", "server/engine-worker.js", "server/index.js", "server/package.json"];
 /**
+ * a text's lines without their indentation: the kit's build (@miragon/modeler-operations) brings
+ * kit/manhattan.ts's legal comment, which esbuild moves, as a package's, into the bundled licence information,
+ * indented
+ */
+const unindented = (text: string): string =>
+  text
+    .split("\n")
+    .map((l) => l.trimStart())
+    .join("\n");
+/**
  * The notices a server file carries when it bundles the code named: a name of that code the bundle keeps
  * (minifySyntax only; a number may follow it) and the notice does not contain, and lines of the notice:
  * diagram-js's MIT notice, which kit/manhattan.ts carries for the routes it ports, read in that file's own
@@ -179,7 +189,10 @@ test(
       assert.ok(bundling.length > 0, `a server file bundles ${code}`);
       for (const [f, text] of bundling) {
         for (const line of lines)
-          assert.ok(text.includes(line), `${f}: the notice of ${code}, ${JSON.stringify(line)}`);
+          assert.ok(
+            unindented(text).includes(unindented(line)),
+            `${f}: the notice of ${code}, ${JSON.stringify(line)}`,
+          );
       }
     }
   },

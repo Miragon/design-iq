@@ -23,12 +23,19 @@
  * so is one whose position, size or route the write rounds (the format keeps
  * three decimals). Pure.
  */
+import type { Point } from "@miragon/modeler-operations";
+import {
+  cut,
+  EngineRefusal,
+  type Rect,
+  Rectangle,
+  type Size,
+  TIDY_MOVES,
+  type ToolWords,
+  walkApart,
+} from "@miragon/modeler-operations";
 import { type ConnectionType, COORDINATE_LIMIT, type ValueChainDocument } from "@miragon/value-chain-schema-model";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import { type Rect, Rectangle, type Size, TIDY_MOVES, walkApart } from "../kit/geometry.ts";
-import type { Point } from "../kit/manhattan.ts";
-import { cut } from "../kit/report.ts";
 import { inRow, layoutConnection, rakeOf, routing, type VcRoute, type VcShape } from "./layout.ts";
 import { byId, type Chain, threeDecimals } from "./read.ts";
 

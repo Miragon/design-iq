@@ -28,19 +28,23 @@ import {
   isSymmetricPattern,
   MAX_COORDINATE,
 } from "@miragon/context-maps-schema-model";
-
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import {
+  cut,
+  EngineRefusal,
+  idList,
   NEAR,
+  opAt,
   type Rect,
   Rectangle,
   type Side,
   SIDE_WORDS,
   type Size,
   TIDY_MOVES,
+  type ToolWords,
   walkApart,
-} from "../kit/geometry.ts";
-import { cut, idList, opAt, whole } from "../kit/report.ts";
+  whole,
+} from "@miragon/modeler-operations";
+
 import type { Hint } from "./ops.ts";
 
 /** a new context's size: every subdomain type's default */

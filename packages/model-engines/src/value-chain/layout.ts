@@ -18,8 +18,6 @@
  * model-engines-stay-host-agnostic): apps/web's engine-output.browser.test.ts
  * holds the engine's routes to it in the browser. Pure.
  */
-import type { ConnectionType, ElementType } from "@miragon/value-chain-schema-model";
-
 import {
   connectPoints,
   croppedWaypoints,
@@ -29,7 +27,8 @@ import {
   type Point,
   RectanglesRoute,
   withoutRedundantPoints,
-} from "../kit/manhattan.ts";
+} from "@miragon/modeler-operations";
+import type { ConnectionType, ElementType } from "@miragon/value-chain-schema-model";
 
 /** an element on the layouter's canvas: its box and its connections */
 export interface VcShape {

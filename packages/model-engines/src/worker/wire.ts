@@ -11,8 +11,8 @@
  */
 import type { RefContext } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
+import { EngineRefusal, isEngineRefusal, type RefusalCategory, type RefusalDetails } from "@miragon/modeler-operations";
 
-import { EngineRefusal, isEngineRefusal, type RefusalCategory, type RefusalDetails } from "../core/contract.ts";
 import type { ChangeTask, GatedTask } from "../core/runner.ts";
 
 /**

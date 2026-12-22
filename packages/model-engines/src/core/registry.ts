@@ -12,9 +12,7 @@
  * is never in a registry, and the dispatch sends it to its own use-cases.
  */
 import { byId } from "@designiq/notations";
-
-import type { CatalogNames } from "./catalog.ts";
-import type { ModelEngine } from "./contract.ts";
+import type { CatalogNames, ModelEngine } from "@miragon/modeler-operations";
 
 /** an engine as designIQ registers it */
 export interface RegisteredEngine extends ModelEngine {

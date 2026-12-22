@@ -67,6 +67,23 @@
  */
 import { facing, type InteractionEnds } from "@designiq/notations/team-topology";
 import {
+  cut,
+  EngineRefusal,
+  idList,
+  isEngineRefusal,
+  NEAR,
+  opAt,
+  type Rect,
+  Rectangle,
+  RectIndex,
+  type RefusalDetails,
+  type Side,
+  SIDE_WORDS,
+  type Size,
+  SWEEP_TRIES,
+  whole,
+} from "@miragon/modeler-operations";
+import {
   ANNOTATION_SPEC,
   FLOW_SPEC,
   type FlowShape,
@@ -78,18 +95,6 @@ import {
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
 
-import { EngineRefusal, isEngineRefusal, type RefusalDetails } from "../core/contract.ts";
-import {
-  NEAR,
-  type Rect,
-  Rectangle,
-  RectIndex,
-  type Side,
-  SIDE_WORDS,
-  type Size,
-  SWEEP_TRIES,
-} from "../kit/geometry.ts";
-import { cut, idList, opAt, whole } from "../kit/report.ts";
 import {
   annotationSize,
   arrangementAlong,

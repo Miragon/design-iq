@@ -27,10 +27,9 @@
  * A file with a decision service is refused (`unsupported`): its shape holds
  * decisions, which none of these modes keeps inside it.
  */
-import type { ToolWords } from "../core/contract.ts";
-import { EngineRefusal } from "../core/contract.ts";
-import { type Rect, SWEEP_TRIES, TIDY_MOVES, walkApart } from "../kit/geometry.ts";
-import { cut } from "../kit/report.ts";
+import type { ToolWords } from "@miragon/modeler-operations";
+import { cut, EngineRefusal, type Rect, SWEEP_TRIES, TIDY_MOVES, walkApart } from "@miragon/modeler-operations";
+
 import { Drawing, sideOf, SIZES, straightRoute } from "./diagram.ts";
 import { DRG_TYPES } from "./drd.ts";
 import { requirementId } from "./ids.ts";

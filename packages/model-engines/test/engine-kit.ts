@@ -43,6 +43,18 @@ import { docCodecForPath } from "@designiq/notations/codecs";
 import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
+import {
+  assertNoLeak,
+  CONFORMANCE,
+  type ConformanceCheck,
+  KIT_WORDS,
+  type KitHost,
+  type KitReading,
+  KitRun,
+  type KitSubject as ConformanceSubject,
+  type Ops,
+  thrown,
+} from "@miragon/modeler-operations/conformance";
 
 import { graphChanges } from "../src/core/gate.ts";
 import { ENGINES } from "../src/engines.ts";
@@ -68,17 +80,6 @@ import {
   type ModelEditIo,
 } from "../src/index.ts";
 import { WorkerRunner } from "../src/node.ts";
-import { KIT_WORDS, type Ops } from "./engine-level.ts";
-import {
-  assertNoLeak,
-  CONFORMANCE,
-  type ConformanceCheck,
-  type KitHost,
-  type KitReading,
-  KitRun,
-  type KitSubject as ConformanceSubject,
-  thrown,
-} from "./kit-conformance.ts";
 
 // what the engine-level tests share, which designIQ's tests take from here too
 export {
@@ -94,7 +95,7 @@ export {
   type KitTiming,
   kitTook,
   type Ops,
-} from "./engine-level.ts";
+} from "@miragon/modeler-operations/conformance";
 
 // what the engine checks share, which designIQ's tests take from here too
 export {
@@ -105,7 +106,7 @@ export {
   KIT_LINE_CAP,
   type KitFixture,
   type KitText,
-} from "./kit-conformance.ts";
+} from "@miragon/modeler-operations/conformance";
 
 /** what a host reads of a change's effect on the stored behaviour (DMN: a decision's test cases), ModelEditIo.behaviour */
 export type KitBehaviour = (path: string, before: string, after: string) => Promise<BehaviourDiff | undefined>;

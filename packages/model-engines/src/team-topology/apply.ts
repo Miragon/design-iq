@@ -16,6 +16,19 @@
  * Interactions, flows and annotations keep their own size too.
  */
 import type { InteractionEnds } from "@designiq/notations/team-topology";
+import type { ParsedOp, Side } from "@miragon/modeler-operations";
+import {
+  type AddressSpace,
+  cut,
+  EngineRefusal,
+  explicitIdProblem,
+  isEngineRefusal,
+  joinWords,
+  type Named,
+  opAt,
+  quoted,
+  resolve,
+} from "@miragon/modeler-operations";
 import {
   associationId,
   type FlowShape,
@@ -27,12 +40,6 @@ import {
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
 
-import { EngineRefusal, isEngineRefusal } from "../core/contract.ts";
-import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
-import type { Side } from "../kit/geometry.ts";
-import { explicitIdProblem } from "../kit/ids.ts";
-import type { ParsedOp } from "../kit/ops.ts";
-import { cut, joinWords, opAt, quoted } from "../kit/report.ts";
 import { endsOf, interactionSize, pairKey, sameEnds } from "./arrange.ts";
 import { annotationId, connectorOf, flowId, interactionId, reservedId, teamId } from "./ids.ts";
 import { type AddKind, CATALOG, type Hint, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";

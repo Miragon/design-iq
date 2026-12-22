@@ -38,7 +38,6 @@ import { byId } from "@designiq/notations";
 import { docCodecForPath } from "@designiq/notations/codecs";
 import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract";
 import { checkModel, type Finding } from "@miragon/design-iq-validator";
-
 import type {
   ChangeReport,
   EngineContext,
@@ -47,9 +46,9 @@ import type {
   ModelLayoutMode,
   RefusalCategory,
   ToolWords,
-} from "./contract.ts";
-import { isEngineRefusal } from "./contract.ts";
-import { droppedFields, droppedFieldsNote } from "./fields.ts";
+} from "@miragon/modeler-operations";
+import { droppedFields, droppedFieldsNote, isEngineRefusal } from "@miragon/modeler-operations";
+
 import { addedFindings } from "./findings.ts";
 import type { Applied, Lint } from "./host-types.ts";
 import type { RegisteredEngine } from "./registry.ts";

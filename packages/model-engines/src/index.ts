@@ -42,7 +42,6 @@ export {
 } from "./bpmn/edit.ts";
 export type { BpmnEngineRunner, EngineLimits, EngineResults, EngineTask, ValidatorContext } from "./bpmn/tasks.ts";
 export { designIqValidator } from "./bpmn/validator.ts";
-export { type CatalogNames, catalogText, LAYOUT_PROMISES, layoutModesText } from "./core/catalog.ts";
 export {
   type Attempt,
   type AttemptContext,
@@ -54,6 +53,27 @@ export {
   type ModelEditIo,
   type ModelEditResult,
 } from "./core/change.ts";
+export {
+  editModel,
+  layoutModel,
+  type ModelChangeOptions,
+  type ModelEditIoWithEngine,
+  type ModelLayoutRequest,
+} from "./core/dispatch.ts";
+export { addedFindings, countedKey, sameProblem } from "./core/findings.ts";
+export { gatedApply, type GateRequest, type GateTask, lf, refusalError } from "./core/gate.ts";
+export { type GraphIds, graphIdsOf } from "./core/graph-ids.ts";
+export type { Applied, BehaviourDiff, Lint } from "./core/host-types.ts";
+export {
+  catalogNamesOf,
+  editNotationsOf,
+  engineFor,
+  type EngineRegistry,
+  layoutModesOf,
+  type RegisteredEngine,
+} from "./core/registry.ts";
+export { type ChangeRunner, type ChangeTask, type GatedTask, InlineRunner } from "./core/runner.ts";
+export { type CatalogNames, catalogText, LAYOUT_PROMISES, layoutModesText } from "@miragon/modeler-operations";
 export {
   type AcceptedCase,
   type ChangeReport,
@@ -70,25 +90,5 @@ export {
   type RefusalCategory,
   type RefusalDetails,
   type ToolWords,
-} from "./core/contract.ts";
-export {
-  editModel,
-  layoutModel,
-  type ModelChangeOptions,
-  type ModelEditIoWithEngine,
-  type ModelLayoutRequest,
-} from "./core/dispatch.ts";
-export { type DroppedFields, droppedFields, droppedFieldsNote } from "./core/fields.ts";
-export { addedFindings, countedKey, sameProblem } from "./core/findings.ts";
-export { gatedApply, type GateRequest, type GateTask, lf, refusalError } from "./core/gate.ts";
-export { type GraphIds, graphIdsOf } from "./core/graph-ids.ts";
-export type { Applied, BehaviourDiff, Lint } from "./core/host-types.ts";
-export {
-  catalogNamesOf,
-  editNotationsOf,
-  engineFor,
-  type EngineRegistry,
-  layoutModesOf,
-  type RegisteredEngine,
-} from "./core/registry.ts";
-export { type ChangeRunner, type ChangeTask, type GatedTask, InlineRunner } from "./core/runner.ts";
+} from "@miragon/modeler-operations";
+export { type DroppedFields, droppedFields, droppedFieldsNote } from "@miragon/modeler-operations";

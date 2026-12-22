@@ -15,8 +15,8 @@ import { test } from "node:test";
 
 import type { RefContext } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
+import type * as Contract from "@miragon/modeler-operations";
 
-import type * as Contract from "../src/core/contract.ts";
 import {
   EngineRefusal,
   gatedApply,

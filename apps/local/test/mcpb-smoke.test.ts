@@ -74,6 +74,16 @@ const DIAGRAM_JS_NOTICE = [
   " *",
   " * Copyright (c) 2014-present Camunda Services GmbH",
 ].join("\n");
+/**
+ * a text's lines without their indentation: the kit's build (@miragon/modeler-operations) brings
+ * kit/manhattan.ts's legal comment, which esbuild moves, as a package's, into the bundled licence information,
+ * indented
+ */
+const unindented = (text: string): string =>
+  text
+    .split("\n")
+    .map((l) => l.trimStart())
+    .join("\n");
 /** lines of path-intersection's notice: its MIT licence's copyright, its NOTICE's first line and Snap.svg's copyright */
 const PATH_INTERSECTION_NOTICE = [
   "Copyright (c) 2017 camunda Services GmbH",
@@ -222,7 +232,7 @@ test(
     assert.ok(ported.length > 0, "a server file bundles kit/manhattan.ts");
     for (const f of ported) {
       assert.ok(
-        readFileSync(join(server, f), "utf8").includes(DIAGRAM_JS_NOTICE),
+        unindented(readFileSync(join(server, f), "utf8")).includes(unindented(DIAGRAM_JS_NOTICE)),
         `server/${f}: diagram-js's MIT notice`,
       );
     }

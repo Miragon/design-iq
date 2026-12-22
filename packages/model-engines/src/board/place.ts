@@ -33,9 +33,8 @@
  * that would cross it is no room, so the engine never writes a number the canvas
  * would not draw (a sum past what JSON keeps is written as null).
  */
-import { EngineRefusal } from "../core/contract.ts";
-import { type Rect, Rectangle, RectIndex, type Size } from "../kit/geometry.ts";
-import { cut, opAt } from "../kit/report.ts";
+import { cut, EngineRefusal, opAt, type Rect, Rectangle, RectIndex, type Size } from "@miragon/modeler-operations";
+
 import type { BoardDoc } from "./doc.ts";
 import type { SideHint } from "./ops.ts";
 

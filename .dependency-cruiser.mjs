@@ -69,6 +69,9 @@ const READING_ZERO_DEP = "^packages/notations/reading/(kit/|context-map/(extract
 /** the reading-level tests, which go with the readings: test/reading-<notation>*.ts (designIQ's own tests of the same
  *  output through extract.ts and derive.ts are test/<notation>-golden.test.ts) */
 const READING_LEVEL_TESTS = "^packages/notations/test/reading-";
+/** the kit's root entry, published by Miragon/modeler-suite (ADR 0011, S1): pure, no I/O and no side effects
+ *  (`sideEffects: false`), the engine kit and the reading kit designIQ held as copies until the swap */
+const KIT_ENTRY = "(^|/)node_modules/@miragon/modeler-operations/dist/index\\.(js|d\\.ts)$";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
@@ -546,9 +549,12 @@ export default {
         "npm package (READING_ZERO_DEP): a schema model there would put itself and zod into the SPA's first chunk, " +
         "and tsdown would copy it into the MCP server's dist without a word, since that package does not declare " +
         "it. A notation's findings, which load its schema model, are a module of their own " +
-        "(reading/<notation>/findings.ts) that only the validator imports. Type-only imports are erased and pass.",
+        "(reading/<notation>/findings.ts) that only the validator imports. Type-only imports are erased and pass. " +
+        "The one package let through is the kit's root entry (KIT_ENTRY), which these modules read with: it has no " +
+        "side effects and imports no schema model and no zod, so the SPA takes what it calls of it, and both " +
+        "published packages declare it as a dependency, so tsdown leaves it out of their dist.",
       from: { path: READING_ZERO_DEP },
-      to: { dependencyTypesNot: ["type-only"], path: "(^|/)node_modules/" },
+      to: { dependencyTypesNot: ["type-only"], path: "(^|/)node_modules/", pathNot: [KIT_ENTRY] },
     },
     {
       name: "reading-level-tests-import-nothing-of-designiq",
@@ -854,10 +860,13 @@ export default {
     {
       name: "domain-is-pure",
       severity: "error",
-      comment: "domain/ = pure business logic: no I/O builtins, no npm, no outer layers.",
+      comment:
+        "domain/ = pure business logic: no I/O builtins, no npm, no outer layers. The one npm package let through " +
+        "is the kit's root entry (KIT_ENTRY), as pure as the domain: designIQ local's outline reads with its reading kit.",
       from: { path: "^apps/([^/]+)/src/domain/" },
       to: {
         dependencyTypesNot: ["type-only"],
+        pathNot: [KIT_ENTRY],
         path: [
           "^apps/$1/src/(application|adapters|http)/",
           "^apps/$1/src/server\\.ts$",

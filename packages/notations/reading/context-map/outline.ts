@@ -7,7 +7,7 @@
  * where it enters the detail, the list of roles after MAX_ROLES. designIQ local's outline
  * (apps/local/src/domain/outline/outline.ts) draws its views over it. Pure, no package.
  */
-import type { ModelGraph } from "../kit/graph.ts";
+import type { ModelGraph } from "@miragon/modeler-operations";
 import {
   cutText,
   idOf,
@@ -17,7 +17,7 @@ import {
   type NotationOutline,
   str,
   titleOf,
-} from "../kit/outline.ts";
+} from "@miragon/modeler-operations";
 
 /** a Context Map relationship's roles shown per end; the rest are counted ("+N more") */
 const MAX_ROLES = 8;

@@ -7,6 +7,7 @@
  * its text); positions are computed from a neighbour hint or the kind's default
  * place, never taken as numbers, and a team keeps its size.
  */
+import type { OpCatalog, OpSpec } from "@miragon/modeler-operations";
 import {
   INTERACTION_MODES as MODES,
   type InteractionMode,
@@ -14,9 +15,6 @@ import {
   type TeamType,
 } from "@miragon/team-topologies-schema-model";
 import { z } from "zod";
-
-import type { OpCatalog } from "../core/contract.ts";
-import type { OpSpec } from "../kit/ops.ts";
 
 /** a team's kinds: the schema model's four team types */
 export const TEAM_KINDS = TEAM_TYPES as readonly TeamType[] as [TeamType, ...TeamType[]];
