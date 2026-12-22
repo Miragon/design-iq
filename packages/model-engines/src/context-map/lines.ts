@@ -36,10 +36,16 @@ const END = 58;
 /** how long a line has to show to hold the marks of both ends side by side: OHS and PL facing an ACL, on a level line */
 const BOTH_ENDS = 157;
 
-/** the part of a line between two of its points, each a fraction of the way along it */
+/** a part of a line, each end a fraction of the way along it */
 interface Span {
   readonly start: number;
   readonly end: number;
+}
+
+/** the values between two, neither of them included */
+interface Range {
+  readonly low: number;
+  readonly high: number;
 }
 
 /** a straight line between two points */
@@ -52,39 +58,38 @@ class Segment {
     this.#to = to;
   }
 
+  /** the part of a line on which one coordinate, `at` where it starts and `by` more where it ends, lies in `range` */
+  static #while(at: number, by: number, { low, high }: Range): Span | undefined {
+    if (by === 0) return at > low && at < high ? { start: 0, end: 1 } : undefined;
+    const [a, b] = [(low - at) / by, (high - at) / by];
+    const [start, end] = [Math.max(0, Math.min(a, b)), Math.min(1, Math.max(a, b))];
+    return start < end ? { start, end } : undefined;
+  }
+
   get length(): number {
     return Math.hypot(this.#to.x - this.#from.x, this.#to.y - this.#from.y);
   }
 
-  /** the part of the line from `start` to `end`, each a fraction of the way along it */
   part({ start, end }: Span): Segment {
     return new Segment(this.#at(start), this.#at(end));
   }
 
   /** the part of the line inside `rect`, or undefined where it passes it by or only touches its border */
   inside(rect: Rect): Span | undefined {
-    let start = 0;
-    let end = 1;
-    for (const [at, by, low, high] of [
-      [this.#from.x, this.#to.x - this.#from.x, rect.x, rect.x + rect.width],
-      [this.#from.y, this.#to.y - this.#from.y, rect.y, rect.y + rect.height],
-    ] as const) {
-      if (by === 0) {
-        if (at <= low || at >= high) return undefined;
-        continue;
-      }
-      start = Math.max(start, Math.min((low - at) / by, (high - at) / by));
-      end = Math.min(end, Math.max((low - at) / by, (high - at) / by));
-    }
+    const [from, to] = [this.#from, this.#to];
+    const x = Segment.#while(from.x, to.x - from.x, { low: rect.x, high: rect.x + rect.width });
+    const y = x && Segment.#while(from.y, to.y - from.y, { low: rect.y, high: rect.y + rect.height });
+    if (x === undefined || y === undefined) return undefined;
+    const [start, end] = [Math.max(x.start, y.start), Math.min(x.end, y.end)];
     return start < end ? { start, end } : undefined;
   }
 
-  /** whether a mark of `reach` standing anywhere on the line would overlap `rect` */
-  meets(rect: Rect, { dx, dy }: Reach): boolean {
-    return (
-      this.inside({ x: rect.x - dx, y: rect.y - dy, width: rect.width + 2 * dx, height: rect.height + 2 * dy }) !==
-      undefined
-    );
+  /** from the line's highest point to its lowest while its x lies in `range`; undefined where it never does */
+  heights(range: Range): Range | undefined {
+    const span = Segment.#while(this.#from.x, this.#to.x - this.#from.x, range);
+    if (span === undefined) return undefined;
+    const [a, b] = [this.#at(span.start).y, this.#at(span.end).y];
+    return { low: Math.min(a, b), high: Math.max(a, b) };
   }
 
   #at(t: number): Point {
@@ -95,11 +100,16 @@ class Segment {
   }
 }
 
+/** where a box lies across and how high it is, wherever it stands up or down there */
+type Column = Omit<Rect, "y">;
+
 /** a relationship between two boxes, as the renderer draws it */
 export class RelationshipLine {
-  /** what shows of the line, and its two ends, where role chips stand; none where the boxes overlap or touch */
-  readonly #drawn: Segment | undefined;
-  readonly #ends: readonly Segment[];
+  /**
+   * what shows of the line, and its two ends, where role chips stand, each with the reach of what stands on it; none
+   * where the boxes overlap or touch
+   */
+  readonly #parts: readonly { readonly line: Segment; readonly reach: Reach }[];
 
   constructor(from: Rect, to: Rect) {
     const middles = new Segment(
@@ -109,74 +119,143 @@ export class RelationshipLine {
     const start = middles.inside(from)?.end ?? 0;
     const end = middles.inside(to)?.start ?? 1;
     if (start >= end) {
-      this.#ends = [];
+      this.#parts = [];
       return;
     }
-    this.#drawn = middles.part({ start, end });
-    const near = Math.min(1, END / this.#drawn.length);
-    this.#ends = [this.#drawn.part({ start: 0, end: near }), this.#drawn.part({ start: 1 - near, end: 1 })];
+    const drawn = middles.part({ start, end });
+    const near = Math.min(1, END / drawn.length);
+    this.#parts = [
+      { line: drawn, reach: ALONG },
+      { line: drawn.part({ start: 0, end: near }), reach: AT_AN_END },
+      { line: drawn.part({ start: 1 - near, end: 1 }), reach: AT_AN_END },
+    ];
   }
 
   /** whether the letters and chips of both ends fit on the line, the widest the rules allow */
   get holdsMarks(): boolean {
-    return this.#drawn !== undefined && this.#drawn.length >= BOTH_ENDS;
+    return this.#parts.length > 0 && this.#parts[0]!.line.length >= BOTH_ENDS;
+  }
+
+  /** the heights of the line where anything on it could reach into a column; undefined where it runs past that */
+  #beside({ x, width }: Column): Range | undefined {
+    return this.#parts[0]?.line.heights({ low: x - AT_AN_END.dx, high: x + width + AT_AN_END.dx });
+  }
+
+  /**
+   * the ranges of y at which a box in `column` meets the line, added to `ranges`: one test for every slot of a sweep,
+   * which differ in nothing else
+   */
+  blocks(column: Column, ranges: Range[]): Range[] {
+    if (this.#beside(column) === undefined) return ranges;
+    const { x, width, height } = column;
+    for (const { line, reach } of this.#parts) {
+      const at = line.heights({ low: x - reach.dx, high: x + width + reach.dx });
+      if (at !== undefined) ranges.push({ low: at.low - reach.dy - height, high: at.high + reach.dy });
+    }
+    return ranges;
+  }
+
+  /** whether a box inside `region` can lie on the line: a quick no for most lines of a large map */
+  comesNear(region: Rect): boolean {
+    const at = this.#beside(region);
+    return at !== undefined && at.high + AT_AN_END.dy > region.y && at.low - AT_AN_END.dy < region.y + region.height;
   }
 
   /** whether `box` lies on the line, or so close that it could cover a letter or a chip on it */
   meets(box: Rect): boolean {
-    return (this.#drawn?.meets(box, ALONG) ?? false) || this.#ends.some((end) => end.meets(box, AT_AN_END));
+    return this.blocks(box, []).some(({ low, high }) => box.y > low && box.y < high);
   }
 }
 
-/** what a slot is looked for in: the contexts that have a place, by id, and the map's relationships */
-export interface Scene {
-  readonly boxes: ReadonlyMap<string, Rect>;
-  readonly relationships: readonly Relationship[];
-}
-
 /** a context that has a place */
-interface Placed {
+export interface Placed {
   readonly id: string;
   readonly rect: Rect;
 }
 
-/**
- * What lies around the slots tried for one context: the other contexts, the lines
- * between two of them, and the contexts its own lines run to. Those are looked up
- * once for the `region` the slots lie in, so that a sweep over a large map checks
- * the few boxes and lines around it.
- */
-export class Surroundings {
-  readonly #boxes: readonly Placed[];
-  readonly #lines: readonly RelationshipLine[];
-  /** where the context's own lines run to: the neighbour its slots are next to, or without one every context it is related to */
-  readonly #ends: readonly Placed[];
+/** a relationship and its line, drawn once both its contexts have a place */
+interface Drawn {
+  readonly from: string;
+  readonly to: string;
+  line?: RelationshipLine;
+}
 
-  constructor({ boxes, relationships }: Scene, id: string, region: Rect, neighbour?: string) {
-    const slots = new Rectangle(region);
-    const lines: RelationshipLine[] = [];
-    const ends = new Map<string, Rect>();
-    for (const { from, to } of relationships) {
-      if (from === to) continue;
-      const a = boxes.get(from);
-      const b = boxes.get(to);
-      if (from === id || to === id) {
-        const [end, rect] = from === id ? [to, b] : [from, a];
-        if (rect !== undefined && (neighbour === undefined || end === neighbour)) ends.set(end, rect);
-      } else if (a !== undefined && b !== undefined && slots.overlaps(this.#around([a, b]), AT_AN_END.dx)) {
-        lines.push(new RelationshipLine(a, b));
+/**
+ * What a slot is looked for in: the contexts that have a place, not those whose
+ * place is still to be found or about to change, and the lines between them, each
+ * drawn once however many contexts are placed. Without relationships it is the
+ * scene of the rule that looks at the contexts alone.
+ */
+export class Scene {
+  readonly #boxes: Map<string, Rect>;
+  readonly #lines: readonly Drawn[];
+  /** the relationships of each context */
+  readonly #of = new Map<string, Drawn[]>();
+  readonly judgesLines: boolean;
+
+  constructor(boxes: Map<string, Rect>, relationships: readonly Relationship[] | undefined) {
+    this.#boxes = boxes;
+    this.judgesLines = relationships !== undefined;
+    this.#lines = (relationships ?? []).filter((r) => r.from !== r.to).map(({ from, to }) => ({ from, to }));
+    for (const drawn of this.#lines) {
+      for (const id of [drawn.from, drawn.to]) {
+        const of = this.#of.get(id);
+        if (of) of.push(drawn);
+        else this.#of.set(id, [drawn]);
       }
+      this.#draw(drawn);
     }
-    this.#lines = lines;
-    this.#ends = [...ends].map(([end, rect]) => ({ id: end, rect }));
-    const seen = new Rectangle(this.#around([region, ...ends.values()]));
-    this.#boxes = [...boxes]
-      .filter(([other, rect]) => other !== id && seen.overlaps(rect, AT_AN_END.dx))
-      .map(([other, rect]) => ({ id: other, rect }));
+  }
+
+  get boxes(): ReadonlyMap<string, Rect> {
+    return this.#boxes;
+  }
+
+  place(id: string, rect: Rect): void {
+    this.#boxes.set(id, rect);
+    for (const drawn of this.#of.get(id) ?? []) this.#draw(drawn);
+  }
+
+  /** the lines between two contexts other than `id` that come near `region` */
+  linesPast(id: string, region: Rect): RelationshipLine[] {
+    const lines: RelationshipLine[] = [];
+    for (const { from, to, line } of this.#lines) {
+      if (line?.comesNear(region) && from !== id && to !== id) lines.push(line);
+    }
+    return lines;
+  }
+
+  /** the contexts with a place that `id` is related to, in file order */
+  relatedTo(id: string): Placed[] {
+    const ends = (this.#of.get(id) ?? []).map(({ from, to }) => (from === id ? to : from));
+    return [...new Set(ends)].flatMap((end) => {
+      const rect = this.#boxes.get(end);
+      return rect ? [{ id: end, rect }] : [];
+    });
+  }
+
+  #draw(drawn: Drawn): void {
+    const [from, to] = [this.#boxes.get(drawn.from), this.#boxes.get(drawn.to)];
+    if (from !== undefined && to !== undefined) drawn.line = new RelationshipLine(from, to);
+  }
+}
+
+/** how many of its own lines a context's slot is judged by, in file order, so that a hub of thousands costs no more */
+const OWN_LINES = 50;
+
+/** The contexts but `except` within `reach` of `region`, looked up once for every slot tried there */
+export class Boxes {
+  readonly #boxes: readonly Placed[];
+
+  constructor(all: ReadonlyMap<string, Rect>, except: string, region: Rect, reach: number) {
+    const around = new Rectangle(region);
+    this.#boxes = [...all]
+      .filter(([id, rect]) => id !== except && around.overlaps(rect, reach))
+      .map(([id, rect]) => ({ id, rect }));
   }
 
   /** the smallest rect around some */
-  #around(rects: readonly Rect[]): Rect {
+  static around(rects: readonly Rect[]): Rect {
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const r of rects) {
       left = Math.min(left, r.x);
@@ -187,28 +266,75 @@ export class Surroundings {
     return { x: left, y: top, width: right - left, height: bottom - top };
   }
 
-  /** the ids of the contexts `slot` would overlap, or come closer to than `margin` (at most the reach of a mark) */
+  /** the ids of those `slot` would overlap, or come closer to than `margin` */
   blockers(slot: Rect, margin: number): string[] {
     const box = new Rectangle(slot);
     return this.#boxes.filter((o) => box.overlaps(o.rect, margin)).map((o) => o.id);
   }
 
-  /** whether `slot` keeps `margin` to every other context */
+  /** whether `slot` keeps `margin` to every one */
   free(slot: Rect, margin: number): boolean {
     const box = new Rectangle(slot);
     return !this.#boxes.some((o) => box.overlaps(o.rect, margin));
   }
 
-  /** whether no line between two other contexts runs through `slot` */
-  clear(slot: Rect): boolean {
-    return !this.#lines.some((line) => line.meets(slot));
+  /** whether a line to the context `end` passes every other one by */
+  passedBy(line: RelationshipLine, end: string): boolean {
+    return !this.#boxes.some((o) => o.id !== end && line.meets(o.rect));
+  }
+}
+
+/**
+ * The lines around the slots tried for one context, which lie in `region` and all
+ * have its size: those between two others, and its own, to `neighbour`, which the
+ * slots are next to, and to the others it is related to.
+ */
+export class Lines {
+  readonly #past: readonly RelationshipLine[];
+  /** by the x of a slot, the ranges of its y at which one of those lines meets it */
+  readonly #blocked = new Map<number, Range[]>();
+  readonly #neighbour: Placed | undefined;
+  readonly #others: readonly Placed[];
+  readonly #boxes: Boxes;
+
+  constructor(scene: Scene, id: string, region: Rect, neighbour?: Placed) {
+    this.#past = scene.linesPast(id, region);
+    this.#neighbour = neighbour;
+    this.#others = scene
+      .relatedTo(id)
+      .filter((o) => o.id !== neighbour?.id)
+      .slice(0, OWN_LINES);
+    const ends = [...(neighbour ? [neighbour] : []), ...this.#others];
+    this.#boxes = new Boxes(scene.boxes, id, Boxes.around([region, ...ends.map((o) => o.rect)]), AT_AN_END.dx);
   }
 
-  /** whether the context's own lines, drawn from `slot`, hold their marks and run through no other context */
-  reaches(slot: Rect): boolean {
-    return this.#ends.every((end) => {
-      const own = new RelationshipLine(slot, end.rect);
-      return own.holdsMarks && !this.#boxes.some((o) => o.id !== end.id && own.meets(o.rect));
-    });
+  /** whether no line between two others runs through `slot` */
+  clear(slot: Rect): boolean {
+    let blocked = this.#blocked.get(slot.x);
+    if (blocked === undefined) {
+      blocked = [];
+      for (const line of this.#past) line.blocks(slot, blocked);
+      this.#blocked.set(slot.x, blocked);
+    }
+    return !blocked.some(({ low, high }) => slot.y > low && slot.y < high);
+  }
+
+  /**
+   * whether a line from `slot` to the neighbour holds its marks and runs through no other context, so that the slot
+   * stands next to it, not behind another. Asked of a neighbour it is not related to as well: a later connect draws
+   * that line without placing anything anew
+   */
+  sees(slot: Rect): boolean {
+    return this.#neighbour === undefined || this.#reaches(slot, this.#neighbour);
+  }
+
+  /** the same of every other context it is related to */
+  seesOthers(slot: Rect): boolean {
+    return this.#others.every((end) => this.#reaches(slot, end));
+  }
+
+  #reaches(slot: Rect, end: Placed): boolean {
+    const own = new RelationshipLine(slot, end.rect);
+    return own.holdsMarks && this.#boxes.passedBy(own, end.id);
   }
 }

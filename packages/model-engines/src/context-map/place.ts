@@ -4,18 +4,20 @@
  * op order, each context on a slot of slots.ts. A context with a hint goes the gap
  * (GAP) to that side of its neighbour, on its centre line; one without goes right
  * of its upstream (or its partner), the way the modeler's autoPlace appends, or
- * around it where right of it is full, else into the grid a CML import lays out (3
- * columns, 320 by 220). A slot off every relationship's line goes before one that
- * is only free of other contexts. A new context's slot sweeps on by 30 (up for
- * `above`, down otherwise) to the next; `near` takes the first side clean as it is,
- * else the first a sweep makes clean, else the first free one (right, below, left,
- * above). A hint that finds no room in SWEEP_TRIES slots, or none inside the schema
- * model's bounds, is `no-room`; a line in the way never is. A move never sweeps:
- * past what lies next to the neighbour, the context would stand next to that
- * instead, so a taken slot is `no-room`, naming what lies there (`near`: no side
- * free as it is). The contexts of one move line up, each next to the one before
- * (apply.ts). A moved context that stands where its hint puts it changes nothing
- * and gets no line. Nothing else moves: relationships store no geometry.
+ * around it where another side has the better slot, else into the grid a CML import
+ * lays out (3 columns, 320 by 220). A new context's slot sweeps on by 30 (up for
+ * `above`, down otherwise) to one off every relationship's line, as long as it
+ * still faces the neighbour; where there is none it takes the slot at GAP, whatever
+ * line runs there, then the one at CLOSE, then the first free one a sweep comes to
+ * from there. `near` takes the best of the four sides (right, below, left, above).
+ * A hint that finds no room in SWEEP_TRIES slots, or none inside the schema model's
+ * bounds, is `no-room`; a line in the way or the wider gap never is (withRoom). A
+ * move never sweeps: past what lies next to the neighbour, the context would stand
+ * next to that instead, so a slot taken at GAP and at CLOSE is `no-room`, naming
+ * what lies there (`near`: no side free as it is). The contexts of one move line
+ * up, each next to the one before (apply.ts), and none keeps clear of where a later
+ * one still stands. A moved context that stands where its hint puts it changes
+ * nothing and gets no line. Nothing else moves: relationships store no geometry.
  *
  * And the two layout modes: `tidy` pushes overlapping contexts apart to the
  * right, in reading order, at most 50 moves a context; `redraw` lays the map out
@@ -26,10 +28,10 @@
  */
 import { type BoundedContext, type CmDocument, isSymmetricPattern } from "@miragon/context-maps-schema-model";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
+import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
 import { NEAR, type Rect, Rectangle, SIDE_WORDS, TIDY_MOVES, walkApart } from "../kit/geometry.ts";
 import { cut, idList, opAt, whole } from "../kit/report.ts";
-import type { Scene } from "./lines.ts";
+import { Scene } from "./lines.ts";
 import type { Hint } from "./ops.ts";
 import { BOUND, type Found, GAP, GRID, GridCells, NeighbourSlots } from "./slots.ts";
 
@@ -65,25 +67,61 @@ const noRoomOnMap = (c: BoundedContext, request: PlaceRequest | undefined): Engi
   );
 
 /**
+ * Runs `lay` with the gap that has room for a relationship's marks, and where that
+ * is `no-room` once more from where the contexts stood, by the rule that looks at
+ * the contexts alone, at the gap of CLOSE. So neither the wider gap nor a line ever
+ * refuses a batch, not even through where it puts the contexts before the
+ * one without room, and what is refused is refused by that rule.
+ */
+function withRoom(doc: CmDocument, lay: (wide: boolean) => string[]): string[] {
+  const stood = doc.contexts.map((c) => c.position);
+  try {
+    return lay(true);
+  } catch (e) {
+    if (!isEngineRefusal(e) || e.code !== "no-room") throw e;
+  }
+  for (const [i, c] of doc.contexts.entries()) c.position = stood[i]!;
+  return lay(false);
+}
+
+/**
  * The placement pass: every request in op order, a new context's anchor placed
  * before it where the anchor is new too. `fresh`: the contexts the batch added,
  * which have no place until the pass gives them one. Answers the format lines.
  */
-export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fresh: ReadonlySet<string>): string[] {
+export const placeAll = (doc: CmDocument, requests: readonly PlaceRequest[], fresh: ReadonlySet<string>): string[] =>
+  withRoom(doc, (wide) => placementPass(doc, requests, fresh, wide));
+
+function placementPass(
+  doc: CmDocument,
+  requests: readonly PlaceRequest[],
+  fresh: ReadonlySet<string>,
+  wide: boolean,
+): string[] {
   const byId = new Map(doc.contexts.map((c) => [c.id, c]));
   const unplaced = new Set([...fresh].filter((id) => byId.has(id)));
   const inProgress = new Set<string>();
   const format: string[] = [];
   const pending = new Map(requests.filter((r) => r.verb === "add").map((r) => [r.id, r]));
 
+  /**
+   * The contexts still waiting for their move: nothing keeps clear of where they and their lines are, since they are
+   * gone from there when the batch is done. So a move looks only at what stays and at the moves before it, and the
+   * same batch sent again finds every context where it puts it.
+   */
+  const waiting = new Set(
+    requests.filter((r) => wide && r.verb === "move" && byId.has(r.hint!.anchor)).map((r) => r.id),
+  );
   /** the contexts that have a place, and the map's relationships */
-  const boxes = new Map(doc.contexts.filter((c) => !unplaced.has(c.id)).map((c) => [c.id, rectOf(c)]));
-  const scene: Scene = { boxes, relationships: doc.relationships };
+  const boxes = new Map(
+    doc.contexts.filter((c) => !unplaced.has(c.id) && !waiting.has(c.id)).map((c) => [c.id, rectOf(c)]),
+  );
+  const scene = new Scene(boxes, wide ? doc.relationships : undefined);
 
   const put = (c: BoundedContext, rect: Rect): void => {
     c.position = { x: rect.x, y: rect.y };
     unplaced.delete(c.id);
-    boxes.set(c.id, rectOf(c));
+    scene.place(c.id, rectOf(c));
   };
 
   /** a new context's default place: next to its upstream or partner, else the grid; a hint of the other wins */
@@ -96,12 +134,11 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
         if (inProgress.has(anchor) || pending.get(anchor)?.hint?.anchor === c.id) continue;
         place(anchor);
       }
-      const slots = new NeighbourSlots(scene, c, anchor, "add");
-      const side = slots.byDefault();
-      const found = side && slots.on(side);
+      const slots = new NeighbourSlots(scene, c, { id: anchor, rect: rectOf(a) }, "add");
+      const found = slots.byDefault();
       if (found) {
         put(c, found.rect);
-        format.push(`placed ${cut(c.id)} ${SIDE_WORDS[side]} ${cut(anchor)}${along(found)}`);
+        format.push(`placed ${cut(c.id)} ${SIDE_WORDS[found.side]} ${cut(anchor)}${along(found)}`);
         return;
       }
     }
@@ -129,10 +166,10 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
       format.push(`placed ${cut(c.id)} in the next free cell of the map's grid; ${cut(anchor)} had no place yet`);
       return;
     }
-    const slots = new NeighbourSlots(scene, c, anchor, request.verb);
-    const side = kind === "near" ? slots.near() : kind;
-    const found = side && slots.on(side);
-    if (side === undefined || found === undefined) {
+    const slots = new NeighbourSlots(scene, c, { id: anchor, rect: rectOf(a) }, request.verb);
+    const found = kind === "near" ? slots.near() : slots.on(kind);
+    if (found === undefined) {
+      const side = kind === "near" ? undefined : kind;
       // another side with room, for a hint that named one side
       const other = side === undefined ? undefined : NEAR.find((s) => s !== side && slots.on(s) !== undefined);
       // the op to send instead names the anchor and the moved context: only ids a line shows whole
@@ -163,11 +200,12 @@ export function placeAll(doc: CmDocument, requests: readonly PlaceRequest[], fre
         { op: request.op, ids: [cut(anchor)], ...(send ? { send } : {}) },
       );
     }
-    // a moved context that stands there already: nothing changes, and nothing is said
-    if (request.verb === "move" && found.rect.x === c.position.x && found.rect.y === c.position.y) return;
+    const stands = found.rect.x === c.position.x && found.rect.y === c.position.y;
     put(c, found.rect);
+    // a moved context that stands there already: nothing changes, and nothing is said
+    if (request.verb === "move" && stands) return;
     const where =
-      kind === "near" ? `near ${cut(anchor)}, ${SIDE_WORDS[side]} it` : `${SIDE_WORDS[side]} ${cut(anchor)}`;
+      kind === "near" ? `near ${cut(anchor)}, ${SIDE_WORDS[found.side]} it` : `${SIDE_WORDS[kind]} ${cut(anchor)}`;
     const verb = request.verb === "add" ? "placed" : "moved";
     format.push(`${verb} ${cut(c.id)} ${where}${along(found)}`);
   };

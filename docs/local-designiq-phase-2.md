@@ -493,32 +493,44 @@ the middle of the other, cropped at both borders and under every box, with a let
 (U, D, S, C), the chips of that end's roles behind it and a symmetric pattern's chip in the middle.
 So a free slot can still hide a line, and a short line can lose its chips.
 
-- **The gap** to a neighbour is 160, for an `add`, a `move` and `tidy` alike. Measured in the
-  renderer on every pattern with every set of roles, the widest pair the rules allow, OHS and PL
-  facing an ACL, takes 156.4 of a horizontal line and 125.7 of a vertical one; OHS alone facing an
-  ACL takes 127.3, more than the 120 `redraw` keeps between two layers. The modeler's autoPlace
-  keeps 50 and draws its new relationship without roles.
+- **The gap** to a neighbour is 160, for an `add`, a `move` and `tidy` alike. Measured in the renderer on every pattern with every set of roles, the widest
+  pair the rules allow, OHS and PL facing an ACL, takes 156.4 of a horizontal line and 125.7 of a
+  vertical one; OHS alone facing an ACL takes 127.3, more than the 120 `redraw` keeps between two
+  layers. The modeler's autoPlace keeps 50 and draws its new relationship without roles.
+- **The gap of 50** stands behind it, as the rule that looks at the contexts alone: where 160 has no
+  room next to a neighbour, a context goes 50 from it, since next to it with cramped chips says more
+  than behind another context. Session Evaluation and Schedule Management on `conference.cm.json`
+  stand so close that a context below the first goes between the two this way. A batch
+  that finds no room at all is placed once more by that rule alone, from where the contexts stood. So
+  neither the wider gap nor a line ever makes a refusal: every `no-room` is that rule's.
 - **A clean slot goes before a free one.** A slot is clean when no line between two other contexts
-  runs through it, with room for the chips such a line carries or may be given later, and when the
-  line from it to the neighbour, where the two are related, runs through no other context. A sweep
-  goes on past a slot that is only free; where it comes to no clean one it takes the first free
-  one, so a line never makes a refusal.
-- **Without a hint** a new context goes right of its upstream while its clean slot there lies no
-  further below than right of it, else to the side `near` would find clean ("placed ctx_client_4
-  below ctx_hub"): so a hub's downstreams stand around it, not down one column behind each other's
-  lines. Where no side has a clean slot it goes right, to the first free one.
+  runs through it, with room for the chips such a line carries or may be given later, and when a
+  line from it to the neighbour runs through no other context, whether the two are related yet or
+  not. Of the clean ones, one from which the lines to all the context's other relationships run
+  clear too goes first (a slot is judged by at most 50 of them).
+- **A named side** (`rightOf` and the like) takes, of an `add`, the first clean slot a sweep comes to
+  while it still faces the neighbour: swept no further than its first slot stands from it, middle to
+  middle, so a clean slot right of a context lies no further below than right of it. Else it takes
+  the first slot at 160, whatever line runs there, unless another context lies between the two; else
+  the first at 50; else the first free one of a sweep from there. A `move` never sweeps: 160, else
+  50, whatever lines run there, else `no-room`, which names what lies at 50.
+- **`near`** takes the best of the four sides' slots in that order, one as it is before a swept one,
+  then in the order right, below, left, above. Where every side is taken next to the neighbour, a
+  sweep goes on for a clean slot however far, since no side was named, before one that is only free.
+- **Without a hint** a new context goes right of its upstream unless `near` finds a better slot
+  ("placed ctx_client_4 below ctx_hub"): so a hub's downstreams stand around it, not down one column
+  behind each other's lines.
 - **The grid** is for a context without an upstream or partner. Its place follows from none of its
   relationships, so a cell is clean when the lines to all of them run clear and are long enough for
   their marks (the cells stand 120 and 110 apart). It looks at most 12 cells (four rows) past the
   first free one, then takes the first with no line through it, else the first free one.
-- **`near`** takes the first side (right, below, left, above) clean as it is, then the first a
-  sweep makes clean, then the first free as it is, then the first a sweep frees; for a `move`, which
-  never sweeps, the first clean side, then the first free one. A `move` to a named side goes there
-  whatever lines run there, and is refused for a context alone.
+- **A `move` of several contexts** keeps clear of what stays and of the ones it has moved, not of
+  where a later one still stands, nor of that one's lines: they are gone from there when the batch is
+  done. So the same move sent again changes nothing.
 
 | Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Context Map   | right of its upstream (gap 160), else around it; else the next CML grid cell (3 columns, 320 by 220)       | `rightOf leftOf below above near`        | no (sweep +30 in y, on past a line)                                                     | 200x110                                                                              |
+| Context Map   | right of its upstream (gap 160, else 50) or around it; else the next CML grid cell (3 columns, 320 by 220) | `rightOf leftOf below above near`        | no (sweep +30 in y, on past a line while it faces the neighbour)                        | 200x110                                                                              |
 | Board         | right of the content, top-aligned, gap 80 (inferred); in a group the next row-major cell                   | `in out rightOf leftOf below above near` | the group grows (reported)                                                              | model 800x540, note 280x160, group 640x420                                           |
 | Value Chain   | the renderer's append rules (sequence +45 right, assignment +45 below, hierarchy children below)           | `after before under for`                 | yes: the chain right of a splice                                                        | step 160x60, org unit 130x60                                                         |
 | Team Topology | by type: next lane or column, enabling left, complicated-subsystem right, platform below, flow above (4.4) | `below above leftOf rightOf`             | yes: lanes or columns push, with their seated interactions, never through a seated pair | never resized, except a platform's width under E19 (a); schema defaults for new ones |

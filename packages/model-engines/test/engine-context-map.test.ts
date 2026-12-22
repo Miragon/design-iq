@@ -565,22 +565,22 @@ test("a move goes next to its neighbour or is refused naming what lies there, ne
     assert.equal(e.message, message, `${JSON.stringify(ops[0])}: what it says`);
   };
   // ctx_c lies below ctx_a, ctx_b below it already: the move cannot put ctx_b next to ctx_a
-  for (const y of [580, 560]) {
+  for (const y of [360, 340]) {
     await refused(
-      map([ctx("ctx_a", "A", 40, 40), ctx("ctx_c", "C", 40, 310), ctx("ctx_b", "B", 40, y)]),
+      map([ctx("ctx_a", "A", 40, 40), ctx("ctx_c", "C", 40, 200), ctx("ctx_b", "B", 40, y)]),
       [{ op: "move", ids: ["ctx_b"], below: "ctx_a" }],
       'op 0 (move): ctx_c lies below ctx_a, where ctx_b would go; send instead {"op":"move","ids":["ctx_b"],' +
         '"rightOf":"ctx_a"}',
     );
   }
   await refused(
-    map([ctx("ctx_a", "A", 40, 600), ctx("ctx_c", "C", 40, 330), ctx("ctx_b", "B", 40, 50)]),
+    map([ctx("ctx_a", "A", 40, 600), ctx("ctx_c", "C", 40, 440), ctx("ctx_b", "B", 40, 270)]),
     [{ op: "move", ids: ["ctx_b"], above: "ctx_a" }],
     'op 0 (move): ctx_c lies above ctx_a, where ctx_b would go; send instead {"op":"move","ids":["ctx_b"],' +
       '"rightOf":"ctx_a"}',
   );
   await refused(
-    map([ctx("ctx_a", "A", 40, 40), ctx("ctx_c", "C", 400, 40), ctx("ctx_b", "B", 400, 180)]),
+    map([ctx("ctx_a", "A", 40, 40), ctx("ctx_c", "C", 290, 40), ctx("ctx_b", "B", 290, 180)]),
     [{ op: "move", ids: ["ctx_b"], rightOf: "ctx_a" }],
     'op 0 (move): ctx_c lies right of ctx_a, where ctx_b would go; send instead {"op":"move","ids":["ctx_b"],' +
       '"below":"ctx_a"}',
@@ -588,10 +588,10 @@ test("a move goes next to its neighbour or is refused naming what lies there, ne
   // near: no side free as it is, and a sweep would put ctx_b past what lies there
   const ringed = map([
     ctx("ctx_a", "A", 0, 0),
-    ctx("ctx_r", "R", 360, 0),
-    ctx("ctx_d", "D", 0, 270),
-    ctx("ctx_l", "L", -360, 0),
-    ctx("ctx_u", "U", 0, -270),
+    ctx("ctx_r", "R", 250, 0),
+    ctx("ctx_d", "D", 0, 160),
+    ctx("ctx_l", "L", -250, 0),
+    ctx("ctx_u", "U", 0, -160),
     ctx("ctx_b", "B", 900, 900),
   ]);
   await refused(
@@ -610,7 +610,7 @@ test("a move goes next to its neighbour or is refused naming what lies there, ne
   assert.deepEqual(places(row.text), { ctx_a: "40,40", ctx_b: "40,310", ctx_c: "40,580" });
   // one the line-up cannot put next to the one before is refused, naming what lies there
   await refused(
-    map([...far, ctx("ctx_z", "Z", 40, 580)]),
+    map([...far, ctx("ctx_z", "Z", 40, 360)]),
     [{ op: "move", ids: ["ctx_b", "ctx_c"], below: "ctx_a" }],
     "op 0 (move): ctx_z lies below ctx_b, where ctx_c would go; name another neighbour, or move it first",
   );
@@ -630,8 +630,8 @@ test("near: the first side free as it is, else the first a sweep frees, else no 
   const out = await apply(swept, [{ op: "add", kind: "core", name: "Near", near: "ctx_a" }]);
   assert.deepEqual(
     out.report.format,
-    ["placed ctx_near near ctx_a, below it, further along where it was free"],
-    "no side is free as it is: the first side a sweep frees, in near's order",
+    ["placed ctx_near near ctx_a, left of it, further along where it was free"],
+    "no side is free as it is, and further below it would stand behind ctx_below: left, past ctx_left",
   );
   const boxed = map([
     ctx("ctx_a", "A", 0, 0),
