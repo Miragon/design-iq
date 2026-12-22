@@ -10,6 +10,7 @@
  * opens the modeler, the model's path, "Open App". It holds that
  *
  * - every modeler draws what its file says (the elements by id where the file has ids, the names);
+ * - it has the CI typeface and its editor's icon font, although this host's CSP refuses the inlined ones;
  * - opening writes nothing: no save crosses the bridge and every file of the folder keeps its bytes and
  *   its time, also after the autosave's delay, and no modeler sends a message to the chat;
  * - a Context Map's context, dragged with the mouse, is saved by the autosave, once, and only its
@@ -73,6 +74,8 @@ interface Model {
   readonly ids: (text: string) => string[];
   /** the names the canvas shows */
   readonly names: (text: string) => string[];
+  /** the font its editor draws the icons of palette and context pad with; the Miragon renderers have none */
+  readonly icons?: string;
 }
 /** the first group of every match, the character references of an XML attribute read */
 const all = (text: string, pattern: RegExp): string[] =>
@@ -94,12 +97,14 @@ const MODELS: readonly Model[] = [
     path: "processes/order-to-cash.bpmn",
     ids: (t) => all(t, /<bpmndi:BPMN(?:Shape|Edge) [^>]*bpmnElement="([^"]+)"/g),
     names: (t) => all(t, /<bpmn:(?:task|userTask|serviceTask|businessRuleTask|callActivity|lane) [^>]*name="([^"]+)"/g),
+    icons: "bpmn",
   },
   {
     notation: "dmn",
     path: "processes/credit-limit-check.dmn",
     ids: (t) => all(t, /<(?:inputEntry|outputEntry) id="([^"]+)"/g),
     names: (t) => all(t, /<(?:input|output) [^>]*label="([^"]+)"/g),
+    icons: "dmn",
   },
   {
     notation: "wardley",
@@ -191,8 +196,8 @@ const recordBridge = (): void => {
 
 /**
  * What the Inspector's CSP refuses and a widget may still bring: its inlined font faces, which it loads another
- * way (font.ts), and the data: images of a few icons (dmn-js' decision service, the breadcrumbs), which the
- * spec's default CSP allows (img-src 'self' data:) and this host does not
+ * way (font.ts; open() holds that it did), and the data: images of a few icons (dmn-js' decision service, the
+ * breadcrumbs), which the spec's default CSP allows (img-src 'self' data:) and this host does not
  */
 const isExpectedRefusal = (text: string): boolean =>
   /^(?:Refused to load|Loading) the (?:font 'data:font\/|image 'data:image\/svg\+xml)/.test(text) &&
@@ -228,6 +233,12 @@ async function open(browser: Browser, inspector: WebInspector, content: string, 
   assert.ok(frame, `${model.notation}: the widget's frame`);
   const text = readFileSync(join(content, model.path), "utf8");
   await drawn(frame, model.ids(text), model.names(text));
+  // asked once: the widget reads its model when its fonts are there. A face the CSP refused is in the set, not loaded
+  const fonts = await frame.evaluate(() =>
+    [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replaceAll('"', "")),
+  );
+  for (const family of ["Geist Variable", ...(model.icons === undefined ? [] : [model.icons])])
+    assert.ok(fonts.includes(family), `${model.notation}: no face of "${family}" is loaded`);
   return {
     page,
     widget: frame,
@@ -254,7 +265,7 @@ async function drawn(widget: Frame, ids: readonly string[], names: readonly stri
       ...(pill === "Saved" ? [] : [`"Saved", not "${pill ?? ""}"`]),
     ];
   };
-  // asked again from here: a wait inside the page compiles its predicate there, which the widget's CSP refuses
+  // asked again from here, not with waitForFunction: when the time is up, the last answer names what is missing
   for (const deadline = Date.now() + WITHIN; ; await pause(100)) {
     const open = await widget.evaluate(missingNow, { ids, names });
     if (open.length === 0) return;

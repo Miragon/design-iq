@@ -1943,9 +1943,9 @@ von N7 prüft die CI im MCP Inspector, einem MCP-Apps-Host, der nicht von design
 ([README](../apps/local/README.md#in-the-mcp-inspector)):
 
 - `apps/local/test/inspector-widget.test.ts` (Job `local-widget`) öffnet mit dem gebauten `.mcpb`
-  alle sieben Modeler in Chromium, verschiebt in der Context Map einen Kontext mit der Maus,
-  vergleicht die Datei und lässt einen zweiten Prozess umbenennen und Payments anlegen, während
-  der Modeler offen ist.
+  alle sieben Modeler in Chromium, prüft, dass Schrift und Icon-Fonts geladen sind, verschiebt in
+  der Context Map einen Kontext mit der Maus, vergleicht die Datei und lässt einen zweiten Prozess
+  umbenennen und Payments anlegen, während der Modeler offen ist.
 - `apps/local/test/inspector.test.ts` (Teil von `pnpm test`) stellt die Fragen an den Server ohne
   Browser: Die Antworten zu Outline, Probelauf, Änderung und Ablehnung einer Context Map enthalten
   keine Koordinate, keine Größe und kein JSON der Datei. Auch die Warnung aus N1 Schritt 2 und die
