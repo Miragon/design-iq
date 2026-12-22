@@ -6,7 +6,8 @@
  * (kit-collected.test.ts), runs every check of KIT on its subject.
  *
  * This is designIQ's host half of the kit. The engine checks (K1 to K11, K13 to
- * K15, K17 and K18) are kit-conformance.ts's, which imports nothing of designIQ,
+ * K15, K17 and K18) are those of the kit's ./conformance
+ * (@miragon/modeler-operations/conformance), which imports nothing of designIQ,
  * and KIT runs them through DESIGNIQ_HOST. A check runs the engine as a host
  * does: through the gate (gatedApply, with an InlineRunner over a registry of
  * this engine alone) or the whole change loop (editModel over an in-memory io:
@@ -26,7 +27,7 @@
  *
  * What an engine answers run directly, without the gate, is each engine's
  * engine-level tests' (test/engine-<notation>*.test.ts, ADR 0011, S0), which
- * import nothing of designIQ; what they share (test/engine-level.ts: the tool
+ * import nothing of designIQ; what they share (the kit's ./conformance: the tool
  * words, the size cap, the timing of K13) is re-exported here, as is what the
  * engine checks share. Two helpers hold the gate to what the engine answers
  * there: kitRefusalMapped, the AppError
@@ -112,8 +113,8 @@ export {
 export type KitBehaviour = (path: string, before: string, after: string) => Promise<BehaviourDiff | undefined>;
 
 /**
- * designIQ's subject: the engine checks' (kit-conformance.ts), and what designIQ's
- * own checks read besides
+ * designIQ's subject: the engine checks' (the kit's ./conformance), and what
+ * designIQ's own checks read besides
  */
 export interface KitSubject extends ConformanceSubject {
   /** K12: operations on `on`, and a co-editor's change that makes them inapplicable (removes what they name) */
@@ -349,13 +350,14 @@ const refusalText = (e: unknown): string =>
   e instanceof AppError ? `${e.code}\n${e.message}\n${JSON.stringify(e.details ?? {})}` : String(e);
 
 /**
- * designIQ's reading of a notation, what the engine checks (kit-conformance.ts)
- * ask of a host besides the engine: its template (templateFor), the ids of a
- * text's model graph (extractModelGraph) and those a change makes differ in it,
- * as the gate's safety net compares them (core/gate.ts graphChanges), the errors
- * checkModel finds, its names in the catalog text (catalogNamesOf) and the
- * descriptor's media kind and doc shape. DESIGNIQ_HOST answers with it, and
- * engine-kit-direct.test.ts runs the engine checks directly on it.
+ * designIQ's reading of a notation, what the engine checks (the kit's
+ * ./conformance) ask of a host besides the engine: its template (templateFor),
+ * the ids of a text's model graph (extractModelGraph) and those a change makes
+ * differ in it, as the gate's safety net compares them (core/gate.ts
+ * graphChanges), the errors checkModel finds, its names in the catalog text
+ * (catalogNamesOf) and the descriptor's media kind and doc shape. DESIGNIQ_HOST
+ * answers with it, and engine-kit-direct.test.ts runs the engine checks
+ * directly on it.
  */
 export const DESIGNIQ_READING: KitReading = {
   template: templateOf,
@@ -372,8 +374,8 @@ export const DESIGNIQ_READING: KitReading = {
 };
 
 /**
- * designIQ's host for the engine checks (kit-conformance.ts): an attempt runs
- * through the gate (gate, inline), a refusal is the house AppError
+ * designIQ's host for the engine checks (the kit's ./conformance): an attempt
+ * runs through the gate (gate, inline), a refusal is the house AppError
  * `<notation>-edit/<code>` (its category by the status REFUSAL_STATUS names, what
  * it shows refusalText), a provocation the loop's behaviour step gives runs
  * through the whole loop (kitEdit), the gate notes a field a write drops, and the
@@ -587,7 +589,7 @@ const K16: Check = async (s) => {
   }
 };
 
-/** an engine check (kit-conformance.ts) through designIQ's host */
+/** an engine check (the kit's ./conformance) through designIQ's host */
 const hosted =
   (check: ConformanceCheck): Check =>
   (s) =>

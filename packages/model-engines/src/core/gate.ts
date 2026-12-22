@@ -18,7 +18,8 @@
  * 5. the safety net: the model graphs before and after differ by exactly the ids
  *    the operations declare; any other difference is `unexpected-change`;
  * 6. a JSON notation's write that drops fields the operations did not ask for is
- *    a note with a count and a place, never a key's name (core/fields.ts). Only
+ *    a note with a count and a place, never a key's name (droppedFieldsNote,
+ *    core/fields.ts of the kit, @miragon/modeler-operations). Only
  *    a text JSON notation's (docShape "text": Context Map, Team Topology, Value
  *    Chain), whose schema model serializes the file: a structured notation's
  *    text is its codec's format (the board's: JSON lines), which keeps every key

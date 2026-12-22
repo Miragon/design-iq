@@ -8,11 +8,12 @@
  * tidy that says it moved a context it left where it was, or changed a map it
  * left as it was, fails K17).
  *
- * The toy is kit-toy.ts's. It is not registered: kit-collected.test.ts holds
- * only the registered engines to a kit file, and K16, which runs the registered
- * engines in the worker, skips the toy. Here every check runs through designIQ's
- * host (DESIGNIQ_HOST: the gate, the change loop, the AppError); the engine checks
- * run on the toy directly in kit-conformance.test.ts.
+ * The toy is the kit's (its ./conformance). It is not registered:
+ * kit-collected.test.ts holds only the registered engines to a kit file, and
+ * K16, which runs the registered engines in the worker, skips the toy. Here
+ * every check runs through designIQ's host (DESIGNIQ_HOST: the gate, the change
+ * loop, the AppError); the engine checks run on the toy directly in the kit's
+ * own kit-conformance.test.ts.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

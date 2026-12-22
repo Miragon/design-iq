@@ -1,5 +1,5 @@
 /**
- * The engine checks of the kit (kit-conformance.ts CONFORMANCE: K1 to K11, K13 to
+ * The engine checks of the kit (its ./conformance CONFORMANCE: K1 to K11, K13 to
  * K15, K17 and K18) on the four Miragon engines run directly, through directHost,
  * which runs an engine without a gate: as each @miragon/<modeler>-operations
  * package of Miragon/modeler-suite will run the kit's ./conformance on its engine
@@ -12,20 +12,20 @@
  * skipped as a known gap. BPMN is no ModelEngine, and the DMN engine stays in
  * designIQ until S4.
  *
- * Beside them, the toy's reading (kit-toy.ts TOY_READING), with which
- * kit-conformance.test.ts runs the toy directly, is held to designIQ's reading of
- * a Context Map: every check runs on the toy through directHost with a reading
- * that asks both and fails where they answer differently.
+ * Beside them, the toy's reading (the kit's ./conformance TOY_READING), with
+ * which the kit's own kit-conformance.test.ts runs the toy directly, is held to
+ * designIQ's reading of a Context Map: every check runs on the toy through
+ * directHost with a reading that asks both and fails where they answer
+ * differently.
  *
  * The name: this file imports designIQ (its registry, notations and validator,
- * through the subjects and DESIGNIQ_READING), so it is designIQ's own and stays
- * here when the kit moves. A name that starts with kit- would put it into the
- * kit's engine-level tests (.dependency-cruiser.mjs ENGINE_LEVEL_TESTS and
- * KIT_SET), one that starts with engine-<notation>- into an engine's, and their
- * fence forbids those imports. It is a file of designIQ's engine kit
- * (engine-kit.ts, engine-kit-<notation>*.test.ts) that runs the checks directly;
- * "direct" names no notation, so kit-collected.test.ts, which asks every
- * registered engine for its engine-kit-<notation>.test.ts, takes it for none.
+ * through the subjects and DESIGNIQ_READING), so it is designIQ's own. A name
+ * that starts with engine-<notation>- would put it into an engine's engine-level
+ * tests (.dependency-cruiser.mjs ENGINE_LEVEL_TESTS), and their fence forbids
+ * those imports. It is a file of designIQ's engine kit (engine-kit.ts,
+ * engine-kit-<notation>*.test.ts) that runs the checks directly; "direct" names
+ * no notation, so kit-collected.test.ts, which asks every registered engine for
+ * its engine-kit-<notation>.test.ts, takes it for none.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

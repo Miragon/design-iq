@@ -9,8 +9,9 @@
  * not this checkout's HEAD), list_models and edit_model on a Value Chain (the bundled
  * change worker). Then the zip's guard runs the way its hooks.json says, on a Read of the
  * process's .bpmn, and denies it. A canary in that file shows in no model-visible
- * result and in no output of the guard. A server file that bundles kit/manhattan.ts (a
- * port of diagram-js's routes) carries diagram-js's MIT notice, and one that bundles
+ * result and in no output of the guard. A server file that bundles kit/manhattan.ts of the
+ * kit (@miragon/modeler-operations; a port of diagram-js's routes) carries diagram-js's MIT
+ * notice, which the kit's build keeps as that file's legal comment, and one that bundles
  * path-intersection its MIT licence and its NOTICE, as in the .mcpb.
  *
  * It runs when apps/local/dist/design-iq-local-plugin.zip exists and skips otherwise:
@@ -69,7 +70,7 @@ const unindented = (text: string): string =>
 /**
  * The notices a server file carries when it bundles the code named: a name of that code the bundle keeps
  * (minifySyntax only; a number may follow it) and the notice does not contain, and lines of the notice:
- * diagram-js's MIT notice, which kit/manhattan.ts carries for the routes it ports, read in that file's own
+ * diagram-js's MIT notice, which the kit's kit/manhattan.ts carries for the routes it ports, read in that file's own
  * comment to its copyright line (the line alone is in moddle's and moddle-xml's LICENSE too, which every server
  * file carries), and path-intersection's MIT licence and its NOTICE (Snap.svg, Apache-2.0)
  */

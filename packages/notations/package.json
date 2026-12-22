@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The notation registry: one descriptor per modeling notation (extensions, media kind, editor language). Adding a notation to the platform starts here. reading/ holds the readings Miragon/modeler-suite takes in S1 of ADR 0011, Context Map's first (extract, derive, findings and outline), on a reading kit of their own (reading/kit/: the graph, the derived view, a finding's shape and the outline's shapes); they import nothing of designIQ, and extract.ts, derive.ts, the validator and designIQ local's outline hand off to them.",
+  "description": "The notation registry: one descriptor per modeling notation (extensions, media kind, editor language). Adding a notation to the platform starts here. reading/ holds the readings Miragon/modeler-suite takes in S1 of ADR 0011, so far Context Map's (extract, derive, findings and outline), on the reading kit of @miragon/modeler-operations (the graph, the derived view, a finding's shape and the outline's shapes); they import nothing of designIQ, and extract.ts, derive.ts, the validator and designIQ local's outline hand off to them.",
   "engines": {
     "node": ">=23.6"
   },
@@ -27,8 +27,6 @@
     "./codecs": "./codecs.ts",
     "./team-topology": "./team-topology.ts",
     "./xml-losses": "./xml-losses.ts",
-    "./reading/kit/findings": "./reading/kit/findings.ts",
-    "./reading/kit/outline": "./reading/kit/outline.ts",
     "./reading/context-map/findings": "./reading/context-map/findings.ts",
     "./reading/context-map/outline": "./reading/context-map/outline.ts"
   },
@@ -36,7 +34,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts"
   },
-  "//": "@miragon/context-maps-schema-model is a dependency: Context Map's findings (reading/context-map/findings.ts) load it at run time, and the Live Host's image installs with --prod (apps/live-host/Dockerfile), which links no devDependency. Both published packages inline @designiq/notations: the validator, which loads the findings, declares the schema model itself (its own '//'); the MCP server loads only extract and derive, and the reading's kit, extract, derive and outline import no package, so its dist gains none. CI-enforced: pnpm arch, rules reading-set-imports-nothing-of-designiq (reading/ goes to Miragon/modeler-suite, ADR 0011, S1), reading-kit-imports-no-notation, reading-set-does-no-io and reading-loads-no-package-where-the-spa-loads-it; the validator's pins test holds the schema model to the renderer's.",
+  "//": "@miragon/context-maps-schema-model is a dependency: Context Map's findings (reading/context-map/findings.ts) load it at run time, and the Live Host's image installs with --prod (apps/live-host/Dockerfile), which links no devDependency. Both published packages inline @designiq/notations: the validator, which loads the findings, declares the schema model itself (its own '//'); the MCP server loads only extract and derive, and extract, derive and outline import no package but the kit's root entry, so its dist gains that one import, which it keeps external. @miragon/modeler-operations is a dependency: the readings build on its reading kit (ADR 0011, S1), whose root entry imports neither zod nor a schema model at run time, and both published packages declare it. CI-enforced: pnpm arch, rules reading-set-imports-nothing-of-designiq (reading/ goes to Miragon/modeler-suite, ADR 0011, S1), reading-set-does-no-io and reading-loads-no-package-where-the-spa-loads-it (which lets the kit's root entry through); the validator's pins test holds the schema model to the renderer's.",
   "dependencies": {
     "@miragon/board-schema-model": "0.2.0",
     "@miragon/context-maps-schema-model": "0.5.1",

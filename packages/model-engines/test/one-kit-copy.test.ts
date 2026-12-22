@@ -1,49 +1,61 @@
 /**
  * The kit (@miragon/modeler-operations, ADR 0011, S1) is one copy in the workspace. An engine refuses with
- * the kit's EngineRefusal and a reading cuts with its caps: two versions in the lockfile would give designIQ
+ * the kit's EngineRefusal and a reading cuts with its caps: two copies in node_modules would give designIQ
  * local, the Live Host, the validator and the MCP server engines and readings that disagree, and a refusal of
- * one copy that another copy's catalog text does not know. So the lockfile resolves one version, and every
- * package that pins it, and the Live Host through this package, load the very same file.
+ * one copy that another copy's catalog text does not know. pnpm makes a second copy for a second version and
+ * for a second set of peers (a zod of its own), so the lockfile holds one snapshot of the kit, every importer
+ * that depends on it pins that version exactly, and each resolves the very same file. The importers are the
+ * lockfile's, not a list here: a package that adds the kit is held with the rest. The Live Host and apps/web
+ * pin it not and reach it through workspace packages that do. A filtered install (designIQ local's Windows
+ * job installs designIQ local and what it depends on) links the kit for its importers alone: the last test
+ * resolves it from those and names the others, which a full install (Checks) resolves too.
  */
 import assert from "node:assert/strict";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { parse } from "yaml";
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const KIT = "@miragon/modeler-operations";
 
-/** the packages that pin the kit, each as a dependency */
-const PINNED_BY = ["packages/model-engines", "packages/notations", "apps/local", "packages/validator", "packages/mcp"];
+type Deps = Record<string, { specifier: string; version: string }>;
+const lock = parse(readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8")) as {
+  importers: Record<string, { dependencies?: Deps; devDependencies?: Deps }>;
+  snapshots: Record<string, unknown>;
+};
+
+/** each importer that depends on the kit, with its specifier and the snapshot it resolves */
+const importers = Object.entries(lock.importers).flatMap(([dir, deps]) => {
+  const dep = deps.dependencies?.[KIT] ?? deps.devDependencies?.[KIT];
+  return dep ? [{ dir, ...dep }] : [];
+});
 
 const resolvedFrom = (dir: string): string => realpathSync(createRequire(join(ROOT, dir, "package.json")).resolve(KIT));
 
-test("the lockfile resolves one version of the kit", () => {
-  const lock = readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8");
-  const versions = new Set([...lock.matchAll(/^ {2}'?@miragon\/modeler-operations@([^'(:\s]+)/gm)].map((m) => m[1]));
-  assert.equal(versions.size, 1, `one version, found ${[...versions].join(", ") || "none"}`);
+test("the lockfile holds one snapshot of the kit: one version with one set of peers", () => {
+  const snapshots = Object.keys(lock.snapshots).filter((key) => key.startsWith(`${KIT}@`));
+  assert.equal(snapshots.length, 1, `one snapshot, found ${snapshots.join(", ") || "none"}`);
+  assert.ok(importers.length > 0, "an importer depends on the kit");
+  for (const { dir, version } of importers) assert.equal(`${KIT}@${version}`, snapshots[0], dir);
 });
 
-test("every package that pins the kit pins the same exact version", () => {
-  const pins = PINNED_BY.map((dir) => {
-    const manifest = JSON.parse(readFileSync(join(ROOT, dir, "package.json"), "utf8")) as {
-      dependencies?: Record<string, string>;
-    };
-    return manifest.dependencies?.[KIT];
-  });
+test("every importer that depends on the kit pins the same exact version", () => {
   assert.ok(
-    pins.every((pin) => pin !== undefined && /^\d+\.\d+\.\d+$/.test(pin)),
-    `exact pins: ${pins.join(", ")}`,
+    importers.some(({ dir }) => dir === "packages/model-engines"),
+    "@designiq/model-engines is among them",
   );
-  assert.equal(new Set(pins).size, 1, `one version: ${pins.join(", ")}`);
+  for (const { dir, specifier } of importers) assert.match(specifier, /^\d+\.\d+\.\d+$/, `${dir} pins exactly`);
+  assert.equal(new Set(importers.map(({ specifier }) => specifier)).size, 1, "one version");
 });
 
-test("designIQ local, the Live Host and the published packages load the same file", () => {
+test("every importer that depends on the kit and is installed here loads the same file", (t) => {
   const own = resolvedFrom("packages/model-engines");
-  for (const dir of PINNED_BY) assert.equal(resolvedFrom(dir), own, dir);
-  // the Live Host reaches the kit through this package (bpmn/edit.ts, core/behaviour.ts) and pins it not
-  const engines = realpathSync(join(ROOT, "apps/live-host/node_modules/@designiq/model-engines"));
-  assert.equal(resolvedFrom(engines.slice(realpathSync(ROOT).length + 1)), own, "apps/live-host");
+  const installed = importers.filter(({ dir }) => existsSync(join(ROOT, dir, "node_modules", KIT)));
+  const others = importers.filter((importer) => !installed.includes(importer)).map(({ dir }) => dir);
+  if (others.length > 0) t.diagnostic(`not installed here: ${others.join(", ")}`);
+  for (const { dir } of installed) assert.equal(resolvedFrom(dir), own, dir);
 });

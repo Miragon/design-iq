@@ -450,6 +450,23 @@ changes the kit's API, a breaking change of `@miragon/modeler-operations` 0.x: `
 `test/kit-drawing.ts`, `test/kit-subject.ts` and `test/kit-toy-map.ts`, split off for the file
 limit, and the frozen test holds 24 files from then on.
 
+Swapped in [#623][pr623]: designIQ takes the kit from npm, `@miragon/modeler-operations` 0.2.0, the
+second copy ([Miragon/modeler-suite#775][ms775], released with [#778][ms778]), pinned exactly in
+model-engines, notations, the validator, the MCP server and `apps/local`. The pull request's first
+version pinned 0.1.0, the first copy (published by hand on 2026-12-19), and waited for the rework
+above. The swap's second commit deletes designIQ's copy
+(`packages/model-engines/src/kit/`, of `src/core/` the contract, the catalog text and the
+dropped-fields count, the kit's conformance, toy engine and engine-level tests,
+`packages/notations/reading/kit/`) and the frozen-for-upstream entry with its digests, so that
+list is empty again. `path-intersection` left model-engines with the copy: the kit depends on it,
+and the pins test holds the kit's to the diagram-js the renderers crop with. Until an operations
+package resolves the kit, Dependabot bumps it in a group of its own (`miragon-operations`, ahead
+of `miragon-modeler`), all five pins in one pull request, which the one-copy test
+(`test/one-kit-copy.test.ts`) passes; from the first such package on, the kit goes by hand with
+its families, as planned under "Keeping the copies from drifting". N7 ran headless in Claude Code
+with the plugin of the first version and showed no coordinates. N7 by hand in Claude Desktop no
+longer gates the merge (decided on 2026-12-22): the checks run by themselves.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -805,12 +822,15 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr618]: https://github.com/Miragon/design-iq/pull/618
 [pr619]: https://github.com/Miragon/design-iq/pull/619
 [pr620]: https://github.com/Miragon/design-iq/pull/620
+[pr623]: https://github.com/Miragon/design-iq/pull/623
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
 [ms759]: https://github.com/Miragon/modeler-suite/pull/759
 [ms760]: https://github.com/Miragon/modeler-suite/pull/760
 [ms766]: https://github.com/Miragon/modeler-suite/pull/766
+[ms775]: https://github.com/Miragon/modeler-suite/pull/775
+[ms778]: https://github.com/Miragon/modeler-suite/pull/778
 [ms728]: https://github.com/Miragon/modeler-suite/issues/728
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008

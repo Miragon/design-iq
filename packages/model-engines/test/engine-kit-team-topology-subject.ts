@@ -4,8 +4,9 @@
  * with the large topology K13 runs on, and the same subject under a .ttm.json
  * path. engine-kit-team-topology.test.ts runs K1 to K18 on them through
  * designIQ's host, engine-kit-direct.test.ts the engine checks
- * (kit-conformance.ts) directly. Not a test file itself, so that both take the
- * same subjects; designIQ's, as its subject type (engine-kit.ts KitSubject) is.
+ * (the kit's ./conformance) directly. Not a test file itself, so that both take
+ * the same subjects; designIQ's, as its subject type (engine-kit.ts KitSubject)
+ * is.
  */
 import { serializeDocument, type TtDocument } from "@miragon/team-topologies-schema-model";
 

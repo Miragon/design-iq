@@ -3,7 +3,7 @@
  * @miragon/context-maps-operations): its counts per subdomain type and pattern, a summary line and
  * the contexts and relationships in `detail`. @designiq/notations/derive dispatches to it under the
  * notation id "context-map". Pure and browser-safe (the SPA loads it eagerly through derive.ts):
- * no package.
+ * no package but the kit's root entry (@miragon/modeler-operations).
  */
 import type { ModelGraph } from "@miragon/modeler-operations";
 import { counted, type DerivedView } from "@miragon/modeler-operations";
@@ -11,7 +11,7 @@ import { counted, type DerivedView } from "@miragon/modeler-operations";
 /**
  * the context-map vocabulary (@miragon/context-maps-schema-model
  *  SUBDOMAIN_TYPES / RELATIONSHIP_PATTERNS), in the notation's own order;
- *  mirrored here like the storm kinds so this eager module stays zero-dep
+ *  mirrored here like the storm kinds so this eager module loads neither the schema model nor zod
  */
 const CM_SUBDOMAIN_TYPES: readonly string[] = ["core", "supporting", "generic"];
 const CM_RELATIONSHIP_PATTERNS: readonly string[] = [

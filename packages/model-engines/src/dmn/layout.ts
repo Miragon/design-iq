@@ -4,7 +4,8 @@
  *
  * - `tidy` removes shape overlaps: the shapes in reading order, each kept where
  *   it is unless it overlaps one kept before it, then moved right of that one
- *   (60 apart, in its row) until it overlaps none (kit/geometry.ts walkApart);
+ *   (60 apart, in its row) until it overlaps none (walkApart, kit/geometry.ts of
+ *   the kit, @miragon/modeler-operations);
  *   the requirements of what moved are re-routed as dmn-js re-routes them on a
  *   move. A file without a diagram is left as it is, with a note.
  * - `redraw` lays the diagram out anew by requirement depth: the elements no

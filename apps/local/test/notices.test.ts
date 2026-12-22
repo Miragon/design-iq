@@ -91,7 +91,7 @@ test("packageRootOf: the folder below the last node_modules, a scope's two, eith
   );
   assert.equal(packageRootOf("/r/node_modules/@miragon/bpmn-cli/dist/index.js"), "/r/node_modules/@miragon/bpmn-cli");
   assert.equal(packageRootOf("C:\\r\\node_modules\\@scope\\pkg\\index.js"), "C:\\r\\node_modules\\@scope\\pkg");
-  assert.equal(packageRootOf("/r/packages/model-engines/src/kit/manhattan.ts"), undefined);
+  assert.equal(packageRootOf("/r/packages/model-engines/src/value-chain/layout.ts"), undefined);
 });
 
 test("legalComment: one /*! comment, trailing blanks trimmed, a star-slash in the text broken", () => {

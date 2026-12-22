@@ -2,10 +2,10 @@
  * An id a dry run answered (docs/local-designiq-phase-2.md, 3.4): a dry run saves
  * nothing, so an id it created names nothing in the file. A reference to one is
  * refused `not-found` like any other, and the refusal says in a short clause that
- * ids a dry run answered were never saved, in every registered engine (kit/address.ts)
- * and in BPMN's words (bpmn/edit.ts), for a reference of the shape the engine gives
- * a new element. An ordinary typo, one character off an id the file has, gets the
- * candidates without that clause.
+ * ids a dry run answered were never saved, in every registered engine (the kit's
+ * kit/address.ts) and in BPMN's words (bpmn/edit.ts), for a reference of the
+ * shape the engine gives a new element. An ordinary typo, one character off an id
+ * the file has, gets the candidates without that clause.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
