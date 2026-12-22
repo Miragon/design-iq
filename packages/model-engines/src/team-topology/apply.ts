@@ -16,16 +16,7 @@
  * Interactions, flows and annotations keep their own size too.
  */
 import type { InteractionEnds } from "@designiq/notations/team-topology";
-import {
-  associationId,
-  type FlowShape,
-  type InteractionMode,
-  type InteractionShape,
-  type TeamNode,
-  type TeamType,
-  type TextAnnotation,
-  type TtDocument,
-} from "@miragon/team-topologies-schema-model";
+import { associationId, type InteractionMode, type TeamType } from "@miragon/team-topologies-schema-model";
 
 import { EngineRefusal, isEngineRefusal } from "../core/contract.ts";
 import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
@@ -34,6 +25,7 @@ import { explicitIdProblem } from "../kit/ids.ts";
 import type { ParsedOp } from "../kit/ops.ts";
 import { cut, joinWords, opAt, quoted } from "../kit/report.ts";
 import { endsOf, interactionSize, pairKey, sameEnds } from "./arrange.ts";
+import type { FlowShape, InteractionShape, TeamNode, TextAnnotation, TtDocument } from "./draft.ts";
 import { annotationId, connectorOf, flowId, interactionId, reservedId, teamId } from "./ids.ts";
 import { type AddKind, CATALOG, type Hint, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
 import { freshAnnotation, freshFlow, freshInteraction, freshTeam, placeAll, type PlaceRequest } from "./place.ts";

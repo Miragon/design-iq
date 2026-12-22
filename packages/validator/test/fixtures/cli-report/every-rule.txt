@@ -103,10 +103,10 @@ exit code 1
 [WARN] models/other/notes.md: line 3: empty Mermaid diagram: the first line must name a diagram type (flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, mindmap, …)
 [WARN] models/other/notes.md: line 10: 'Flowchart' is not a Mermaid diagram type (flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, mindmap, …)
 [ERROR] models/other/schema.cm.json: (root): expected an object, got a list
-[ERROR] models/other/schema.tt: nodes.0.type: Invalid option: expected one of "stream-aligned"|"enabling"|"complicated-subsystem"|"platform"
-[ERROR] models/other/schema.tt: nodes.0.label: Invalid input: expected string, received undefined
-[ERROR] models/other/schema.tt: nodes.0.position: Invalid input: expected object, received undefined
-[ERROR] models/other/schema.tt: nodes.0.size: Invalid input: expected object, received undefined
+[ERROR] models/other/schema.tt: nodes[0].type: Invalid option: expected one of "stream-aligned"|"enabling"|"complicated-subsystem"|"platform"
+[ERROR] models/other/schema.tt: nodes[0].label: Invalid input: expected string, received undefined
+[ERROR] models/other/schema.tt: nodes[0].position: Invalid input: expected object, received undefined
+[ERROR] models/other/schema.tt: nodes[0].size: Invalid input: expected object, received undefined
 [ERROR] models/other/schema.vc.json: (root): Invalid input: expected object, received array
 [WARN] models/other/seating.tt: x-as-a-service interaction "svc" has the platform team "app" above "base": the provider sits below the team it serves, so it reads as "base" providing to "app"
 [WARN] models/other/seating.tt: interaction "again" connects "app" and "base", which interaction "svc" connects already

@@ -380,7 +380,7 @@ save under the default `lint:"block"` and are reported under `"warn"`) and is gu
 `baseVersion` like `save_bpmn_xml` ([Saving on a stale baseVersion](#saving-on-a-stale-baseversion)).
 For a Team Topology (`.tt`, `.ttm.json`), a Context Map (`.cm.json`) or a Value Chain (`.vc.json`)
 the gate is the notation's schema model, the one its canvas opens the file with. Whatever the
-model rejects is an ERROR at its JSON path (`nodes.1.id: duplicate id "a"`; rule ids
+model rejects is an ERROR at its JSON path (`nodes[1].id: duplicate id "a"`; rule ids
 `team-topology/schema`, `context-map/schema`, `value-chain/schema`), so the save refuses a file
 the canvas could not open. Rejected are a duplicate id and the ids a diagram keeps for itself:
 `tt-root`, `cm-root`, `vc-root`, every id starting with `__implicitroot`, `assoc_<annotation id>`

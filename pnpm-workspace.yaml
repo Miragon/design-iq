@@ -15,10 +15,28 @@ allowBuilds:
   # (vsce package), never signed or published from here
   "@vscode/vsce-sign": false
 minimumReleaseAgeExclude:
-  # the board renderer 0.2.2 on DOMPurify 3.5.1, which ends the override of its
-  # DOMPurify: published 2026-12-11 14:39 UTC, adopted on 2026-12-12. Unblock: from
-  # 2026-12-12 14:39 UTC on pnpm's one-day window has passed and this entry goes
-  - "@miragon/board-renderer@0.2.2"
+  # the Miragon modeler suite's release of 2026-12-22 (Miragon/modeler-suite#728), which
+  # the renderers, schema models and DSLs move to together: published 2026-12-22 between
+  # 08:46 and 09:00 UTC, adopted the same day. Unblock: from 2026-12-23 09:00 UTC on
+  # pnpm's one-day window has passed and these entries go
+  - "@miragon/board-renderer@0.4.0"
+  - "@miragon/board-schema-model@0.4.0"
+  - "@miragon/context-maps-cml@0.2.0"
+  - "@miragon/context-maps-renderer@0.11.0"
+  - "@miragon/context-maps-schema-model@0.7.0"
+  - "@miragon/event-storming-dsl@0.6.0"
+  - "@miragon/event-storming-renderer@0.12.0"
+  - "@miragon/event-storming-schema-model@0.4.0"
+  - "@miragon/modeler-api@2.1.0"
+  - "@miragon/modeler-diagram-js@0.1.0"
+  - "@miragon/modeler-shell@0.19.0"
+  - "@miragon/team-topologies-renderer@0.26.0"
+  - "@miragon/team-topologies-schema-model@0.26.0"
+  - "@miragon/value-chain-renderer@0.13.0"
+  - "@miragon/value-chain-schema-model@0.9.0"
+  - "@miragon/wardley-dsl@0.12.0"
+  - "@miragon/wardley-renderer@0.20.0"
+  - "@miragon/wardley-schema-model@0.7.0"
 overrides:
   # vitepress 1.6.4 (docs/) is the latest release and still requests vite
   # ^5.4.14, which is stuck below the dev-server fixes; 6.4.5 also closes the

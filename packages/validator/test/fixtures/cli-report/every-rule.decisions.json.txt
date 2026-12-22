@@ -837,25 +837,25 @@ exit code 1
       "severity": "ERROR",
       "ruleId": "team-topology/schema",
       "file": "models/other/schema.tt",
-      "message": "nodes.0.type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+      "message": "nodes[0].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
     },
     {
       "severity": "ERROR",
       "ruleId": "team-topology/schema",
       "file": "models/other/schema.tt",
-      "message": "nodes.0.label: Invalid input: expected string, received undefined"
+      "message": "nodes[0].label: Invalid input: expected string, received undefined"
     },
     {
       "severity": "ERROR",
       "ruleId": "team-topology/schema",
       "file": "models/other/schema.tt",
-      "message": "nodes.0.position: Invalid input: expected object, received undefined"
+      "message": "nodes[0].position: Invalid input: expected object, received undefined"
     },
     {
       "severity": "ERROR",
       "ruleId": "team-topology/schema",
       "file": "models/other/schema.tt",
-      "message": "nodes.0.size: Invalid input: expected object, received undefined"
+      "message": "nodes[0].size: Invalid input: expected object, received undefined"
     },
     {
       "severity": "ERROR",

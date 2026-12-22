@@ -37,7 +37,7 @@
  * refuses `no-room` instead.
  */
 import type { Arrangement, InteractionEnds } from "@designiq/notations/team-topology";
-import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-schema-model";
+import type { TeamType } from "@miragon/team-topologies-schema-model";
 
 import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
 import { type Rect, Rectangle, RectIndex, type Size, SWEEP_TRIES } from "../kit/geometry.ts";
@@ -64,6 +64,7 @@ import {
   stepPast,
   teamSize,
 } from "./arrange.ts";
+import type { TeamNode, TtDocument } from "./draft.ts";
 
 /** the modeler, where a person does what the engine does not */
 const MODELER = "the Team Topology modeler";
