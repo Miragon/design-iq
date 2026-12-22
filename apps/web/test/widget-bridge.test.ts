@@ -35,6 +35,7 @@ import {
   savedReport,
   saveModelContent,
   switchReport,
+  tellModel,
   ToolRefusal,
   widgetCreateModel,
   widgetListFolder,
@@ -366,6 +367,22 @@ test("reportSaved hands the model exactly that line", async () => {
     "User saved `processes/order.bpmn` in the modeler widget.",
     "User saved `a.bpmn` in acme/models in the modeler widget.",
   ]);
+});
+
+test("a host that takes no model context (MCP Apps leaves it optional) leaves nothing unhandled in the widget", async (t) => {
+  const f = fakeApp();
+  f.app.updateModelContext = async () => {
+    throw new Error("MCP error -32601: Method not found");
+  };
+  const unhandled = t.mock.fn();
+  process.on("unhandledRejection", unhandled);
+  t.after(() => process.off("unhandledRejection", unhandled));
+  reportSaved(f.app, DOC, true);
+  reportSwitch(f.app, "opened", DOC);
+  await tellModel(f.app, "a line");
+  // Node reports an unhandled rejection once the microtasks are done
+  await new Promise((done) => setImmediate(done));
+  assert.equal(unhandled.mock.callCount(), 0);
 });
 
 test("switch report, local: one line naming the path and the folder, never the root id, never over 1 KB", () => {

@@ -346,9 +346,24 @@ export function savedReport(doc: { repo: string; path: string }, local: boolean)
   return path !== undefined ? `${head}${path}${tail}` : `${head}a model${tail}${UNQUOTED}`;
 }
 
+/**
+ * One line for the model's next turn (ui/update-model-context). A host need not take it: MCP Apps
+ * makes it a capability (hostCapabilities.updateModelContext) and lets the host refuse it, as the
+ * MCP Inspector does with "Method not found". Then the model is not told, and nothing else follows:
+ * what the line reports has happened. Asked and not looked up beforehand, so a host that takes it
+ * without saying so still gets it.
+ */
+export const tellModel = async (app: App, text: string): Promise<void> => {
+  try {
+    await app.updateModelContext({ content: [{ type: "text", text }] });
+  } catch {
+    /* refused or unsupported */
+  }
+};
+
 /** tell the model a save landed — it re-reads instead of trusting stale text */
 export const reportSaved = (app: App, doc: { repo: string; path: string }, local: boolean): void =>
-  void app.updateModelContext({ content: [{ type: "text", text: savedReport(doc, local) }] });
+  void tellModel(app, savedReport(doc, local));
 
 /**
  * What the model hears after the user opened another model or created one
@@ -372,7 +387,7 @@ export function switchReport(kind: "opened" | "created", doc: { path: string; ro
 
 /** tell the model which model the widget shows now (designIQ local's Open…, New <noun>…, Back and origin line) */
 export const reportSwitch = (app: App, kind: "opened" | "created", doc: { path: string; root?: string }): void =>
-  void app.updateModelContext({ content: [{ type: "text", text: switchReport(kind, doc) }] });
+  void tellModel(app, switchReport(kind, doc));
 
 // ── DMN decision checks (the decision widget's Checks card) ─────────────────
 // The wire shapes below are the LIB's own types (@designiq/decisions, isomorphic —
