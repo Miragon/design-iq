@@ -10,13 +10,13 @@ allowBuilds:
   esbuild: true
   # a dependency of electron-builder for Windows installers, which Beluga does not build
   electron-winstaller: false
+  # designIQ local's test tool (apps/local/scripts/inspect.ts). Its postinstall installs the
+  # clients of a source checkout of the Inspector; the npm package brings them built
+  "@modelcontextprotocol/inspector": false
   inferno: false
   # its postinstall fetches the signing tool for `vsce sign`; the extension is packaged
   # (vsce package), never signed or published from here
   "@vscode/vsce-sign": false
-  # designIQ local's test tool (apps/local/scripts/inspect.ts). Its postinstall installs the
-  # clients of a source checkout of the Inspector; the npm package brings them built
-  "@modelcontextprotocol/inspector": false
 minimumReleaseAgeExclude:
   # the board renderer 0.2.2 on DOMPurify 3.5.1, which ends the override of its
   # DOMPurify: published 2026-12-11 14:39 UTC, adopted on 2026-12-12. Unblock: from
