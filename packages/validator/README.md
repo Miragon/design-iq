@@ -176,19 +176,19 @@ is a WARN, `board/nested-board`: the canvas cannot show it.
 
 ```sh
 # validate the content repo in the current directory
-npx @miragon/design-iq-validator@5 --root .
+npx @miragon/design-iq-validator@6 --root .
 
 # validate a single process
-npx @miragon/design-iq-validator@5 --root . order-to-cash
+npx @miragon/design-iq-validator@6 --root . order-to-cash
 
 # one JSON object with every finding and its rule id, for a script or CI annotations
-npx @miragon/design-iq-validator@5 --root . --format json
+npx @miragon/design-iq-validator@6 --root . --format json
 
 # and the decision gate: the FEEL of every decision, and its test cases
-npx @miragon/design-iq-validator@5 --root . --decisions
+npx @miragon/design-iq-validator@6 --root . --decisions
 
 # findings without their messages, for an AI assistant's tools
-npx @miragon/design-iq-validator@5 --root . --sanitize
+npx @miragon/design-iq-validator@6 --root . --sanitize
 ```
 
 <!-- x-release-please-end -->
@@ -279,7 +279,7 @@ file name `bpmiq.yml` validates unchanged, plus one `[WARN]` that suggests the r
 The validator is released together with designIQ and carries its version: one release for the
 platform, the plugin's skills and both npm packages, so a skill and the validator it runs come
 from the same commit. Pin the major in a script or CI, as the skills do
-(`npx @miragon/design-iq-validator@5`): the exact version of a release can be named in the <!-- x-release-please-major -->
+(`npx @miragon/design-iq-validator@6`): the exact version of a release can be named in the <!-- x-release-please-major -->
 plugin before npm has published it. Within a major, a check that fails content an earlier
 release passed arrives as a `WARN` first and becomes an `ERROR` with the next major.
 

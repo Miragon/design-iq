@@ -64,7 +64,7 @@ process skills.
 1. BPMN files need a complete BPMNDI section (every flow node), or the visual
    editor breaks. Keep semantics (`bpmn:*`) and layout (`bpmndi:*`) in sync.
 2. After ANY model edit, validate from the repo root and fix errors before finishing:
-   `npx @miragon/design-iq-validator@5 --root . --decisions` <!-- x-release-please-major -->
+   `npx @miragon/design-iq-validator@6 --root . --decisions` <!-- x-release-please-major -->
    (`--decisions` also analyses the FEEL of every decision and runs its test cases).
 3. BPMN modeling conventions: tasks verb+object, events object+past participle,
    gateways as questions, lanes = team/role labels.
