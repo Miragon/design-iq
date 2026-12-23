@@ -1,5 +1,21 @@
 # Changelog
 
+## [6.0.0](https://github.com/Miragon/design-iq/compare/v5.22.1...v6.0.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **model-engines:** apply, contextOf, notationOf, targetOf and texts become the methods apply, context, notation, target and texts of KitRun (new KitRun(subject)); engineRun(engine, ctx) becomes new DirectEngineRun(engine, ctx). Every caller in designIQ is migrated.
+
+### Bug Fixes
+
+* **deps:** move to the modeler suite's 2026-12-22 release ([#631](https://github.com/Miragon/design-iq/issues/631)) ([a0b1f5f](https://github.com/Miragon/design-iq/commit/a0b1f5fb45868114c563a390d105a0acd3837348))
+
+
+### Code Refactoring
+
+* **model-engines:** the kit the suite copies holds its rules ([#626](https://github.com/Miragon/design-iq/issues/626)) ([583acfd](https://github.com/Miragon/design-iq/commit/583acfd477e32001989bf952be3c046252844aca))
+
 ## [5.22.1](https://github.com/Miragon/design-iq/compare/v5.22.0...v5.22.1) (2026-12-21)
 
 
