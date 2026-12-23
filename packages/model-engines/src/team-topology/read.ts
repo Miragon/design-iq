@@ -1,10 +1,9 @@
 /**
  * A Team Topology's text in and out, with the schema model the canvas reads and
  * writes it with (@miragon/team-topologies-schema-model, pinned with the
- * renderer's): parseDocument on the file's JSON as the canvas opens a file (a
- * version 1 or 2 file migrated to version 3, keys the model does not know kept on
- * the document and its elements) and serializeDocument, the canonical text every
- * write is. A text the schema model refuses is `parse`, without the parser's
+ * renderer's): Topology.parse as the canvas opens a file (a version 1 or 2 file
+ * migrated to version 3, keys the model does not know kept on the document and
+ * its elements) and Topology.text, the canonical text every write is. A text the schema model refuses is `parse`, without the parser's
  * message: it quotes the file (the hard rule of ADR 0010). A version 1 file whose
  * migration drops interactions (those without geometry, the old edges) is
  * `would-drop`: a write would lose them without a word. A topology with an
@@ -13,11 +12,12 @@
  * changes nothing in it. A text the engine wrote and the schema model refuses is
  * the engine's bug.
  */
-import { parseDocument, serializeDocument, type TtDocument } from "@miragon/team-topologies-schema-model";
+import { Topology, type TtDocument as TopologyDocument } from "@miragon/team-topologies-schema-model";
 
 import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import { cut } from "../kit/report.ts";
 import { outside } from "./arrange.ts";
+import type { TtDocument } from "./draft.ts";
 
 /** the version the schema model writes (DOCUMENT_VERSION) */
 export const WRITTEN_VERSION = 3;
@@ -25,7 +25,7 @@ export const WRITTEN_VERSION = 3;
 /** the version whose interactions without geometry the migration drops (the schema model's EDGE_INTERACTIONS_VERSION) */
 const EDGE_INTERACTIONS_VERSION = 1;
 
-/** a topology as the engine reads it: the document, and the version its file named */
+/** a topology as the engine reads it: the document, the batch's own to change, and the version its file named */
 export interface ReadTopology {
   readonly doc: TtDocument;
   readonly version: unknown;
@@ -74,15 +74,19 @@ export function readTopology(text: string, words: ToolWords): ReadTopology {
       );
     }
   }
-  const parsed = parseDocument(raw);
-  if (!parsed.ok) throw parseRefusal(words);
-  const far = outside(parsed.document);
+  let doc: TtDocument;
+  try {
+    doc = Topology.parse(text).document as TtDocument;
+  } catch {
+    throw parseRefusal(words);
+  }
+  const far = outside(doc);
   if (far !== undefined) throw outsideRefusal(far);
-  return { doc: parsed.document, version };
+  return { doc, version };
 }
 
 /** the canonical text of a topology */
-export const writeTopology = (doc: TtDocument): string => serializeDocument(doc);
+export const writeTopology = (doc: TopologyDocument): string => Topology.of(doc).text();
 
 /**
  * The canonical text of a topology the engine changed, read back as the canvas
@@ -91,12 +95,13 @@ export const writeTopology = (doc: TtDocument): string => serializeDocument(doc)
  * engine itself to fail on later. A text that is `read` (the text the engine
  * read, which the schema model has just read) is not read again.
  */
-export function writeChanged(doc: TtDocument, read?: string): string {
-  const text = serializeDocument(doc);
+export function writeChanged(doc: TopologyDocument, read?: string): string {
+  const text = Topology.of(doc).text();
   if (text === read) return text;
   let readable: boolean;
   try {
-    readable = parseDocument(JSON.parse(text)).ok;
+    Topology.parse(text);
+    readable = true;
   } catch {
     readable = false;
   }

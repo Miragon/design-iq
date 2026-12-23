@@ -591,7 +591,7 @@ test("putContent refuses what a Miragon canvas cannot open, like an invalid BPMN
     [
       "processes/teams.tt",
       JSON.stringify({ version: 3, title: "T", nodes: [team("a"), team("a")], interactions: [], flows: [] }),
-      /nodes\.1\.id: duplicate id "a"/,
+      /nodes\[1\]\.id: duplicate id "a"/,
     ],
     [
       "processes/map.cm.json",
@@ -612,7 +612,7 @@ test("putContent refuses what a Miragon canvas cannot open, like an invalid BPMN
     [
       "processes/ctor.tt",
       JSON.stringify({ version: 3, title: "T", nodes: [team("constructor")], interactions: [], flows: [] }),
-      /nodes\.0\.id: "constructor" is reserved: it names a built-in property/,
+      /nodes\[0\]\.id: "constructor" is reserved: it names a built-in property/,
     ],
     [
       "processes/ctor.cm.json",
@@ -629,7 +629,7 @@ test("putContent refuses what a Miragon canvas cannot open, like an invalid BPMN
         interactions: [{ id: "i", mode: "collaboration", position: { x: 0, y: 0 } }],
         flows: [],
       }),
-      /interactions\.0\.size: Invalid input: expected object, received undefined/,
+      /interactions\[0\]\.size: Invalid input: expected object, received undefined/,
     ],
     // nested past the schema model's limit: a refusal, not a 500
     [

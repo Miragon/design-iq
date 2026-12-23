@@ -69,11 +69,11 @@ test("team topology: duplicate and reserved ids are refused at their path", () =
     [
       "ERROR",
       "team-topology/schema",
-      'nodes.1.id: duplicate id "a"; ids must be unique across nodes, interactions, flows and annotations',
+      'nodes[1].id: duplicate id "a"; ids must be unique across nodes, interactions, flows and annotations',
     ],
-    ["ERROR", "team-topology/schema", 'nodes.2.id: "tt-root" is reserved for the diagram itself'],
-    ["ERROR", "team-topology/schema", 'nodes.3.id: ids starting with "__implicitroot" are reserved'],
-    ["ERROR", "team-topology/schema", 'nodes.4.id: "assoc_note" is reserved for the connector of annotation "note"'],
+    ["ERROR", "team-topology/schema", 'nodes[2].id: "tt-root" is reserved for the diagram itself'],
+    ["ERROR", "team-topology/schema", 'nodes[3].id: ids starting with "__implicitroot" are reserved'],
+    ["ERROR", "team-topology/schema", 'nodes[4].id: "assoc_note" is reserved for the connector of annotation "note"'],
   ]);
   assert.ok(findings.every((f) => f.file === "models/teams.tt"));
 });
@@ -85,15 +85,15 @@ test("team topology: a shape the schema rejects is an ERROR, the lenient migrati
       [
         "ERROR",
         "team-topology/schema",
-        'nodes.0.type: Invalid option: expected one of "stream-aligned"|"enabling"|"complicated-subsystem"|"platform"',
+        'nodes[0].type: Invalid option: expected one of "stream-aligned"|"enabling"|"complicated-subsystem"|"platform"',
       ],
-      ["ERROR", "team-topology/schema", "nodes.0.label: Invalid input: expected string, received undefined"],
-      ["ERROR", "team-topology/schema", "nodes.0.position: Invalid input: expected object, received undefined"],
-      ["ERROR", "team-topology/schema", "nodes.0.size: Invalid input: expected object, received undefined"],
+      ["ERROR", "team-topology/schema", "nodes[0].label: Invalid input: expected string, received undefined"],
+      ["ERROR", "team-topology/schema", "nodes[0].position: Invalid input: expected object, received undefined"],
+      ["ERROR", "team-topology/schema", "nodes[0].size: Invalid input: expected object, received undefined"],
     ],
   );
   assert.deepEqual(brief(checkSchemaModel("null", { notation: "team-topology" })), [
-    ["ERROR", "team-topology/schema", "(root): Invalid input: expected object, received null"],
+    ["ERROR", "team-topology/schema", "Invalid input: expected object, received null"],
   ]);
   // parseDocument migrates any object to a document, so "{}" is an empty topology
   assert.deepEqual(checkSchemaModel("{}", { notation: "team-topology" }), []);
@@ -106,7 +106,7 @@ test("team topology: unless the file is version 1, an interaction without positi
     { id: "unsized", mode: "x-as-a-service", position: { x: 0, y: 0 } },
     { id: "pairing", mode: "pairing", ...box },
   ];
-  const MODE = 'interactions.3.mode: Invalid option: expected one of "collaboration"|"x-as-a-service"|"facilitating"';
+  const MODE = 'interactions[3].mode: Invalid option: expected one of "collaboration"|"x-as-a-service"|"facilitating"';
   const check = (version: unknown) =>
     brief(
       checkSchemaModel(JSON.stringify({ version, title: "Teams", nodes: [], interactions }), {
@@ -122,10 +122,10 @@ test("team topology: unless the file is version 1, an interaction without positi
         [
           "ERROR",
           "team-topology/schema",
-          "interactions.0.position: Invalid input: expected object, received undefined",
+          "interactions[0].position: Invalid input: expected object, received undefined",
         ],
-        ["ERROR", "team-topology/schema", "interactions.0.size: Invalid input: expected object, received undefined"],
-        ["ERROR", "team-topology/schema", "interactions.2.size: Invalid input: expected object, received undefined"],
+        ["ERROR", "team-topology/schema", "interactions[0].size: Invalid input: expected object, received undefined"],
+        ["ERROR", "team-topology/schema", "interactions[2].size: Invalid input: expected object, received undefined"],
         ["ERROR", "team-topology/schema", MODE],
       ],
       `version ${String(version)}`,
@@ -328,7 +328,7 @@ test("context map: a repeated id is refused like the canvas refuses it, at the r
       repeat("contexts.1.id", "a"),
     ],
   );
-  // the self-relationship is one of validateDocument's errors, but the
+  // the self-relationship is one of ContextMap.validate's errors, but the
   // canvas opens such a map and marks it: no refusal
   assert.deepEqual(
     brief(
@@ -381,10 +381,10 @@ test("team topology and context map: an id that names a built-in object property
       ),
     ),
     [
-      ["ERROR", "team-topology/schema", ttBuiltIn("nodes.0.id", "constructor")],
-      ["ERROR", "team-topology/schema", ttBuiltIn("interactions.0.id", "toString")],
-      ["ERROR", "team-topology/schema", ttBuiltIn("flows.0.id", "valueOf")],
-      ["ERROR", "team-topology/schema", ttBuiltIn("annotations.0.id", "__proto__")],
+      ["ERROR", "team-topology/schema", ttBuiltIn("nodes[0].id", "constructor")],
+      ["ERROR", "team-topology/schema", ttBuiltIn("interactions[0].id", "toString")],
+      ["ERROR", "team-topology/schema", ttBuiltIn("flows[0].id", "valueOf")],
+      ["ERROR", "team-topology/schema", ttBuiltIn("annotations[0].id", "__proto__")],
     ],
   );
   assert.deepEqual(
@@ -497,8 +497,13 @@ test("a Team Topology or Context Map nested deeper than 100 levels is one ERROR 
       assert.deepEqual(more, [], `${notation}, ${depth}`);
       assert.deepEqual(finding?.slice(0, 2), ["ERROR", ruleId], `${notation}, ${depth}`);
       const [path, message] = (finding?.[2] ?? "").split(": ");
-      assert.match(path ?? "", /^(nodes|contexts)\.0\.extra(\.a)+$/, `${notation}, ${depth}`);
-      assert.equal(path?.split(".").length, 100, `${notation}, ${depth}: the path of level 101`);
+      if (notation === "team-topology") {
+        // the notation's findings name a path by its first four keys
+        assert.equal(path, "nodes[0].extra.a…", `${notation}, ${depth}`);
+      } else {
+        assert.match(path ?? "", /^contexts\.0\.extra(\.a)+$/, `${notation}, ${depth}`);
+        assert.equal(path?.split(".").length, 100, `${notation}, ${depth}: the path of level 101`);
+      }
       assert.equal(message, "objects and arrays may nest at most 100 levels deep", `${notation}, ${depth}`);
     }
   }
@@ -559,7 +564,7 @@ test("the CLI fails on what a canvas refuses and passes an advisory context-map 
   };
   const all = run();
   assert.equal(all.status, 1, all.out);
-  assert.match(all.out, /\[ERROR\] models\/teams\.tt: nodes\.1\.id: duplicate id "a"/);
+  assert.match(all.out, /\[ERROR\] models\/teams\.tt: nodes\[1\]\.id: duplicate id "a"/);
   assert.match(all.out, /\[ERROR\] models\/map\.cm\.json: contexts\.0\.id: the id "cm-root" is reserved/);
   assert.match(all.out, /\[ERROR\] models\/chain\.vc\.json: elements\.0\.id: Id "vc-root" is reserved/);
   assert.match(all.out, /\[WARN\] models\/advisory\.cm\.json: relationship "r": References unknown context "x"/);

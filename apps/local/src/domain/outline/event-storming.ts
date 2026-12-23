@@ -14,7 +14,7 @@ import type { DslLine, GraphModel, Item, Link } from "./graph.ts";
 
 const position = (n: ModelNode): [number, number] => [Number(n.extra?.x ?? 0), Number(n.extra?.y ?? 0)];
 
-/** the stickies left to right (x, then y, then id: the schema model's sortByTimeline rule) */
+/** the stickies left to right (x, then y, then id: the schema model's Board.timeline() rule) */
 function timeline(nodes: readonly ModelNode[]): ModelNode[] {
   return nodes
     .filter((n) => STORM_STICKY_KINDS.has(n.type))

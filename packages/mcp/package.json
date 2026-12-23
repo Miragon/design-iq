@@ -60,9 +60,9 @@
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts"
   },
   "dependencies": {
-    "@miragon/board-schema-model": "0.2.0",
-    "@miragon/wardley-dsl": "0.10.0",
-    "@miragon/wardley-schema-model": "0.6.1",
+    "@miragon/board-schema-model": "0.4.0",
+    "@miragon/wardley-dsl": "0.12.0",
+    "@miragon/wardley-schema-model": "0.7.0",
     "@modelcontextprotocol/node": "2.1.3",
     "@modelcontextprotocol/server": "2.5.0",
     "fast-xml-parser": "5.12.1",

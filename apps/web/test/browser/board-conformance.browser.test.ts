@@ -16,7 +16,8 @@
  * shrink. An advisory fails, as there.
  */
 import { CONTENT_KEY } from "@designiq/contracts/live";
-import { addNode, boardText, type CollaborativeBoard, NEW_NODE, writeDrop } from "@miragon/board-renderer";
+import { BoardStore, type CollaborativeBoard } from "@miragon/board-renderer";
+import { NEW_NODE } from "@miragon/board-schema-model";
 import type { CollaborativeModeler } from "@miragon/modeler-api";
 import { attachedHost, type ConformanceHarness, registerConformance } from "@miragon/modeler-api/conformance";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -121,7 +122,7 @@ afterEach(async () => {
   for (const host of attached.splice(0)) host.parentElement?.remove();
   for (const { doc, mirror, modeler, host } of shared.splice(0)) {
     // whatever the case did to the host's document reached whoever shares it
-    expect(boardText(mirror)).toBe(boardText(doc));
+    expect(BoardStore.textOf(mirror)).toBe(BoardStore.textOf(doc));
     modeler.destroy();
     await modeler.board.unmounted;
     await host.whenClosed();
@@ -194,8 +195,7 @@ const harness: ConformanceHarness = {
   viewState: { x: -150, y: 60, zoom: 0.5 },
   mutate(modeler) {
     notes++;
-    addNode(
-      boardOf(modeler).store,
+    boardOf(modeler).store.addNode(
       { type: "text", text: `Kit note ${notes}`, ...NEW_NODE.text },
       { x: 1200 + notes * 24, y: 700 + notes * 16 },
     );
@@ -207,7 +207,7 @@ const harness: ConformanceHarness = {
     const { store } = boardOf(modeler);
     const note = store.getSnapshot().nodes.find((node) => node.id === EDITED_NOTE);
     if (!note) throw new Error(`board A has no ${EDITED_NOTE}`);
-    writeDrop(store, { [note.id]: { x: note.attrs.x + 120, y: note.attrs.y + 240 } });
+    store.writeDrop({ [note.id]: { x: note.attrs.x + 120, y: note.attrs.y + 240 } });
     return note.id;
   },
   async openInteraction(modeler) {

@@ -27,9 +27,9 @@ import { fileURLToPath } from "node:url";
 import {
   type BoundedContext,
   type CmDocument,
+  ContextMap,
   MAX_COORDINATE,
   type Relationship,
-  validateDocument,
 } from "@miragon/context-maps-schema-model";
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
@@ -304,7 +304,7 @@ test("the rule split follows the schema model: each of its errors refuses, each 
   ];
   for (const [rule, after] of errors) {
     try {
-      ruleOutcome(validateDocument(base), after, { verb: () => "set", op: () => 0 });
+      ruleOutcome(ContextMap.of(base).validate(), after, { verb: () => "set", op: () => 0 });
       assert.fail(`${rule}: refused`);
     } catch (e) {
       assert.ok(isEngineRefusal(e), `${rule}: an engine refusal`);
@@ -317,7 +317,7 @@ test("the rule split follows the schema model: each of its errors refuses, each 
     ["protect-the-core", { ...withRelationship({ downstreamRoles: ["CF"] }), contexts: base.contexts }],
   ];
   for (const [rule, after] of warnings) {
-    const lines = ruleOutcome(validateDocument(base), after, { verb: () => "set", op: () => 0 });
+    const lines = ruleOutcome(ContextMap.of(base).validate(), after, { verb: () => "set", op: () => 0 });
     assert.ok(
       lines.some((l) => l.startsWith(`${rule}: rel_new: `)),
       `${rule}: a warning line`,
@@ -689,7 +689,11 @@ test("a finding the map had before stays the same finding when a change renames 
   const planner = input("conference-planner.cm");
   const core = (await apply(planner, [{ op: "retype", id: "ctx_notification", kind: "core" }])).text;
   const teams = (await apply(core, [{ op: "set", id: "ctx_cfp", set: { team: "Call for Papers Team" } }])).text;
-  assert.equal(validateDocument(parsed(teams)).warnings.length >= 2, true, "protect-the-core and team coupling before");
+  assert.equal(
+    ContextMap.of(parsed(teams)).validate().warnings.length >= 2,
+    true,
+    "protect-the-core and team coupling before",
+  );
   const out = await apply(teams, [
     { op: "set", id: "ctx_notification", set: { name: "Notifications" } },
     { op: "set", id: "ctx_cfp", set: { team: "Papers Team" } },
@@ -828,8 +832,9 @@ test("tidy moves a context at most 50 times: one that still overlaps is no-room"
 
 /** a pile near the size cap: as many contexts as fit in 95 % of it */
 test("the engine reads back the text it writes: one the canvas would refuse is an engine bug, never a save", () => {
-  const doc = parsed(SMALL);
-  doc.contexts[0]!.position = { x: 2 * MAX_COORDINATE, y: 0 };
+  const small = parsed(SMALL);
+  const [first, ...rest] = small.contexts;
+  const doc = { ...small, contexts: [{ ...first!, position: { x: 2 * MAX_COORDINATE, y: 0 } }, ...rest] };
   assert.throws(
     () => writeChanged(doc),
     (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
