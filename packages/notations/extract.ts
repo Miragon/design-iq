@@ -1023,7 +1023,8 @@ const EXTRACTORS: Record<string, (raw: string) => ModelGraph> = {
   wardley: extractWardley,
   "team-topology": extractTeamTopology,
   "event-storming": extractEventStorming,
-  "context-map": (raw) => new ContextMapSource(raw).graph(),
+  // the reading speaks the suite's notation id (ADR 0011, decision 7)
+  "context-map": (raw) => ({ ...new ContextMapSource(raw).graph(), notation: "context-map" }),
   "value-chain": extractValueChain,
   board: extractBoard,
 };

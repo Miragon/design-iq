@@ -1,8 +1,8 @@
 /**
  * Context Map's reading on its own (ADR 0011, S1): ContextMapSource, ContextMapView,
  * ContextMapOutline and ContextMapFindings called directly, as @miragon/context-maps-operations will
- * call them. Their output is held to the goldens designIQ's dispatch is held to
- * (context-map-golden.test.ts) and to the NotationOutline designIQ local drew before the outline
+ * call them, in the suite's notation id. Their output is held to goldens (designIQ's dispatch to the
+ * same ones in designIQ's id, context-map-golden.test.ts) and to the NotationOutline designIQ local drew before the outline
  * moved here (apps/local/test/fixtures/outline-out/context-map/<map>.model.json, copied byte for
  * byte as <map>.outline.json); the findings to exact objects. The test imports the reading set and
  * node:* only (rule reading-level-tests-import-nothing-of-designiq) and reads the files

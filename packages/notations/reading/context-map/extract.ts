@@ -1,8 +1,9 @@
 /**
  * Context Map's extract (ADR 0011, S1: the reading Miragon/modeler-suite takes into
  * @miragon/context-maps-operations): a `.cm.json` text as the reading kit's ModelGraph.
- * @designiq/notations/extract dispatches to it under the notation id "context-map". Plain JSON and
- * no package: the SPA and the published MCP server load it with extract.ts.
+ * The graph carries the suite's notation id, "context-maps"; @designiq/notations/extract dispatches to
+ * it under designIQ's, "context-map", and gives the graph that one. Plain JSON and no package: the SPA
+ * and the published MCP server load it with extract.ts.
  */
 import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operations";
 
@@ -40,7 +41,7 @@ export class ContextMapSource {
     const contexts = (Array.isArray(data.contexts) ? data.contexts : []) as (ContextFields | null)[];
     const relationships = (Array.isArray(data.relationships) ? data.relationships : []) as (Fields | null)[];
     return {
-      notation: "context-map",
+      notation: "context-maps",
       nodes: contexts.map((c) => ContextMapSource.#node(c)).filter((n) => n !== undefined),
       edges: relationships.map((r, i) => ContextMapSource.#edge(r, i)).filter((e) => e !== undefined),
       meta: { title: ContextMapSource.#text(data.title) ?? null },

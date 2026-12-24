@@ -111,7 +111,7 @@ class EngineCall {
 }
 
 export const contextMapEngine: ModelEngine = {
-  notation: "context-map",
+  notation: "context-maps",
   catalog: CATALOG,
   layoutModes: ["tidy", "redraw"],
   apply: async (text, ops, ctx) => new EngineCall(text, ctx).apply(ops),

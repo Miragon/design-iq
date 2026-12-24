@@ -482,6 +482,12 @@ own (`place.ts` had held all three); the reading is `ContextMapSource`, `Context
 code answered the same on about 260,000 random maps. designIQ's ESLint holds both folders to the
 suite's limits (`suiteLimits`) from here on.
 
+Both speak the suite's notation id, `context-maps`, before the copy already (decision 7), so the
+copy needs no edit for it: designIQ's registries (`src/engines.ts`, `extract.ts`, `derive.ts`) give
+the answers `context-map`. The dispatch's goldens (`test/fixtures/dispatch-out/context-map/` of the
+notations) kept their bytes; the reading's own, which the suite copies, differ from them in that id
+alone.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 

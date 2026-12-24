@@ -478,7 +478,8 @@ const DERIVERS: Record<string, (graph: ModelGraph) => DerivedView> = {
       detail: { level: graph.meta?.level ?? null, timeline: stormTimeline(graph) },
     };
   },
-  "context-map": (graph) => new ContextMapView(graph).derived(),
+  // the reading speaks the suite's notation id (ADR 0011, decision 7)
+  "context-map": (graph) => ({ ...new ContextMapView(graph).derived(), notation: "context-map" }),
   "value-chain": (graph) => {
     const stats = { elements: graph.nodes.length, connections: graph.edges.length };
     const name = graph.meta?.name;

@@ -3,7 +3,7 @@
  * copies it with them: the input files, the inputs by case, the maps whose outline is a golden and
  * the goldens, every file inside this package and named relative to this module's folder. designIQ's
  * own context-map-golden.test.ts reads the same inputs and holds designIQ's dispatch
- * (extractModelGraph, deriveView) to the same goldens.
+ * (extractModelGraph, deriveView) to the same goldens but for the notation id.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

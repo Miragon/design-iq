@@ -1,5 +1,5 @@
 {
-  "notation": "context-map",
+  "notation": "context-maps",
   "name": "Conference event planner — context map",
   "summary": "Context Map with 6 contexts (2 core, 2 supporting, 2 generic), 6 relationships (1 shared-kernel, 1 customer-supplier, 4 upstream-downstream)",
   "stats": {

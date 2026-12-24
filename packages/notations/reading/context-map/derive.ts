@@ -1,8 +1,9 @@
 /**
  * Context Map's derived view (ADR 0011, S1: the reading Miragon/modeler-suite takes into
  * @miragon/context-maps-operations): its counts per subdomain type and pattern, a summary line and
- * the contexts and relationships in `detail`. @designiq/notations/derive dispatches to it under the
- * notation id "context-map". Pure and browser-safe (the SPA loads it eagerly through derive.ts):
+ * the contexts and relationships in `detail`. It carries the suite's notation id, "context-maps";
+ * @designiq/notations/derive dispatches to it under designIQ's, "context-map", and gives the view that
+ * one. Pure and browser-safe (the SPA loads it eagerly through derive.ts):
  * no package but the kit's root entry (@miragon/modeler-operations).
  */
 import type { ModelGraph } from "@miragon/modeler-operations";
@@ -44,7 +45,7 @@ export class ContextMapView {
     };
     const title = meta?.title;
     return {
-      notation: "context-map",
+      notation: "context-maps",
       name: typeof title === "string" ? title : null,
       summary:
         `Context Map with ${counted({ contexts: nodes.length })}${breakdown(SUBDOMAIN_TYPES)}, ` +
