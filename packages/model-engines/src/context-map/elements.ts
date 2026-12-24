@@ -8,7 +8,7 @@ import { cut, quoted } from "@miragon/modeler-operations";
 import type { BoundedContext, Relationship } from "./draft.ts";
 import { CONTEXT_KEYS, type ContextKind, RELATIONSHIP_KEYS } from "./ops.ts";
 
-export type Element =
+export type MapElement =
   | { readonly kind: "context"; readonly id: string; readonly c: BoundedContext }
   | { readonly kind: "relationship"; readonly id: string; readonly r: Relationship };
 
@@ -57,7 +57,7 @@ const FIELD: Readonly<Record<string, string>> = { name: "label", technology: "im
 
 /** the fields of an element that one op sets and removes, and what it changed */
 export class FieldEdit {
-  readonly #element: Element;
+  readonly #element: MapElement;
   readonly #target: Record<string, unknown>;
   /** the changes a line shows with their value, the keys it only names, and the ones the op removed */
   readonly #shown: string[] = [];
@@ -65,7 +65,7 @@ export class FieldEdit {
   readonly #removed: string[] = [];
   #roled = false;
 
-  constructor(element: Element) {
+  constructor(element: MapElement) {
     this.#element = element;
     this.#target = (element.kind === "context" ? element.c : element.r) as unknown as Record<string, unknown>;
   }

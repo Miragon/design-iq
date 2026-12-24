@@ -10,10 +10,10 @@ import type { OpCatalog, OpSpec } from "@miragon/modeler-operations";
 import { z } from "zod";
 
 /** a context's kinds: the three subdomain types, and a plain context without one */
-export const CONTEXT_KINDS = ["core", "supporting", "generic", "context"] as const;
+const CONTEXT_KINDS = ["core", "supporting", "generic", "context"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
-export const PATTERNS = RELATIONSHIP_PATTERNS as readonly RelationshipPattern[] as [
+const PATTERNS = RELATIONSHIP_PATTERNS as readonly RelationshipPattern[] as [
   RelationshipPattern,
   ...RelationshipPattern[],
 ];

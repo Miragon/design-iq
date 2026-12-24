@@ -21,7 +21,7 @@ import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operatio
 
 const SUBDOMAIN_TYPES: ReadonlySet<string> = new Set(["core", "supporting", "generic"]);
 
-/** an object of the parsed file: each of its fields is checked where it is read (text, num, roles) */
+/** an object of the parsed file: each of its fields is checked where it is read (#text, #number, #roles) */
 type Fields = Readonly<Record<string, unknown>>;
 /** a bounded context of the parsed file, its position and size objects of fields as well */
 type ContextFields = Fields & { readonly position?: Fields | null; readonly size?: Fields | null };

@@ -1,5 +1,5 @@
 /**
- * The map a batch changes in place: the document readMap parsed for that batch
+ * The map a batch changes in place: the document MapText.read parsed for that batch
  * alone, so no one else holds it. The schema model's types are read-only (a
  * caller builds a new document); a batch writes its own copy, so here they are
  * writable, all the way down.

@@ -396,7 +396,7 @@ Merged on 2026-12-19, the first three designIQ pull requests:
   (`test/kit-toy.ts`) has its own fixture; the host checks stay in `test/engine-kit.ts` until S2.
   `Lint`, `Applied` and `BehaviourDiff` moved to `src/core/host-types.ts`, `BpmnChangeWire` to
   `src/bpmn/edit.ts`. The fence `kit-names-no-notation` keeps every notation out of the kit set,
-  and designIQ's ESLint runs the suite's lint limits on it (today `suiteLimits`, `eslint.config.js`).
+  and designIQ's ESLint ran the suite's ratchet of that time on it until the kit left with #623.
 - [#615][pr615], the fence's blind spots: `test/fence.test.ts` checks every set whose rule ends in
   `-imports-nothing-of-designiq` or `-import-nothing-of-designiq` for JSON imports and for
   relative paths that lead out of its package. The engine-level tests read their 21 inputs from

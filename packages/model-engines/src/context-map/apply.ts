@@ -27,7 +27,7 @@ import {
 } from "@miragon/modeler-operations";
 
 import type { BoundedContext, CmDocument, Relationship } from "./draft.ts";
-import { ContextWords, type Element, FieldEdit, RelationshipWords } from "./elements.ts";
+import { ContextWords, FieldEdit, type MapElement, RelationshipWords } from "./elements.ts";
 import { NewIds } from "./ids.ts";
 import { CATALOG, type ContextKind, type Hint, HINTS } from "./ops.ts";
 import { CONTEXT_SIZE, Placement, type PlaceRequest } from "./place.ts";
@@ -62,7 +62,7 @@ export class MapBatch implements AddressSpace<Named> {
   readonly newIds = CATALOG.ids;
   readonly #doc: CmDocument;
   readonly #aliases = new Map<string, string>();
-  readonly #elements = new Map<string, Element>();
+  readonly #elements = new Map<string, MapElement>();
   readonly #ids = new NewIds((id) => this.#elements.has(id));
   readonly #fresh = new Set<string>();
   readonly #requests: PlaceRequest[] = [];
@@ -180,7 +180,7 @@ export class MapBatch implements AddressSpace<Named> {
     return r && (this.#touched.get(r.to) ?? this.#touched.get(r.from));
   }
 
-  static #named(e: Element): Named {
+  static #named(e: MapElement): Named {
     return { id: e.id, name: e.kind === "context" ? e.c.label : e.r.label };
   }
 
@@ -192,7 +192,7 @@ export class MapBatch implements AddressSpace<Named> {
   }
 
   /** the element `ref` names */
-  #resolve(ref: string, op: ParsedOp): Element {
+  #resolve(ref: string, op: ParsedOp): MapElement {
     const { element, note } = resolve(ref, { op: op.index, verb: op.verb }, this);
     if (note !== undefined) this.#out.notes.push(note);
     return this.#elements.get(element.id)!;
@@ -304,7 +304,7 @@ export class MapBatch implements AddressSpace<Named> {
     }
     const id = typeof v.id === "string" ? this.#explicitId(op, v.id) : this.#ids.relationship(from.id, to.id);
     const r: Relationship = { id, from: from.id, to: to.id, pattern };
-    const e: Element = { kind: "relationship", id, r };
+    const e: MapElement = { kind: "relationship", id, r };
     new FieldEdit(e).set(MapBatch.#inWritingOrder((v.set ?? {}) as Record<string, unknown>));
     this.#doc.relationships.push(r);
     this.#elements.set(id, e);
@@ -413,7 +413,7 @@ export class MapBatch implements AddressSpace<Named> {
 
   #remove(op: ParsedOp): void {
     for (const ref of op.value.ids as string[]) {
-      let e: Element;
+      let e: MapElement;
       try {
         e = this.#resolve(ref, op);
       } catch (err) {
