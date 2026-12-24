@@ -5,13 +5,16 @@
  * collision numbered `_2`. An id the canvas reserves (its root, a built-in object
  * property) is never taken.
  */
-import { isReservedId } from "@miragon/context-maps-schema-model";
+import { reservedIdProblem } from "@miragon/context-maps-schema-model";
 
 import { freeId, idFromName, slugOf } from "../kit/ids.ts";
 
+/** an id the canvas reserves: its root, a built-in object property */
+const reservedByCanvas = (id: string): boolean => reservedIdProblem(id) !== undefined;
+
 /** a new context's id */
 export const contextId = (name: string, taken: (id: string) => boolean): string =>
-  idFromName("ctx_", name, taken, isReservedId);
+  idFromName("ctx_", name, taken, reservedByCanvas);
 
 /**
  * the most of an end's id a relationship id carries: two parts and the prefix
@@ -28,4 +31,4 @@ const endPart = (id: string): string =>
 
 /** a new relationship's id, from its ends (upstream first, or the two partners in their order) */
 export const relationshipId = (from: string, to: string, taken: (id: string) => boolean): string =>
-  freeId(`rel_${endPart(from)}_${endPart(to)}`, taken, isReservedId);
+  freeId(`rel_${endPart(from)}_${endPart(to)}`, taken, reservedByCanvas);

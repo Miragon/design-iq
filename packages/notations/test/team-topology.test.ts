@@ -16,7 +16,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { INTERACTION_MODES as SCHEMA_MODES, SAMPLE_DOCUMENT } from "@miragon/team-topologies-schema-model";
+import { INTERACTION_MODES as SCHEMA_MODES, Topology } from "@miragon/team-topologies-schema-model";
+import { teamTopologiesNotation } from "@miragon/team-topologies-schema-model/notation";
 
 import {
   type Box,
@@ -85,7 +86,9 @@ test("every interaction of the six modeler-made fixtures is seated on two teams 
     ["int_testing_discovery", "seated", ["team_test_automation", "team_discovery"], "side-by-side", null],
   ]);
   // the schema model's own sample is modeler-made too
-  assert.ok(interactionEnds(SAMPLE_DOCUMENT).every((e) => e.seating === "seated"));
+  assert.ok(
+    interactionEnds(Topology.parse(teamTopologiesNotation.exampleText).document).every((e) => e.seating === "seated"),
+  );
 });
 
 test("the corridor fixture: three interactions overlap no team and sit in the gap between two teams", () => {

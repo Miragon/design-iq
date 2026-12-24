@@ -1,6 +1,6 @@
 {
   "name": "@miragon/design-iq-mcp",
-  "version": "5.22.1",
+  "version": "6.0.0",
   "description": "Read-only MCP server exposing a designIQ content repo's models — BPMN processes, DMN decisions, Wardley Maps, Team Topologies, Event Storming boards, Context Maps, boards of models and more — to any MCP client. Discovered from designiq.yml, views derived from the models.",
   "type": "module",
   "license": "MIT",
@@ -60,9 +60,9 @@
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts"
   },
   "dependencies": {
-    "@miragon/board-schema-model": "0.2.0",
-    "@miragon/wardley-dsl": "0.10.0",
-    "@miragon/wardley-schema-model": "0.6.1",
+    "@miragon/board-schema-model": "0.4.0",
+    "@miragon/wardley-dsl": "0.12.0",
+    "@miragon/wardley-schema-model": "0.7.0",
     "@modelcontextprotocol/node": "2.1.3",
     "@modelcontextprotocol/server": "2.5.0",
     "fast-xml-parser": "5.12.1",

@@ -86,7 +86,7 @@ says what to listen for and what a good model of that notation looks like.
   Event Storming boards and Markdown documents; a person changes the rest. Run its
   `validate` after every change. What the next point says of a live session holds here too.
 - **No Live Host, a checkout only**: edit the files and run
-  `npx @miragon/design-iq-validator@5 --root . --decisions` after every change (`--decisions` <!-- x-release-please-major -->
+  `npx @miragon/design-iq-validator@6 --root . --decisions` after every change (`--decisions` <!-- x-release-please-major -->
   also runs the test cases of every decision). This fits preparing and
   wrapping up. During a live session nobody sees your edits until they are committed, so
   assist as with a read-only host (next point).

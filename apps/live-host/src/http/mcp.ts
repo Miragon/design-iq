@@ -231,7 +231,7 @@ const TODO_NOTATION_IDS = NOTATIONS.filter((n) => hasTodos(n.id))
  *  tools that check and save say up front which files they will not take */
 const SCHEMA_REFUSALS =
   "A .tt/.ttm.json, .cm.json or .vc.json file is checked with its notation's schema model, and whatever " +
-  "the model refuses is an ERROR at its JSON path (e.g. `nodes.1.id: duplicate id`), because the canvas " +
+  "the model refuses is an ERROR at its JSON path (e.g. `nodes[1].id: duplicate id`), because the canvas " +
   "cannot open that file: a duplicate id; the ids the diagram keeps for itself (tt-root, cm-root, vc-root, " +
   "any id starting with __implicitroot, assoc_<annotation id> in a Team Topology, and in all three the names " +
   "of built-in object properties such as constructor or toString); in all three nesting deeper than 100 " +

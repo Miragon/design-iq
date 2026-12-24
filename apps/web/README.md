@@ -498,7 +498,7 @@ resize, on a panel toggle and on a live re-import until the user zooms or
 pans; a display-mode change always re-fits. The view math and the readout are
 `@miragon/modeler-shell/core`'s (`fitViewbox`, `sameView`,
 `interpolateViewbox`, `zoomReadout`), and so are the zoom keys and ⇧1
-(`decideKey`, through `src/lib/chrome-keys.ts`, which the SPA's editors bind
+(`KeyPress.decide`, through `src/lib/chrome-keys.ts`, which the SPA's editors bind
 too): every widget takes them on the whole document (`chrome/keys.ts`), and
 on a bpmn-js, DRD or Value Chain canvas the engine routes them from the
 diagram-js keyboard first, ahead of the canvas's own zoom (`routeCanvasChromeKeys`,

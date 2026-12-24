@@ -13,7 +13,7 @@ findings; only fix them when the user asks.
 <!-- x-release-please-start-major -->
 
 ```
-npx @miragon/design-iq-validator@5 --root . [<process-id>]
+npx @miragon/design-iq-validator@6 --root . [<process-id>]
 ```
 
 <!-- x-release-please-end -->

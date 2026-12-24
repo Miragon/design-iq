@@ -55,7 +55,7 @@ docs/.vitepress/dist/
 CHANGELOG.md
 .release-please-manifest.json
 
-# Conductor workspace collaboration files (gitignored, agent-written)
+# Agent scratch files (gitignored)
 .context/
 
 # vendored verbatim from Miragon/corporate-identity by brand-assets.mjs, checked

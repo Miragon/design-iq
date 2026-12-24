@@ -1,6 +1,6 @@
 /**
  * The schema model's strategic-DDD rules around a batch (docs/local-designiq-phase-2.md,
- * 4.1, E9 (a)): validateDocument before and after, and the findings the batch
+ * 4.1, E9 (a)): ContextMap.validate before and after, and the findings the batch
  * ADDED, split exactly as the schema model splits them. Every rule it files as an
  * error refuses `rule`, whatever lint says (the canvas never lets a person make
  * one of them); every rule it files as a warning is reported. Both in the
@@ -11,9 +11,9 @@
  */
 import {
   type CmDocument,
+  ContextMap,
   type Relationship,
   type SemanticFinding,
-  validateDocument,
   type ValidationReport,
 } from "@miragon/context-maps-schema-model";
 
@@ -28,8 +28,8 @@ export interface Attribution {
   passes?(send: Record<string, unknown>, op: number): boolean;
 }
 
-/** the rules of a map: validateDocument's errors and warnings */
-export const rulesOf = (doc: CmDocument): ValidationReport => validateDocument(doc);
+/** the rules of a map: ContextMap.validate's errors and warnings */
+export const rulesOf = (doc: CmDocument): ValidationReport => ContextMap.of(doc).validate();
 
 const identity = (f: SemanticFinding): string =>
   f.relationshipId === undefined

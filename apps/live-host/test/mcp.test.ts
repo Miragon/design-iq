@@ -1875,7 +1875,7 @@ test("generic model tools: get/save ANY notation with CAS, validate_model, creat
     baseVersion: ttNow.baseVersion,
   });
   assert.ok(
-    schemaRefused.isError && /validation failed:\n- nodes\.1\.id: duplicate id "a"/.test(schemaRefused.text),
+    schemaRefused.isError && /validation failed:\n- nodes\[1\]\.id: duplicate id "a"/.test(schemaRefused.text),
     schemaRefused.text,
   );
 
