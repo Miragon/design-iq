@@ -27,11 +27,12 @@
  * outline cuts them, never a number of the file; so is one whose position or
  * size the write rounds (the format keeps two decimals).
  */
-import { type BoundedContext, type CmDocument, isSymmetricPattern } from "@miragon/context-maps-schema-model";
+import { isSymmetricPattern } from "@miragon/context-maps-schema-model";
 
 import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
 import { NEAR, type Rect, Rectangle, SIDE_WORDS, TIDY_MOVES, walkApart } from "../kit/geometry.ts";
 import { cut, idList, opAt, whole } from "../kit/report.ts";
+import type { BoundedContext, CmDocument } from "./draft.ts";
 import { Scene } from "./lines.ts";
 import type { Hint } from "./ops.ts";
 import { BOUND, CLOSE, type Found, GAP, GRID, GridCells, NeighbourSlots } from "./slots.ts";

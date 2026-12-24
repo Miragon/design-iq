@@ -101,8 +101,8 @@ test("N1: Payments goes right of Submission Handling, off the line between two o
   const rel = doc.relationships.find((r) => r.id === "rel_submission_payments")!;
   assert.deepEqual([rel.from, rel.to], ["ctx_submission", "ctx_payments"]);
   // where the rule before put it, the line from Session Evaluation to Schedule Management ran under it
-  const before = structuredClone(doc);
-  before.contexts.find((c) => c.id === "ctx_payments")!.position = { x: 890, y: 300 };
+  const position = { x: 890, y: 300 };
+  const before = { ...doc, contexts: doc.contexts.map((c) => (c.id === "ctx_payments" ? { ...c, position } : c)) };
   const problems = new DrawnMap(before).problems("ctx_payments");
   assert.ok(problems.includes("rel_evaluation_schedule runs under ctx_payments"), "the line under it");
   assert.ok(problems.includes("ctx_submission covers rel_submission_payments's downstream roles"), "the hidden chip");
@@ -576,7 +576,11 @@ test("generated maps: clean wherever a slot that faces the neighbour is, never f
       const { doc, drawn, format } = await placed(text, ops);
       const slot = drawn.box("ctx_x");
       assert.ok(free(slot), `${what}: free of every other context`);
-      assert.deepEqual(doc.contexts.filter((c) => c.id !== "ctx_x").sort(byId), parsed(text).contexts.sort(byId), what);
+      assert.deepEqual(
+        doc.contexts.filter((c) => c.id !== "ctx_x").sort(byId),
+        [...parsed(text).contexts].sort(byId),
+        what,
+      );
       assert.deepEqual(at((await placed(text, ops)).doc, "ctx_x"), at(doc, "ctx_x"), `${what}: the same again`);
       const sides = hint === undefined || hint === "near" ? SIDES : [hint];
       if (sides.some((s) => cleanOn(s) !== undefined)) {

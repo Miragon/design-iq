@@ -7,8 +7,9 @@
  * (kit-conformance.ts) directly. Not a test file itself, so that both take the
  * same subjects; designIQ's, as its subject type (engine-kit.ts KitSubject) is.
  */
-import { serializeDocument, type TtDocument } from "@miragon/team-topologies-schema-model";
+import { Topology } from "@miragon/team-topologies-schema-model";
 
+import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { KIT_MAX_DOC_BYTES, type KitSubject, type Ops } from "./engine-kit.ts";
 import {
@@ -91,7 +92,7 @@ function large(): string {
         attachedTo: id("int_cf"),
       });
     }
-    return serializeDocument(doc as unknown as TtDocument);
+    return Topology.of(doc as unknown as TtDocument).text();
   };
   const bytes = (n: number): number => Buffer.byteLength(build(n), "utf8");
   const unit = bytes(2) - bytes(1);
@@ -178,7 +179,7 @@ export const SUBJECT: KitSubject = {
     ops: [{ op: "set", id: "team_b", set: { name: "Invoicing" } }],
     coEdit: (text) => {
       const doc = parsed(text);
-      return serializeDocument({ ...doc, nodes: doc.nodes.filter((t) => t.id !== "team_b") });
+      return Topology.of({ ...doc, nodes: doc.nodes.filter((t) => t.id !== "team_b") }).text();
     },
   },
   large: { text: largeTopology, ops: LARGE_OPS, boundMs: K13_BOUND_MS },

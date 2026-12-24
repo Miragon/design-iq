@@ -92,7 +92,7 @@ models link to. So:
 - **Ask the models**: the MCP server (`packages/mcp`) answers questions over this
   content (`list_models`, `get_view`, `list_processes`, `get_process`, `who_owns`,
   `enumerate_paths`, …).
-- **Validate**: `npx @miragon/design-iq-validator@5 --root . --decisions` (from the repo root) checks <!-- x-release-please-major -->
+- **Validate**: `npx @miragon/design-iq-validator@6 --root . --decisions` (from the repo root) checks <!-- x-release-please-major -->
   BPMN and DMN structure, diagram coverage and the links between models, and that
   every other model file parses. `--decisions` adds the decision gate: the FEEL of
   every `.dmn` is analysed and the cases in its `.tests.yaml` run, and a failing
@@ -101,7 +101,7 @@ models link to. So:
   `actions/setup-node` (Node 22 or later) and this step:
 
   ```yaml
-  - run: npx @miragon/design-iq-validator@5 --root . --decisions # x-release-please-major
+  - run: npx @miragon/design-iq-validator@6 --root . --decisions # x-release-please-major
   ```
 
 - **Skills**: `.claude/skills/` carries the AI toolset that operates on this repo —

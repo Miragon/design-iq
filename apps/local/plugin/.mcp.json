@@ -2,7 +2,7 @@
   "mcpServers": {
     "designiq-local": {
       "command": "npx",
-      "args": ["-y", "@miragon/design-iq-local@5", "--kind", "plugin"]
+      "args": ["-y", "@miragon/design-iq-local@6", "--kind", "plugin"]
     }
   }
 }

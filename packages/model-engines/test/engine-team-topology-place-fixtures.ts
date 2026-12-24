@@ -9,17 +9,12 @@
  */
 import assert from "node:assert/strict";
 
-import {
-  type InteractionMode,
-  parseDocument,
-  serializeDocument,
-  type TeamType,
-  type TtDocument,
-} from "@miragon/team-topologies-schema-model";
+import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
 import type { ModelLayoutMode } from "../src/core/contract.ts";
 import { cut } from "../src/kit/report.ts";
 import { endsOf, rectOf } from "../src/team-topology/arrange.ts";
+import type { TtDocument } from "../src/team-topology/draft.ts";
 import {
   freshAnnotation,
   freshFlow,
@@ -65,9 +60,7 @@ export const FIXTURES: readonly { name: string; path: string; text: string }[] =
 export const MODES: readonly ModelLayoutMode[] = ["tidy", "redraw", "repair"];
 
 export const parsed = (text: string): TtDocument => {
-  const out = parseDocument(JSON.parse(text.replaceAll("\r\n", "\n")));
-  assert.ok(out.ok, "the text reads as a Team Topology");
-  return out.document;
+  return Topology.parse(text.replaceAll("\r\n", "\n")).document as TtDocument;
 };
 
 export type Box = { x: number; y: number; width: number; height: number };
@@ -178,7 +171,7 @@ export function topology(
   nodes: { id: string; type: TeamType; x: number; y: number; width?: number; height?: number }[],
   interactions: { id: string; mode: InteractionMode; x: number; y: number; width?: number; height?: number }[] = [],
 ): string {
-  return serializeDocument({
+  return Topology.of({
     version: 3,
     title: "Kit",
     nodes: nodes.map((n) => ({
@@ -203,7 +196,7 @@ export function topology(
     })),
     flows: [],
     annotations: [],
-  });
+  }).text();
 }
 
 /**
