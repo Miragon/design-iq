@@ -8,8 +8,8 @@
  * of CLOSE: so neither a line nor the wider gap ever makes a refusal.
  */
 import { type BoundedContext, MAX_COORDINATE } from "@miragon/context-maps-schema-model";
+import { NEAR, type Rect, Rectangle, type Side, SWEEP_TRIES } from "@miragon/modeler-operations";
 
-import { NEAR, type Rect, Rectangle, type Side, SWEEP_TRIES } from "../kit/geometry.ts";
 import { Boxes, Lines, type Placed, type Scene } from "./lines.ts";
 
 /**

@@ -30,11 +30,11 @@ import {
   OPS_SCHEMA,
 } from "@miragon/bpmn-cli";
 import type { Finding as PlatformFinding } from "@miragon/design-iq-validator";
+import type { ChangeReport, ToolWords } from "@miragon/modeler-operations";
+import { DRY_RUN_IDS, oneOff } from "@miragon/modeler-operations";
 
 import { type Attempt, type AttemptContext, changeModel, type ChangeResult, type ChangeTool } from "../core/change.ts";
-import type { ChangeReport, ToolWords } from "../core/contract.ts";
 import type { Lint } from "../core/host-types.ts";
-import { DRY_RUN_IDS, oneOff } from "../kit/address.ts";
 import type { BpmnEngineRunner } from "./tasks.ts";
 
 /** the BPMN change on the wire, unchanged: a ChangeReport with its layout score */

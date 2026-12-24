@@ -27,10 +27,11 @@
  * manifest's floor). The manifest is held to what an install dialog shows (the icon, the
  * docs page, where to get support) and the bundle to its size budget: packed below
  * 6,000,000 bytes, each ui:// resource below 2,500,000. A server file that bundles
- * kit/manhattan.ts of @designiq/model-engines (a port of diagram-js's routes) carries
- * diagram-js's MIT notice, and one that bundles path-intersection its MIT licence and its
- * NOTICE (code derived from Snap.svg, Apache-2.0), which scripts/notices.ts puts in. A
- * failing assertion names the step, never a canary or the key.
+ * kit/manhattan.ts of the kit (@miragon/modeler-operations; a port of diagram-js's routes)
+ * carries diagram-js's MIT notice, which the kit's build keeps as that file's legal comment,
+ * and one that bundles path-intersection its MIT licence and its NOTICE (code derived from
+ * Snap.svg, Apache-2.0), which scripts/notices.ts puts in. A failing assertion names the
+ * step, never a canary or the key.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -64,8 +65,8 @@ const DOCS = "https://miragon.github.io/design-iq/designiq-local";
 const NODE = process.env.DESIGNIQ_SMOKE_NODE?.trim() || process.execPath;
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 /**
- * diagram-js's MIT notice as kit/manhattan.ts's own comment says it, to its copyright line: that line alone is in the
- * LICENSE of moddle and moddle-xml too, which every server file carries (scripts/notices.ts)
+ * diagram-js's MIT notice as the kit's kit/manhattan.ts says it in its own comment, to its copyright line: that line
+ * alone is in the LICENSE of moddle and moddle-xml too, which every server file carries (scripts/notices.ts)
  */
 const DIAGRAM_JS_NOTICE = [
   " * (https://github.com/bpmn-io/diagram-js), which carries this license:",
@@ -74,6 +75,16 @@ const DIAGRAM_JS_NOTICE = [
   " *",
   " * Copyright (c) 2014-present Camunda Services GmbH",
 ].join("\n");
+/**
+ * a text's lines without their indentation: the kit's build (@miragon/modeler-operations) brings
+ * kit/manhattan.ts's legal comment, which esbuild moves, as a package's, into the bundled licence information,
+ * indented
+ */
+const unindented = (text: string): string =>
+  text
+    .split("\n")
+    .map((l) => l.trimStart())
+    .join("\n");
 /** lines of path-intersection's notice: its MIT licence's copyright, its NOTICE's first line and Snap.svg's copyright */
 const PATH_INTERSECTION_NOTICE = [
   "Copyright (c) 2017 camunda Services GmbH",
@@ -214,7 +225,7 @@ test(
   { skip: SKIP },
   () => {
     const server = join(install, "server");
-    // croppedWaypoints is kit/manhattan.ts's own name, which the bundle keeps (minifySyntax
+    // croppedWaypoints is a name of the kit's own (kit/manhattan.ts), which the bundle keeps (minifySyntax
     // only; a number may follow it) and the notice does not contain
     const ported = readdirSync(server)
       .filter((f) => f.endsWith(".js"))
@@ -222,7 +233,7 @@ test(
     assert.ok(ported.length > 0, "a server file bundles kit/manhattan.ts");
     for (const f of ported) {
       assert.ok(
-        readFileSync(join(server, f), "utf8").includes(DIAGRAM_JS_NOTICE),
+        unindented(readFileSync(join(server, f), "utf8")).includes(unindented(DIAGRAM_JS_NOTICE)),
         `server/${f}: diagram-js's MIT notice`,
       );
     }

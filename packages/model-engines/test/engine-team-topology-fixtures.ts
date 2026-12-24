@@ -9,13 +9,13 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
 import { BOUND, rectOf } from "../src/team-topology/arrange.ts";
 import type { TeamNode, TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { TEAM_KINDS } from "../src/team-topology/ops.ts";
-import { DirectEngineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 
 export const PATH = "kit/topology.tt";

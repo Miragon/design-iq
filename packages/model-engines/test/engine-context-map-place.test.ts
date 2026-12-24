@@ -18,9 +18,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { BoundedContext, CmDocument, Relationship } from "@miragon/context-maps-schema-model";
+import type { Rect, Side } from "@miragon/modeler-operations";
+import { isEngineRefusal } from "@miragon/modeler-operations";
+import { kitBoundOn, kitTimed, kitTook, type Ops } from "@miragon/modeler-operations/conformance";
 
-import { isEngineRefusal } from "../src/core/contract.ts";
-import type { Rect, Side } from "../src/kit/geometry.ts";
 import { DrawnMap } from "./engine-context-map-drawing.ts";
 import {
   CONFERENCE,
@@ -33,7 +34,6 @@ import {
   TEMPLATE,
 } from "./engine-context-map-fixtures.ts";
 import { input } from "./engine-context-map-inputs.ts";
-import { kitBoundOn, kitTimed, kitTook, type Ops } from "./engine-level.ts";
 
 const SIDES: readonly Side[] = ["rightOf", "below", "leftOf", "above"];
 const WORDS: Readonly<Record<Side, string>> = {

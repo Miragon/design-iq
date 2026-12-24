@@ -16,11 +16,12 @@
  * tests read, with no line added; the validator finding nothing on the N4
  * golden and its redraw; the change loop writing nothing where a move changes
  * nothing; the engine-level tests' seeded walks through the gate, its safety net
- * holding on every batch and redraw; the dropped-fields note (core/fields.ts) on the outline-leak document
- * and none where a remove empties a list; the template the engine-level tests
- * write as a literal, equal to templateFor's; and K13's gated attempts by what
- * an attempt runs. What the engine answers itself, run directly, and the browser
- * round trip's inputs are engine-team-topology.test.ts's.
+ * holding on every batch and redraw; the dropped-fields note (the kit's
+ * core/fields.ts) on the outline-leak document and none where a remove empties
+ * a list; the template the engine-level tests write as a literal, equal to
+ * templateFor's; and K13's gated attempts by what an attempt runs. What the
+ * engine answers itself, run directly, and the browser round trip's inputs are
+ * engine-team-topology.test.ts's.
  *
  * A failing assertion names the fixture, the op or the id, never a canary.
  */

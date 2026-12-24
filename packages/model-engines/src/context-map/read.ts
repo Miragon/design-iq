@@ -12,8 +12,8 @@ import {
   parseDocumentText,
   serializeDocumentText,
 } from "@miragon/context-maps-schema-model";
+import { EngineRefusal, type ToolWords } from "@miragon/modeler-operations";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
 import type { CmDocument } from "./draft.ts";
 
 /** the map a text holds, the batch's own to change, or the parse refusal, which points to the host's `words.validate` */

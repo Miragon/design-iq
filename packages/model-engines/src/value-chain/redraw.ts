@@ -27,10 +27,9 @@
  * first in reading order. Linear in the elements and connections, save the sorts.
  * Pure.
  */
+import { cut, EngineRefusal, type ToolWords } from "@miragon/modeler-operations";
 import { COORDINATE_LIMIT } from "@miragon/value-chain-schema-model";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import { cut } from "../kit/report.ts";
 import { layoutConnection, routing, type VcShape } from "./layout.ts";
 import { APPEND_GAP, byReadingOrder, type Pass, samePoints, settled } from "./place.ts";
 import type { Chain } from "./read.ts";

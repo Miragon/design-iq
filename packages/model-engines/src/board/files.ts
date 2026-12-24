@@ -13,9 +13,7 @@
  * it names when exactly one listed path matches it, case aside, with a note; two
  * or none are `not-a-model`. The board stores the posix path.
  */
-import { EngineRefusal, type ModelRefs } from "../core/contract.ts";
-import { closestIds } from "../kit/address.ts";
-import { cut, idList, opAt, quoted } from "../kit/report.ts";
+import { closestIds, cut, EngineRefusal, idList, type ModelRefs, opAt, quoted } from "@miragon/modeler-operations";
 
 /**
  * The host's rule for the files of its models: which notation a file is of, by

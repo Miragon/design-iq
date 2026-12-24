@@ -33,6 +33,7 @@ import {
   type InteractionEnds,
   interactionEnds,
 } from "@designiq/notations/team-topology";
+import { type Rect, Rectangle, type Size, SWEEP_TRIES } from "@miragon/modeler-operations";
 import {
   ANNOTATION_SPEC,
   FLOW_SPEC,
@@ -43,8 +44,6 @@ import {
   type TeamType,
   type TtDocument,
 } from "@miragon/team-topologies-schema-model";
-
-import { type Rect, Rectangle, type Size, SWEEP_TRIES } from "../kit/geometry.ts";
 
 /** the gap between two columns, between two lanes, beside the stream-aligned teams, and above a platform */
 export const COLUMN_GAP = 80;

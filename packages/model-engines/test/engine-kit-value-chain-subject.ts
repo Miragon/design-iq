@@ -3,9 +3,9 @@
  * the engine, its fixtures and the hooks only its notation can answer, with the
  * large chain K13 runs on and the move K17 reaches on a text made for it only.
  * engine-kit-value-chain.test.ts runs K1 to K18 on it through designIQ's host,
- * engine-kit-direct.test.ts the engine checks (kit-conformance.ts) directly. Not
- * a test file itself, so that both take the same subject; designIQ's, as its
- * subject type (engine-kit.ts KitSubject) is.
+ * engine-kit-direct.test.ts the engine checks (the kit's ./conformance)
+ * directly. Not a test file itself, so that both take the same subject;
+ * designIQ's, as its subject type (engine-kit.ts KitSubject) is.
  */
 import { type ChainConnection, type DiagramElement, serializeDocument } from "@miragon/value-chain-schema-model";
 

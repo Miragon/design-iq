@@ -16,11 +16,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { isEngineRefusal } from "@miragon/modeler-operations";
 import { DmnModdle } from "dmn-moddle";
 import { unaryTest } from "feelin";
 
 import * as decisionFixtures from "../../decisions/test/fixtures.ts";
-import { isEngineRefusal } from "../src/core/contract.ts";
 import { refusalError } from "../src/core/gate.ts";
 import {
   type CellProblem,

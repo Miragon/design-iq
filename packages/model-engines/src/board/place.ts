@@ -15,8 +15,9 @@
  * it grows into out of its way (right, or down), which may grow their own group
  * in turn, up to PUSHES pushes a change. Sizes are the canvas's defaults (model
  * 800x540, note 280x160, group 640x420); padding and the facing sides of an
- * arrow are the canvas's (board-renderer's helpers import yjs and React, F32, so
- * they are ported).
+ * arrow are the canvas's, ported from when only board-renderer had them, whose
+ * helpers import yjs and React (F32); @miragon/board-schema-model exports them
+ * since 0.3.0 (NEW_NODE, GROUP_PADDING, facingSides).
  *
  * The two layout modes: `tidy` removes the overlaps among siblings, the innermost
  * groups first, pushing a node right of the one it overlaps in reading order, a
@@ -33,9 +34,8 @@
  * that would cross it is no room, so the engine never writes a number the canvas
  * would not draw (a sum past what JSON keeps is written as null).
  */
-import { EngineRefusal } from "../core/contract.ts";
-import { type Rect, Rectangle, RectIndex, type Size } from "../kit/geometry.ts";
-import { cut, opAt } from "../kit/report.ts";
+import { cut, EngineRefusal, opAt, type Rect, Rectangle, RectIndex, type Size } from "@miragon/modeler-operations";
+
 import type { BoardDoc } from "./doc.ts";
 import type { SideHint } from "./ops.ts";
 

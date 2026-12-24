@@ -16,8 +16,9 @@
  *
  * A point is rounded to an integer. Pure on the moddle tree it is handed.
  */
-import type { Rect, Size } from "../kit/geometry.ts";
-import { getOrientation, midOf, type Point } from "../kit/manhattan.ts";
+import type { Rect, Size } from "@miragon/modeler-operations";
+import { getOrientation, midOf, type Point } from "@miragon/modeler-operations";
+
 import type { DrgKind } from "./drd.ts";
 import { diId } from "./ids.ts";
 import type {

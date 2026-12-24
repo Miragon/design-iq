@@ -17,10 +17,10 @@ import {
   type Relationship,
   serializeDocumentText,
 } from "@miragon/context-maps-schema-model";
+import { DirectEngineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
 import { input } from "./engine-context-map-inputs.ts";
-import { DirectEngineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 export const PATH = "kit/map.cm.json";
 

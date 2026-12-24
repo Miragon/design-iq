@@ -35,6 +35,25 @@
  * its bridges add at most BRIDGE_CAP sequences, counted before any is made: past
  * either, `no-room`, not a long wait. Pure.
  */
+import type { ParsedOp, Point } from "@miragon/modeler-operations";
+import {
+  type AddressSpace,
+  cut,
+  EngineRefusal,
+  explicitIdProblem,
+  idList,
+  isEngineRefusal,
+  joinWords,
+  type Named,
+  opAt,
+  quoted,
+  type Rect,
+  Rectangle,
+  RectIndex,
+  resolve,
+  type ToolWords,
+  whole,
+} from "@miragon/modeler-operations";
 import {
   connectionAllowed,
   type ConnectionType,
@@ -45,13 +64,6 @@ import {
   type ValueChainDocument,
 } from "@miragon/value-chain-schema-model";
 
-import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
-import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
-import { type Rect, Rectangle, RectIndex } from "../kit/geometry.ts";
-import { explicitIdProblem } from "../kit/ids.ts";
-import type { Point } from "../kit/manhattan.ts";
-import type { ParsedOp } from "../kit/ops.ts";
-import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
 import { connectionId, elementId, isReservedId } from "./ids.ts";
 import { layoutConnection, routing, type VcRoute, type VcShape } from "./layout.ts";
 import { CATALOG, STEP_HINTS, type StepHint } from "./ops.ts";

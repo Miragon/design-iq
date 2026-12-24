@@ -8,9 +8,8 @@
  * diagram's own, a diagram-js root's, a built-in object property, the connector
  * of an annotation) is never taken (the schema model's Topology.idProblems).
  */
+import { freeId, idFromName, slugOf } from "@miragon/modeler-operations";
 import { associationId, createTeamNode, Topology } from "@miragon/team-topologies-schema-model";
-
-import { freeId, idFromName, slugOf } from "../kit/ids.ts";
 
 /** whether `id` is reserved by the canvas, whatever else the topology holds */
 export const reservedId = (id: string): boolean => {

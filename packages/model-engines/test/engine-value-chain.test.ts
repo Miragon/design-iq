@@ -28,13 +28,18 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import {
+  cut,
+  type EngineOutput,
+  type EngineRefusal,
+  isEngineRefusal,
+  type ModelLayoutMode,
+} from "@miragon/modeler-operations";
+import type { Ops } from "@miragon/modeler-operations/conformance";
 import { COORDINATE_LIMIT, type ValueChainDocument } from "@miragon/value-chain-schema-model";
 
-import { type EngineOutput, type EngineRefusal, isEngineRefusal, type ModelLayoutMode } from "../src/core/contract.ts";
-import { cut } from "../src/kit/report.ts";
 import { valueChainEngine } from "../src/value-chain/engine.ts";
 import { writeChecked } from "../src/value-chain/read.ts";
-import type { Ops } from "./engine-level.ts";
 import {
   AT_THE_BOUND,
   bowtie,

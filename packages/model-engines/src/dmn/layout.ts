@@ -4,7 +4,8 @@
  *
  * - `tidy` removes shape overlaps: the shapes in reading order, each kept where
  *   it is unless it overlaps one kept before it, then moved right of that one
- *   (60 apart, in its row) until it overlaps none (kit/geometry.ts walkApart);
+ *   (60 apart, in its row) until it overlaps none (walkApart, kit/geometry.ts of
+ *   the kit, @miragon/modeler-operations);
  *   the requirements of what moved are re-routed as dmn-js re-routes them on a
  *   move. A file without a diagram is left as it is, with a note.
  * - `redraw` lays the diagram out anew by requirement depth: the elements no
@@ -27,10 +28,9 @@
  * A file with a decision service is refused (`unsupported`): its shape holds
  * decisions, which none of these modes keeps inside it.
  */
-import type { ToolWords } from "../core/contract.ts";
-import { EngineRefusal } from "../core/contract.ts";
-import { type Rect, SWEEP_TRIES, TIDY_MOVES, walkApart } from "../kit/geometry.ts";
-import { cut } from "../kit/report.ts";
+import type { ToolWords } from "@miragon/modeler-operations";
+import { cut, EngineRefusal, type Rect, SWEEP_TRIES, TIDY_MOVES, walkApart } from "@miragon/modeler-operations";
+
 import { Drawing, sideOf, SIZES, straightRoute } from "./diagram.ts";
 import { DRG_TYPES } from "./drd.ts";
 import { requirementId } from "./ids.ts";

@@ -31,9 +31,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { absoluteBoxes, encodeBoard, parseBoardText, projectBoard } from "@miragon/board-schema-model";
+import type { EngineOutput, EngineRefusal, RefusalCategory } from "@miragon/modeler-operations";
+import { cut } from "@miragon/modeler-operations";
+import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
-import type { EngineOutput, EngineRefusal, RefusalCategory } from "../src/core/contract.ts";
-import { cut } from "../src/kit/report.ts";
 import {
   arrow,
   type Attrs,
@@ -67,7 +68,6 @@ import {
   UNREADABLES,
   WALLED,
 } from "./engine-board-fixtures.ts";
-import { DirectEngineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 /** the EngineRefusal a batch, or a layout mode, is refused with */
 const refusal = (

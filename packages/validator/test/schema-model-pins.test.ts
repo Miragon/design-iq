@@ -19,7 +19,8 @@
  * dmn-moddle, so they pin the one dmn-js reads it with (through dmn-js-shared),
  * and check its FEEL cells with the feelin the decision analysis reads them with.
  * The Value Chain engine routes a connection as the renderer's layouter does,
- * which crops it at a shape with diagram-js's path-intersection: the engine pins
+ * which crops it at a shape with diagram-js's path-intersection: the kit the
+ * engine routes with (@miragon/modeler-operations, its kit/manhattan.ts) resolves
  * the path-intersection that diagram-js resolves, or a route it writes would
  * differ from the canvas's by a pixel where the two intersect a curve differently.
  */
@@ -124,7 +125,7 @@ test("@designiq/model-engines checks FEEL cells with the feelin @designiq/decisi
   assert.equal(engines.dependencies["feelin"], decisions.dependencies["feelin"]);
 });
 
-test("the model engines pin the path-intersection that the diagram-js of apps/web's value-chain-renderer crops with", () => {
+test("the kit resolves the path-intersection that the diagram-js of apps/web's value-chain-renderer crops with", () => {
   const renderer = "@miragon/value-chain-renderer";
   const resolved = lock.importers["apps/web"]?.dependencies?.[renderer]?.version;
   assert.ok(resolved, `apps/web resolves ${renderer}`);
@@ -132,9 +133,10 @@ test("the model engines pin the path-intersection that the diagram-js of apps/we
   assert.ok(diagramJs, `${renderer} resolves diagram-js`);
   const version = bare(lock.snapshots[`diagram-js@${diagramJs}`]?.dependencies?.["path-intersection"]);
   assert.ok(version, `diagram-js ${diagramJs} depends on path-intersection`);
-  assert.equal(
-    engines.dependencies["path-intersection"],
-    version,
-    "@designiq/model-engines pins path-intersection exactly",
-  );
+  const kit = "@miragon/modeler-operations";
+  const kitVersion = engines.dependencies[kit];
+  assert.ok(kitVersion, `@designiq/model-engines pins ${kit}`);
+  const kitSnapshot = Object.entries(lock.snapshots).find(([key]) => bare(key) === `${kit}@${kitVersion}`)?.[1];
+  assert.ok(kitSnapshot, `the lockfile resolves ${kit}@${kitVersion}`);
+  assert.equal(bare(kitSnapshot.dependencies?.["path-intersection"]), version, `${kit} resolves path-intersection`);
 });

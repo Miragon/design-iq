@@ -13,10 +13,9 @@
  * adds the requirement its two ends take, `disconnect` removes it, `remove`
  * takes those elements with their requirements; diagram.ts draws them.
  */
+import type { OpCatalog, OpSpec } from "@miragon/modeler-operations";
 import { z } from "zod";
 
-import type { OpCatalog } from "../core/contract.ts";
-import type { OpSpec } from "../kit/ops.ts";
 import { XML_ID } from "./ids.ts";
 
 export const HIT_POLICIES = ["UNIQUE", "FIRST", "PRIORITY", "ANY", "COLLECT", "RULE ORDER", "OUTPUT ORDER"] as const;

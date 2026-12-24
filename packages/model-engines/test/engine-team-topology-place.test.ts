@@ -47,15 +47,20 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { interactionEnds } from "@designiq/notations/team-topology";
+import {
+  type EngineOutput,
+  type EngineRefusal,
+  isEngineRefusal,
+  type ModelLayoutMode,
+} from "@miragon/modeler-operations";
+import { DirectEngineRun, KIT_WORDS, refused as refusedAsync } from "@miragon/modeler-operations/conformance";
 import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
-import { type EngineOutput, type EngineRefusal, isEngineRefusal, type ModelLayoutMode } from "../src/core/contract.ts";
 import { arrangementOf, BOUND, endsOf } from "../src/team-topology/arrange.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { freshInteraction, freshTeam, placeAll } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
-import { DirectEngineRun, KIT_WORDS, refused as refusedAsync } from "./engine-level.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 import {
   apart,

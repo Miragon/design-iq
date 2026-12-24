@@ -5,9 +5,10 @@
  * each end and the technology. A document that misses its schema can hold any JSON where an id, a
  * name or a type belongs: only strings and numbers are shown, and each part a file writes is cut
  * where it enters the detail, the list of roles after MAX_ROLES. designIQ local's outline
- * (apps/local/src/domain/outline/outline.ts) draws its views over it. Pure, no package.
+ * (apps/local/src/domain/outline/outline.ts) draws its views over it. Pure, no package but the kit's
+ * root entry (@miragon/modeler-operations).
  */
-import type { ModelGraph } from "../kit/graph.ts";
+import type { ModelGraph } from "@miragon/modeler-operations";
 import {
   cutText,
   idOf,
@@ -17,7 +18,7 @@ import {
   type NotationOutline,
   str,
   titleOf,
-} from "../kit/outline.ts";
+} from "@miragon/modeler-operations";
 
 /** a Context Map relationship's roles shown per end; the rest are counted ("+N more") */
 const MAX_ROLES = 8;

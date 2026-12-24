@@ -12,10 +12,9 @@
  * changes nothing in it. A text the engine wrote and the schema model refuses is
  * the engine's bug.
  */
+import { cut, EngineRefusal, type ToolWords } from "@miragon/modeler-operations";
 import { Topology, type TtDocument as TopologyDocument } from "@miragon/team-topologies-schema-model";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import { cut } from "../kit/report.ts";
 import { outside } from "./arrange.ts";
 import type { TtDocument } from "./draft.ts";
 

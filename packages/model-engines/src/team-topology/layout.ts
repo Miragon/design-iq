@@ -37,11 +37,20 @@
  * refuses `no-room` instead.
  */
 import type { Arrangement, InteractionEnds } from "@designiq/notations/team-topology";
+import {
+  cut,
+  EngineRefusal,
+  idList,
+  isEngineRefusal,
+  type Rect,
+  Rectangle,
+  RectIndex,
+  type Size,
+  SWEEP_TRIES,
+  type ToolWords,
+} from "@miragon/modeler-operations";
 import type { TeamType } from "@miragon/team-topologies-schema-model";
 
-import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
-import { type Rect, Rectangle, RectIndex, type Size, SWEEP_TRIES } from "../kit/geometry.ts";
-import { cut, idList } from "../kit/report.ts";
 import {
   arrangementOf,
   bottom,

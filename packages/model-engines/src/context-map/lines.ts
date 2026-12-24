@@ -13,8 +13,7 @@
  * measured in Chromium on every pattern with every set of roles.
  */
 import type { Relationship } from "@miragon/context-maps-schema-model";
-
-import { type Rect, Rectangle } from "../kit/geometry.ts";
+import { type Rect, Rectangle } from "@miragon/modeler-operations";
 
 interface Point {
   readonly x: number;

@@ -14,8 +14,7 @@
  * Not a test file itself.
  */
 import { type CmDocument, isSymmetricPattern, type Relationship } from "@miragon/context-maps-schema-model";
-
-import type { Rect } from "../src/kit/geometry.ts";
+import type { Rect } from "@miragon/modeler-operations";
 
 interface Point {
   readonly x: number;

@@ -33,11 +33,17 @@ import {
   MAX_COORDINATE,
   type Relationship,
 } from "@miragon/context-maps-schema-model";
+import {
+  type EngineOutput,
+  type EngineRefusal,
+  isEngineRefusal,
+  type ModelLayoutMode,
+} from "@miragon/modeler-operations";
+import { type EngineTask, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
 import { writeChanged } from "../src/context-map/read.ts";
 import { ruleOutcome } from "../src/context-map/rules.ts";
-import { type EngineOutput, type EngineRefusal, isEngineRefusal, type ModelLayoutMode } from "../src/core/contract.ts";
 import {
   BROKEN,
   BROKEN_AT_X,
@@ -67,7 +73,6 @@ import {
   WALLED,
 } from "./engine-context-map-fixtures.ts";
 import { input } from "./engine-context-map-inputs.ts";
-import { type EngineTask, type Ops } from "./engine-level.ts";
 
 /** the EngineRefusal a batch is refused with */
 const refusal = (text: string, ops: Ops): Promise<EngineRefusal> => CONTEXT_MAP.refusal(text, ops);

@@ -17,13 +17,14 @@
  * XML — this module is imported eagerly by the web SPA
  * (CI: notations-index-and-derive-stay-browser-safe).
  */
+import { counted, type DerivedView } from "@miragon/modeler-operations";
+
 import { kindOf } from "./bpmn-kinds.ts";
 import type { ModelGraph, ModelNode } from "./extract.ts";
 import { deriveContextMap } from "./reading/context-map/derive.ts";
-import { counted, type DerivedView } from "./reading/kit/derive.ts";
 
 // the view is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
-export type { DerivedView } from "./reading/kit/derive.ts";
+export type { DerivedView } from "@miragon/modeler-operations";
 
 /** a BPMN lane — the closest thing the model has to an owning team/role */
 export interface ProcessRole {

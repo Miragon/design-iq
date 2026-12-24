@@ -18,8 +18,8 @@
  * too: what the gate checks with besides the engine's task.
  */
 import type { RefContext } from "@designiq/content-core";
+import type { EngineContext, EngineOutput, ModelLayoutMode, ToolWords } from "@miragon/modeler-operations";
 
-import type { EngineContext, EngineOutput, ModelLayoutMode, ToolWords } from "./contract.ts";
 import type { GateTask } from "./gate.ts";
 import type { Applied, Lint } from "./host-types.ts";
 import { engineFor, type EngineRegistry } from "./registry.ts";

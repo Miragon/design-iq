@@ -4,13 +4,13 @@
  * "+N more" with the view that shows the rest. Free text is cut per item to
  * ITEM_TEXT_CAP characters. Pure string logic.
  */
-import { CUT_MARK, ELEMENT_TEXT_CAP } from "@designiq/notations/reading/kit/outline";
+import { CUT_MARK, ELEMENT_TEXT_CAP } from "@miragon/modeler-operations";
 
 import { OUTLINE_BUDGET } from "./types.ts";
 
 // the cut, its mark and view element's cap are the reading kit's (ADR 0011, decision 16), where the cut
 // is cutText: the engine kit has a cut of its own. Every outline module keeps taking them from here
-export { cutText as cut, CUT_MARK, ELEMENT_TEXT_CAP } from "@designiq/notations/reading/kit/outline";
+export { cutText as cut, CUT_MARK, ELEMENT_TEXT_CAP } from "@miragon/modeler-operations";
 
 /**
  * The line an outline ends in when it cut a text: which texts view element

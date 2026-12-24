@@ -328,8 +328,8 @@ decision without an id crashed the analysis); in the suite the Wardley Maps and 
 diagnostic codes [#756][ms756] and [#757][ms757], one grammar for the finding codes of every modeler, `<subject>-<problem>`, which C4's released
 codes join only with a breaking release (`suite:CONTRIBUTING.md`, "Finding codes"), `newModelText` [#758][ms758],
 the board's placement constants [#759][ms759], which the board's rule "moved as measured" now
-names as its sixth reason (`suite:modelers/board/CLAUDE.md`), and `tt-format` [#760][ms760]. The suite's releases come with its open release pull request, [Miragon/modeler-suite#742 chore:
-release main][ms742], after which the finding codes are public API.
+names as its sixth reason (`suite:modelers/board/CLAUDE.md`), and `tt-format` [#760][ms760]. Their release, [Miragon/modeler-suite#742 chore: release main][ms742], was merged on 2026-12-20 and
+is on npm, so the finding codes are public API.
 
 S0 cut the seam for the engines' source and their engine-level tests
 (`.dependency-cruiser.mjs:377`, `:415`). Three things still tie the next copies to
@@ -382,7 +382,7 @@ Answered on 2026-12-19 in [#755][ms755] ([the comment][ms755c]):
 | designIQ        | `test(model-engines): the kit's conformance and contract import nothing of designIQ`                            | `test/engine-kit.ts` split into engine checks, which call an engine through host hooks and move, and host checks (gate, worker, `AppError`), which stay until S2; the toy gets its own fixture and id helper; the host types leave `core/contract.ts`; `kit/manhattan.ts` gets diagram-js's MIT notice as a legal comment, which the `.mcpb` build keeps (the `legalComments` of `build-mcpb.ts`) |
 | designIQ        | `test: the fence sees JSON imports and fixture reads`                                                           | a test that the fenced sets import no JSON; the fixtures the engine-level tests read come from a declared list, the list each suite copy takes; the frozen-for-upstream test, its list empty until a suite copy opens                                                                                                                                                                             |
 | designIQ        | `refactor(notations, local): <notation>'s reading imports nothing of designIQ`, per notation, Context Map first | extract, derive and findings per notation on structural types; the outline's shapes into the fenced kit set (decision 16); goldens: the validator's CLI report, `extract-characterization`, `derive-view`, `outline-views`, `rule-ids`                                                                                                                                                            |
-| designIQ        | `chore(deps): the suite's S0 releases`                                                                          | once the suite's release pull request [#742][ms742], held until the kit's pull request has merged, is on npm: each schema model with its renderer (the pin tests tie them), the validator reads the Wardley and Event Storming finding codes instead of matching messages, the templates from `newModelText` (decision 17)                                                                        |
+| designIQ        | `chore(deps): the suite's S0 releases`                                                                          | merged as [#631][pr631] (`fix(deps): move to the modeler suite's 2026-12-22 release`): each schema model with its renderer (the pin tests tie them). In pull requests of their own after it: the validator reads the Wardley and Event Storming finding codes instead of matching messages, the templates from `newModelText` (decision 17)                                                       |
 | suite           | `feat: add @miragon/modeler-operations`                                                                         | the kit with the outline's shapes (decision 16), `./conformance` with the toy engine's saboteurs, the root scripts, a `no-notation` fence; the first publish by hand (`suite:docs/ci-and-releases.md:319-334`)                                                                                                                                                                                    |
 | designIQ        | `refactor(model-engines): the kit from npm`                                                                     | exact pin; one-copy test for `apps/local` and `apps/live-host`, whose BPMN path imports the kit (`packages/model-engines/src/bpmn/edit.ts:36`, `src/core/behaviour.ts:32`)                                                                                                                                                                                                                        |
 | suite, designIQ | per notation, in the order Context Map, Board, Value Chain, Team Topology                                       | suite: `feat(<modeler>): add @miragon/<modeler>-operations` (engine, reading, findings); designIQ: the swap in two commits, the validator's findings for that notation from the package                                                                                                                                                                                                           |
@@ -456,6 +456,23 @@ changes the kit's API, a breaking change of `@miragon/modeler-operations` 0.x: `
 `engineRun`; designIQ's engines and tests call the new ones. The copy set grows by
 `test/kit-drawing.ts`, `test/kit-subject.ts` and `test/kit-toy-map.ts`, split off for the file
 limit, and the frozen test holds 24 files from then on.
+
+Swapped in [#623][pr623]: designIQ takes the kit from npm, `@miragon/modeler-operations` 0.2.0, the
+second copy ([Miragon/modeler-suite#775][ms775], released with [#778][ms778]), pinned exactly in
+model-engines, notations, the validator, the MCP server and `apps/local`. The pull request's first
+version pinned 0.1.0, the first copy (published by hand on 2026-12-19), and waited for the rework
+above. The swap's second commit deletes designIQ's copy
+(`packages/model-engines/src/kit/`, of `src/core/` the contract, the catalog text and the
+dropped-fields count, the kit's conformance, toy engine and engine-level tests,
+`packages/notations/reading/kit/`) and the frozen-for-upstream entry with its digests, so that
+list is empty again. `path-intersection` left model-engines with the copy: the kit depends on it,
+and the pins test holds the kit's to the diagram-js the renderers crop with. Until an operations
+package resolves the kit, Dependabot bumps it in a group of its own (`miragon-operations`, ahead
+of `miragon-modeler`), all five pins in one pull request, which the one-copy test
+(`test/one-kit-copy.test.ts`) passes; from the first such package on, the kit goes by hand with
+its families, as planned under "Keeping the copies from drifting". N7 ran headless in Claude Code
+with the plugin of the first version and showed no coordinates. N7 by hand in Claude Desktop no
+longer gates the merge (decided on 2026-12-22): the checks run by themselves.
 
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
@@ -812,12 +829,16 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr618]: https://github.com/Miragon/design-iq/pull/618
 [pr619]: https://github.com/Miragon/design-iq/pull/619
 [pr620]: https://github.com/Miragon/design-iq/pull/620
+[pr623]: https://github.com/Miragon/design-iq/pull/623
+[pr631]: https://github.com/Miragon/design-iq/pull/631
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
 [ms759]: https://github.com/Miragon/modeler-suite/pull/759
 [ms760]: https://github.com/Miragon/modeler-suite/pull/760
 [ms766]: https://github.com/Miragon/modeler-suite/pull/766
+[ms775]: https://github.com/Miragon/modeler-suite/pull/775
+[ms778]: https://github.com/Miragon/modeler-suite/pull/778
 [ms728]: https://github.com/Miragon/modeler-suite/issues/728
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008

@@ -9,10 +9,11 @@
  */
 import assert from "node:assert/strict";
 
+import type { ModelLayoutMode } from "@miragon/modeler-operations";
+import { cut } from "@miragon/modeler-operations";
+import { KIT_FILE_SYNTAX, KIT_WORDS } from "@miragon/modeler-operations/conformance";
 import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
-import type { ModelLayoutMode } from "../src/core/contract.ts";
-import { cut } from "../src/kit/report.ts";
 import { endsOf, rectOf } from "../src/team-topology/arrange.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import {
@@ -24,7 +25,6 @@ import {
   type PlaceRequest,
 } from "../src/team-topology/place.ts";
 import { readTopology } from "../src/team-topology/read.ts";
-import { KIT_FILE_SYNTAX, KIT_WORDS } from "./engine-level.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 
 export const SAMPLE = input("sample.tt");

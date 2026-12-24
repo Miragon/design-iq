@@ -66,20 +66,25 @@
  * Every line names ids cut as the outline cuts them, never a number of the file.
  */
 import { facing, type InteractionEnds } from "@designiq/notations/team-topology";
-import { ANNOTATION_SPEC, FLOW_SPEC, type InteractionMode, type TeamType } from "@miragon/team-topologies-schema-model";
-
-import { EngineRefusal, isEngineRefusal, type RefusalDetails } from "../core/contract.ts";
 import {
+  cut,
+  EngineRefusal,
+  idList,
+  isEngineRefusal,
   NEAR,
+  opAt,
   type Rect,
   Rectangle,
   RectIndex,
+  type RefusalDetails,
   type Side,
   SIDE_WORDS,
   type Size,
   SWEEP_TRIES,
-} from "../kit/geometry.ts";
-import { cut, idList, opAt, whole } from "../kit/report.ts";
+  whole,
+} from "@miragon/modeler-operations";
+import { ANNOTATION_SPEC, FLOW_SPEC, type InteractionMode, type TeamType } from "@miragon/team-topologies-schema-model";
+
 import {
   annotationSize,
   arrangementAlong,

@@ -1,18 +1,18 @@
 /**
- * The kit's kebabOf (src/kit/ids.ts), the slug every new id of a name is made
- * of, is a copy of @designiq/notations' processIdFromName, the rule a model's
- * file stem is made by: the kit imports nothing of designIQ, so that
- * Miragon/modeler-suite can take it as it is (ADR 0011, S0). Two copies of one
- * rule drift apart without a sound, so these tests hold them equal on a broad
- * sample (names of every kind, every character of the Basic Multilingual Plane
- * alone and inside a name, and seeded random names) for as long as both exist.
+ * The kit's kebabOf (@miragon/modeler-operations, its kit/ids.ts), the slug
+ * every new id of a name is made of, is a copy of @designiq/notations'
+ * processIdFromName, the rule a model's file stem is made by: the kit, which
+ * Miragon/modeler-suite publishes, imports nothing of designIQ (ADR 0011). Two
+ * copies of one rule in two repositories drift apart without a sound, so these
+ * tests hold the published kit's to designIQ's on a broad sample (names of
+ * every kind, every character of the Basic Multilingual Plane alone and inside
+ * a name, and seeded random names) for as long as both exist.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { processIdFromName } from "@designiq/notations";
-
-import { kebabOf, slugOf } from "../src/kit/ids.ts";
+import { kebabOf, slugOf } from "@miragon/modeler-operations";
 
 /** names of every kind: ASCII, umlauts, digits, leading digits, punctuation, empty, very long, other scripts */
 const NAMES: readonly string[] = [

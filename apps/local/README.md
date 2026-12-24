@@ -67,8 +67,8 @@ board has no `redraw` (its arrangement is its author's), a Context Map no `repai
 that turns a stored test case red is refused, its dry run too, until the batch names the case in
 `accept` after the user's yes; the case then stays red until a person updates it in the modeler.
 The engines are `@designiq/model-engines` (its `./engines` registry, which only this app loads,
-and the engine kit every engine passes); the [design notes](../../docs/local-designiq-design.md#op-lane)
-have the details.
+and the engine kit every engine passes), built on the kit `@miragon/modeler-operations`; the
+[design notes](../../docs/local-designiq-design.md#op-lane) have the details.
 
 ## Layout
 
@@ -195,11 +195,12 @@ its modules as a legal comment, which esbuild moves to the end of the file, so t
 it is. The build stops when a file bundles a package without its notice, or one that ships no
 licence file and is not named in `WITHOUT_LICENCE_FILE` there (a name there that is no longer
 bundled, or whose package ships a licence file now, gets a warning). It also checks two notices
-by their own lines: diagram-js's MIT notice, which `kit/manhattan.ts` of `@designiq/model-engines`
-carries for the routes it ports, in that file's own comment (moddle's licence has the same
-copyright line), and path-intersection's MIT licence and its `NOTICE` for the code it derives
-from Snap.svg (Apache-2.0). The plugin zip ships the same server files, so it carries the same
-notices.
+by their own lines: diagram-js's MIT notice, which `kit/manhattan.ts` of the kit
+(`@miragon/modeler-operations`) carries for the routes it ports, in that file's own comment,
+which the kit's build keeps and esbuild moves, as a package's legal comment, into the bundled
+licence information (moddle's licence has the same copyright line), and path-intersection's MIT
+licence and its `NOTICE` for the code it derives from Snap.svg (Apache-2.0). The plugin zip
+ships the same server files, so it carries the same notices.
 
 The pack is reproducible: sorted entries, mode 0644 and one time on every entry, the moment
 `SOURCE_DATE_EPOCH` names (the release sets the tag commit's) or else 1980-01-01 00:00, so the

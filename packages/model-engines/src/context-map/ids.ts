@@ -6,8 +6,7 @@
  * property) is never taken.
  */
 import { reservedIdProblem } from "@miragon/context-maps-schema-model";
-
-import { freeId, idFromName, slugOf } from "../kit/ids.ts";
+import { freeId, idFromName, slugOf } from "@miragon/modeler-operations";
 
 /** an id the canvas reserves: its root, a built-in object property */
 const reservedByCanvas = (id: string): boolean => reservedIdProblem(id) !== undefined;

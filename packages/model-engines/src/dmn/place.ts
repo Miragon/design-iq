@@ -26,11 +26,9 @@
  * (tidy and repair read it so too); one whose elements the batch removed all
  * has none left for a shape to leave out.
  */
-import type { ToolWords } from "../core/contract.ts";
-import { EngineRefusal } from "../core/contract.ts";
-import { type Rect, RectIndex, SWEEP_TRIES } from "../kit/geometry.ts";
-import type { Point } from "../kit/manhattan.ts";
-import { cut, opAt } from "../kit/report.ts";
+import type { Point, ToolWords } from "@miragon/modeler-operations";
+import { cut, EngineRefusal, opAt, type Rect, RectIndex, SWEEP_TRIES } from "@miragon/modeler-operations";
+
 import { Drawing, informationRoutes, sideOf, SIZES, straightRoute } from "./diagram.ts";
 import { DRG_TYPES, type DrgKind, type Requirement, type RequirementKind, requirementsOf } from "./drd.ts";
 import type { DefinitionsElement, Moddle, ModdleElement } from "./read.ts";

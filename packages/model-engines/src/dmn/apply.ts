@@ -18,11 +18,20 @@
  * never in the square of it.
  */
 import { FEEL_BUDGET } from "@designiq/decisions/feel-size";
+import type { ParsedOp } from "@miragon/modeler-operations";
+import {
+  type AddressSpace,
+  cut,
+  EngineRefusal,
+  idList,
+  isEngineRefusal,
+  joinWords,
+  type Named,
+  opAt,
+  quoted,
+  resolve,
+} from "@miragon/modeler-operations";
 
-import { EngineRefusal, isEngineRefusal } from "../core/contract.ts";
-import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
-import type { ParsedOp } from "../kit/ops.ts";
-import { cut, idList, joinWords, opAt, quoted } from "../kit/report.ts";
 import {
   type CellCode,
   type CellProblem,

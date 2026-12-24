@@ -35,6 +35,7 @@ import { type DecisionView, type DerivedDecision, deriveDecision, type HitPolicy
 import { extractModelGraph } from "@designiq/notations/extract";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
+import { cut, NAME_CAP } from "@miragon/modeler-operations";
 import { DmnModdle } from "dmn-moddle";
 import { evaluate } from "feelin";
 
@@ -50,7 +51,6 @@ import {
   type GateTask,
   isEngineRefusal,
 } from "../src/index.ts";
-import { cut, NAME_CAP } from "../src/kit/report.ts";
 import {
   type Box,
   gate,

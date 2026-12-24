@@ -43,10 +43,11 @@
  * as one more (noticePlugin, scripts/notices.ts). The build fails when a file bundles a
  * package without its notice, or one that ships no licence file and is not named in
  * WITHOUT_LICENCE_FILE (it warns about a stale name there); and, checked by their own
- * lines, when a file that bundles kit/manhattan.ts of @designiq/model-engines, a port of
- * diagram-js's routes, lacks diagram-js's MIT notice in that file's own comment (moddle's
- * licence has the same copyright line), or one that bundles path-intersection lacks its MIT
- * licence and its NOTICE (code derived from Snap.svg, Apache-2.0).
+ * lines, when a file that bundles kit/manhattan.ts of the kit (@miragon/modeler-operations),
+ * a port of diagram-js's routes, lacks diagram-js's MIT notice in that file's own comment,
+ * which the kit's build keeps (moddle's licence has the same copyright line), or one that
+ * bundles path-intersection lacks its MIT licence and its NOTICE (code derived from Snap.svg,
+ * Apache-2.0).
  *
  * This is a build script, not part of the server: it prints its report on stdout.
  * `pnpm build` does not run it, because it needs apps/web's build output.
@@ -234,19 +235,28 @@ const notices = missingNotices(
 );
 if (notices.problems.length > 0) fail(notices.problems.join("\n"));
 for (const line of notices.stale) process.stderr.write(`build:mcpb: warning: ${line}\n`);
+/** a text's lines without their indentation, as a legal comment reads wherever esbuild put it */
+const unindented = (text: string): string =>
+  text
+    .split("\n")
+    .map((l) => l.trimStart())
+    .join("\n");
 /**
  * The lines of a notice a server file carries when it bundles an input of the code named, checked on their own:
- * diagram-js's MIT notice, which kit/manhattan.ts carries for the routes it ports, and path-intersection's MIT
- * licence and its NOTICE for the code it derives from Snap.svg (Apache-2.0), which noticePlugin adds. One file at
- * least bundles each, or the check would hold nothing. diagram-js's copyright line alone proves nothing: the
+ * diagram-js's MIT notice, which the kit's kit/manhattan.ts carries for the routes it ports, and path-intersection's
+ * MIT licence and its NOTICE for the code it derives from Snap.svg (Apache-2.0), which noticePlugin adds. One file
+ * at least bundles each, or the check would hold nothing. diagram-js's copyright line alone proves nothing: the
  * LICENSE of moddle and of moddle-xml holds it too, and noticePlugin puts that into every server file, so the
- * check reads it in kit/manhattan.ts's own comment, as esbuild keeps it (a file outside node_modules)
+ * check reads it in kit/manhattan.ts's own comment. That file comes with the kit's build
+ * (@miragon/modeler-operations, ADR 0011, S1), whose dist/index.js keeps the comment; esbuild moves it, as the
+ * legal comment of a package, into the file's bundled licence information, indented, so the lines are compared
+ * without their indentation
  */
 const REQUIRED_NOTICES = [
   {
     code: "kit/manhattan.ts",
-    input: /packages\/model-engines\/src\/kit\/manhattan\.ts$/,
-    what: "diagram-js's MIT notice (legalComments)",
+    input: /node_modules\/@miragon\/modeler-operations\/dist\/index\.js$/,
+    what: "diagram-js's MIT notice (the kit's legal comment)",
     lines: [
       [
         " * (https://github.com/bpmn-io/diagram-js), which carries this license:",
@@ -274,8 +284,8 @@ for (const { code, input, what, lines } of REQUIRED_NOTICES) {
   );
   if (bundling.length === 0) fail(`no server file bundles ${code}: point REQUIRED_NOTICES at where it went`);
   for (const [file] of bundling) {
-    const text = readFileSync(resolve(file), "utf8");
-    if (lines.some((line) => !text.includes(line))) fail(`${file} bundles ${code} without ${what}`);
+    const text = unindented(readFileSync(resolve(file), "utf8"));
+    if (lines.some((line) => !text.includes(unindented(line)))) fail(`${file} bundles ${code} without ${what}`);
   }
 }
 // a package.json with "type": "module" above the unpacked extension must not make it ESM

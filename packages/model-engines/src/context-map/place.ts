@@ -28,10 +28,22 @@
  * size the write rounds (the format keeps two decimals).
  */
 import { isSymmetricPattern } from "@miragon/context-maps-schema-model";
+import {
+  cut,
+  EngineRefusal,
+  idList,
+  isEngineRefusal,
+  NEAR,
+  opAt,
+  type Rect,
+  Rectangle,
+  SIDE_WORDS,
+  TIDY_MOVES,
+  type ToolWords,
+  walkApart,
+  whole,
+} from "@miragon/modeler-operations";
 
-import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
-import { NEAR, type Rect, Rectangle, SIDE_WORDS, TIDY_MOVES, walkApart } from "../kit/geometry.ts";
-import { cut, idList, opAt, whole } from "../kit/report.ts";
 import type { BoundedContext, CmDocument } from "./draft.ts";
 import { Scene } from "./lines.ts";
 import type { Hint } from "./ops.ts";

@@ -6,10 +6,8 @@
  * a note's first line, a group's name, an arrow's label); positions are computed
  * from a group or a neighbour, never taken as numbers.
  */
+import type { OpCatalog, OpSpec } from "@miragon/modeler-operations";
 import { z } from "zod";
-
-import type { OpCatalog } from "../core/contract.ts";
-import type { OpSpec } from "../kit/ops.ts";
 
 /** what `add` makes: an image is no kind an op adds (`unsupported`), it is a kind the schema names to say so */
 export const NODE_KINDS = ["model", "note", "group", "image"] as const;

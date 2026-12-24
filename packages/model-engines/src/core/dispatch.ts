@@ -10,12 +10,12 @@
  */
 import { AppError } from "@designiq/http-kit";
 import { byExtension, byId } from "@designiq/notations";
+import type { ModelLayoutMode, ToolWords } from "@miragon/modeler-operations";
 
 import { type ChangeOptions, editProcess, layoutProcess } from "../bpmn/edit.ts";
 import type { BpmnEngineRunner } from "../bpmn/tasks.ts";
 import { behaviourStep } from "./behaviour.ts";
 import { changeModel, type ChangeTool, type ModelEditIo, type ModelEditResult } from "./change.ts";
-import type { ModelLayoutMode, ToolWords } from "./contract.ts";
 import { gatedApply, type GateTask, lf } from "./gate.ts";
 import { engineFor, type EngineRegistry, layoutModesOf, type RegisteredEngine } from "./registry.ts";
 import { type ChangeRunner, InlineRunner } from "./runner.ts";

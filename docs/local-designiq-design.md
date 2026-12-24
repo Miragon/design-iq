@@ -1171,7 +1171,8 @@ from `view: "element"` (Wardley, Event Storming) and `view: "section"` (Markdown
 One `ModelEngine` per notation, registered by notation id like `DERIVERS`. Ops name ids or unique
 names and neighbours, never coordinates, and a `move` beside a neighbour puts what it moves next to
 it or is refused, naming what lies there; new ids are readable and deterministic, never nanoid. The
-contract is code in `@designiq/model-engines` (`src/core/contract.ts`): an engine's `apply` and
+contract is code in the kit, `@miragon/modeler-operations` (its `src/core/contract.ts`; ADR 0011,
+S1), which `@designiq/model-engines` builds on: an engine's `apply` and
 `layout` take the text and answer an `EngineOutput` (the new text, a `ChangeReport` of lines, the
 ids its operations declare) or throw an `EngineRefusal`; the gate makes it `Applied`. The host
 loop is `changeModel` (`src/core/change.ts`), which BPMN runs on too: hash, apply, refuse added
@@ -1185,8 +1186,8 @@ not load it (`pnpm arch`). BPMN is bpmn-cli as in ADR 0009 (exactly pinned 0.10.
 worker thread) and came with phase 1. The Team Topology, Context Map, Value Chain, Board and DMN
 engines came with phase 2 ([Phases](#phases)).
 
-For a registered engine, `describe_operations` answers its catalog as text (`catalogText`,
-`src/core/catalog.ts`: the ops table, kinds, placement words, id patterns, two examples, the
+For a registered engine, `describe_operations` answers its catalog as text (`catalogText`, the
+kit's `src/core/catalog.ts`: the ops table, kinds, placement words, id patterns, two examples, the
 refusal codes and the layout modes) in designIQ local's tool words; BPMN keeps its own text. A
 registered engine's report lines and refusals reach the model in its own words, never through the
 BPMN rewrites of `engine-words.ts` (only a platform finding the gate lists gets its rule's fixed
@@ -1198,10 +1199,12 @@ Every engine passes the engine kit (`test/engine-kit.ts`, the checks K1 to K18 o
 [phase 2 plan](local-designiq-phase-2.md#7-engine-kit)) in its own
 `test/engine-kit-<notation>.test.ts`; `test/kit-collected.test.ts` fails when one is missing or
 when a test file sits where the test script does not look. The kit has two halves: the checks an
-engine passes on its own are `test/kit-conformance.ts`, which takes the engine through host hooks
-(`KitHost`) and imports nothing of designIQ (`test/kit-conformance.test.ts` runs them directly on
-the toy engine of `test/kit-toy.ts`), and `test/engine-kit.ts` runs them through designIQ's host
-(the gate, the AppError, the change loop, the worker) with the checks only that host has.
+engine passes on its own are the kit's `./conformance` (`@miragon/modeler-operations/conformance`:
+`CONFORMANCE`, which takes the engine through host hooks, `KitHost`, and the toy engine, which
+the suite's own tests run them on directly), and `test/engine-kit.ts` runs them through
+designIQ's host (the gate, the AppError, the change loop, the worker) with the checks only that
+host has; `test/engine-kit-toy.test.ts` runs that host on the toy and
+`test/engine-kit-direct.test.ts` the engine checks on the four Miragon engines directly.
 
 ### DMN in phase 1
 
@@ -2708,8 +2711,8 @@ modelers ask Claude for its side panel (K3, unchecked), and a person sets a test
 edit turned red to today's result with one button in the decision modeler's Checks card. What
 this section called a conformance kit is the engine kit (`packages/model-engines/test/engine-kit.ts`,
 the checks K1 to K18 of the plan's section 7, renamed because `@miragon/modeler-api` has a
-conformance kit of its own; the checks an engine passes on its own are now
-`test/kit-conformance.ts`, which `engine-kit.ts` runs through designIQ's host): one `engine-kit-<notation>.test.ts` per engine runs it over the
+conformance kit of its own; the checks an engine passes on its own are now the kit's
+`./conformance` of `@miragon/modeler-operations`, which `engine-kit.ts` runs through designIQ's host): one `engine-kit-<notation>.test.ts` per engine runs it over the
 notation's template, every fixture the plan names for it, a CRLF copy and a synthetic text near
 the size cap, whose timing (K13) holds through `kitBoundOn`. Two DMN fixtures the engine refuses
 by design are its refusals instead: the DMN 1.2 file is K15's provocation of

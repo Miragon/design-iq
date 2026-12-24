@@ -7,7 +7,8 @@
  * letter or digit numbered (`n_note_1`). The id the board's format refuses
  * (`__proto__`, which its strict reader turns down) is never taken.
  */
-import { freeId, slugOf } from "../kit/ids.ts";
+import { freeId, slugOf } from "@miragon/modeler-operations";
+
 import type { BoardFiles } from "./files.ts";
 
 /**

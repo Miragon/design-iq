@@ -13,6 +13,9 @@ import tseslint from "typescript-eslint";
 // Miragon/modeler-suite's lint ratchet (its tooling/eslint.mjs, complexityRatchet): what moves there by
 // ADR 0011 holds its limits here first, so that it moves as measured. A PR that readies more code for the
 // suite adds its files to the blocks below.
+// Since its Oxlint (tooling/oxlint.mjs, sourceLimits) the suite's own limits are tighter: complexity 25, 100 lines
+// a function, 500 a file, four parameters, and every function has an owner. The kit met them before its second copy
+// (Miragon/modeler-suite#775); the PR that readies an engine or a reading for its copy holds its files to them.
 const linesAtMost = (max) => ["error", { max, skipBlankLines: true, skipComments: true }];
 function suiteRatchet(files) {
   return {
@@ -26,9 +29,9 @@ function suiteRatchet(files) {
     },
   };
 }
-// ... and the suite's limits since its Oxlint (tooling/oxlint.mjs, sourceLimits) for what it has copied
-// already: the kit of Miragon/modeler-suite#766. Its rule that every function has an owner (C11), with no
-// class of static members alone, has no ESLint rule: the copy recipe's run of the suite's Oxlint checks it.
+// ... and those tighter limits themselves, for the files written or split since. That every function has an owner
+// (C11), with no class of static members alone, has no ESLint rule: the copy recipe's run of the suite's Oxlint
+// checks it.
 function suiteLimits(files) {
   return {
     files,
@@ -47,10 +50,9 @@ function suiteLimits(files) {
 // than one line keeps its text off the `/**` and `*/` lines; the rule's autofix moves it), no-explicit-any as an
 // error, an unused rest sibling counted as unused and preserve-caught-error. The suite copies these files as they
 // are, so they pass its lint here first.
-function suiteRules(files, ignores = []) {
+function suiteRules(files) {
   return {
     files,
-    ignores,
     plugins: { jsdoc },
     rules: {
       "jsdoc/check-alignment": "error",
@@ -205,31 +207,19 @@ export default tseslint.config(
     files: ["apps/local/src/**/*.ts"],
     rules: { "no-console": ["error", { allow: ["error", "warn"] }] },
   },
-  // what S1 of ADR 0011 moves to Miragon/modeler-suite: the engine kit, its conformance and its toy engine,
-  // Context Map's engine and the readings with their kit
-  suiteLimits([
-    "packages/model-engines/src/kit/**/*.ts",
-    "packages/model-engines/src/core/{contract,catalog,fields}.ts",
-    "packages/model-engines/test/{engine-level,kit-*}.ts",
-    "packages/notations/reading/kit/**/*.ts",
-  ]),
+  // what S1 of ADR 0011 moves to Miragon/modeler-suite, is still here and is readied for the suite's lint so far:
+  // Context Map's engine and the readings (the engine kit, its conformance, its toy engine and the reading kit went
+  // first: @miragon/modeler-operations)
   suiteRatchet(["packages/model-engines/src/context-map/**/*.ts", "packages/notations/reading/**/*.ts"]),
   // ... of Context Map's engine the files written since the suite's limits, which hold them
   suiteLimits(["packages/model-engines/src/context-map/{lines,slots}.ts"]),
-  // ... with their tests: the kit's (KIT_SET in .dependency-cruiser.mjs, without designIQ's own kit-ids and
-  // kit-collected), Context Map's engine-level tests and the reading-level tests
-  suiteRules(
-    [
-      "packages/model-engines/src/kit/**/*.ts",
-      "packages/model-engines/src/core/{contract,catalog,fields}.ts",
-      "packages/model-engines/test/{engine-level,kit-*}.ts",
-      "packages/model-engines/src/context-map/**/*.ts",
-      "packages/model-engines/test/engine-context-map*.ts",
-      "packages/notations/reading/**/*.ts",
-      "packages/notations/test/reading-*.ts",
-    ],
-    ["packages/model-engines/test/kit-{ids,collected}.test.ts"],
-  ),
+  // ... with their tests: Context Map's engine-level tests and the reading-level tests
+  suiteRules([
+    "packages/model-engines/src/context-map/**/*.ts",
+    "packages/model-engines/test/engine-context-map*.ts",
+    "packages/notations/reading/**/*.ts",
+    "packages/notations/test/reading-*.ts",
+  ]),
   // ── architecture complement (see .dependency-cruiser.mjs) — rules a dependency
   //    graph can't see, because they're globals/properties, not imports.
   // 1) env access belongs in the composition roots (server.ts) — WARN ratchet:
