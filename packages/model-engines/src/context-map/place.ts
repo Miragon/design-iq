@@ -22,12 +22,7 @@
  * outline cuts them, never a number of the file; so is one whose position or
  * size the write rounds (the format keeps two decimals).
  */
-import {
-  type BoundedContext,
-  type CmDocument,
-  isSymmetricPattern,
-  MAX_COORDINATE,
-} from "@miragon/context-maps-schema-model";
+import { isSymmetricPattern, MAX_COORDINATE } from "@miragon/context-maps-schema-model";
 import {
   cut,
   EngineRefusal,
@@ -45,6 +40,7 @@ import {
   whole,
 } from "@miragon/modeler-operations";
 
+import type { BoundedContext, CmDocument } from "./draft.ts";
 import type { Hint } from "./ops.ts";
 
 /** a new context's size: every subdomain type's default */

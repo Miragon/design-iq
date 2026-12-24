@@ -12,10 +12,10 @@
  */
 import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "@miragon/modeler-operations";
 import { canonicalNote, cut, EngineRefusal, isCanonical, parseOps, WORD_CAP } from "@miragon/modeler-operations";
-import type { TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { TopologyBatch } from "./apply.ts";
 import { endsOf, outside } from "./arrange.ts";
+import type { TtDocument } from "./draft.ts";
 import { type LayoutResult, redraw, repair, rounded, tidy } from "./layout.ts";
 import { CATALOG, FORMATS, HINTS, SPECS } from "./ops.ts";
 import { outsideRefusal, readTopology, versionNote, writeChanged, writeTopology } from "./read.ts";

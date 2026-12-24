@@ -7,20 +7,13 @@
  * bytes of designIQ's templateFor("team-topology", "kit", "Kit"), which
  * engine-kit-team-topology.test.ts holds equal.
  */
-import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
 import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
-import {
-  type InteractionMode,
-  parseDocument,
-  serializeDocument,
-  type TeamNode,
-  type TeamType,
-  type TtDocument,
-} from "@miragon/team-topologies-schema-model";
+import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
 import { BOUND, rectOf } from "../src/team-topology/arrange.ts";
+import type { TeamNode, TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { TEAM_KINDS } from "../src/team-topology/ops.ts";
 import { input } from "./engine-team-topology-inputs.ts";
@@ -47,7 +40,7 @@ export function topology(
   interactions: { id: string; mode: InteractionMode; x: number; y: number }[] = [],
   title = "Kit",
 ): string {
-  return serializeDocument({
+  return Topology.of({
     version: 3,
     title,
     nodes: nodes.map((n) => ({
@@ -65,13 +58,11 @@ export function topology(
     })),
     flows: [],
     annotations: [],
-  });
+  }).text();
 }
 
 export const parsed = (text: string): TtDocument => {
-  const out = parseDocument(JSON.parse(text.replaceAll("\r\n", "\n")));
-  assert.ok(out.ok, "the kit's own text reads as a Team Topology");
-  return out.document;
+  return Topology.parse(text.replaceAll("\r\n", "\n")).document as TtDocument;
 };
 
 // ── the fixtures ────────────────────────────────────────────────────────────

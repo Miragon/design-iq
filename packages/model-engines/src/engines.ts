@@ -29,7 +29,7 @@ const MODEL_FILES: BoardFiles = { notationOf: (path) => byExtension(path)?.id, s
 
 /** the registered engines, by notation id */
 export const ENGINES: EngineRegistry = {
-  // context-map/semantics is the schema model's rules (validateDocument), which the engine reports itself
+  // context-map/semantics is the schema model's rules (ContextMap.validate), which the engine reports itself
   "context-map": { ...contextMapEngine, ownRules: ["context-map/semantics"] },
   board: boardEngine(MODEL_FILES),
   "team-topology": teamTopologyEngine,

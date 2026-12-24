@@ -70,7 +70,7 @@ import { unpackExtension, validateManifest } from "@anthropic-ai/mcpb";
 import { LOCAL_WIDGET } from "@designiq/mcp-kit/widgets";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { build } from "esbuild";
+import { build, type Plugin } from "esbuild";
 
 import { NO_COMMIT_WHY } from "../src/domain/build.ts";
 import { SERVER_TITLE } from "../src/domain/names.ts";
@@ -178,6 +178,20 @@ rmSync(OUT, { force: true });
 rmSync(`${OUT}.sha256`, { force: true });
 mkdirSync(WIDGETS_DIR, { recursive: true });
 
+/**
+ * jsonc-parser's "main" is a UMD build that requires its parts by computed paths, which no bundle
+ * holds; its "module" build imports them. The Team Topology schema model's notation (the
+ * validator's schema check) reads a text with it.
+ */
+const jsoncParserModulePlugin: Plugin = {
+  name: "jsonc-parser-module",
+  setup(pluginBuild) {
+    pluginBuild.onResolve({ filter: /^jsonc-parser$/ }, (args) =>
+      pluginBuild.resolve("jsonc-parser/lib/esm/main.js", { kind: args.kind, resolveDir: args.resolveDir }),
+    );
+  },
+};
+
 const result = await build({
   entryPoints: {
     index: join(APP, "src/server.ts"),
@@ -209,7 +223,7 @@ const result = await build({
   ignoreAnnotations: true,
   legalComments: "eof",
   // the licence files of each npm package it bundles, as a legal comment of its own (scripts/notices.ts)
-  plugins: [noticePlugin],
+  plugins: [noticePlugin, jsoncParserModulePlugin],
   logLevel: "warning",
   metafile: true,
 });

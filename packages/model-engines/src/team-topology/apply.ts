@@ -29,18 +29,10 @@ import {
   quoted,
   resolve,
 } from "@miragon/modeler-operations";
-import {
-  associationId,
-  type FlowShape,
-  type InteractionMode,
-  type InteractionShape,
-  type TeamNode,
-  type TeamType,
-  type TextAnnotation,
-  type TtDocument,
-} from "@miragon/team-topologies-schema-model";
+import { associationId, type InteractionMode, type TeamType } from "@miragon/team-topologies-schema-model";
 
 import { endsOf, interactionSize, pairKey, sameEnds } from "./arrange.ts";
+import type { FlowShape, InteractionShape, TeamNode, TextAnnotation, TtDocument } from "./draft.ts";
 import { annotationId, connectorOf, flowId, interactionId, reservedId, teamId } from "./ids.ts";
 import { type AddKind, CATALOG, type Hint, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
 import { freshAnnotation, freshFlow, freshInteraction, freshTeam, placeAll, type PlaceRequest } from "./place.ts";

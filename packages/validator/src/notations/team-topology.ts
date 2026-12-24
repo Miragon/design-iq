@@ -1,21 +1,27 @@
 /**
  * Team Topology (`.tt`, `.ttm.json`): the file parsed with the schema model its canvas opens it
- * with, a refusal an ERROR `team-topology/schema`; on a document it takes, the ends of each
- * interaction read from where it sits, as WARNs.
+ * with, each error of the notation's findings on a text it refuses an ERROR `team-topology/schema`;
+ * on a document it takes, the ends of each interaction read from where it sits, as WARNs.
  */
 import { interactionEnds } from "@designiq/notations/team-topology";
-import { parseDocument as parseTeamTopology, type TtDocument } from "@miragon/team-topologies-schema-model";
+import { Topology, type TtDocument } from "@miragon/team-topologies-schema-model";
+import { teamTopologiesNotation } from "@miragon/team-topologies-schema-model/notation";
 
 import type { Finding } from "../finding.ts";
-import { schemaError } from "../schema.ts";
 
 /** the Team Topology check of a text that is JSON (the baseline's): the schema model's refusals,
  *  else the WARNs of its interactions */
 export function checkTeamTopology(raw: string, file: string): Finding[] {
-  const parsed = parseTeamTopology(JSON.parse(raw));
-  return parsed.ok
-    ? interactionFindings(parsed.document, file)
-    : parsed.issues.map(schemaError("team-topology/schema", file));
+  let topology: Topology;
+  try {
+    topology = Topology.parse(raw);
+  } catch {
+    return teamTopologiesNotation
+      .findings(raw)
+      .filter((finding) => finding.severity === "error")
+      .map(({ message }): Finding => ({ severity: "ERROR", ruleId: "team-topology/schema", file, message }));
+  }
+  return interactionFindings(topology.document, file);
 }
 
 /** at most this many team ids in one interaction finding */

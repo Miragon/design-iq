@@ -19,7 +19,7 @@ import {
   emptyDocument as emptyContextMap,
   serializeDocumentText as serializeContextMap,
 } from "@miragon/context-maps-schema-model";
-import { emptyDocument, serializeDocument } from "@miragon/team-topologies-schema-model";
+import { Topology } from "@miragon/team-topologies-schema-model";
 import {
   createEmptyDocument as emptyValueChain,
   serializeDocument as serializeValueChain,
@@ -119,9 +119,9 @@ test("the event-storming template is a title-only .storm board — the serialize
 });
 
 test("the team-topology template is the schema-model's CANONICAL empty document (byte-stable first save)", () => {
-  // the renderer's exportText (createCollaborativeModeler) calls serializeDocument(…, true)
+  // the renderer's exportText (createCollaborativeModeler) calls Topology.text(), pretty
   for (const name of ["Team Landscape", "Platform & Streams", 'Quote " and \\ backslash']) {
-    assert.equal(newTtJson("teams", name), serializeDocument(emptyDocument(name), true), name);
+    assert.equal(newTtJson("teams", name), Topology.empty(name).text(), name);
   }
 });
 

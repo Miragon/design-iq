@@ -83,17 +83,7 @@ import {
   SWEEP_TRIES,
   whole,
 } from "@miragon/modeler-operations";
-import {
-  ANNOTATION_SPEC,
-  FLOW_SPEC,
-  type FlowShape,
-  type InteractionMode,
-  type InteractionShape,
-  type TeamNode,
-  type TeamType,
-  type TextAnnotation,
-  type TtDocument,
-} from "@miragon/team-topologies-schema-model";
+import { ANNOTATION_SPEC, FLOW_SPEC, type InteractionMode, type TeamType } from "@miragon/team-topologies-schema-model";
 
 import {
   annotationSize,
@@ -119,6 +109,7 @@ import {
   stepPast,
   teamSize,
 } from "./arrange.ts";
+import type { FlowShape, InteractionShape, TeamNode, TextAnnotation, TtDocument } from "./draft.ts";
 import { outsideRefusal } from "./read.ts";
 
 /** a neighbour hint: the side, and the element it names */

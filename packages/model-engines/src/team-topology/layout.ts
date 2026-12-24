@@ -49,7 +49,7 @@ import {
   SWEEP_TRIES,
   type ToolWords,
 } from "@miragon/modeler-operations";
-import type { TeamNode, TeamType, TtDocument } from "@miragon/team-topologies-schema-model";
+import type { TeamType } from "@miragon/team-topologies-schema-model";
 
 import {
   arrangementOf,
@@ -73,6 +73,7 @@ import {
   stepPast,
   teamSize,
 } from "./arrange.ts";
+import type { TeamNode, TtDocument } from "./draft.ts";
 
 /** the modeler, where a person does what the engine does not */
 const MODELER = "the Team Topology modeler";

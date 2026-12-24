@@ -8,12 +8,12 @@
  * meaning inside text, and the browser's own "save page" is never what
  * someone in a modeler wants.
  * The zoom keys and ⇧1 (chromeKeyAction) follow the modeler shell's keymap
- * (`decideKey`, host "embedded"), so they act exactly as in the Miragon
+ * (`KeyPress.decide`, host "embedded"), so they act exactly as in the Miragon
  * modelers' own chrome, on the whole document of every widget (guide §5.8).
  * Plus the WAI-ARIA menu-button keys of the trigger (§3).
  * DOM-free (`.ts` relative imports): node --test loads it.
  */
-import { type ChromeKey, decideKey, type KeyLike, matchChromeKey } from "@miragon/modeler-shell/core";
+import { type ChromeKey, type KeyLike, KeyPress } from "@miragon/modeler-shell/core";
 
 export type { ChromeKey, KeyLike };
 
@@ -53,8 +53,9 @@ export interface ChromeKeyState {
  * leaves it to the browser. undefined = not acted on, nothing prevented.
  */
 export function chromeKeyAction(e: KeyLike, state: ChromeKeyState): ChromeKey | undefined {
-  if (matchChromeKey(e) === undefined) return undefined;
-  const decision = decideKey(e, {
+  const press = KeyPress.of(e);
+  if (press.chromeKey() === undefined) return undefined;
+  const decision = press.decide({
     host: "embedded",
     inTextField: state.inTextField,
     menuOpen: state.menuOpen,

@@ -54,14 +54,10 @@ import {
   type ModelLayoutMode,
 } from "@miragon/modeler-operations";
 import { DirectEngineRun, KIT_WORDS, refused as refusedAsync } from "@miragon/modeler-operations/conformance";
-import {
-  type InteractionMode,
-  serializeDocument,
-  type TeamType,
-  type TtDocument,
-} from "@miragon/team-topologies-schema-model";
+import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
 import { arrangementOf, BOUND, endsOf } from "../src/team-topology/arrange.ts";
+import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { freshInteraction, freshTeam, placeAll } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
@@ -918,7 +914,7 @@ test("tidy moves a team the smallest way off its overlap that keeps every pair: 
   // sample.tt with the platform dragged 60 up, 6 into Discovery and Checkout: sideways it would part both its pairs
   const dragged = parsed(SAMPLE);
   dragged.nodes.find((t) => t.id === "team_platform")!.position.y -= 60;
-  const text = serializeDocument(dragged);
+  const text = Topology.of(dragged).text();
   assert.deepEqual(pairs(parsed(text)), pairs(parsed(SAMPLE)), "the interactions still sit on their pairs");
   const out = await layout(text, "tidy");
   assert.deepEqual(out.report.format, ["moved team_platform down, off its overlap with team_discovery"]);
@@ -934,7 +930,7 @@ function withTeamMoved(
   const doc = parsed(text);
   const team = doc.nodes.find((t) => t.id === id)!;
   team.position = to(team.position);
-  return serializeDocument(doc);
+  return Topology.of(doc).text();
 }
 
 /** ride-hailing.tt with Pricing dragged 80 left and 51 down, onto Booking and Payments */
@@ -986,7 +982,7 @@ test("an interaction that connects no pair: a change that would connect it says 
   // sample.tt with Checkout dragged 100 left onto Discovery: int_checkout_fraud sits on Fraud Detection alone
   const dragged = parsed(SAMPLE);
   dragged.nodes.find((t) => t.id === "team_checkout")!.position.x -= 100;
-  const text = serializeDocument(dragged);
+  const text = Topology.of(dragged).text();
   assert.equal(endsOf(parsed(text)).get("int_checkout_fraud")?.seating, "unresolved");
   const tidied = await refusalOf(() => layout(text, "tidy"));
   assert.equal(tidied.code, "pair-broken");
@@ -1072,7 +1068,7 @@ const LANES = ((): string => {
     position: { x: 300, y: 300 },
     size: { width: 200, height: 64 },
   });
-  return serializeDocument(doc);
+  return Topology.of(doc).text();
 })();
 
 test("redraw orders the lanes by partner: the one a platform serves goes last; a note a team would cover is swept off it", async () => {
@@ -1707,7 +1703,7 @@ const SAMPLE_OFF_SEAT = ((): string => {
     const d = by[i.id]!;
     i.position = { x: i.position.x + d.x, y: i.position.y + d.y };
   }
-  return serializeDocument(doc);
+  return Topology.of(doc).text();
 })();
 
 /**

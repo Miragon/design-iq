@@ -7,12 +7,9 @@
  * a reverse swaps a relationship's ends and keeps its id.
  */
 import {
-  type BoundedContext,
-  type CmDocument,
-  isReservedId,
   isSymmetricPattern,
-  type Relationship,
   type RelationshipPattern,
+  reservedIdProblem,
   type SemanticFinding,
   type ValidationReport,
 } from "@miragon/context-maps-schema-model";
@@ -30,6 +27,7 @@ import {
   resolve,
 } from "@miragon/modeler-operations";
 
+import type { BoundedContext, CmDocument, Relationship } from "./draft.ts";
 import { contextId, relationshipId } from "./ids.ts";
 import { CATALOG, CONTEXT_KEYS, type ContextKind, type Hint, HINTS, RELATIONSHIP_KEYS } from "./ops.ts";
 import { CONTEXT_SIZE, placeAll, type PlaceRequest } from "./place.ts";
@@ -191,7 +189,7 @@ export class MapBatch implements AddressSpace<Named> {
     if (problem !== undefined) {
       throw new EngineRefusal("usage", `${opAt(op.index, op.verb)}: ${problem}`, "usage", { op: op.index });
     }
-    if (isReservedId(id)) {
+    if (reservedIdProblem(id) !== undefined) {
       throw new EngineRefusal(
         "usage",
         `${opAt(op.index, op.verb)}: the id ${cut(id)} is reserved by the modeler`,

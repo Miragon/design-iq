@@ -101,7 +101,7 @@ opens it with (`@miragon/team-topologies-schema-model`, `@miragon/context-maps-s
 `@miragon/value-chain-schema-model`). Whatever the schema model refuses, the canvas cannot open,
 so each refusal is an ERROR (`team-topology/schema`, `context-map/schema`,
 `value-chain/schema`) that names the offending value by its JSON path, e.g.
-`nodes.1.id: duplicate id "a"`. Refused among others:
+`nodes[1].id: duplicate id "a"` (a Team Topology names it by its first four keys). Refused among others:
 
 - a duplicate id, and the ids the diagram keeps for itself: `tt-root`, `cm-root`, `vc-root`,
   every id starting with `__implicitroot`, and `assoc_<annotation id>` in a Team Topology;
@@ -111,7 +111,7 @@ so each refusal is an ERROR (`team-topology/schema`, `context-map/schema`,
 - in all three notations, objects and arrays nested more than 100 levels deep, the document
   counting as the first, at the first level too deep;
 - in a Team Topology whose `version` is not 1, a file without `version` included: an interaction
-  without `position` or `size`, at the missing field (`interactions.0.size`). Opened anyway, it
+  without `position` or `size`, at the missing field (`interactions[0].size`). Opened anyway, it
   would drop out of the file with the next save. A version 1 file still loses its edge
   interactions, which have no geometry;
 - in a Context Map: a JSON list instead of an object, a `version` newer than 1, coordinates or
@@ -120,7 +120,7 @@ so each refusal is an ERROR (`team-topology/schema`, `context-map/schema`,
 - in a Value Chain: keys other than `x`, `y`, `width`, `height` in `bounds` and other than `x`,
   `y` in a waypoint, coordinates beyond ±1e9 and a `__proto__` key anywhere.
 
-A Context Map's strategic-DDD rules (`validateDocument`, e.g. `protect-or-conform`,
+A Context Map's strategic-DDD rules (`ContextMap.validate()`, e.g. `protect-or-conform`,
 `endpoints-on-map`) are WARNs, `context-map/semantics`, with the rule named at the end of the
 message: the canvas opens such a map and marks the finding.
 
@@ -176,19 +176,19 @@ is a WARN, `board/nested-board`: the canvas cannot show it.
 
 ```sh
 # validate the content repo in the current directory
-npx @miragon/design-iq-validator@5 --root .
+npx @miragon/design-iq-validator@6 --root .
 
 # validate a single process
-npx @miragon/design-iq-validator@5 --root . order-to-cash
+npx @miragon/design-iq-validator@6 --root . order-to-cash
 
 # one JSON object with every finding and its rule id, for a script or CI annotations
-npx @miragon/design-iq-validator@5 --root . --format json
+npx @miragon/design-iq-validator@6 --root . --format json
 
 # and the decision gate: the FEEL of every decision, and its test cases
-npx @miragon/design-iq-validator@5 --root . --decisions
+npx @miragon/design-iq-validator@6 --root . --decisions
 
 # findings without their messages, for an AI assistant's tools
-npx @miragon/design-iq-validator@5 --root . --sanitize
+npx @miragon/design-iq-validator@6 --root . --sanitize
 ```
 
 <!-- x-release-please-end -->
@@ -279,7 +279,7 @@ file name `bpmiq.yml` validates unchanged, plus one `[WARN]` that suggests the r
 The validator is released together with designIQ and carries its version: one release for the
 platform, the plugin's skills and both npm packages, so a skill and the validator it runs come
 from the same commit. Pin the major in a script or CI, as the skills do
-(`npx @miragon/design-iq-validator@5`): the exact version of a release can be named in the <!-- x-release-please-major -->
+(`npx @miragon/design-iq-validator@6`): the exact version of a release can be named in the <!-- x-release-please-major -->
 plugin before npm has published it. Within a major, a check that fails content an earlier
 release passed arrives as a `WARN` first and becomes an `ERROR` with the next major.
 

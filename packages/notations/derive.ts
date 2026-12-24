@@ -342,7 +342,7 @@ export const STORM_STICKY_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /** the board read the way a facilitator reads it — stickies left to right
- *  (x, then y, then id: the schema-model's own sortByTimeline rule) */
+ *  (x, then y, then id: the schema-model's own Board.timeline() rule) */
 function stormTimeline(graph: ModelGraph): Array<{ id: string; type: string; name: string | null }> {
   const pos = (n: ModelNode): [number, number] => [Number(n.extra?.x ?? 0), Number(n.extra?.y ?? 0)];
   return graph.nodes
