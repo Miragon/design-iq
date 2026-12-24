@@ -1,8 +1,9 @@
 /**
  * Event Storming (`.storm`): what the reader its canvas opens the file with could not read as
  * written (../dsl.ts), as WARNs `event-storming/parse`. The patterns below sort the reader's
- * messages into kinds: its ParseDiagnostic is a line, a message and the line's text, without a
- * code. The suite is adding one (ADR 0011, S0), and it will replace them.
+ * messages into kinds: until @miragon/event-storming-dsl 0.5.0 its ParseDiagnostic had no code.
+ * The `code` it has since (PARSE_DIAGNOSTIC_CODES; ADR 0011, S0) stays when a message is reworded
+ * and will replace them.
  */
 import { parseDSLWithDiagnostics as readStormWithDiagnostics } from "@miragon/event-storming-dsl";
 
