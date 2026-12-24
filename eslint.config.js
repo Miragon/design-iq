@@ -214,6 +214,8 @@ export default tseslint.config(
     "packages/notations/reading/kit/**/*.ts",
   ]),
   suiteRatchet(["packages/model-engines/src/context-map/**/*.ts", "packages/notations/reading/**/*.ts"]),
+  // ... of Context Map's engine the files written since the suite's limits, which hold them
+  suiteLimits(["packages/model-engines/src/context-map/{lines,slots}.ts"]),
   // ... with their tests: the kit's (KIT_SET in .dependency-cruiser.mjs, without designIQ's own kit-ids and
   // kit-collected), Context Map's engine-level tests and the reading-level tests
   suiteRules(

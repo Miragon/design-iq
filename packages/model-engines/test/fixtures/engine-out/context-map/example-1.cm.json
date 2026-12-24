@@ -66,8 +66,8 @@
       "id": "ctx_payments",
       "label": "Payments",
       "position": {
-        "x": 890,
-        "y": 300
+        "x": 1000,
+        "y": 660
       },
       "size": {
         "width": 200,
