@@ -18,7 +18,8 @@ Phases 1 and 2 are built: the server in both kinds (`--kind plugin` for Claude C
 for Claude Desktop), the Claude Code plugin `design-iq-local` in `plugin/` with its guard hook, the
 `.mcpb`, and an edit tool for every notation ([per notation](#per-notation)). The checks N0 to N8
 of [phase 2's plan](../../docs/local-designiq-phase-2.md#9-checks-only-the-user-can-do), which a
-person runs with a build in Claude Code and Claude Desktop, are still open.
+person runs with a build in Claude Code and Claude Desktop, are still open; what of them needs
+neither Claude nor Claude Desktop runs in [the MCP Inspector](#in-the-mcp-inspector) by itself.
 
 The `.mcpb` is a release asset: every designIQ release after 5.20.0 carries `miragon-design.mcpb`
 (5.19.0 and 5.20.0 `design-iq-local.mcpb`), its `.sha256` and a build provenance attestation,
@@ -30,10 +31,11 @@ work in Claude Desktop yet) and checks for no updates. Its manifest lists macOS,
 on Windows it is a preview: CI runs the tools' tests there (`local-windows`, below), which is all
 Windows is claimed for until that job has run green, and the modelers are not checked yet (the
 checks W1 to W6 of the [Windows notes](../../docs/local-designiq-design.md#windows) are pending).
-CI builds it twice and runs its smoke test on Node 24 and 20 (`local-mcpb`), runs this suite on
+CI builds it twice and runs its smoke test on Node 24 and 20 (`local-mcpb`), opens that `.mcpb`'s
+seven modelers in the MCP Inspector (`local-widget`), runs this suite on
 macOS (`local-macos`), and runs `test:portable` with the smoke test on that `.mcpb` on Windows,
 with the tests of the notations, content-core, the model engines and the decisions
-(`local-windows`); all three jobs are advisory, not yet required checks. The design's
+(`local-windows`); all four jobs are advisory, not yet required checks. The design's
 [pending checks](../../docs/local-designiq-design.md#pending-checks) (the real Claude Desktop and
 Claude Code runs) are still open, and the package is not on npm (see [npm](#npm)).
 
@@ -98,6 +100,7 @@ and `src/server.ts` is the only place that reads arguments and the environment.
 | `scripts/build-mcpb.ts`       | The `.mcpb` build (`pnpm build:mcpb`): an esbuild bundle of `src/server.ts` for Node 20 with the BPMN worker as its own entry, the modeler widget (`mcp-app-local.html`) from `apps/web/dist`, which stops the build at its budget, the icon, the manifest (its long description and keywords from `scripts/manifest-text.ts`), the commit it is built from (for `whereami`), its packages' licence notices (`scripts/notices.ts`), the reproducible pack                 |
 | `scripts/icon.ts`, `assets/`  | The `.mcpb`'s icon: `apps/web/public/favicon.svg` rasterized at 512, 64, 128 and 256 pixels (`pnpm build:icon` writes `assets/*.png`), until the brand owners provide a designIQ icon                                                                                                                                                                                                                                                                                     |
 | `scripts/session-check.ts`    | The scripted session check (`pnpm session-check`): 41 tasks of a user's session over the nine notations through the stdio server, on a copy of the example content, with times; no test script or CI job runs it                                                                                                                                                                                                                                                          |
+| `scripts/inspect.ts`          | designIQ local in the MCP Inspector's web client, for a person (`pnpm inspect`); `test/inspector.ts` holds how it runs under the Inspector, for this script and the two tests ([below](#in-the-mcp-inspector))                                                                                                                                                                                                                                                            |
 | `scripts/build-plugin-zip.ts` | The plugin zip (`pnpm build:plugin-zip`): `plugin/` with the `.mcpb`'s server bundled and started with `node`, for tests before npm; `scripts/build-files.ts` holds what both builds share                                                                                                                                                                                                                                                                                |
 
 ## Run it from the monorepo
@@ -114,6 +117,40 @@ ignores; `node apps/local/src/server.ts rotate-key` replaces it. A server that i
 refuses its modelers until it restarts and serves the new key. `DESIGNIQ_DEBUG=1` adds the
 stack of an unexpected error to the log. `--engine-worker <file>` points the BPMN engine at its
 worker module when it does not sit next to `@designiq/model-engines` (a bundle).
+
+## In the MCP Inspector
+
+The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) is the MCP project's own
+client: it lists the tools with a form for each, shows the messages of the connection, and
+renders MCP Apps, so the modelers too, in a host that is not designIQ's.
+
+```sh
+pnpm --filter @designiq/web build                            # the modeler widget, once
+pnpm --filter @miragon/design-iq-local inspect               # a throwaway folder with a model per notation
+pnpm --filter @miragon/design-iq-local inspect ~/my-models   # your folder: what you change is saved there
+pnpm --filter @miragon/design-iq-local inspect --bundle      # the built .mcpb instead of the source
+```
+
+It prints the address to open. There, connect `designiq-local` with its switch; a modeler opens
+in the Apps tab: "Open Context Map modeler", the path of a model
+(`processes/conference.cm.json` in the throwaway folder), "Open App". The Inspector listens on
+127.0.0.1 alone, and Ctrl+C, also while it starts, ends it and the server and removes what both
+wrote. Neither reads nor writes `~/.mcp-inspector`, the keychain or the state of the designIQ
+local you use (`test/inspector.ts`).
+
+Two tests use it without a person:
+
+| Test                                       | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                            | Where it runs                                                                                                                                                              |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inspector.test.ts`, the Inspector's CLI   | The handshake; every input schema; the modeler's resource behind the tools that open one and behind no other; an outline, a dry run, an edit and two refusals on a Context Map; no coordinate, size, waypoint or JSON of the file in any of these answers (N7)                                                                                                                                                                                           | `test`, on Linux and macOS. Not in `test:portable`: ten more starts of a client on the transport the other suites already run on Windows                                   |
+| `inspector-widget.test.ts`, its web client | The seven modelers of the `.mcpb` in headless Chromium: each draws its file and has its typeface and icon font, although the host's CSP refuses the inlined ones; opening writes nothing; a context dragged with the mouse changes only its position; an edit another process makes shows in the open modeler, the new context where it belongs (N0, steps 1 and 2, and N1, steps 3 to 5); no page error, and no refusal of the CSP but the two it names | `local-widget`; elsewhere it skips without a built `.mcpb` or without the browser (`pnpm --filter @miragon/design-iq-local exec playwright install --only-shell chromium`) |
+
+The second leaves a picture of every modeler in `apps/local/dist/inspector`; CI keeps them when it
+fails. What neither shows: Claude Desktop, whose sandbox, sizes and approvals are its own, and a
+model, so nothing about which tool Claude picks or what it says. The Inspector is stricter than
+the MCP Apps spec's default in one point, which the widget has to live with there: it allows no
+`data:` image, so the icons the widget carries as one stay empty (the decision service in the DMN
+modeler's palette).
 
 ## The .mcpb for Claude Desktop
 
@@ -310,7 +347,8 @@ has nothing to start outside the monorepo; from a checkout, point a Claude Code 
 
 `pnpm --filter @miragon/design-iq-local test` runs them all with `node:test`; the root `pnpm test`
 includes them. `test:portable` runs the suites that hold on Windows too (CI's `local-windows`),
-without the plugin kind's guard and plugin suites, which parse POSIX shells; the win32 branches
+without the plugin kind's guard and plugin suites, which parse POSIX shells, and without the two in
+the MCP Inspector; the win32 branches
 are tested on every platform with the platform and the path flavour injected
 (`windows-paths.test.ts`, and the `win32` cases of the write path, lock, create, widget key,
 recent folders and modelers' records), and `windows-fs.test.ts` runs on Windows only. The design's
@@ -329,6 +367,7 @@ recent folders and modelers' records), and `windows-fs.test.ts` runs on Windows 
 | The bridge test                              | `apps/web/test/widget-bridge.test.ts`, `apps/web/test/widget-switch.test.ts` (what a switch and a create tell the model)                                                                                                                           |
 | The modelers' records                        | `modelers.test.ts` (the id, the record, the folder on disk, pruning, two forked contenders), `modeler-records.test.ts` (the open's id, two processes, the refused moves), `packages/contracts/test/modeler.test.ts` (`modelerIdOf`, `nextHistory`) |
 | What Claude learns of a modeler              | `modeler-state-tool.test.ts` (`modeler_state`: by ids, the most recent ones, a move in the other process, the `mcpb` kind only)                                                                                                                    |
+| A client and host that is not designIQ's     | `inspector.test.ts`, `inspector-widget.test.ts` ([in the MCP Inspector](#in-the-mcp-inspector))                                                                                                                                                    |
 | Windows                                      | `test:portable` on `windows-latest` (`local-windows`), `windows-fs.test.ts` (a model held from PowerShell)                                                                                                                                         |
 
 `pnpm --filter @miragon/design-iq-local session-check` runs the scripted session check: every task

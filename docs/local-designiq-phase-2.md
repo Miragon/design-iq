@@ -1984,6 +1984,22 @@ Kurze Schritte, auf Deutsch für den späteren Testleitfaden. "Prompt" heißt: g
 eingeben. "Terminal" heißt: selbst ausführen, nie in Claude. Nur Tools von "designIQ local"
 erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin oder `.mcpb`).
 
+**Was davon von selbst läuft:** N0 Schritt 1 und 2, N1 Schritt 3 bis 5 und die Protokollhälfte
+von N7 prüft die CI im MCP Inspector, einem MCP-Apps-Host, der nicht von designIQ ist
+([README](../apps/local/README.md#in-the-mcp-inspector)):
+
+- `apps/local/test/inspector-widget.test.ts` (Job `local-widget`) öffnet mit dem gebauten `.mcpb`
+  alle sieben Modeler in Chromium, prüft, dass Schrift und Icon-Fonts geladen sind, verschiebt in
+  der Context Map einen Kontext mit der Maus, vergleicht die Datei und lässt einen zweiten Prozess
+  umbenennen und Payments anlegen, während der Modeler offen ist.
+- `apps/local/test/inspector.test.ts` (Teil von `pnpm test`) stellt die Fragen an den Server ohne
+  Browser: Die Antworten zu Outline, Probelauf, Änderung und Ablehnung einer Context Map enthalten
+  keine Koordinate, keine Größe und kein JSON der Datei. Auch die Warnung aus N1 Schritt 2 und die
+  Ablehnung aus Schritt 6 sind dort geprüft.
+
+Offen bleibt, was Claude und Claude Desktop braucht: welches Tool Claude wählt, was es daraus
+sagt (N1 Schritt 1, 2 und 6, N7 im Wortlaut), wie Desktop den Modeler zeigt, und N0 Schritt 3.
+
 **Vorbereitung (einmal)**
 
 1. Terminal, im Checkout des Branches: `cp -R process-documentation ~/designiq-p2 && rm -rf ~/designiq-p2/.claude && cd ~/designiq-p2 && git init -q && git add -A && git commit -qm start`.

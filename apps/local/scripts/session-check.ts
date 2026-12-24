@@ -27,15 +27,13 @@
  * stdout, as the build scripts do; the server it starts keeps stdout for the protocol.
  */
 import assert from "node:assert/strict";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { arch, cpus, loadavg, platform, release, totalmem } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { canaries } from "../test/leak-models.ts";
-import { exampleCopy, FILE_SYNTAX, type Recorded, Session, type ToolAnswer } from "../test/mcp-session.ts";
+import { exampleWithFixtures, FILE_SYNTAX, type Recorded, Session, type ToolAnswer } from "../test/mcp-session.ts";
 
-const FIXTURES = fileURLToPath(new URL("../../../packages/notations/test/fixtures/", import.meta.url));
 /** the models folder of the example content (its designiq.yml says `models: processes`) */
 const MODELS = "processes";
 /** a coordinate pair: on the requested element's own DSL line, and nowhere else (FILE_SYNTAX's last entry) */
@@ -49,10 +47,8 @@ const VERBOSE = process.argv.includes("--verbose");
 
 /** the copy of the example content, with the kit's fixtures, every model file with a canary */
 function prepare(): { content: string; canaries: string[] } {
-  const content = exampleCopy("session-check");
+  const content = exampleWithFixtures("session-check");
   const at = (file: string): string => join(content, MODELS, file);
-  for (const file of ["sample.tt", "conference.cm.json", "porter.vc.json", "overview.board", "tea.owm"])
-    cpSync(join(FIXTURES, file), at(file));
   const k = canaries(10);
   const plant = (file: string, edit: (text: string) => string): void => {
     const before = readFileSync(at(file), "utf8");

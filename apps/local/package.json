@@ -8,7 +8,7 @@
   "engines": {
     "node": ">=23.6"
   },
-  "//": "Runs from source on Node >= 23.6 (type stripping) in the monorepo; the .mcpb (scripts/) bundles it for Claude.app's own Node. Private until publish-npm.yml names it. stdout is the MCP protocol: nothing in src/ writes to it but the stdio transport (eslint no-console). test:portable: the suites validate.yml's local-windows job runs on windows-latest; it leaves out the guard and plugin suites, which belong to the plugin kind and parse POSIX shells.",
+  "//": "Runs from source on Node >= 23.6 (type stripping) in the monorepo; the .mcpb (scripts/) bundles it for Claude.app's own Node. Private until publish-npm.yml names it. stdout is the MCP protocol: nothing in src/ writes to it but the stdio transport (eslint no-console). test:portable: the suites validate.yml's local-windows job runs on windows-latest; it leaves out the guard and plugin suites, which belong to the plugin kind and parse POSIX shells, and the two in the MCP Inspector (README.md).",
   "bin": {
     "designiq-local": "./src/server.ts"
   },
@@ -18,6 +18,7 @@
     "build:plugin-zip": "node scripts/build-plugin-zip.ts",
     "build:icon": "node scripts/build-icon.ts",
     "session-check": "node scripts/session-check.ts",
+    "inspect": "node scripts/inspect.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts",
     "test:portable": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/folder.test.ts test/path-gate.test.ts test/lock.test.ts test/create-file.test.ts test/write-path.test.ts test/widget-key.test.ts test/race.test.ts test/models.test.ts test/server.test.ts test/server-tools.test.ts test/places.test.ts test/recents.test.ts test/modelers.test.ts test/modeler-records.test.ts test/modeler-state-tool.test.ts test/line-endings.test.ts test/import.test.ts test/widget-models.test.ts test/widget-folder.test.ts test/list-cap.test.ts test/engine-stall.test.ts test/outline-ids.test.ts test/server-thread.test.ts test/decision-behaviour.test.ts test/line-reader.test.ts test/content-parts.test.ts test/modeler-near-cap.test.ts \"test/windows-*.test.ts\" test/mcpb-smoke.test.ts"
@@ -41,10 +42,12 @@
   "devDependencies": {
     "@anthropic-ai/mcpb": "2.1.2",
     "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/inspector": "2.19.0",
     "@resvg/resvg-wasm": "2.6.2",
     "@types/node": "26.6.12",
     "esbuild": "0.28.2",
     "fflate": "0.8.4",
+    "playwright": "1.66.1",
     "typescript": "6.0.3"
   }
 }

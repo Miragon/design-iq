@@ -354,6 +354,13 @@ That job is advisory (`validate.yml:427-428`) and runs its steps only when a cha
 designIQ local (its reach step, `:447-448`), so for each swap the gate is that its steps ran and
 passed.
 
+Decided on 2026-12-22: nobody runs these checks by hand any more. What a check says about the server
+and the modeler runs by itself in the MCP Inspector, an MCP Apps host that is not designIQ's
+(`apps/local/test/inspector.test.ts` in `pnpm test`, `apps/local/test/inspector-widget.test.ts` in
+the advisory job `local-widget`): N0, N1 and N7 so far, N2 to N4 each before its notation moves. What
+only Claude shows, the tool it picks and the words of its answer, is run in a headless Claude Code
+session before a swap.
+
 Answered on 2026-12-19 in [#755][ms755] ([the comment][ms755c]):
 
 - A file or function over the suite's ratchet (complexity 40, depth 6, 150 lines per function,

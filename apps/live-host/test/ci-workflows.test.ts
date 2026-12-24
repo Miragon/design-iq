@@ -13,10 +13,11 @@
  *   image, which SECURITY.md verifies against the workflow and the tag that released it.
  * - validate.yml runs the tests on the Node major of the image, the published packages on the Node
  *   their engines promise, boots the image for a change that reaches it, builds designIQ local's
- *   .mcpb and runs its suite on macOS and its portable suite with the .mcpb on Windows, with the
- *   tests of the packages it runs (notations, content-core, model-engines, decisions), for a
- *   change that reaches designIQ local, and reports the check the ruleset of main requires
- *   (validate) on every pull request, after every gate.
+ *   .mcpb, opens its modelers in the MCP Inspector and runs its suite on macOS and its portable
+ *   suite with the .mcpb on Windows, with the tests of the packages it runs (notations,
+ *   content-core, model-engines, decisions), for a change that reaches designIQ local, and
+ *   reports the check the ruleset of main requires (validate) on every pull request, after every
+ *   gate.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -400,7 +401,10 @@ test("validate.yml tests the published packages on the oldest Node their engines
 test("validate.yml's validate job passes only when every gate passed, and always reports", () => {
   const job = validate.jobs.validate!;
   assert.equal(job.if, "always()");
-  assert.deepEqual([job.needs].flat().sort(), ["checks", "image", "packages-node-22", "vscode"]);
+  const gates = [job.needs].flat() as string[];
+  assert.deepEqual(gates.sort(), ["checks", "image", "packages-node-22", "vscode"]);
+  // a gate that waited for an advisory job would be skipped with it, and a skipped gate fails validate
+  for (const gate of gates) assert.equal(validate.jobs[gate]?.needs, undefined, `${gate} waits for no other job`);
   const [step] = steps(job);
   const run = (results: string) => runStep(step!, scratch, { RESULTS: results, NEEDS: "{}" }).status;
   assert.equal(run("success success success success"), 0);
@@ -546,9 +550,11 @@ test("validate.yml leaves a push to release.yml, which boots main's image before
   assert.equal(reaches(["apps/live-host/src/server.ts"], "push"), "false");
 });
 
-// designIQ local (apps/local): the .mcpb build with its smoke test, its suite on macOS, and its
-// portable suite with the .mcpb on Windows
-const LOCAL_JOBS = ["local-mcpb", "local-macos", "local-windows"] as const;
+// designIQ local (apps/local): the .mcpb build with its smoke test, that .mcpb's modelers in the MCP
+// Inspector, its suite on macOS, and its portable suite with the .mcpb on Windows
+const LOCAL_JOBS = ["local-mcpb", "local-widget", "local-macos", "local-windows"] as const;
+/** the condition of a step behind the reach gate */
+const REACHED = "steps.reach.outputs.run == 'true'";
 const localReach = (job: string): Step =>
   steps(validate.jobs[job]).find((step) => step.id === "reach") ??
   assert.fail(`validate.yml: ${job} has no reach step`);
@@ -561,22 +567,59 @@ function reachesLocal(job: string, changes: string[], event = "pull_request"): s
   return run.outputs.run;
 }
 
-test("validate.yml gates local-mcpb, local-macos and local-windows with one script, and every later step on it", () => {
+test("validate.yml gates designIQ local's four jobs with one script, and every later step on it", () => {
   for (const job of LOCAL_JOBS)
     assert.equal(localReach(job).run, localReach("local-mcpb").run, `${job}: the same gate`);
   for (const job of LOCAL_JOBS) {
     const all = steps(validate.jobs[job]);
     const after = all.slice(all.indexOf(localReach(job)) + 1);
     assert.ok(after.length > 0, job);
+    // an upload may keep what a failure left; anything else behind failure() would never run in a green job
     for (const step of after)
-      assert.equal(step.if, "steps.reach.outputs.run == 'true'", `${job}: ${step.name ?? step.uses ?? step.run}`);
+      assert.equal(
+        uses(step, "actions/upload-artifact") ? step.if?.replace(/^failure\(\) && /, "") : step.if,
+        REACHED,
+        `${job}: ${step.name ?? step.uses ?? step.run}`,
+      );
   }
+});
+
+/** holds that `id` waits for the .mcpb local-mcpb built and has it where the tests look for it, before `check` runs */
+function takesTheMcpb(id: string, check: Step | undefined): void {
+  const job = validate.jobs[id];
+  assert.deepEqual([job?.needs].flat(), ["local-mcpb"], "it waits for the .mcpb");
+  const upload = steps(validate.jobs["local-mcpb"]).find((step) => uses(step, "actions/upload-artifact"));
+  assert.equal(upload?.if, REACHED, "local-mcpb uploads it when it is green");
+  const download = steps(job).find((step) => uses(step, "actions/download-artifact"));
+  assert.equal(download?.with?.name, upload?.with?.name, "the artifact local-mcpb uploads");
+  assert.equal(download?.with?.path, "apps/local/dist", "where the tests look for it");
+  assert.equal(check?.env?.DESIGNIQ_SMOKE_REQUIRED, "1", "the check of it runs, never skips");
+  assert.ok(steps(job).indexOf(download!) < steps(job).indexOf(check!), "the .mcpb is there before the check");
+}
+
+test("validate.yml opens the modelers of the .mcpb local-mcpb built in the MCP Inspector, in a job of its own, advisory", () => {
+  const job = validate.jobs["local-widget"] ?? assert.fail("validate.yml has no local-widget job");
+  assert.ok(!([validate.jobs.validate?.needs].flat() as string[]).includes("local-widget"), "advisory (D13)");
+  // local-windows waits for the .mcpb alone: a red modeler or a failed download of Chromium must not skip it
+  for (const other of LOCAL_JOBS)
+    assert.ok(!([validate.jobs[other]?.needs].flat() as string[]).includes("local-widget"), other);
+  const all = steps(job);
+  const check = all.find((step) => step.run?.includes("test/inspector-widget.test.ts"));
+  takesTheMcpb("local-widget", check);
+  assert.equal(check!["continue-on-error"], undefined, "a failure fails the job");
+  // the browser of the Playwright the check runs, which each package pins for itself
+  const browser = all.find((step) => step.run?.includes("playwright install"));
+  assert.match(browser?.run ?? "", /^pnpm --filter @miragon\/design-iq-local exec playwright install .*\bchromium$/);
+  assert.ok(all.indexOf(browser!) < all.indexOf(check!), "the browser is there before the check");
+  const pictures = all.at(-1)!;
+  assert.ok(uses(pictures, "actions/upload-artifact"), "the last step keeps the pictures");
+  assert.equal(pictures.if, `failure() && ${REACHED}`, "of a failure");
+  assert.equal(pictures.with?.path, "apps/local/dist/inspector", "where the check leaves them");
 });
 
 test("validate.yml runs designIQ local's portable suite on windows-latest with the .mcpb local-mcpb built, advisory", () => {
   const job = validate.jobs["local-windows"] ?? assert.fail("validate.yml has no local-windows job");
   assert.equal(job["runs-on"], "windows-latest");
-  assert.deepEqual([job.needs].flat(), ["local-mcpb"], "it waits for the .mcpb");
   assert.equal(job.defaults?.run?.shell, "bash", "the reach gate's shell, on every run step");
   assert.ok(!([validate.jobs.validate?.needs].flat() as string[]).includes("local-windows"), "advisory (D13)");
   const all = steps(job);
@@ -591,13 +634,10 @@ test("validate.yml runs designIQ local's portable suite on windows-latest with t
     all.some((step) => step.run === 'pnpm install --frozen-lockfile --filter "@miragon/design-iq-local..."'),
     "designIQ local and its workspace dependencies only",
   );
-  const download = all.find((step) => uses(step, "actions/download-artifact"));
-  const upload = steps(validate.jobs["local-mcpb"]).find((step) => uses(step, "actions/upload-artifact"));
-  assert.equal(download?.with?.name, upload?.with?.name, "the artifact local-mcpb uploads");
-  assert.equal(download?.with?.path, "apps/local/dist", "where the smoke test looks for it");
-  const portable = all.find((step) => step.run?.includes("test:portable"));
-  assert.equal(portable?.env?.DESIGNIQ_SMOKE_REQUIRED, "1", "the smoke test runs, never skips");
-  assert.ok(all.indexOf(download!) < all.indexOf(portable!), "the .mcpb is there before the suite");
+  takesTheMcpb(
+    "local-windows",
+    all.find((step) => step.run?.includes("test:portable")),
+  );
   for (const pkg of ["@designiq/notations", "@designiq/content-core", "@designiq/model-engines"])
     assert.ok(
       all.some((step) => step.run?.includes(`pnpm --filter ${pkg} test`)),

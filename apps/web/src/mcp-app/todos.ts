@@ -51,7 +51,7 @@ import {
 } from "@/lib/todo-form";
 import { closeInTrackerTitle, elementLabel, openInTrackerTitle, todoTypeLabel } from "@/lib/todo-view";
 
-import { closeTodo, createTodo, isMissingTool, listTodos, listTodoTypes } from "./bridge";
+import { closeTodo, createTodo, isMissingTool, listTodos, listTodoTypes, tellModel } from "./bridge";
 import type { PanelHandle, WidgetChrome } from "./chrome/contracts";
 import { h } from "./chrome/dom";
 import {
@@ -616,9 +616,7 @@ export function mountTodos(
       // drop the row right away — badges and counts follow from the same list
       todos = todos.filter((t) => t.id !== todoId);
       if (!error?.retry) error = undefined;
-      void app.updateModelContext({
-        content: [{ type: "text", text: `User closed todo #${todoId} in ${ref.repo} from the modeler widget.` }],
-      });
+      void tellModel(app, `User closed todo #${todoId} in ${ref.repo} from the modeler widget.`);
     } catch (err) {
       if (mine !== epoch) return;
       // read-only discovered: the foot line says it, the write actions go
@@ -674,7 +672,7 @@ export function mountTodos(
       bodyInput.value = "";
       chooseType(formType);
       closeForm(true);
-      void app.updateModelContext({ content: [{ type: "text", text: filedContext(todo) }] });
+      void tellModel(app, filedContext(todo));
     } catch (err) {
       if (mine !== epoch) return;
       if (isMissingTool(err, "create_todo")) {
