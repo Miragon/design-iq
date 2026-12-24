@@ -51,6 +51,7 @@ import {
   runDecisionTests,
   saveDecisionTests,
   type SuiteRunWire,
+  tellModel,
 } from "./bridge";
 import type { PanelHandle, WidgetChrome } from "./chrome/contracts";
 import { h } from "./chrome/dom";
@@ -637,9 +638,7 @@ export function mountChecks(deps: {
       const hadFocus = form?.name.contains(document.activeElement) ?? false;
       naming = undefined;
       chrome.toast({ tone: "success", title: capturedTitle(name, saved.path) });
-      void app.updateModelContext({
-        content: [{ type: "text", text: capturedContext(name, saved.path) }],
-      });
+      void tellModel(app, capturedContext(name, saved.path));
       selected = next.length - 1; // the store still holds its values
       saving = false;
       await loadSuite(false);
@@ -951,9 +950,7 @@ export function mountChecks(deps: {
       // the run of the saved suite holds what the server recorded (a cut answer may miss the case)
       const recorded = saved.outcome?.cases[want.index];
       const value = recorded?.name === want.name ? recorded.actual.value : row.result.actual.value;
-      void app.updateModelContext({
-        content: [{ type: "text", text: updatedContext(want.name, saved.path, value) }],
-      });
+      void tellModel(app, updatedContext(want.name, saved.path, value));
       saving = false;
       await loadSuite(false);
       if (mine !== generation) return;

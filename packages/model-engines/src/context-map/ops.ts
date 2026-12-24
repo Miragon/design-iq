@@ -84,7 +84,7 @@ export const SPECS: readonly OpSpec[] = [
     }),
     doc:
       "kind*(core|supporting|generic|context) name* id as rightOf leftOf below above near " +
-      "set{team description fill stroke}  a bounded context; without a hint right of its upstream, else in the grid",
+      "set{team description fill stroke}  a bounded context; without a hint next to its upstream, else in the grid",
   },
   {
     op: "connect",

@@ -1,8 +1,8 @@
 /**
  * The browser round trip of the model engines' output (docs/local-designiq-phase-2.md, PR 3):
  * every text the Context Map engine writes for an example of its catalog or in a layout mode
- * (packages/model-engines/test/fixtures/engine-out/context-map/: example-N, tidy-* and redraw-*,
- * which the engine's engine-level test, engine-context-map.test.ts, holds current) is imported
+ * (packages/model-engines/test/fixtures/engine-out/context-map/: example-N, place-*, tidy-* and
+ * redraw-*, which the engine's engine-level test, engine-context-map.test.ts, holds current) is imported
  * into the Context Map renderer as designIQ mounts it, and its export gives the same bytes back.
  * So the canvas opens what the engine writes, and would write it the same way: an engine's change
  * and a person's later save in the modeler differ by their edits only. The Team Topology engine's
@@ -14,6 +14,14 @@
  * current) takes the same trip into the board as designIQ mounts it (src/notations/board/editor.ts),
  * on a live document of its own and without linked files, so a model node says that it cannot be
  * shown here: what is measured is the board's import and export, not the model editors in it.
+ *
+ * The placement check: a Context Map stores no line, so the engine places a context by where the
+ * renderer draws one, straight from middle to middle, and by the size of the letters and role chips
+ * on it (packages/model-engines/src/context-map/lines.ts, and the gap in slots.ts). Of every context
+ * it placed in those files, the drawing itself is measured here: no box on another, no line under a
+ * box, no letter or chip under a box or under another of its line. A renderer that draws them
+ * otherwise fails here, not in a person's eyes. Not measured: the renderer's warning triangle, which
+ * it hangs on the corner of a chip, on a slanted line over the letter behind it (example-1's C).
  *
  * The layouter check (PR 7a, PR 7b): every Value Chain the engine lays out or edits
  * (packages/model-engines/test/fixtures/engine-out/value-chain/: its layout test holds the
@@ -120,6 +128,111 @@ for (const [id, files] of Object.entries(ENGINE_OUT)) {
     }
   });
 }
+
+/** the contexts the Context Map engine placed, by the file it wrote */
+const PLACED: Record<string, readonly string[]> = {
+  "example-0.cm.json": ["ctx_payments", "ctx_ordering"],
+  "example-1.cm.json": ["ctx_payments"],
+  "place-grid.cm.json": ["ctx_identity"],
+  "place-hub.cm.json": ["ctx_hub", ...[1, 2, 3, 4, 5, 6, 7].map((i) => `ctx_client_${i}`)],
+  "place-near.cm.json": ["ctx_loyalty"],
+};
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** a relationship as drawn: its ends, the points of its line and the boxes of its letters and chips */
+interface DrawnLine {
+  id: string;
+  ends: string[];
+  points: { x: number; y: number }[];
+  marks: Box[];
+}
+
+/** the map a Context Map renderer drew, in the diagram's coordinates */
+function drawnMap(modeler: MiragonModeler): { boxes: Map<string, Box>; lines: DrawnLine[] } {
+  type Element = Box & {
+    id: string;
+    cmKind?: string;
+    source: Element;
+    target: Element;
+    waypoints: DrawnLine["points"];
+  };
+  const { get } = modeler.diagram as { get(name: string): unknown };
+  const elements = (get.call(modeler.diagram, "elementRegistry") as { getAll(): Element[] }).getAll();
+  const canvas = get.call(modeler.diagram, "canvas") as { getGraphics(element: Element): SVGElement };
+  const boxes = new Map<string, Box>();
+  const lines: DrawnLine[] = [];
+  for (const e of elements) {
+    if (e.cmKind === "context") boxes.set(e.id, { x: e.x, y: e.y, width: e.width, height: e.height });
+    if (e.cmKind !== "relationship") continue;
+    const visual = canvas.getGraphics(e).querySelector(".djs-visual")!;
+    const chips = [...visual.querySelectorAll<SVGGraphicsElement>(".cm-role-frame, .cm-pattern-chip")];
+    const letters = [...visual.querySelectorAll<SVGGraphicsElement>(":scope > text")].filter((t) =>
+      /^[UDSC]$/.test(t.textContent ?? ""),
+    );
+    const [from, to] = [e.waypoints[0]!, e.waypoints.at(-1)!];
+    const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y));
+    lines.push({
+      id: e.id,
+      ends: [e.source.id, e.target.id],
+      points: Array.from({ length: steps + 1 }, (_, i) => ({
+        x: from.x + ((to.x - from.x) * i) / steps,
+        y: from.y + ((to.y - from.y) * i) / steps,
+      })),
+      marks: [
+        ...chips.map((chip) => chip.getBBox()),
+        // a letter's ink: a capital in the middle of the text's box, which also holds the room for a descender
+        ...letters.map((t) => t.getBBox()).map((b) => ({ ...b, y: b.y + b.height / 2 - 4.5, height: 9 })),
+      ],
+    });
+  }
+  return { boxes, lines };
+}
+
+const overlap = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** what a person would see wrong around a context the engine placed */
+function wrongAround(id: string, { boxes, lines }: ReturnType<typeof drawnMap>): string[] {
+  const own = boxes.get(id)!;
+  const wrong = [...boxes].filter(([o, box]) => o !== id && overlap(own, box)).map(([o]) => `${o} overlaps it`);
+  for (const line of lines) {
+    const mine = line.ends.includes(id);
+    for (const [other, box] of mine ? boxes : [[id, own] as const]) {
+      const inside = (p: { x: number; y: number }): boolean => overlap({ ...p, width: 0, height: 0 }, box);
+      if (!line.ends.includes(other) && line.points.some(inside)) wrong.push(`${line.id} runs under ${other}`);
+      if (line.marks.some((mark) => overlap(mark, box))) wrong.push(`${other} covers a mark of ${line.id}`);
+    }
+    if (mine && line.marks.some((a, i) => line.marks.slice(i + 1).some((b) => overlap(a, b)))) {
+      wrong.push(`a mark of ${line.id} covers another`);
+    }
+  }
+  return wrong;
+}
+
+describe("the contexts the context-map engine placed, as the renderer draws them", () => {
+  const files = new Map(
+    Object.entries(ENGINE_OUT["context-map"]!).map(([path, text]) => [path.slice(path.lastIndexOf("/") + 1), text]),
+  );
+  test("every file of a placement batch is looked at", () => {
+    const placements = [...files.keys()].filter((name) => name.startsWith("place-"));
+    expect(Object.keys(PLACED)).toEqual(expect.arrayContaining(placements));
+  });
+  for (const [name, ids] of Object.entries(PLACED)) {
+    test(`${name}: no box overlaps, no line runs under one, no letter or chip is covered by a box or another`, async () => {
+      const drawn = drawnMap(await mount("context-map", files.get(name)!));
+      for (const id of ids) {
+        expect(drawn.lines.filter((line) => line.ends.includes(id)).every((line) => line.marks.length >= 2)).toBe(true);
+        expect(wrongAround(id, drawn), id).toEqual([]);
+      }
+    });
+  }
+});
 
 describe("the board engine's output in the board as designIQ mounts it", () => {
   // the Live Host's image route, which an image node reads: no server, so it draws its missing-file figure

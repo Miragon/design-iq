@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "title": "Kit",
+  "contexts": [
+    {
+      "id": "ctx_client_1",
+      "label": "Client 1",
+      "position": {
+        "x": 420,
+        "y": 80
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    },
+    {
+      "id": "ctx_client_2",
+      "label": "Client 2",
+      "position": {
+        "x": 420,
+        "y": 230
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    },
+    {
+      "id": "ctx_client_3",
+      "label": "Client 3",
+      "position": {
+        "x": 420,
+        "y": 410
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    },
+    {
+      "id": "ctx_client_4",
+      "label": "Client 4",
+      "position": {
+        "x": 60,
+        "y": 350
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    },
+    {
+      "id": "ctx_client_5",
+      "label": "Client 5",
+      "position": {
+        "x": -300,
+        "y": 80
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    },
+    {
+      "id": "ctx_client_6",
+      "label": "Client 6",
+      "position": {
+        "x": 60,
+        "y": -190
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    },
+    {
+      "id": "ctx_client_7",
+      "label": "Client 7",
+      "position": {
+        "x": -300,
+        "y": 230
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "generic"
+    },
+    {
+      "id": "ctx_hub",
+      "label": "Hub",
+      "position": {
+        "x": 60,
+        "y": 80
+      },
+      "size": {
+        "width": 200,
+        "height": 110
+      },
+      "subdomainType": "core"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel_hub_client_1",
+      "from": "ctx_hub",
+      "to": "ctx_client_1",
+      "pattern": "upstream-downstream",
+      "upstreamRoles": [
+        "OHS",
+        "PL"
+      ],
+      "downstreamRoles": [
+        "ACL"
+      ]
+    },
+    {
+      "id": "rel_hub_client_2",
+      "from": "ctx_hub",
+      "to": "ctx_client_2",
+      "pattern": "upstream-downstream",
+      "upstreamRoles": [
+        "OHS"
+      ],
+      "downstreamRoles": [
+        "CF"
+      ]
+    },
+    {
+      "id": "rel_hub_client_3",
+      "from": "ctx_hub",
+      "to": "ctx_client_3",
+      "pattern": "upstream-downstream",
+      "upstreamRoles": [
+        "PL"
+      ],
+      "downstreamRoles": [
+        "ACL"
+      ]
+    },
+    {
+      "id": "rel_hub_client_4",
+      "from": "ctx_hub",
+      "to": "ctx_client_4",
+      "pattern": "upstream-downstream",
+      "downstreamRoles": [
+        "CF"
+      ]
+    },
+    {
+      "id": "rel_hub_client_5",
+      "from": "ctx_hub",
+      "to": "ctx_client_5",
+      "pattern": "upstream-downstream",
+      "upstreamRoles": [
+        "OHS",
+        "PL"
+      ],
+      "downstreamRoles": [
+        "ACL"
+      ]
+    },
+    {
+      "id": "rel_hub_client_6",
+      "from": "ctx_hub",
+      "to": "ctx_client_6",
+      "pattern": "upstream-downstream",
+      "upstreamRoles": [
+        "OHS"
+      ],
+      "downstreamRoles": [
+        "CF"
+      ]
+    },
+    {
+      "id": "rel_hub_client_7",
+      "from": "ctx_hub",
+      "to": "ctx_client_7",
+      "pattern": "upstream-downstream",
+      "upstreamRoles": [
+        "PL"
+      ],
+      "downstreamRoles": [
+        "ACL"
+      ]
+    }
+  ]
+}

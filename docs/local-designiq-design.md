@@ -2588,9 +2588,10 @@ The bpmn-cli worker is bundled as its own entry.
   drawn. The brand owners are to replace it with a designIQ app icon, vendored with
   `brand-assets.mjs` like the tokens.
 - **CI.** `validate.yml` builds the `.mcpb` twice with the smoke test on Node 24 and 20
-  (`local-mcpb`), runs the `apps/local` suite on macOS (`local-macos`) and, on `windows-latest`
+  (`local-mcpb`), opens that `.mcpb`'s seven modelers in the MCP Inspector's web client
+  (`local-widget`), runs the `apps/local` suite on macOS (`local-macos`) and, on `windows-latest`
   with that `.mcpb`, the portable suite, the smoke test and the notations' and content-core's
-  tests (`local-windows`). All three are advisory: not in `validate`'s needs until they have run
+  tests (`local-windows`). All four are advisory: not in `validate`'s needs until they have run
   green for a while. One gate skips their steps for a
   change that touches only what reaches neither: the docs, `deploy/`, the Live Host, the VS Code
   extension, Beluga, the other workflows and the Markdown at the root. Everything else runs

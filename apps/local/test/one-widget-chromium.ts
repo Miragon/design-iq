@@ -27,8 +27,8 @@
  *   npx -y playwright@1.56.1 install --only-shell chromium     # once
  *   npx -y -p playwright@1.56.1 -c "node apps/local/test/one-widget-chromium.ts [--same-origin]"
  *
- * Without npx it takes apps/web's own Playwright (its devDependency, with the
- * browser test:browser installs): node apps/local/test/one-widget-chromium.ts.
+ * Without npx it takes the package's own Playwright (its devDependency, with the
+ * browser of inspector-widget.test.ts): node apps/local/test/one-widget-chromium.ts.
  * BROWSER=webkit runs it in WebKit (`install webkit` instead, once), without
  * the listener and heap census, which needs the Chrome DevTools Protocol
  * (in Chromium on the widget's own target when its frame runs out of process,
@@ -75,7 +75,6 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { LOCAL_WIDGET, MCP_APP_WIDGETS } from "@designiq/mcp-kit/widgets";
 import { byId } from "@designiq/notations";
@@ -83,7 +82,7 @@ import { byId } from "@designiq/notations";
 import { type Recorded, Session, WEB_DIST } from "./mcp-session.ts";
 import { tempDir } from "./temp-dir.ts";
 
-/** the part of Playwright's API this check uses: Playwright is no dependency of designIQ local */
+/** the part of Playwright's API this check uses: whichever Playwright runs it answers it, npx's or the package's */
 interface Handle {
   dispose(): Promise<void>;
 }
@@ -153,7 +152,6 @@ interface BrowserType {
 }
 type Playwright = Record<"chromium" | "webkit", BrowserType>;
 
-const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SAME_ORIGIN = process.argv.includes("--same-origin");
 const ENGINE = process.env.BROWSER === "webkit" ? "webkit" : "chromium";
 /** the fake MCP Apps host and the widgets' origin: answered by this check */
@@ -177,14 +175,14 @@ async function waited(handle: Promise<Handle | null>): Promise<void> {
   await (await handle)?.dispose();
 }
 
-/** the one npx puts on PATH, else apps/web's devDependency */
+/** the one npx puts on PATH, else the package's devDependency */
 function loadPlaywright(): Playwright {
   for (const dir of (process.env.PATH ?? "").split(delimiter)) {
     const bin = join(dir, "playwright");
     if (dir !== "" && existsSync(bin)) return createRequire(realpathSync(bin))("playwright") as Playwright;
   }
   try {
-    return createRequire(join(ROOT, "apps/web/package.json"))("playwright") as Playwright;
+    return createRequire(import.meta.url)("playwright") as Playwright;
   } catch {
     throw new Error('No playwright: run this through npx -p playwright@1.56.1 -c "node …" (see its header).');
   }

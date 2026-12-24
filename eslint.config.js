@@ -29,6 +29,22 @@ function suiteRatchet(files) {
     },
   };
 }
+// ... and those tighter limits themselves, for the files written or split since. That every function has an owner
+// (C11), with no class of static members alone, has no ESLint rule: the copy recipe's run of the suite's Oxlint
+// checks it.
+function suiteLimits(files) {
+  return {
+    files,
+    ignores: ["**/*.{test,spec}.{ts,tsx}"],
+    rules: {
+      complexity: ["error", 25],
+      "max-depth": ["error", 6],
+      "max-lines-per-function": linesAtMost(100),
+      "max-lines": linesAtMost(500),
+      "max-params": ["error", 4],
+    },
+  };
+}
 // ... and the suite's rules for every TypeScript file, tests included (its TYPESCRIPT_RULES on the recommended
 // sets both configs share), where they are stricter than designIQ's: the jsdoc rules (a block comment of more
 // than one line keeps its text off the `/**` and `*/` lines; the rule's autofix moves it), no-explicit-any as an
@@ -195,6 +211,8 @@ export default tseslint.config(
   // Context Map's engine and the readings (the engine kit, its conformance, its toy engine and the reading kit went
   // first: @miragon/modeler-operations)
   suiteRatchet(["packages/model-engines/src/context-map/**/*.ts", "packages/notations/reading/**/*.ts"]),
+  // ... of Context Map's engine the files written since the suite's limits, which hold them
+  suiteLimits(["packages/model-engines/src/context-map/{lines,slots}.ts"]),
   // ... with their tests: Context Map's engine-level tests and the reading-level tests
   suiteRules([
     "packages/model-engines/src/context-map/**/*.ts",

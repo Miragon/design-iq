@@ -19,7 +19,7 @@
       "id": "ctx_b",
       "label": "B",
       "position": {
-        "x": 290,
+        "x": 400,
         "y": 80
       },
       "size": {
@@ -32,7 +32,7 @@
       "id": "ctx_c",
       "label": "C",
       "position": {
-        "x": 540,
+        "x": 650,
         "y": 60
       },
       "size": {

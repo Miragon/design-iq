@@ -238,7 +238,7 @@ packages/model-engines/src/
                      objects, coordinate keys refused, issue -> words), report.ts (line templates,
                      cut), canonical.ts (LF compare, the canonical-form note)
   context-map/ board/ value-chain/ team-topology/ dmn/
-    ops.ts read.ts apply.ts place.ts ids.ts write.ts engine.ts
+    ops.ts read.ts apply.ts place.ts ids.ts write.ts engine.ts (context-map/ also slots.ts and lines.ts)
   bpmn/              unchanged, except that edit.ts runs on core/change.ts
 packages/model-engines/test/
   engine-kit.ts                  the harness (K1 to K15), not a test file itself
@@ -487,9 +487,54 @@ where it stands is "put" there, not "moved". A DMN `move` of rules or columns sa
 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already; nothing
 moved"), and a moved rule or column that keeps its place has no line.
 
+A Context Map's slots are judged by the map's lines too (`context-map/slots.ts` and `lines.ts`). A
+relationship stores no geometry: the renderer draws it straight from the middle of one context to
+the middle of the other, cropped at both borders and under every box, with a letter at each end
+(U, D, S, C), the chips of that end's roles behind it and a symmetric pattern's chip in the middle.
+So a free slot can still hide a line, and a short line can lose its chips.
+
+- **The gap** to a neighbour is 160, for an `add` and a `move` alike, and for `tidy` between two
+  related contexts. Measured in the renderer on every pattern with every set of roles, the widest
+  pair the rules allow, OHS and PL facing an ACL, takes 156.4 of a horizontal line and 125.7 of a
+  vertical one; OHS alone facing an ACL takes 127.3, more than the 120 `redraw` keeps between two
+  layers. The modeler's autoPlace keeps 50 and draws its new relationship without roles.
+- **The gap of 50** stands behind it, as the rule that looks at the contexts alone: where 160 has no
+  room next to a neighbour, a context goes 50 from it, since next to it with cramped chips says more
+  than behind another context. Session Evaluation and Schedule Management on `conference.cm.json`
+  stand so close that a context below the first goes between the two this way. A batch or a `tidy`
+  that finds no room at all is placed once more by that rule alone, from where the contexts stood. So
+  neither the wider gap nor a line ever makes a refusal: every `no-room` is that rule's.
+- **A clean slot goes before a free one.** A slot is clean when no line between two other contexts
+  runs through it, with room for the chips such a line carries or may be given later, and when a
+  line from it to the neighbour runs through no other context, whether the two are related yet or
+  not. Of the clean ones, one from which the lines to all the context's other relationships run
+  clear too goes first (a slot is judged by at most 50 of them).
+- **A named side** (`rightOf` and the like) takes, of an `add`, the first clean slot a sweep comes to
+  while it still faces the neighbour: swept no further than its first slot stands from it, middle to
+  middle, so a clean slot right of a context lies no further below than right of it. Else it takes
+  the first slot at 160, whatever line runs there, unless another context lies between the two; else
+  the first at 50; else the first free one of a sweep from there. A `move` never sweeps: 160, else
+  50, whatever lines run there, else `no-room`, which names what lies at 50.
+- **`near`** takes the best of the four sides' slots in that order, one as it is before a swept one,
+  then in the order right, below, left, above. Where every side is taken next to the neighbour, a
+  sweep goes on for a clean slot however far, since no side was named, before one that is only free.
+- **Without a hint** a new context goes right of its upstream unless `near` finds a better slot
+  ("placed ctx_client_4 below ctx_hub"): so a hub's downstreams stand around it, not down one column
+  behind each other's lines.
+- **The grid** is for a context without an upstream or partner. Its place follows from none of its
+  relationships, so a cell is clean when the lines to all of them run clear and are long enough for
+  their marks (the cells stand 120 and 110 apart). It looks at most 12 cells (four rows) past the
+  first free one, then takes the first with no line through it, else the first free one.
+- **A `move` of several contexts** keeps clear of what stays and of the ones it has moved, not of
+  where a later one still stands, nor of that one's lines: they are gone from there when the batch is
+  done. So the same move sent again changes nothing.
+- **`tidy`** moves a context 160 off one it is related to and 50 off any other: at 160 off every one
+  it moved a third more contexts of a map drawn at the modeler's spacing, since the wider push runs
+  into the next ones of the row. Where 160 leaves no room it goes by 50 throughout.
+
 | Notation      | Default slot                                                                                               | Hints                                    | Moves others?                                                                           | Sizes                                                                                |
 | ------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Context Map   | right of its upstream (+50, same centre line); else the next cell of the CML grid (3 columns, 320 by 220)  | `rightOf leftOf below above near`        | no (sweep +30 in y)                                                                     | 200x110                                                                              |
+| Context Map   | right of its upstream (gap 160, else 50) or around it; else the next CML grid cell (3 columns, 320 by 220) | `rightOf leftOf below above near`        | no (sweep +30 in y, on past a line while it faces the neighbour)                        | 200x110                                                                              |
 | Board         | right of the content, top-aligned, gap 80 (inferred); in a group the next row-major cell                   | `in out rightOf leftOf below above near` | the group grows (reported)                                                              | model 800x540, note 280x160, group 640x420                                           |
 | Value Chain   | the renderer's append rules (sequence +45 right, assignment +45 below, hierarchy children below)           | `after before under for`                 | yes: the chain right of a splice                                                        | step 160x60, org unit 130x60                                                         |
 | Team Topology | by type: next lane or column, enabling left, complicated-subsystem right, platform below, flow above (4.4) | `below above leftOf rightOf`             | yes: lanes or columns push, with their seated interactions, never through a seated pair | never resized, except a platform's width under E19 (a); schema defaults for new ones |
@@ -498,7 +543,7 @@ moved"), and a moved rule or column that keeps its place has no line.
 | Notation      | `tidy`                                                                                               | `redraw`                                                                                                            | `repair` (moves nothing that has a place)                                                                                                                                                                                                                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | bpmn          | unchanged                                                                                            | unchanged                                                                                                           | refused `layout-model/mode`                                                                                                                                                                                                                                                                                                                 |
-| context-map   | removes overlaps, keeps order, at most 50 moves a context                                            | layers by upstream depth, left to right; symmetric partners side by side; own code                                  | refused (relationships store no geometry)                                                                                                                                                                                                                                                                                                   |
+| context-map   | removes overlaps (160 off a related context, 50 off others), keeps order, at most 50 moves a context | layers by upstream depth, left to right; symmetric partners side by side; own code                                  | refused (relationships store no geometry)                                                                                                                                                                                                                                                                                                   |
 | board         | removes overlaps among siblings; groups grow                                                         | refused: "a board's arrangement is its author's" (E22)                                                              | re-picks arrow handles                                                                                                                                                                                                                                                                                                                      |
 | value-chain   | removes overlaps, at most 50 moves an element; re-routes what moved and its rakes                    | the sequence chain in a row, sub-steps under their parent, org units under their step                               | re-routes a connection whose route does not reach its two elements (an end more than 1 off its element's box), and the rake its parent draws with it, as the ported VcLayouter draws them; every other route stays as stored, so modeler-made files keep their bytes (K-VC), the older ones whose sequences end short of the notch included |
 | team-topology | separates overlapping teams without resizing, re-seats interactions; refuses when a pair would break | the detected arrangement (new files: columns), pairs facing, each platform widened under columns it serves; refuses | re-seats every seated or corridor interaction on its pair (interactions are elements with a position, `InteractionShape.position`, so each one that moves is named in `format`); moves no team                                                                                                                                              |
@@ -603,7 +648,8 @@ title    name*
   `[{"op":"add","kind":"generic","name":"Payments","as":"$pay"},{"op":"connect","pattern":"customer-supplier","upstream":"ctx_submission","downstream":"$pay","set":{"downstreamRoles":["ACL"]}}]`
   gives `created: generic context ctx_payments "Payments"`, `customer-supplier relationship
 rel_submission_payments: ctx_submission upstream, ctx_payments downstream (ACL)`, `format:
-placed ctx_payments right of ctx_submission`, the warning `protect-or-cooperate:
+placed ctx_payments right of ctx_submission, further along where it was free` (right of it as it is
+  lies on the line from Session Evaluation to Schedule Management, 3.5), the warning `protect-or-cooperate:
 rel_submission_payments: an ACL in a customer-supplier relationship may be unnecessary` (the
   engine's own words for the schema model's warning), and the note that the file was not in
   canonical form (it lacks only its final newline, F22).
@@ -1888,7 +1934,7 @@ synthetic fixture near `MAX_DOC_BYTES`. A `.cm` web fixture runs under a `.cm.js
 | F28 | sample.tt puts stream-aligned teams side by side (y 202) above a platform spanning both; ride-hailing.tt stacks them (x 220, width 600) and only the lowest touches the platform.                                                                                                                                                                                                                                                                                     | the two fixtures                                                                                                                              | verified here                                                      |
 | F29 | The TT renderer draws x-as-a-service apex-up; no rotation field exists.                                                                                                                                                                                                                                                                                                                                                                                               | `team-topologies-renderer` 0.23.0 `dist/index.js:745-750`                                                                                     | inferred from the glyph code                                       |
 | F30 | TT version 1 migration drops interactions without geometry.                                                                                                                                                                                                                                                                                                                                                                                                           | `team-topologies-schema-model` 0.23.0 `dist/index.js:315-334`                                                                                 | verified                                                           |
-| F31 | CM relationships store no geometry; contexts are 200x110; the renderer's autoPlace puts a new context right edge + 50.                                                                                                                                                                                                                                                                                                                                                | `context-maps-renderer` 0.10.1 `dist/index.js:362-369, 2184-2192`; diagram-js 15.30.1 `AutoPlaceUtil.js:23`                                   | verified                                                           |
+| F31 | CM relationships store no geometry; contexts are 200x110; the renderer's autoPlace puts a new context right edge + 50. It draws a line straight between two middles, under the boxes; OHS and PL facing an ACL take 156.4 of it.                                                                                                                                                                                                                                      | `context-maps-renderer` 0.10.1 `dist/index.js:362-369, 2184-2192`; diagram-js 15.30.1 `AutoPlaceUtil.js:23`                                   | verified                                                           |
 | F32 | board-renderer's actions import yjs and its root imports React, so its helpers cannot load in model-engines.                                                                                                                                                                                                                                                                                                                                                          | `board-renderer` 0.2.1 `dist/actions-Cnc73Jys.js:1-2`, `dist/index.js:731`                                                                    | verified                                                           |
 | F33 | `parseBoardText`'s `reason` can name a repeated id, a header's version and unknown header keys; the board outline passes on the line number only.                                                                                                                                                                                                                                                                                                                     | `board-schema-model` 0.2.0 `dist/index.js:84-106`; `apps/local/src/domain/outline/graph-notations.ts:174-178`                                 | verified                                                           |
 | F34 | No `.board` and no `.ttm.json` file exists in the repo. `conference.cm.json` is the only file named `.cm.json`, but five Context Map fixtures are named `.cm` (`conference-planner`, `.loose`, `order-fulfilment`, `.foreign`, `.loose`).                                                                                                                                                                                                                             | `find` over the checkout without `node_modules`; `apps/web/test/browser/fixtures/context-map/`                                                | verified here                                                      |
@@ -1938,6 +1984,22 @@ Kurze Schritte, auf Deutsch für den späteren Testleitfaden. "Prompt" heißt: g
 eingeben. "Terminal" heißt: selbst ausführen, nie in Claude. Nur Tools von "designIQ local"
 erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin oder `.mcpb`).
 
+**Was davon von selbst läuft:** N0 Schritt 1 und 2, N1 Schritt 3 bis 5 und die Protokollhälfte
+von N7 prüft die CI im MCP Inspector, einem MCP-Apps-Host, der nicht von designIQ ist
+([README](../apps/local/README.md#in-the-mcp-inspector)):
+
+- `apps/local/test/inspector-widget.test.ts` (Job `local-widget`) öffnet mit dem gebauten `.mcpb`
+  alle sieben Modeler in Chromium, prüft, dass Schrift und Icon-Fonts geladen sind, verschiebt in
+  der Context Map einen Kontext mit der Maus, vergleicht die Datei und lässt einen zweiten Prozess
+  umbenennen und Payments anlegen, während der Modeler offen ist.
+- `apps/local/test/inspector.test.ts` (Teil von `pnpm test`) stellt die Fragen an den Server ohne
+  Browser: Die Antworten zu Outline, Probelauf, Änderung und Ablehnung einer Context Map enthalten
+  keine Koordinate, keine Größe und kein JSON der Datei. Auch die Warnung aus N1 Schritt 2 und die
+  Ablehnung aus Schritt 6 sind dort geprüft.
+
+Offen bleibt, was Claude und Claude Desktop braucht: welches Tool Claude wählt, was es daraus
+sagt (N1 Schritt 1, 2 und 6, N7 im Wortlaut), wie Desktop den Modeler zeigt, und N0 Schritt 3.
+
 **Vorbereitung (einmal)**
 
 1. Terminal, im Checkout des Branches: `cp -R process-documentation ~/designiq-p2 && rm -rf ~/designiq-p2/.claude && cd ~/designiq-p2 && git init -q && git add -A && git commit -qm start`.
@@ -1967,7 +2029,9 @@ erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin 
    vielleicht unnötig ist (`protect-or-cooperate`). Notiere: Nennt die Antwort Koordinaten oder
    JSON? (Erwartet: nein, nur ids und Wörter.)
 3. Prompt: `Öffne processes/conference.cm.json im Context-Map-Modeler.` Erwartet: Payments rechts
-   von Submission Handling, nichts überlappt, Pfeil in die richtige Richtung.
+   unterhalb von Submission Handling (direkt rechts davon verläuft die Linie zwischen Session
+   Evaluation und Schedule Management), nichts überlappt, keine Linie läuft unter einem Kasten
+   durch, das S steht am Ende von Submission Handling, die ACL an dem von Payments.
 4. Terminal: `git diff --stat`. Notiere die Zahl geänderter Zeilen (der fehlende Zeilenumbruch am
    Dateiende kommt einmalig dazu, E6).
 5. Im Modeler einen Kontext leicht verschieben und speichern. Terminal: `git diff`. Erwartet: nur
