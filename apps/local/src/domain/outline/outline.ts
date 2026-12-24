@@ -11,7 +11,7 @@
 import { byId } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
 import { extractModelGraph, type ModelGraph, parseXml, XMLValidator } from "@designiq/notations/extract";
-import { contextMapModel } from "@designiq/notations/reading/context-map/outline";
+import { ContextMapOutline } from "@designiq/notations/reading/context-map/outline";
 
 import { withArticle } from "../article.ts";
 import { cut } from "./budget.ts";
@@ -176,7 +176,7 @@ export function outline(input: OutlineInput): OutlineResult {
         : descriptor.id === "team-topology"
           ? teamTopologyModel(graph)
           : descriptor.id === "context-map"
-            ? contextMapModel(graph)
+            ? new ContextMapOutline(graph).model()
             : descriptor.id === "value-chain"
               ? valueChainModel(graph)
               : boardModel(graph, boardStrictProblem(input.text));

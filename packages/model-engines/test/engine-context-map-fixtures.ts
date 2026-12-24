@@ -180,8 +180,8 @@ export const BROKEN_CONFERENCE = CONFERENCE.replace(/"x": 40/, `"x": ${BROKEN_AT
 export const firstContext = (text: string): BoundedContext | undefined =>
   [...parsed(text).contexts].sort((a, b) => a.id.localeCompare(b.id))[0];
 
-/** a map of contexts in a grid, about 95 % of the size cap */
-function large(): string {
+/** the large map: contexts in a grid, about 95 % of the size cap */
+export function largeMap(): string {
   const at = (i: number) => {
     const id = String(i).padStart(8, "0");
     return ctx(`ctx_${id}`, `Context ${id}`, (i % 100) * 250, Math.floor(i / 100) * 150, {
@@ -194,10 +194,6 @@ function large(): string {
   const n = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - bytes(0)) / unit);
   return map(Array.from({ length: n }, (_, i) => at(i)));
 }
-
-let LARGE: string | undefined;
-/** the large map, built once */
-export const largeMap = (): string => (LARGE ??= large());
 
 /** K13's batch: an add the placement pass places, and a connect the rules check */
 export const LARGE_OPS: Ops = [

@@ -10,28 +10,12 @@ import simpleImportSort from "eslint-plugin-simple-import-sort";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-// Miragon/modeler-suite's lint ratchet (its tooling/eslint.mjs, complexityRatchet): what moves there by
-// ADR 0011 holds its limits here first, so that it moves as measured. A PR that readies more code for the
-// suite adds its files to the blocks below.
-// Since its Oxlint (tooling/oxlint.mjs, sourceLimits) the suite's own limits are tighter: complexity 25, 100 lines
-// a function, 500 a file, four parameters, and every function has an owner. The kit met them before its second copy
-// (Miragon/modeler-suite#775); the PR that readies an engine or a reading for its copy holds its files to them.
+// The limits Miragon/modeler-suite holds its sources to (its tooling/oxlint.mjs, sourceLimits): complexity 25, 100
+// lines a function, 500 a file, four parameters. What moves there by ADR 0011 holds them here first, so that it
+// moves as measured: the PR that readies an engine or a reading for its copy adds its files to the blocks below.
+// That every function has an owner (C11), with no class of static members alone, has no ESLint rule: the copy
+// recipe's run of the suite's Oxlint checks it.
 const linesAtMost = (max) => ["error", { max, skipBlankLines: true, skipComments: true }];
-function suiteRatchet(files) {
-  return {
-    files,
-    ignores: ["**/*.{test,spec}.{ts,tsx}"],
-    rules: {
-      complexity: ["error", 40],
-      "max-depth": ["error", 6],
-      "max-lines-per-function": linesAtMost(150),
-      "max-lines": linesAtMost(1000),
-    },
-  };
-}
-// ... and those tighter limits themselves, for the files written or split since. That every function has an owner
-// (C11), with no class of static members alone, has no ESLint rule: the copy recipe's run of the suite's Oxlint
-// checks it.
 function suiteLimits(files) {
   return {
     files,
@@ -210,9 +194,7 @@ export default tseslint.config(
   // what S1 of ADR 0011 moves to Miragon/modeler-suite, is still here and is readied for the suite's lint so far:
   // Context Map's engine and the readings (the engine kit, its conformance, its toy engine and the reading kit went
   // first: @miragon/modeler-operations)
-  suiteRatchet(["packages/model-engines/src/context-map/**/*.ts", "packages/notations/reading/**/*.ts"]),
-  // ... of Context Map's engine the files written since the suite's limits, which hold them
-  suiteLimits(["packages/model-engines/src/context-map/{lines,slots}.ts"]),
+  suiteLimits(["packages/model-engines/src/context-map/**/*.ts", "packages/notations/reading/**/*.ts"]),
   // ... with their tests: Context Map's engine-level tests and the reading-level tests
   suiteRules([
     "packages/model-engines/src/context-map/**/*.ts",

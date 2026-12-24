@@ -21,7 +21,7 @@ import { counted, type DerivedView } from "@miragon/modeler-operations";
 
 import { kindOf } from "./bpmn-kinds.ts";
 import type { ModelGraph, ModelNode } from "./extract.ts";
-import { deriveContextMap } from "./reading/context-map/derive.ts";
+import { ContextMapView } from "./reading/context-map/derive.ts";
 
 // the view is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
 export type { DerivedView } from "@miragon/modeler-operations";
@@ -478,7 +478,7 @@ const DERIVERS: Record<string, (graph: ModelGraph) => DerivedView> = {
       detail: { level: graph.meta?.level ?? null, timeline: stormTimeline(graph) },
     };
   },
-  "context-map": deriveContextMap,
+  "context-map": (graph) => new ContextMapView(graph).derived(),
   "value-chain": (graph) => {
     const stats = { elements: graph.nodes.length, connections: graph.edges.length };
     const name = graph.meta?.name;

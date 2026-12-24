@@ -481,7 +481,7 @@ test("extractEventStorming: suffixes, pinning, drawings, comments and arrow labe
   });
 });
 
-test("extractContextMap: the schema-model's SAMPLE_DOCUMENT is pinned — ids equal the renderer's", () => {
+test("ContextMapSource: the schema-model's SAMPLE_DOCUMENT is pinned — ids equal the renderer's", () => {
   // conference.cm.json is serializeDocument(SAMPLE_DOCUMENT) of
   // @miragon/context-maps-schema-model 0.1.0 (canonical: sorted by id) —
   // every id below is what the renderer's importer registers as element id;
@@ -622,7 +622,7 @@ test("extractContextMap: the schema-model's SAMPLE_DOCUMENT is pinned — ids eq
   });
 });
 
-test("extractContextMap: lenient like the schema-model's migrate — missing containers, id-less contexts, rel-<i> ids", () => {
+test("ContextMapSource: lenient like the schema-model's migrate — missing containers, id-less contexts, rel-<i> ids", () => {
   const raw = JSON.stringify({
     title: 7, // not a string → no title
     contexts: [

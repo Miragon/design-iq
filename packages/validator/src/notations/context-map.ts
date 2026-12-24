@@ -5,7 +5,7 @@
  * WARN `context-map/semantics` that names its relationship and ends in its rule. The rule ids stay
  * literals here, where rule-ids.test.ts finds them.
  */
-import { type ContextMapFindingCode, contextMapFindings } from "@designiq/notations/reading/context-map/findings";
+import { type ContextMapFindingCode, ContextMapFindings } from "@designiq/notations/reading/context-map/findings";
 
 import type { Finding } from "../finding.ts";
 import { schemaError } from "../schema.ts";
@@ -14,7 +14,7 @@ import { schemaError } from "../schema.ts";
 const UNREADABLE: ContextMapFindingCode = "document-unreadable";
 
 export function checkContextMap(raw: string, file: string): Finding[] {
-  return contextMapFindings(raw).map((finding): Finding =>
+  return new ContextMapFindings(raw).all().map((finding): Finding =>
     finding.code === UNREADABLE
       ? schemaError("context-map/schema", file)({ path: finding.path ?? [], message: finding.message })
       : {
