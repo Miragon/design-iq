@@ -7,22 +7,25 @@
 // are the methods of the API objects. apps/vscode's typecheck pins the runtime export against
 // this file (`satisfies DesignIqExports`).
 //
-// LOOKUP (extension host). Activate designIQ only for designiq: documents, but ask it about any
-// document once it is active:
+// LOOKUP (extension host). Ask designIQ only about designiq: documents:
+//   if (uri.scheme !== "designiq") return undefined;
 //   const ext = vscode.extensions.getExtension("miragon-gmbh.design-iq");
-//   if (!ext || (!ext.isActive && uri.scheme !== "designiq")) return undefined;
+//   if (!ext) return undefined;
 //   const exp = ext.isActive ? ext.exports : await ext.activate().then(undefined, () => undefined);
 //   const api = typeof exp?.v1?.presence === "function" ? exp.v1 : undefined;
 //   return api?.presence(uri);
 // No extension, undefined exports (designIQ <= 6.0.0 exports nothing), a rejected activate(), no
 // v1 or an undefined handle all mean the same: show nothing, publish nothing, throw nothing. While
-// an editor holds no handle, look up again when it becomes visible again (on a window restore
-// the editor can open before designIQ is active). Do not declare extensionDependencies: designIQ
-// is private, preview and VSIX-only.
+// an editor holds no handle, look up again when it becomes visible again. Do not declare
+// extensionDependencies: designIQ is private, preview and VSIX-only.
+//
+// LOCAL AGENTS are not part of this API. An agent that edits a file on disk through designIQ local
+// shows on that file's editor without this extension: the editor's host reads the records designIQ
+// local writes (Miragon/design-iq#611).
 //
 // WHICH PANES TAKE A HANDLE: one per editor of a document, disposed when that editor goes. The uri
 // decides, also inside a diff or merge editor: a pane on a designiq: document shows the live room
-// and may take a handle under the same rules; in v1.0 a pane on any other scheme (git:, a merge
+// and may take a handle under the same rules; a pane on any other scheme (file:, git:, a merge
 // side, a saved copy) gets undefined. A consumer that routes diff and merge panes apart may leave
 // them without a handle. A handle publishes while its editor is visible, publish(null) when it is
 // hidden, dispose() when it closes; losing focus withdraws nothing.
@@ -30,7 +33,7 @@
 // HOW v1 EVOLVES:
 //  E1  A breaking change ships as `v2` beside `v1`; `v1` stays for at least one designIQ major.
 //  E2  Inside v1 designIQ only adds: members, fields of delivered data (never of PeerUser), option
-//      keys, handles for more uri schemes. Detect a member with `typeof x.member === "function"`;
+//      keys. Detect a member with `typeof x.member === "function"`;
 //      an absent field means this designIQ does not know it.
 //  E3  Both sides ignore unknown fields of what they receive. An option an older designIQ ignores
 //      must leave the v1.0 behaviour intact.
@@ -66,12 +69,9 @@ export interface DesignIqApiV1 {
    * A NEW handle on the live room of `uri`, owned by the caller. Several handles on one room are
    * fine (split views, a suite board beside the BPMN modeler); each owns its own publish.
    *
-   * designIQ parses `uri` with vscode.Uri.parse(String(uri)). v1.0 returns undefined when the
-   * scheme is not "designiq", the authority is not empty, or designIQ was deactivated. A later v1
-   * may also return a handle for another scheme (E2), such as a file: document in a content repo;
-   * its peers are then designIQ local's agents only, and its publish is kept but sent nowhere.
-   * The room is the decoded path without its leading slash, as designIQ names the document's room
-   * itself.
+   * designIQ parses `uri` with vscode.Uri.parse(String(uri)). It returns undefined when the
+   * scheme is not "designiq", the authority is not empty, or designIQ was deactivated. The room is
+   * the decoded path without its leading slash, as designIQ names the document's room itself.
    *
    * A pure lookup: it opens no room, session or socket and never announces the person. The handle
    * belongs to the room, not to a connection. It attaches to every session designIQ holds for
@@ -211,9 +211,9 @@ export interface PeerUser {
    */
   colorSlot: number | null;
   /**
-   * Set by designIQ (the Live Host for its MCP agents; a later v1 may add designIQ local's agents
-   * through the extension); no client can claim "agent" over a socket. Draw agents by style (the
-   * web dashes their outline). An agent's presence expires at its source: run no timer of your own.
+   * Set by designIQ (the Live Host for its MCP agents); no client can claim "agent" over a socket.
+   * Draw agents by style (the web dashes their outline). An agent's presence expires at its source:
+   * run no timer of your own.
    */
   kind: "human" | "agent";
 }

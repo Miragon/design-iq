@@ -160,9 +160,8 @@ off and the room sees you in it, but not what you select.
 
 `activate()` resolves `{ v1 }`. The types, and every rule a consumer relies on,
 are one dependency-free file, [`api/design-iq-api.d.ts`](api/design-iq-api.d.ts):
-copy it into your extension unchanged (the `git.d.ts` pattern). Activate
-designIQ only for a `designiq:` document, but ask it about any document once it
-is active:
+copy it into your extension unchanged (the `git.d.ts` pattern). Ask designIQ
+only about a `designiq:` document:
 
 ```ts
 import * as vscode from "vscode";
@@ -170,8 +169,9 @@ import * as vscode from "vscode";
 import type { DesignIqExports, DocumentPresence } from "./design-iq-api";
 
 async function presenceOf(uri: vscode.Uri): Promise<DocumentPresence | undefined> {
+  if (uri.scheme !== "designiq") return undefined;
   const ext = vscode.extensions.getExtension<DesignIqExports>("miragon-gmbh.design-iq");
-  if (!ext || (!ext.isActive && uri.scheme !== "designiq")) return undefined;
+  if (!ext) return undefined;
   const exp = ext.isActive ? ext.exports : await ext.activate().then(undefined, () => undefined);
   const api = typeof exp?.v1?.presence === "function" ? exp.v1 : undefined;
   return api?.presence(uri);
