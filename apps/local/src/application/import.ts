@@ -634,6 +634,7 @@ export async function importModel(ctx: RepoContext, deps: ImportDeps, req: Impor
   if (!created.ok) {
     throw withFacts(await gateRefusal(readerOf(ctx), path, text, created.refused, created.findings), facts);
   }
+  ctx.agent?.saved(path, []);
   // the outline ids only where a finding may name them (outline-ids.ts: a large text's off the server's thread)
   const ids = created.findings.length > 0 ? await readerOf(ctx)(path, text) : undefined;
   const { diagnostics, more } = sanitizeFindings(created.findings, { ids, text });

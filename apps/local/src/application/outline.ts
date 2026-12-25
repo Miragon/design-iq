@@ -37,6 +37,7 @@ import {
 } from "../domain/outline/index.ts";
 import { countsLine } from "../domain/outline/outline.ts";
 import { Refusal } from "../domain/refusal.ts";
+import { readNamed } from "./agent-presence.ts";
 import type { RepoContext } from "./context.ts";
 import { asRefusal } from "./edit-model.ts";
 import { modelEditIo } from "./model-io.ts";
@@ -83,7 +84,7 @@ export async function getOutline(
   const notation = byExtension(req.path)?.id;
   const tail = Math.max(0, req.reserved ?? 0);
   if (notation === "bpmn") return bpmnOutline(ctx, engine, req.path, view, tail);
-  const stored = await ctx.store.read(ctx.repo, req.path);
+  const stored = await readNamed(ctx, req.path);
   // the version line is part of the result: the budget and a section's page hold with its bytes
   const reserved = utf8Bytes(versionLine(stored.baseVersion)) + 1 + tail;
   const result = outline({ notation: notation ?? "", path: stored.path, text: stored.content, view, reserved });

@@ -7,5 +7,5 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["src", "test", "scripts", "plugin"]
+  "include": ["api", "src", "test", "scripts", "plugin"]
 }

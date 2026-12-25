@@ -187,6 +187,16 @@ modeler widget since 2026-12-13 ([tools][d-tools], [per notation][d-notation]).
   folder holds no content repository any more is named as such, never as a folder to pass as
   `root`, from which `get_outline` would search upward to a parent folder's model (2026-12-13).
 
+- **`withdraw_dry_run` and the agent records** (2026-12-25): each server process says in one file
+  below `~/.designiq/agents` which model files its agent works on and which elements it changed or
+  proposes to change, so that a modeler with the file open can show the agent
+  ([#611 feat(local): local agents as presence peers in every
+  modeler](https://github.com/Miragon/design-iq/issues/611)). Each modeler reads the files itself, by
+  the contract `apps/local/api/design-iq-agents.ts` it copies; designIQ's VS Code extension is needed
+  only for a designIQ room. An open dry run is shown until it is saved, replaced or withdrawn, at
+  most an hour, and the tool withdraws it, since designIQ cannot see the person's no
+  ([agent records][d-agents]).
+
 ### 7. Widgets: the `apps/web` bundles, with local-mode changes
 
 One `apps/web/dist` widget with the engines of all seven modelers (2026-12-13; from 2026-12-03 the
@@ -439,6 +449,7 @@ modeler sends: does it arrive, and how does the host's approval look?
 
 [design]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md
 [d-servers]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#the-existing-mcp-servers
+[d-agents]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#agent-records
 [d-render]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#where-mcp-apps-render
 [d-spikes]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#spikes
 [d-contract]: https://github.com/Miragon/design-iq/blob/main/docs/local-designiq-design.md#content-contract

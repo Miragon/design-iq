@@ -6,6 +6,7 @@
  *                        notation the engine registry has an engine for)
  *   describe_operations  the operations edit_model takes for a notation, and its layout modes
  *   layout_model         a diagram tidied, redrawn or repaired, in the modes its notation has
+ *   withdraw_dry_run     a dry run the user refused: open modelers stop marking it
  *
  * The op tools' descriptions name the notations they change from the registry
  * and the text lane (domain/edit-lanes.ts), so an engine that lands is named
@@ -162,6 +163,7 @@ export function changeText(tool: "edit_model" | "layout_model", out: ChangeAnswe
     ...layout,
     ...saveLines(out.save),
     ...(out.refused !== undefined ? [`refused: ${out.refused}`] : []),
+    ...(out.ifDropped !== undefined ? [`while this dry run is open: ${out.ifDropped}`] : []),
   ].join("\n");
 }
 
@@ -354,5 +356,33 @@ export function registerEditTools(server: McpServer, tc: ToolContext): void {
         return modelResult(changeText("layout_model", out) + folderLine(at), { ...out, ...folderFacts(at) });
       },
     ),
+  );
+
+  server.registerTool(
+    "withdraw_dry_run",
+    {
+      title: "Withdraw a designIQ dry run",
+      description:
+        "designIQ: drop the last dry run on a model (edit_model or layout_model with dryRun), because the user said " +
+        "no or for another reason. While a dry run is open, an editor outside this chat that supports it shows you on " +
+        "the model and, in a BPMN process, marks the elements it would change; this takes the marks away. The file " +
+        "stays as it is. Not needed after saving the change, or once another dry run on the model answered that it " +
+        "would save: both replace the marks. A dry run that is refused or changes nothing leaves the earlier marks.",
+      inputSchema: z.object({ path: pathArg, root: rootArg }),
+      // it changes what an open modeler marks, never a file of the user's
+      annotations: READ,
+    },
+    guard("withdraw_dry_run", async ({ path, root }: { path: string; root?: string }) => {
+      const at = await tc.repoFor("withdraw_dry_run", { root });
+      const withdrawn = at.ctx.agent?.withdraw(path) ?? false;
+      // a path no dry run can have had is refused as everywhere, or the agent would take the marks for gone; asked
+      // last, so that a dry run on a file that is gone meanwhile is withdrawn too
+      if (!withdrawn) await inFolder(at, () => at.ctx.store.read(at.ctx.repo, path));
+      const text = withdrawn
+        ? `Withdrew the dry run on ${path}. The file is unchanged.`
+        : `No dry run on ${path} is open in this folder, so there was nothing to withdraw. If the dry run named a ` +
+          "root, pass the same one. The file is unchanged.";
+      return modelResult(text + folderLine(at), { ok: true, path, withdrawn, text, ...folderFacts(at) });
+    }),
   );
 }

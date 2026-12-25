@@ -361,8 +361,11 @@ only: `~/Library/Application Support/designIQ/state.json` on macOS,
 holds one small file per modeler Claude opened (since 2026-12-11): the folder, the model it opened,
 the model it showed last and the ones before, paths and times only, never a model's content.
 Each time Claude opens a model in a modeler, designIQ removes the files there that have not
-changed for 90 days, and the oldest ones while there are more than 200. Delete the list and the
-folder by hand if you want them gone.
+changed for 90 days, and the oldest ones while there are more than 200. The third place is the folder
+`.designiq/agents` in your home folder, which names the models Claude is working on (since
+2026-12-25): designIQ removes each file there itself. One that a killed program left goes when Claude
+works on a model after a later start, once it is more than ten minutes old. Delete the list and the
+folders by hand if you want them gone.
 
 ## Windows
 
@@ -443,6 +446,13 @@ online is downloaded when designIQ reads it.
 - Outside your designIQ folders, designIQ local writes the list of recent folders and, beside it,
   one file per modeler with the models it opened and showed, paths and times only (see
   [Uninstall](#uninstall)), and, in its own extension folder, the file with the modelers' key.
+- While Claude works on a model, designIQ local also keeps one small file in the folder
+  `.designiq/agents` in your home folder (since 2026-12-25). An editor outside Claude that has the same
+  model open and supports it, such as a coming version of the Miragon BPMN Modeler, can then show
+  where Claude works; the modelers in the chat do not show it. The file holds the name of the app Claude runs in, the folders and paths of the models, the ids
+  of the elements Claude changed or proposes to change, and times, never a model's content. designIQ
+  local removes it when Claude's work on the models ends, with the session at the latest. It stays on
+  this computer, and only your user account can read it.
 - Each open names its modeler by an id such as `mdl-7KQ2ZX4WPA`, which Claude sees in the chat. The
   id is no key: reading and saving a model in the modeler still needs the key that only the
   modeler holds.
