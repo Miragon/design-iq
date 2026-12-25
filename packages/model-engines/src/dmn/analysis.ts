@@ -29,8 +29,8 @@ import {
 import { FEEL_BUDGET, feelSizeWords, feelTokens, isTooLarge, MAX_KEY_UNITS } from "@designiq/decisions/feel-size";
 import { type DecisionView, type DerivedDecision, deriveDecision } from "@designiq/notations/derive";
 import { extractModelGraph } from "@designiq/notations/extract";
+import { cut } from "@miragon/modeler-operations";
 
-import { cut } from "../kit/report.ts";
 import { feelProblemOf, isFeelTooLarge } from "./cells.ts";
 
 export interface Analysis {

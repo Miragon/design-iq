@@ -25,7 +25,7 @@
  * appear in a result: a cell's, an expression's, allowed values', a
  * requirement's and the diagram's ids are ones the outline does not show.
  */
-import { freeId, slugOf } from "../kit/ids.ts";
+import { freeId, slugOf } from "@miragon/modeler-operations";
 
 /** the most of a name or an id a new id carries */
 const PART_CAP = 40;

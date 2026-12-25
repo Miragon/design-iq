@@ -101,7 +101,7 @@ test("each declared list of inputs names the files of its folder, no more and no
     ["engine-in/board", BOARD],
     ["engine-in/value-chain", VALUE_CHAIN],
     ["engine-in/team-topology", TEAM_TOPOLOGY],
-    // the kit's own map: it has no original, so ORIGINS leaves it out
+    // the map designIQ runs the kit's toy engine on: it has no original, so ORIGINS leaves it out
     ["kit-toy", KIT],
   ];
   for (const [folder, inputs] of lists) {

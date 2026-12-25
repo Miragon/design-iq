@@ -17,15 +17,15 @@ import {
   type Relationship,
   serializeDocumentText,
 } from "@miragon/context-maps-schema-model";
+import { DirectEngineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
 import { input } from "./engine-context-map-inputs.ts";
-import { engineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 export const PATH = "kit/map.cm.json";
 
 /** the engine, run directly on texts under PATH with designIQ local's tool words */
-export const CONTEXT_MAP = engineRun(contextMapEngine, { path: PATH, words: KIT_WORDS });
+export const CONTEXT_MAP = new DirectEngineRun(contextMapEngine, { path: PATH, words: KIT_WORDS });
 
 /** a new Context Map titled "Kit": designIQ's template, byte for byte */
 export const TEMPLATE = `{
@@ -257,3 +257,32 @@ export function pileNearCap(
 export const pastTheBound = (last: number): string =>
   `tidy: no room right of ${pileId(last - 1)} for ${pileId(last)} inside the map's bounds; ` +
   `move ${pileId(last)} with edit_model (below or above a neighbour), then tidy again`;
+
+// ── batches the placement pass has the most to do with ──────────────────────
+
+/** a hub and seven downstreams of it, with every width of role chips the rules allow at its end */
+export const HUB_OPS: Ops = [
+  { op: "add", kind: "core", name: "Hub", as: "$hub" },
+  ...[["OHS", "PL"], ["OHS"], ["PL"], [], ["OHS", "PL"], ["OHS"], ["PL"]].flatMap((upstreamRoles, i) => [
+    { op: "add", kind: "generic", name: `Client ${i + 1}`, as: `$client${i + 1}` },
+    {
+      op: "connect",
+      pattern: "upstream-downstream",
+      upstream: "$hub",
+      downstream: `$client${i + 1}`,
+      set: { upstreamRoles, downstreamRoles: [i % 2 === 0 ? "ACL" : "CF"] },
+    },
+  ]),
+];
+
+/** on conference.cm.json an upstream of a context on the map's far side: it has no neighbour to go right of */
+export const IDENTITY_OPS: Ops = [
+  { op: "add", kind: "generic", name: "Identity", as: "$identity" },
+  {
+    op: "connect",
+    pattern: "upstream-downstream",
+    upstream: "$identity",
+    downstream: "ctx_schedule",
+    set: { upstreamRoles: ["OHS"], downstreamRoles: ["ACL"] },
+  },
+];

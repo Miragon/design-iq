@@ -10,15 +10,12 @@
  * is answered; a file that was not in it is normalized with a note, a file of
  * an older version is written as version 3 with a note.
  */
-import type { TtDocument } from "@miragon/team-topologies-schema-model";
+import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "@miragon/modeler-operations";
+import { canonicalNote, cut, EngineRefusal, isCanonical, parseOps, WORD_CAP } from "@miragon/modeler-operations";
 
-import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "../core/contract.ts";
-import { EngineRefusal } from "../core/contract.ts";
-import { canonicalNote, isCanonical } from "../kit/canonical.ts";
-import { parseOps } from "../kit/ops.ts";
-import { cut, WORD_CAP } from "../kit/report.ts";
 import { TopologyBatch } from "./apply.ts";
 import { endsOf, outside } from "./arrange.ts";
+import type { TtDocument } from "./draft.ts";
 import { type LayoutResult, redraw, repair, rounded, tidy } from "./layout.ts";
 import { CATALOG, FORMATS, HINTS, SPECS } from "./ops.ts";
 import { outsideRefusal, readTopology, versionNote, writeChanged, writeTopology } from "./read.ts";
@@ -43,7 +40,7 @@ function written(text: string, doc: TtDocument, what: string): string {
 
 /** one batch on a text */
 function run(text: string, raw: readonly unknown[], ctx: EngineContext): EngineOutput {
-  const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, ctx.words.operations);
   const { doc, notes } = read(text, ctx);
   const batch = new TopologyBatch(doc);
   batch.apply(ops);

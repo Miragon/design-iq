@@ -6,6 +6,7 @@
  * arch: engine-level-tests-import-nothing-of-designiq).
  */
 
+import { DirectEngineRun, KIT_WORDS } from "@miragon/modeler-operations/conformance";
 import {
   type ChainConnection,
   type DiagramElement,
@@ -15,7 +16,6 @@ import {
 } from "@miragon/value-chain-schema-model";
 
 import { valueChainEngine } from "../src/value-chain/engine.ts";
-import { engineRun, KIT_WORDS } from "./engine-level.ts";
 import { input } from "./engine-value-chain-inputs.ts";
 
 export const PATH = "kit/chain.vc.json";
@@ -398,4 +398,4 @@ export const unreadable = (hidden: string): string[] => [
 ];
 
 /** the Value Chain engine, run directly on texts under PATH with designIQ local's tool words */
-export const LAYOUT = engineRun(valueChainEngine, { path: PATH, words: KIT_WORDS });
+export const LAYOUT = new DirectEngineRun(valueChainEngine, { path: PATH, words: KIT_WORDS });

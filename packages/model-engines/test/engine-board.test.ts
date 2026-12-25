@@ -31,9 +31,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { absoluteBoxes, encodeBoard, parseBoardText, projectBoard } from "@miragon/board-schema-model";
+import type { EngineOutput, EngineRefusal, RefusalCategory } from "@miragon/modeler-operations";
+import { cut } from "@miragon/modeler-operations";
+import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
-import type { EngineOutput, EngineRefusal, RefusalCategory } from "../src/core/contract.ts";
-import { cut } from "../src/kit/report.ts";
 import {
   arrow,
   type Attrs,
@@ -67,7 +68,6 @@ import {
   UNREADABLES,
   WALLED,
 } from "./engine-board-fixtures.ts";
-import { engineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 /** the EngineRefusal a batch, or a layout mode, is refused with */
 const refusal = (
@@ -394,7 +394,7 @@ test("a backslash file resolves to the one listed model with a note; two matches
   ]);
   assert.deepEqual(retarget.ids.changed, ["n_invoice_handling_bpmn"], "the node keeps its id");
 
-  const twice = engineRun(engine, {
+  const twice = new DirectEngineRun(engine, {
     ...BOARD.ctx,
     refs: {
       models: [
@@ -415,7 +415,7 @@ test("a backslash file resolves to the one listed model with a note; two matches
   assert.equal(none.code, "not-a-model");
 
   // without the repository's models (a host that has none to hand): the path alone, its slashes turned
-  const bare = engineRun(engine, { path: PATH, words: KIT_WORDS });
+  const bare = new DirectEngineRun(engine, { path: PATH, words: KIT_WORDS });
   const lexical = await bare.apply(SMALL, [{ op: "add", kind: "model", file: "processes\\x.bpmn" }]);
   assert.equal(elementsOf(lexical.text).n_x_bpmn?.file, "processes/x.bpmn");
   assert.deepEqual(lexical.report.notes, ['"processes\\x.bpmn" resolved to processes/x.bpmn']);

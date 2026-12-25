@@ -12,7 +12,7 @@
  * its whole document (guide §5.8), except in a text field, while a modal
  * dialog is open and while no diagram is on screen.
  */
-import { isTextField, matchChromeKey } from "@miragon/modeler-shell/core";
+import { isTextField, KeyPress } from "@miragon/modeler-shell/core";
 
 import { type ChromeKey, chromeKeyAction } from "../mcp-app/core/keymap.ts";
 
@@ -113,7 +113,7 @@ export function routeCanvasChromeKeys(
     return () => {};
   }
   const listener: CanvasKeyListener = ({ keyEvent }) => {
-    if (matchChromeKey(keyEvent) === undefined) return undefined;
+    if (KeyPress.of(keyEvent).chromeKey() === undefined) return undefined;
     return handleChromeKey(keyEvent, scope, deps);
   };
   keyboard.addListener(BEFORE_CANVAS_BINDINGS, listener);

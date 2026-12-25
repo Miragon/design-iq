@@ -1,22 +1,24 @@
 /**
- * The contract's seam with Miragon/modeler-suite (src/core/contract.ts, ADR 0011,
- * S0). An EngineRefusal is told by isEngineRefusal, whose brand (Symbol.for) is
- * the same in every copy of the module: while the suite's kit replaces
- * designIQ's, a host may run engines of both copies, and a refusal of either
+ * The contract's seam with Miragon/modeler-suite (the kit's contract,
+ * @miragon/modeler-operations, ADR 0011). An EngineRefusal is told by
+ * isEngineRefusal, whose brand (Symbol.for) is the same in every copy of the
+ * module: a host may run engines of two copies of the kit (a modeler's
+ * operations package of the suite that brings its own), and a refusal of either
  * must stay a refusal, for the engines' own `ifExists` skips, for the gate
  * (`<notation>-edit/<code>`) and across the change worker's thread. A second
- * copy here is the same module loaded again under another URL, a class of its
- * own as a second package's would be. And ModelRefs, the listed models an
- * engine is handed, is content-core's RefContext by its structure, so a host
- * passes its own.
+ * copy here is the module of the kit's build that defines EngineRefusal, loaded
+ * again under another URL, a class of its own as a second package's would be.
+ * And ModelRefs, the listed models an engine is handed, is content-core's
+ * RefContext by its structure, so a host passes its own.
  */
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { RefContext } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
+import type * as Contract from "@miragon/modeler-operations";
 
-import type * as Contract from "../src/core/contract.ts";
 import {
   EngineRefusal,
   gatedApply,
@@ -28,8 +30,19 @@ import {
 } from "../src/index.ts";
 import { errorData, errorOf } from "../src/worker/wire.ts";
 
-/** the contract loaded a second time: another EngineRefusal class, as a second copy of the kit brings one */
-const other = (await import(new URL("../src/core/contract.ts?second-copy", import.meta.url).href)) as typeof Contract;
+/** the kit's build, and the one module of it that defines EngineRefusal */
+const DIST = new URL("./", import.meta.resolve("@miragon/modeler-operations"));
+const DEFINING = readdirSync(DIST).filter(
+  (f) =>
+    f.endsWith(".js") &&
+    /\b(class EngineRefusal\b|EngineRefusal = class\b)/.test(readFileSync(new URL(f, DIST), "utf8")),
+);
+assert.equal(DEFINING.length, 1, `one module of the kit's build defines EngineRefusal: ${DEFINING.join(", ")}`);
+/** that module loaded a second time: another EngineRefusal class, as a second copy of the kit brings one */
+const other = (await import(new URL(`${DEFINING[0]}?second-copy`, DIST).href)) as Pick<
+  typeof Contract,
+  "EngineRefusal" | "isEngineRefusal"
+>;
 
 const WORDS: ToolWords = {
   outline: "get_outline",

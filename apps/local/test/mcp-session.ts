@@ -25,6 +25,7 @@ import { tempDir } from "./temp-dir.ts";
 
 export const SERVER = fileURLToPath(new URL("../src/server.ts", import.meta.url));
 export const EXAMPLE = fileURLToPath(new URL("../../../process-documentation", import.meta.url));
+const FIXTURES = fileURLToPath(new URL("../../../packages/notations/test/fixtures/", import.meta.url));
 export const WEB_DIST = fileURLToPath(new URL("../../web/dist", import.meta.url));
 
 export const APP_ONLY = [
@@ -132,6 +133,17 @@ export function exampleCopy(name = "content"): string {
   const dest = join(tempDir("designiq-local-mcp-"), name);
   cpSync(EXAMPLE, dest, { recursive: true, filter: (src) => src === EXAMPLE || !basename(src).startsWith(".") });
   return dest;
+}
+
+/**
+ * exampleCopy with the notations' fixtures beside its models (packages/notations/test/fixtures): a model of each of
+ * the seven notations a modeler opens, and a board
+ */
+export function exampleWithFixtures(name = "content"): string {
+  const content = exampleCopy(name);
+  for (const file of ["sample.tt", "conference.cm.json", "porter.vc.json", "overview.board", "tea.owm"])
+    cpSync(join(FIXTURES, file), join(content, "processes", file));
+  return content;
 }
 
 /** a folder for the server's HOME, outside every repository of the test */

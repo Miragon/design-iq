@@ -12,9 +12,7 @@
  * is never in a registry, and the dispatch sends it to its own use-cases.
  */
 import { byId } from "@designiq/notations";
-
-import type { CatalogNames } from "./catalog.ts";
-import type { ModelEngine } from "./contract.ts";
+import type { CatalogNames, ModelEngine } from "@miragon/modeler-operations";
 
 /** an engine as designIQ registers it */
 export interface RegisteredEngine extends ModelEngine {
@@ -37,9 +35,10 @@ export function engineFor(registry: EngineRegistry, notation: string): Registere
 }
 
 /**
- * designIQ's names in the catalog text (core/catalog.ts) of the engine registered
- * for `notation`, by the registry's key: the noun of its descriptor, and the
- * prefix the gate's refusals carry (`<notation>-edit/<code>`, core/gate.ts)
+ * designIQ's names in the catalog text (CatalogNames, core/catalog.ts of the kit,
+ * @miragon/modeler-operations) of the engine registered for `notation`, by the
+ * registry's key: the noun of its descriptor, and the prefix the gate's refusals
+ * carry (`<notation>-edit/<code>`, core/gate.ts)
  */
 export function catalogNamesOf(notation: string): CatalogNames {
   return { noun: byId(notation)?.noun.singular ?? "model", refusalPrefix: `${notation}-edit` };

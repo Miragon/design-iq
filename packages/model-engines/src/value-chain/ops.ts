@@ -6,10 +6,8 @@
  * positions are computed from a hint (after, before, under, for), never taken
  * as numbers.
  */
+import type { OpCatalog, OpSpec } from "@miragon/modeler-operations";
 import { z } from "zod";
-
-import type { OpCatalog } from "../core/contract.ts";
-import type { OpSpec } from "../kit/ops.ts";
 
 export const ELEMENT_KINDS = ["step", "orgUnit"] as const;
 export const CONNECTION_TYPES = ["sequence", "hierarchy", "assignment"] as const;

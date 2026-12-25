@@ -10,9 +10,8 @@
  * An id the canvas reserves (its root, an engine root, a built-in object
  * property: the schema model's checks) is never taken. Pure.
  */
+import { freeId, slugOf } from "@miragon/modeler-operations";
 import { type ConnectionType, type ElementType, RESERVED_IDS } from "@miragon/value-chain-schema-model";
-
-import { freeId, slugOf } from "../kit/ids.ts";
 
 /** the prefix the canvas's engine gives its implicit roots (the schema model refuses an id that starts with it) */
 const ENGINE_ROOT_PREFIX = "__implicitroot";

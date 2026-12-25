@@ -12,8 +12,7 @@
  * (F33 of docs/local-designiq-phase-2.md), as the board's outline passes it on.
  */
 import { encodeBoard, parseBoardText } from "@miragon/board-schema-model";
-
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
+import { EngineRefusal, type ToolWords } from "@miragon/modeler-operations";
 
 /** an element's attributes, as the file holds them (its id is the key it is filed under) */
 export type Attrs = Record<string, unknown>;

@@ -23,12 +23,19 @@
  * so is one whose position, size or route the write rounds (the format keeps
  * three decimals). Pure.
  */
+import type { Point } from "@miragon/modeler-operations";
+import {
+  cut,
+  EngineRefusal,
+  type Rect,
+  Rectangle,
+  type Size,
+  TIDY_MOVES,
+  type ToolWords,
+  walkApart,
+} from "@miragon/modeler-operations";
 import { type ConnectionType, COORDINATE_LIMIT, type ValueChainDocument } from "@miragon/value-chain-schema-model";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import { type Rect, type Size, TIDY_MOVES, walkApart, within } from "../kit/geometry.ts";
-import type { Point } from "../kit/manhattan.ts";
-import { cut } from "../kit/report.ts";
 import { inRow, layoutConnection, rakeOf, routing, type VcRoute, type VcShape } from "./layout.ts";
 import { byId, type Chain, threeDecimals } from "./read.ts";
 
@@ -196,7 +203,7 @@ export function tidy(chain: Chain, words: ToolWords): Pass {
       const across = { ...at, x: Math.round(hit.x + hit.width + TIDY_GAP_RIGHT) };
       const below = { ...at, y: Math.round(hit.y + hit.height + TIDY_GAP_DOWN) };
       const options = across.x - at.x <= below.y - at.y ? [across, below] : [below, across];
-      const to = options.find((r) => within(r, COORDINATE_LIMIT));
+      const to = options.find((r) => new Rectangle(r).within(COORDINATE_LIMIT));
       if (to === undefined) {
         throw new EngineRefusal(
           "no-room",

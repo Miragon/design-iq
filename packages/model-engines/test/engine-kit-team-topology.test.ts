@@ -16,11 +16,12 @@
  * tests read, with no line added; the validator finding nothing on the N4
  * golden and its redraw; the change loop writing nothing where a move changes
  * nothing; the engine-level tests' seeded walks through the gate, its safety net
- * holding on every batch and redraw; the dropped-fields note (core/fields.ts) on the outline-leak document
- * and none where a remove empties a list; the template the engine-level tests
- * write as a literal, equal to templateFor's; and K13's gated attempts by what
- * an attempt runs. What the engine answers itself, run directly, and the browser
- * round trip's inputs are engine-team-topology.test.ts's.
+ * holding on every batch and redraw; the dropped-fields note (the kit's
+ * core/fields.ts) on the outline-leak document and none where a remove empties
+ * a list; the template the engine-level tests write as a literal, equal to
+ * templateFor's; and K13's gated attempts by what an attempt runs. What the
+ * engine answers itself, run directly, and the browser round trip's inputs are
+ * engine-team-topology.test.ts's.
  *
  * A failing assertion names the fixture, the op or the id, never a canary.
  */
@@ -30,10 +31,11 @@ import { test } from "node:test";
 import { AppError } from "@designiq/http-kit";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
-import { serializeDocument, type TtDocument } from "@miragon/team-topologies-schema-model";
+import { Topology } from "@miragon/team-topologies-schema-model";
 
 import { type Applied, droppedFields, type GateTask } from "../src/index.ts";
 import { BOUND } from "../src/team-topology/arrange.ts";
+import type { TtDocument } from "../src/team-topology/draft.ts";
 import {
   gate,
   KIT,
@@ -89,7 +91,7 @@ const N4: Ops = [
 test("the template the engine-level tests write is designIQ's templateFor, byte for byte", () => {
   assert.equal(templateFor("team-topology", "kit", "Kit"), TEMPLATE);
   assert.equal(
-    serializeDocument({ version: 3, title: "Kit", nodes: [], interactions: [], flows: [], annotations: [] }),
+    Topology.of({ version: 3, title: "Kit", nodes: [], interactions: [], flows: [], annotations: [] }).text(),
     TEMPLATE,
     "a new topology's text",
   );
@@ -340,7 +342,7 @@ test("K13: tidy near the cap on teams far larger than the index's cells, none ov
   const bound = kitBoundOn(KIT_BOUND_MS);
   const ROW_OF_LARGE = 198;
   const build = (n: number): string =>
-    serializeDocument({
+    Topology.of({
       version: 3,
       title: "Large",
       nodes: Array.from({ length: n }, (_, i) => ({
@@ -357,7 +359,7 @@ test("K13: tidy near the cap on teams far larger than the index's cells, none ov
       interactions: [],
       flows: [],
       annotations: [],
-    } as unknown as TtDocument);
+    } as unknown as TtDocument).text();
   const SAMPLE = 1_000;
   const empty = Buffer.byteLength(build(0), "utf8");
   const perTeam = (Buffer.byteLength(build(SAMPLE), "utf8") - empty) / SAMPLE;

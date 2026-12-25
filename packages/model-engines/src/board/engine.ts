@@ -16,11 +16,9 @@
  * Layout: `tidy` and `repair`. No `redraw` (E22): a board's arrangement is its
  * author's.
  */
-import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "../core/contract.ts";
-import { EngineRefusal } from "../core/contract.ts";
-import { canonicalNote, isCanonical } from "../kit/canonical.ts";
-import { parseOps } from "../kit/ops.ts";
-import { cut } from "../kit/report.ts";
+import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "@miragon/modeler-operations";
+import { canonicalNote, cut, EngineRefusal, isCanonical, parseOps } from "@miragon/modeler-operations";
+
 import { BoardBatch } from "./apply.ts";
 import { BoardDoc } from "./doc.ts";
 import type { BoardFiles } from "./files.ts";
@@ -54,7 +52,7 @@ function checkWritten(doc: BoardDoc, before: ReadonlySet<string>, created: reado
 }
 
 function run(text: string, raw: readonly unknown[], ctx: EngineContext, files: BoardFiles): EngineOutput {
-  const ops = parseOps(raw, SPECS, MOVE_HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: MOVE_HINTS, formats: FORMATS }, ctx.words.operations);
   const doc = new BoardDoc(readBoard(text, ctx.words));
   const canonical = isCanonical(text, writeBoard(doc.board));
   const drawn = drawnIds(doc);

@@ -2,11 +2,12 @@
  * The host's types around an engine: the gate's mode (Lint), its answer
  * (Applied: the engine's output with the findings the change added) and what
  * the change loop's behaviour step reads (BehaviourDiff). They are the host's,
- * not the engine contract's (core/contract.ts), so the contract that
- * Miragon/modeler-suite takes in S1 of ADR 0011 carries none of them; they go
- * with the gate, the change loop and the runner to the server core in S2.
+ * not the engine contract's (core/contract.ts of the kit,
+ * @miragon/modeler-operations), so the contract that Miragon/modeler-suite took
+ * in S1 of ADR 0011 carries none of them; they go with the gate, the change
+ * loop and the runner to the server core in S2.
  */
-import type { ChangeReport, EngineOutput } from "./contract.ts";
+import type { ChangeReport, EngineOutput } from "@miragon/modeler-operations";
 
 /** the save gate's mode: "block" refuses errors, "warn" reports them */
 export type Lint = "block" | "warn";

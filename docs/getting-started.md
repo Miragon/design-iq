@@ -76,7 +76,7 @@ After model edits, check the content repo, on your machine or as a gate in CI. E
 <!-- x-release-please-start-major -->
 
 ```sh
-npx @miragon/design-iq-validator@5 --root . --decisions
+npx @miragon/design-iq-validator@6 --root . --decisions
 ```
 
 <!-- x-release-please-end -->

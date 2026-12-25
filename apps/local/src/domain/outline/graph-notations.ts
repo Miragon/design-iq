@@ -14,8 +14,8 @@
  * model refuses can hold any text there.
  */
 import type { ModelGraph, ModelNode } from "@designiq/notations/extract";
-import { idOf, type NotationOutline, str, titleOf } from "@designiq/notations/reading/kit/outline";
 import { interactionMode } from "@designiq/notations/team-topology";
+import { idOf, type NotationOutline, str, titleOf } from "@miragon/modeler-operations";
 
 import { cut } from "./budget.ts";
 import type { Item, Link } from "./graph.ts";

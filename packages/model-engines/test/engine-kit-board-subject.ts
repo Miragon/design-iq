@@ -3,9 +3,9 @@
  * engine as designIQ registers it, its fixtures, the listed models every run is
  * handed and the hooks only its notation can answer, with the large board K13
  * runs on. engine-kit-board.test.ts runs K1 to K18 on it through designIQ's host,
- * engine-kit-direct.test.ts the engine checks (kit-conformance.ts) directly. Not
- * a test file itself, so that both take the same subject; designIQ's, since it
- * takes the engine from designIQ's registry.
+ * engine-kit-direct.test.ts the engine checks (the kit's ./conformance)
+ * directly. Not a test file itself, so that both take the same subject;
+ * designIQ's, since it takes the engine from designIQ's registry.
  */
 import { encodeBoard } from "@miragon/board-schema-model";
 

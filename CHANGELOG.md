@@ -1,5 +1,31 @@
 # Changelog
 
+## [6.0.0](https://github.com/Miragon/design-iq/compare/v5.22.1...v6.0.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **model-engines:** apply, contextOf, notationOf, targetOf and texts become the methods apply, context, notation, target and texts of KitRun (new KitRun(subject)); engineRun(engine, ctx) becomes new DirectEngineRun(engine, ctx). Every caller in designIQ is migrated.
+
+### Bug Fixes
+
+* **deps:** move to the modeler suite's 2026-12-22 release ([#631](https://github.com/Miragon/design-iq/issues/631)) ([a0b1f5f](https://github.com/Miragon/design-iq/commit/a0b1f5fb45868114c563a390d105a0acd3837348))
+
+
+### Code Refactoring
+
+* **model-engines:** the kit the suite copies holds its rules ([#626](https://github.com/Miragon/design-iq/issues/626)) ([583acfd](https://github.com/Miragon/design-iq/commit/583acfd477e32001989bf952be3c046252844aca))
+
+## [5.22.1](https://github.com/Miragon/design-iq/compare/v5.22.0...v5.22.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **decisions:** a decision without an id no longer crashes the analysis ([#607](https://github.com/Miragon/design-iq/issues/607)) ([dc0723f](https://github.com/Miragon/design-iq/commit/dc0723f8cf4e8a71a0393f944382c99a053436c7))
+* **decisions:** the DRD loop reads a string as its column's type as dmn-js-simulation 0.8.0 does ([#590](https://github.com/Miragon/design-iq/issues/590)) ([147caba](https://github.com/Miragon/design-iq/commit/147caba4d683c24d42d10021c9214a4a89ff8a47))
+* **docker:** move Node 26 base image to 26.15.1 for CVE-2026-143945 ([#624](https://github.com/Miragon/design-iq/issues/624)) ([d205d53](https://github.com/Miragon/design-iq/commit/d205d53c9931dbd7dd4834a77e0ac9d00b94b54d))
+* **local:** the .mcpb and the plugin zip carry their bundled packages' licences ([#619](https://github.com/Miragon/design-iq/issues/619)) ([458e535](https://github.com/Miragon/design-iq/commit/458e535319a5ff1d9fb0b2297c70b22b1f274a66))
+
 ## [5.22.0](https://github.com/Miragon/design-iq/compare/v5.21.0...v5.22.0) (2026-12-15)
 
 

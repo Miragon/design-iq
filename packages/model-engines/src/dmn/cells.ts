@@ -43,10 +43,8 @@ import {
   feelWeight,
   isTooLarge,
 } from "@designiq/decisions/feel-size";
+import { EngineRefusal, folded } from "@miragon/modeler-operations";
 import { evaluate, parseExpression, parseUnaryTests } from "feelin";
-
-import { EngineRefusal } from "../core/contract.ts";
-import { folded } from "../kit/report.ts";
 
 /** a FEEL text as dmn-moddle reads it: dmn:UnaryTests, dmn:LiteralExpression */
 export interface FeelTextElement {

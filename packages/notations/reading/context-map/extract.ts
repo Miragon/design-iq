@@ -4,7 +4,7 @@
  * @designiq/notations/extract dispatches to it under the notation id "context-map". Plain JSON and
  * no package: the SPA and the published MCP server load it with extract.ts.
  */
-import type { ModelEdge, ModelGraph, ModelNode } from "../kit/graph.ts";
+import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operations";
 
 // ── the .cm.json document (Miragon/modeler-suite, modelers/context-maps) ─────
 // One JSON object: `{ version, title, contexts, relationships }`

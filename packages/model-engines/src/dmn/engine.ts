@@ -22,11 +22,9 @@
  * repair lay out the requirements diagram (layout.ts). Registered in ./engines
  * (PR 10).
  */
-import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "../core/contract.ts";
-import { EngineRefusal } from "../core/contract.ts";
-import { canonicalNote } from "../kit/canonical.ts";
-import { parseOps } from "../kit/ops.ts";
-import { cut, opAt } from "../kit/report.ts";
+import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "@miragon/modeler-operations";
+import { canonicalNote, cut, EngineRefusal, opAt, parseOps } from "@miragon/modeler-operations";
+
 import { addedFindings, analysisOf } from "./analysis.ts";
 import { DmnBatch } from "./apply.ts";
 import { redraw, repair, tidy } from "./layout.ts";
@@ -52,7 +50,7 @@ export async function runBatch(
     timings?.set(name, (timings.get(name) ?? 0) + now - mark);
     mark = now;
   };
-  const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, ctx.words.operations);
   const doc = await readDmn(text);
   step("read");
   const batch = new DmnBatch(doc.root, doc.ids, moddle());

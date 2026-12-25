@@ -14,7 +14,7 @@
  * relative path literal of a fenced file, nor a run of them that join or resolve
  * takes or a chain of new URL resolves, leads out of its package: the
  * engine-level tests read their inputs from their own package, by a declared
- * list (test/engine-<notation>-inputs.ts, test/kit-inputs.ts). The path check
+ * list (test/engine-<notation>-inputs.ts). The path check
  * is a heuristic: a path built at run time slips past it. This file is
  * designIQ's own, not an engine-level test.
  */
@@ -252,7 +252,7 @@ test("no relative path of a fenced file leads out of its package", () => {
   assert.deepEqual(
     FENCED.flatMap((path) => pathsOutOfPackage(path, read(path))),
     [],
-    "read an engine-level input by its declared list (test/engine-<notation>-inputs.ts, test/kit-inputs.ts)",
+    "read an engine-level input by its declared list (test/engine-<notation>-inputs.ts)",
   );
 });
 

@@ -19,7 +19,7 @@ import { test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 import { checkModel } from "@miragon/design-iq-validator";
-import { serializeDocument, type TtDocument } from "@miragon/team-topologies-schema-model";
+import { Topology } from "@miragon/team-topologies-schema-model";
 
 import {
   type Applied,
@@ -33,6 +33,7 @@ import {
   type ModelLayoutMode,
 } from "../src/index.ts";
 import { endsOf } from "../src/team-topology/arrange.ts";
+import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { freshInteraction, freshTeam, placeAll, type PlaceRequest } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
@@ -144,7 +145,7 @@ test("the validator finds nothing on the N4 golden the placement pass writes, no
     ),
   );
   set.interactions[0]!.mode = "x-as-a-service";
-  assert.deepEqual(checkModel(serializeDocument(set), { path: "kit/set.tt", notation: "team-topology" }) ?? [], []);
+  assert.deepEqual(checkModel(Topology.of(set).text(), { path: "kit/set.tt", notation: "team-topology" }) ?? [], []);
 });
 
 test("the hard rule through the gate: the field dropped inside a position is a note with a count, never a canary", async () => {
@@ -248,7 +249,7 @@ function large(drift: { overlap?: boolean; offSeat?: boolean } = {}): string {
   return filled((n) => {
     const doc = largeDoc();
     for (let i = 0; i < n; i++) block(doc, Math.floor(i / LARGE_PER_ROW), i % LARGE_PER_ROW);
-    return serializeDocument(doc);
+    return Topology.of(doc).text();
   });
 }
 
@@ -283,7 +284,7 @@ function drawable(): string {
         attachedTo: `int_pc_${c}`,
       });
     }
-    return serializeDocument(doc);
+    return Topology.of(doc).text();
   });
 }
 
@@ -342,7 +343,7 @@ function spread(): string {
       size: { width: 240, height: 96 },
       description,
     });
-    return serializeDocument(doc);
+    return Topology.of(doc).text();
   });
 }
 

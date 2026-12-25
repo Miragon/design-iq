@@ -3,10 +3,12 @@
  * run directly, as Miragon/modeler-suite will run it (ADR 0011, S1): the golden
  * report and refusal of 4.1, a refusal for every rule the schema model files as
  * an error, the usage refusals of a closed schema and of coordinates, references
- * by name, ids, placement, the layout modes and the map's bounds, each refusal an
- * EngineRefusal by its code, category and details; and the browser round trip's
- * inputs: the engine's output for every catalog example (example-N.cm.json) and
- * of each layout mode on maps it changes (tidy-*, redraw-*) in
+ * by name, ids, placement (where a context goes among the lines of a map is
+ * engine-context-map-place.test.ts's), the layout modes and the map's bounds, each
+ * refusal an EngineRefusal by its code, category and details; and the browser
+ * round trip's inputs: the engine's output for every catalog example
+ * (example-N.cm.json), for batches the placement has the most to do with
+ * (place-*) and of each layout mode on maps it changes (tidy-*, redraw-*) in
  * test/fixtures/engine-out/context-map/, which this file holds current
  * (DESIGNIQ_ENGINE_OUT=write rewrites them) and
  * apps/web/test/browser/engine-output.browser.test.ts imports into the renderer.
@@ -27,15 +29,21 @@ import { fileURLToPath } from "node:url";
 import {
   type BoundedContext,
   type CmDocument,
+  ContextMap,
   MAX_COORDINATE,
   type Relationship,
-  validateDocument,
 } from "@miragon/context-maps-schema-model";
+import {
+  type EngineOutput,
+  type EngineRefusal,
+  isEngineRefusal,
+  type ModelLayoutMode,
+} from "@miragon/modeler-operations";
+import { type EngineTask, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
 import { writeChanged } from "../src/context-map/read.ts";
 import { ruleOutcome } from "../src/context-map/rules.ts";
-import { type EngineOutput, type EngineRefusal, isEngineRefusal, type ModelLayoutMode } from "../src/core/contract.ts";
 import {
   BROKEN,
   BROKEN_AT_X,
@@ -45,6 +53,8 @@ import {
   CONTEXT_MAP,
   ctx,
   FIXTURES,
+  HUB_OPS,
+  IDENTITY_OPS,
   LONG_A,
   LONG_B,
   LONG_IDS,
@@ -63,7 +73,6 @@ import {
   WALLED,
 } from "./engine-context-map-fixtures.ts";
 import { input } from "./engine-context-map-inputs.ts";
-import { type EngineTask, type Ops } from "./engine-level.ts";
 
 /** the EngineRefusal a batch is refused with */
 const refusal = (text: string, ops: Ops): Promise<EngineRefusal> => CONTEXT_MAP.refusal(text, ops);
@@ -93,13 +102,10 @@ test("4.1: a generic context, upstream of it a customer-supplier with an ACL, pl
       "protect-or-cooperate: rel_submission_payments: an ACL in a customer-supplier relationship may be unnecessary",
     ],
     notes: [CANONICAL_NOTE],
-    format: ["placed ctx_payments right of ctx_submission"],
+    // right of it as it is lies on the line from Session Evaluation to Schedule Management
+    format: ["placed ctx_payments right of ctx_submission, further along where it was free"],
   });
   assert.deepEqual(out.ids, { created: ["ctx_payments", "rel_submission_payments"], changed: [], removed: [] });
-  const payments = parsed(out.text).contexts.find((c) => c.id === "ctx_payments")!;
-  const submission = parsed(out.text).contexts.find((c) => c.id === "ctx_submission")!;
-  assert.equal(payments.position.x, submission.position.x + submission.size.width + 50, "50 right of its upstream");
-  assert.equal(payments.position.y, submission.position.y, "on its upstream's centre line");
 });
 
 test("4.1: a second relationship on a pair is the rule one-relationship-per-pair, with the set that would pass", async () => {
@@ -304,7 +310,7 @@ test("the rule split follows the schema model: each of its errors refuses, each 
   ];
   for (const [rule, after] of errors) {
     try {
-      ruleOutcome(validateDocument(base), after, { verb: () => "set", op: () => 0 });
+      ruleOutcome(ContextMap.of(base).validate(), after, { verb: () => "set", op: () => 0 });
       assert.fail(`${rule}: refused`);
     } catch (e) {
       assert.ok(isEngineRefusal(e), `${rule}: an engine refusal`);
@@ -317,7 +323,7 @@ test("the rule split follows the schema model: each of its errors refuses, each 
     ["protect-the-core", { ...withRelationship({ downstreamRoles: ["CF"] }), contexts: base.contexts }],
   ];
   for (const [rule, after] of warnings) {
-    const lines = ruleOutcome(validateDocument(base), after, { verb: () => "set", op: () => 0 });
+    const lines = ruleOutcome(ContextMap.of(base).validate(), after, { verb: () => "set", op: () => 0 });
     assert.ok(
       lines.some((l) => l.startsWith(`${rule}: rel_new: `)),
       `${rule}: a warning line`,
@@ -542,8 +548,8 @@ test("placement: a hint places next to its neighbour, a sweep finds room below, 
 });
 
 test("a move that leaves a context where it is changes nothing and says only that", async () => {
-  // ctx_b stands 50 right of ctx_a on its centre line: where rightOf, and near (right first), put it
-  const beside = map([ctx("ctx_a", "A", 40, 40), ctx("ctx_b", "B", 290, 40)]);
+  // ctx_b stands the gap right of ctx_a on its centre line: where rightOf, and near (right first), put it
+  const beside = map([ctx("ctx_a", "A", 40, 40), ctx("ctx_b", "B", 400, 40)]);
   for (const hint of ["rightOf", "near"]) {
     const out = await apply(beside, [{ op: "move", ids: ["ctx_b"], [hint]: "ctx_a" }]);
     assert.equal(out.unchanged, true, `${hint}: nothing changed`);
@@ -606,7 +612,7 @@ test("a move goes next to its neighbour or is refused naming what lies there, ne
   const far = [ctx("ctx_a", "A", 40, 40), ctx("ctx_b", "B", 900, 900), ctx("ctx_c", "C", 1200, 1200)];
   const row = await apply(map(far), [{ op: "move", ids: ["ctx_b", "ctx_c"], below: "ctx_a" }]);
   assert.deepEqual(row.report.format, ["moved ctx_b below ctx_a", "moved ctx_c below ctx_b"]);
-  assert.deepEqual(places(row.text), { ctx_a: "40,40", ctx_b: "40,200", ctx_c: "40,360" });
+  assert.deepEqual(places(row.text), { ctx_a: "40,40", ctx_b: "40,310", ctx_c: "40,580" });
   // one the line-up cannot put next to the one before is refused, naming what lies there
   await refused(
     map([...far, ctx("ctx_z", "Z", 40, 360)]),
@@ -629,8 +635,8 @@ test("near: the first side free as it is, else the first a sweep frees, else no 
   const out = await apply(swept, [{ op: "add", kind: "core", name: "Near", near: "ctx_a" }]);
   assert.deepEqual(
     out.report.format,
-    ["placed ctx_near near ctx_a, below it, further along where it was free"],
-    "no side is free as it is: the first side a sweep frees, in near's order",
+    ["placed ctx_near near ctx_a, left of it, further along where it was free"],
+    "no side is free as it is, and further below it would stand behind ctx_below: left, past ctx_left",
   );
   const boxed = map([
     ctx("ctx_a", "A", 0, 0),
@@ -689,7 +695,11 @@ test("a finding the map had before stays the same finding when a change renames 
   const planner = input("conference-planner.cm");
   const core = (await apply(planner, [{ op: "retype", id: "ctx_notification", kind: "core" }])).text;
   const teams = (await apply(core, [{ op: "set", id: "ctx_cfp", set: { team: "Call for Papers Team" } }])).text;
-  assert.equal(validateDocument(parsed(teams)).warnings.length >= 2, true, "protect-the-core and team coupling before");
+  assert.equal(
+    ContextMap.of(parsed(teams)).validate().warnings.length >= 2,
+    true,
+    "protect-the-core and team coupling before",
+  );
   const out = await apply(teams, [
     { op: "set", id: "ctx_notification", set: { name: "Notifications" } },
     { op: "set", id: "ctx_cfp", set: { team: "Papers Team" } },
@@ -828,8 +838,9 @@ test("tidy moves a context at most 50 times: one that still overlaps is no-room"
 
 /** a pile near the size cap: as many contexts as fit in 95 % of it */
 test("the engine reads back the text it writes: one the canvas would refuse is an engine bug, never a save", () => {
-  const doc = parsed(SMALL);
-  doc.contexts[0]!.position = { x: 2 * MAX_COORDINATE, y: 0 };
+  const small = parsed(SMALL);
+  const [first, ...rest] = small.contexts;
+  const doc = { ...small, contexts: [{ ...first!, position: { x: 2 * MAX_COORDINATE, y: 0 } }, ...rest] };
   assert.throws(
     () => writeChanged(doc),
     (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
@@ -840,8 +851,9 @@ test("the engine reads back the text it writes: one the canvas would refuse is a
 // ── the browser round trip's inputs ─────────────────────────────────────────
 
 const ENGINE_OUT = new URL("fixtures/engine-out/context-map/", import.meta.url);
-/** the files of engine-out the two tests below write: the examples' and the layouts' */
+/** the files of engine-out the tests below write: the examples', the placements' and the layouts' */
 const EXAMPLE_FILE = /^example-\d+\.cm\.json$/;
+const PLACE_FILE = /^place-.+\.cm\.json$/;
 const LAYOUT_FILE = /^(tidy|redraw|repair)-.+\.cm\.json$/;
 
 /** `expected` is in engine-out, current, and no other file `files` matches (DESIGNIQ_ENGINE_OUT=write writes them) */
@@ -873,6 +885,38 @@ test("R: the engine's output for every catalog example is in engine-out, current
     expected.set(`example-${i}.cm.json`, out.text);
   }
   heldCurrent(EXAMPLE_FILE, expected, "example");
+});
+
+/**
+ * The batches whose placements apps/web's browser test looks at in the renderer,
+ * the new contexts' letters, chips and lines: a hub on an empty map, whose
+ * downstreams go around it, an upstream of a context on the far side of a map,
+ * which goes into the grid, and one hinted `near` a context with its right, left
+ * and lower side taken.
+ */
+const PLACEMENTS: readonly { name: string; text: string; ops: Ops }[] = [
+  { name: "hub", text: TEMPLATE, ops: HUB_OPS },
+  { name: "grid", text: CONFERENCE, ops: IDENTITY_OPS },
+  {
+    name: "near",
+    text: input("order-fulfilment.cm"),
+    ops: [
+      { op: "add", kind: "supporting", name: "Loyalty", near: "ctx_ordering", as: "$loyalty" },
+      {
+        op: "connect",
+        pattern: "upstream-downstream",
+        upstream: "ctx_ordering",
+        downstream: "$loyalty",
+        set: { upstreamRoles: ["OHS", "PL"], downstreamRoles: ["ACL"] },
+      },
+    ],
+  },
+];
+
+test("the engine's output of every placement batch is in engine-out, current", async () => {
+  const expected = new Map<string, string>();
+  for (const p of PLACEMENTS) expected.set(`place-${p.name}.cm.json`, (await apply(p.text, p.ops)).text);
+  heldCurrent(PLACE_FILE, expected, "placement");
 });
 
 /**
@@ -909,9 +953,9 @@ test("the engine's output of every layout mode is in engine-out, current", async
   heldCurrent(LAYOUT_FILE, expected, "layout");
 });
 
-test("engine-out holds the examples' and the layouts' files, no other", () => {
+test("engine-out holds the examples', the placements' and the layouts' files, no other", () => {
   const other = readdirSync(fileURLToPath(ENGINE_OUT)).filter(
-    (name) => !EXAMPLE_FILE.test(name) && !LAYOUT_FILE.test(name),
+    (name) => !EXAMPLE_FILE.test(name) && !PLACE_FILE.test(name) && !LAYOUT_FILE.test(name),
   );
-  assert.deepEqual(other, [], "no file the two tests above do not write and hold current");
+  assert.deepEqual(other, [], "no file the tests above do not write and hold current");
 });

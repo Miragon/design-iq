@@ -35,6 +35,25 @@
  * its bridges add at most BRIDGE_CAP sequences, counted before any is made: past
  * either, `no-room`, not a long wait. Pure.
  */
+import type { ParsedOp, Point } from "@miragon/modeler-operations";
+import {
+  type AddressSpace,
+  cut,
+  EngineRefusal,
+  explicitIdProblem,
+  idList,
+  isEngineRefusal,
+  joinWords,
+  type Named,
+  opAt,
+  quoted,
+  type Rect,
+  Rectangle,
+  RectIndex,
+  resolve,
+  type ToolWords,
+  whole,
+} from "@miragon/modeler-operations";
 import {
   connectionAllowed,
   type ConnectionType,
@@ -45,13 +64,6 @@ import {
   type ValueChainDocument,
 } from "@miragon/value-chain-schema-model";
 
-import { EngineRefusal, isEngineRefusal, type ToolWords } from "../core/contract.ts";
-import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
-import { overlaps, type Rect, RectIndex, within } from "../kit/geometry.ts";
-import { explicitIdProblem } from "../kit/ids.ts";
-import type { Point } from "../kit/manhattan.ts";
-import type { ParsedOp } from "../kit/ops.ts";
-import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
 import { connectionId, elementId, isReservedId } from "./ids.ts";
 import { layoutConnection, routing, type VcRoute, type VcShape } from "./layout.ts";
 import { CATALOG, STEP_HINTS, type StepHint } from "./ops.ts";
@@ -462,7 +474,7 @@ export class ChainBatch implements AddressSpace<Named> {
     const hit = (m: VcShape, margin: number): VcShape | undefined => {
       if (index !== undefined) return index.first(rectOf(m), margin)?.value;
       const r = rectOf(m);
-      return others.find((s) => overlaps(r, rectOf(s), margin));
+      return others.find((s) => new Rectangle(r).overlaps(rectOf(s), margin));
     };
     let swept = false;
     for (let i = 1; i < SWEEP_TRIES && group.some((m) => hit(m, SWEEP_MARGIN) !== undefined); i++) {
@@ -484,7 +496,7 @@ export class ChainBatch implements AddressSpace<Named> {
           [head.id, on.id],
         );
       }
-      if (!within(rectOf(m), COORDINATE_LIMIT)) throw this.#outside(at, m.id, where, head.id);
+      if (!new Rectangle(rectOf(m)).within(COORDINATE_LIMIT)) throw this.#outside(at, m.id, where, head.id);
     }
     if (swept) this.#dirty = true;
     return swept;
@@ -804,7 +816,7 @@ export class ChainBatch implements AddressSpace<Named> {
       where = `${hint.kind === "for" ? "below" : hint.kind} ${cut(hint.anchor.id)}`;
     }
     const box = { ...corner, ...size };
-    if (!within(box, COORDINATE_LIMIT)) throw this.#outside(at, id, where, hint?.anchor.id ?? id);
+    if (!new Rectangle(box).within(COORDINATE_LIMIT)) throw this.#outside(at, id, where, hint?.anchor.id ?? id);
     if (hint?.kind === "after") this.#push(at, hint.anchor.x + hint.anchor.width, box, id, new Set());
     if (hint?.kind === "before") this.#push(at, hint.anchor.x, box, id, new Set());
     shape.x = corner.x;
@@ -1013,7 +1025,7 @@ export class ChainBatch implements AddressSpace<Named> {
     const where = `${hint} ${cut(anchor.id)}`;
     const whole = boxOf(group);
     const box = { ...whole, x: whole.x + dx, y: whole.y + dy };
-    if (!within(box, COORDINATE_LIMIT)) throw this.#outside(at, s.id, where, anchor.id);
+    if (!new Rectangle(box).within(COORDINATE_LIMIT)) throw this.#outside(at, s.id, where, anchor.id);
 
     // out of its chain, bridged, and under its new parents
     this.#cut(at, s);

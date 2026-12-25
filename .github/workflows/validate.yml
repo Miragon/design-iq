@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Miragon/pin-npm-dependencies@3f7f02fa2454cdd2cdb65df19b081c0d77d301a5 # v1.2.2
+      - uses: Miragon/actions/pin-npm-dependencies@55d8928074c014e92dc1446023b7e00a6da3e7e5 # v1.1.0
 
   checks:
     name: Checks (Node 26)
@@ -262,8 +262,8 @@ jobs:
           # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
           # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
           # at the root. Everything else reaches, a path nobody listed included, so a new
-          # input runs these jobs instead of skipping them. local-mcpb, local-macos and
-          # local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          # input runs these jobs instead of skipping them. local-mcpb, local-widget, local-macos
+          # and local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
           reaches() {
             case "$1" in
               .github/workflows/validate.yml) return 0 ;;
@@ -356,6 +356,93 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The seven modelers of the .mcpb local-mcpb built, in an MCP Apps host that is not designIQ's:
+  # the MCP Inspector's web client in headless Chromium (apps/local/test/inspector-widget.test.ts).
+  # A job of its own, so a red modeler, or a Chromium that did not download, leaves local-windows
+  # to run, which needs the .mcpb alone. Advisory for now (decision D13), like local-mcpb: NOT in
+  # validate's needs.
+  local-widget:
+    name: designIQ local modelers in the MCP Inspector
+    runs-on: ubuntu-latest
+    needs: [local-mcpb]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Does the change reach designIQ local or its .mcpb?
+        id: reach
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Only what reaches neither the .mcpb (the server and what it bundles, the widgets
+          # and what they import from apps/web), its smoke test (a copy of
+          # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
+          # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
+          # at the root. Everything else reaches, a path nobody listed included, so a new
+          # input runs these jobs instead of skipping them. local-mcpb, local-widget, local-macos
+          # and local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          reaches() {
+            case "$1" in
+              .github/workflows/validate.yml) return 0 ;;
+              .github/* | docs/* | deploy/* | apps/live-host/* | apps/vscode/* | apps/beluga/*) return 1 ;;
+              */*) return 0 ;;
+              *.md) return 1 ;;
+              *) return 0 ;;
+            esac
+          }
+          run=false
+          if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            run=true
+          else
+            while IFS= read -r file; do
+              if reaches "$file"; then
+                run=true
+                echo "reaches designIQ local: $file"
+                break
+              fi
+            # --no-renames: a file moved out of what reaches (into docs/, say) is named by its old path too
+            done < <(git diff --name-only --no-renames "$BASE_SHA" HEAD)
+          fi
+          if [ "$run" = false ]; then
+            echo "nothing here reaches designIQ local or its .mcpb"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.reach.outputs.run == 'true'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.reach.outputs.run == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      # designIQ local and the workspace packages it depends on: the widget comes with the .mcpb, so
+      # apps/web is neither installed nor built
+      - if: steps.reach.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile --filter "@miragon/design-iq-local..."
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.reach.outputs.run == 'true'
+        with:
+          name: miragon-design-mcpb
+          path: apps/local/dist
+      - name: Chromium for the Playwright of designIQ local
+        if: steps.reach.outputs.run == 'true'
+        run: pnpm --filter @miragon/design-iq-local exec playwright install --with-deps --only-shell chromium
+      - name: The modelers in the MCP Inspector, the .mcpb and the browser required
+        if: steps.reach.outputs.run == 'true'
+        working-directory: apps/local
+        env:
+          DESIGNIQ_SMOKE_REQUIRED: "1"
+        run: node --test --test-timeout=300000 test/inspector-widget.test.ts
+      - name: Keep the pictures of a failure
+        if: failure() && steps.reach.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-iq-local-inspector
+          path: apps/local/dist/inspector
+          if-no-files-found: ignore
+          retention-days: 7
+
   # designIQ local's suite on macOS, where Claude Desktop runs the .mcpb: a temp folder behind
   # a link (/var is /private/var), a file system that ignores case, process.platform darwin. A
   # test that cannot run there gets a guard that names the reason; none is skipped to get green.
@@ -379,8 +466,8 @@ jobs:
           # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
           # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
           # at the root. Everything else reaches, a path nobody listed included, so a new
-          # input runs these jobs instead of skipping them. local-mcpb, local-macos and
-          # local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          # input runs these jobs instead of skipping them. local-mcpb, local-widget, local-macos
+          # and local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
           reaches() {
             case "$1" in
               .github/workflows/validate.yml) return 0 ;;
@@ -454,8 +541,8 @@ jobs:
           # process-documentation) nor the apps/local suite is passed over: the docs, deploy/,
           # the Live Host, the VS Code extension, Beluga, the other workflows and the Markdown
           # at the root. Everything else reaches, a path nobody listed included, so a new
-          # input runs these jobs instead of skipping them. local-mcpb, local-macos and
-          # local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
+          # input runs these jobs instead of skipping them. local-mcpb, local-widget, local-macos
+          # and local-windows share this step, word for word (apps/live-host/test/ci-workflows.test.ts).
           reaches() {
             case "$1" in
               .github/workflows/validate.yml) return 0 ;;

@@ -12,24 +12,24 @@
  *   parent's bottom: straight down to children in a row (two or more at one
  *   height, or one under the parent's body), else down to a bar and along it
  *   left of the children; a child that is not below its parent gets a manhattan
- *   route between the two (kit/manhattan.ts, diagram-js's).
+ *   route between the two (diagram-js's, as kit/manhattan.ts of the kit,
+ *   @miragon/modeler-operations, ports it).
  *
  * The renderer's layouter cannot load here (diagram-js, a DOM library; pnpm arch,
  * model-engines-stay-host-agnostic): apps/web's engine-output.browser.test.ts
  * holds the engine's routes to it in the browser. Pure.
  */
-import type { ConnectionType, ElementType } from "@miragon/value-chain-schema-model";
-
 import {
   connectPoints,
-  connectRectangles,
   croppedWaypoints,
   midOf,
   type Outline,
   outlineOf,
   type Point,
+  RectanglesRoute,
   withoutRedundantPoints,
-} from "../kit/manhattan.ts";
+} from "@miragon/modeler-operations";
+import type { ConnectionType, ElementType } from "@miragon/value-chain-schema-model";
 
 /** an element on the layouter's canvas: its box and its connections */
 export interface VcShape {
@@ -229,7 +229,9 @@ function hierarchyWaypoints(parent: VcShape, child: VcShape, rake: Routing["rake
     const turn = from.x <= left - RAKE_CLEARANCE ? from.x : left - RAKE_INSET;
     return withoutRedundantPoints([from, { x: from.x, y: bar }, { x: turn, y: bar }, { x: turn, y: to.y }, to]);
   }
-  return withoutRedundantPoints(connectRectangles(parent, child, from, to, { preferredLayouts: ["v:v"] }));
+  return withoutRedundantPoints(
+    new RectanglesRoute(parent, child).connect({ start: from, end: to }, { preferredLayouts: ["v:v"] }),
+  );
 }
 
 const finite = (points: readonly Point[]): boolean => points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y));

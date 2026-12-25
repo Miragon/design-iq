@@ -6,15 +6,17 @@
  * suffix>` of the id it notes without its prefix; each part of an id at most 40
  * characters, a collision numbered `_2`. An id the canvas reserves (the
  * diagram's own, a diagram-js root's, a built-in object property, the connector
- * of an annotation) is never taken (the schema model's documentIdProblems).
+ * of an annotation) is never taken (the schema model's Topology.idProblems).
  */
-import { associationId, documentIdProblems } from "@miragon/team-topologies-schema-model";
-
-import { freeId, idFromName, slugOf } from "../kit/ids.ts";
+import { freeId, idFromName, slugOf } from "@miragon/modeler-operations";
+import { associationId, createTeamNode, Topology } from "@miragon/team-topologies-schema-model";
 
 /** whether `id` is reserved by the canvas, whatever else the topology holds */
-export const reservedId = (id: string): boolean =>
-  documentIdProblems({ nodes: [{ id }], interactions: [], flows: [], annotations: [] }).length > 0;
+export const reservedId = (id: string): boolean => {
+  const empty = Topology.empty().document;
+  const team = { ...createTeamNode("stream-aligned", { x: 0, y: 0 }), id };
+  return Topology.of({ ...empty, nodes: [team] }).idProblems().length > 0;
+};
 
 /** the annotation whose connector's id `id` would be, if one of `annotations` has it */
 export function connectorOf(id: string, isAnnotation: (id: string) => boolean): string | undefined {

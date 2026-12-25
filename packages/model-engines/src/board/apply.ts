@@ -18,13 +18,26 @@
  * ids stay taken, and so do the ids an element names (a parent, an arrow's ends)
  * that no element has.
  */
-import { EngineRefusal, isEngineRefusal, type ModelRefs, type ToolWords } from "../core/contract.ts";
-import { type AddressSpace, type Named, resolve } from "../kit/address.ts";
-import type { Rect, Size } from "../kit/geometry.ts";
-import { NEAR, overlaps } from "../kit/geometry.ts";
-import { explicitIdProblem } from "../kit/ids.ts";
-import type { ParsedOp } from "../kit/ops.ts";
-import { cut, idList, joinWords, opAt, quoted, whole } from "../kit/report.ts";
+import type { ParsedOp, Rect, Size } from "@miragon/modeler-operations";
+import {
+  type AddressSpace,
+  cut,
+  EngineRefusal,
+  explicitIdProblem,
+  idList,
+  isEngineRefusal,
+  joinWords,
+  type ModelRefs,
+  type Named,
+  NEAR,
+  opAt,
+  quoted,
+  Rectangle,
+  resolve,
+  type ToolWords,
+  whole,
+} from "@miragon/modeler-operations";
+
 import { type BoardDoc, firstLine, typeWord } from "./doc.ts";
 import { type BoardFiles, modelFile } from "./files.ts";
 import { arrowId, groupId, isReservedId, modelNodeId, noteId } from "./ids.ts";
@@ -584,7 +597,7 @@ export class BoardBatch implements AddressSpace<Named> {
     const held = new Set(members);
     const inTheWay = this.doc
       .childrenOf(undefined)
-      .filter((s) => !held.has(s) && overlaps(rect, this.doc.rect(s)))
+      .filter((s) => !held.has(s) && new Rectangle(rect).overlaps(this.doc.rect(s)))
       .sort();
     if (inTheWay.length > 0) {
       throw new EngineRefusal(

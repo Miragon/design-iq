@@ -13,12 +13,12 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
 import { type BoardSnapshot, encodeBoard, parseBoardText, projectBoard } from "@miragon/board-schema-model";
+import type { ModelEngine, ModelRefs } from "@miragon/modeler-operations";
+import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { boardEngine } from "../src/board/engine.ts";
 import type { BoardFiles } from "../src/board/files.ts";
-import type { ModelEngine, ModelRefs } from "../src/core/contract.ts";
 import { input } from "./engine-board-inputs.ts";
-import { engineRun, KIT_WORDS, type Ops } from "./engine-level.ts";
 
 export const PATH = "processes/kit.board";
 export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
@@ -317,7 +317,7 @@ export function boxes(
 }
 
 /** the engine, run directly on texts under PATH with designIQ local's tool words and the repository REFS lists */
-export const BOARD = engineRun(engine, { path: PATH, refs: REFS, words: KIT_WORDS });
+export const BOARD = new DirectEngineRun(engine, { path: PATH, refs: REFS, words: KIT_WORDS });
 
 /** every unreadable board, each with the canary the strict reader's reason would quote */
 export const UNREADABLES: readonly { name: string; text: string; canary: string }[] = [

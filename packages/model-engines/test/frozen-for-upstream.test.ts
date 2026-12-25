@@ -32,27 +32,7 @@ type Frozen = {
   roots: readonly string[];
 };
 
-const FROZEN: readonly Frozen[] = [
-  {
-    // @miragon/modeler-operations, the kit and the reading kit (ADR 0011, S1)
-    upstream: "Miragon/modeler-suite#766",
-    from: "88f47b93b144cd29984d5dc900b98ecd3f9ac708",
-    roots: [
-      "packages/model-engines/src/kit",
-      "packages/model-engines/src/core/contract.ts",
-      "packages/model-engines/src/core/catalog.ts",
-      "packages/model-engines/src/core/fields.ts",
-      "packages/model-engines/test/engine-level.ts",
-      "packages/model-engines/test/kit-conformance.ts",
-      "packages/model-engines/test/kit-toy.ts",
-      "packages/model-engines/test/kit-inputs.ts",
-      "packages/model-engines/test/kit-conformance.test.ts",
-      "packages/model-engines/test/kit-geometry.test.ts",
-      "packages/model-engines/test/fixtures/kit-toy",
-      "packages/notations/reading/kit",
-    ],
-  },
-];
+const FROZEN: readonly Frozen[] = [];
 
 /** the repository's root */
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));

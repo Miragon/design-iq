@@ -50,8 +50,8 @@ import { AppError } from "@designiq/http-kit";
 import { byExtension } from "@designiq/notations";
 import type { DerivedDecision } from "@designiq/notations/derive";
 import { hasRefs } from "@designiq/notations/refs";
+import type { EngineOutput } from "@miragon/modeler-operations";
 
-import type { EngineOutput } from "../core/contract.ts";
 import type { GraphIds } from "../core/graph-ids.ts";
 import type { Applied } from "../core/host-types.ts";
 import type { ChangeRunner, ChangeTask, GatedTask } from "../core/runner.ts";

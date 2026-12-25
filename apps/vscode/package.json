@@ -2,7 +2,7 @@
   "name": "design-iq",
   "displayName": "designIQ",
   "description": "Developer Preview. Collaborative modeling and architecture with AI, in your editor: opens the live models of a designIQ Live Host (designiq://), synced in real time. BPMN and DMN open in the Miragon BPMN Modeler and the other diagrams in the Miragon modeler-suite editors where they are installed, a board read-only (it is edited in the web app), Markdown and the rest as text. Editors that use its presence API show who else is in the model.",
-  "version": "5.22.0",
+  "version": "6.0.0",
   "preview": true,
   "private": true,
   "publisher": "miragon-gmbh",
@@ -85,8 +85,8 @@
     "@designiq/contracts": "workspace:*",
     "@designiq/live-client": "workspace:*",
     "@designiq/notations": "workspace:*",
-    "@hocuspocus/provider": "4.10.0",
-    "ws": "8.23.2",
+    "@hocuspocus/provider": "4.11.0",
+    "ws": "8.23.3",
     "yjs": "13.6.33"
   },
   "devDependencies": {

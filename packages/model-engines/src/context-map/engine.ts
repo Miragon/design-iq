@@ -9,10 +9,9 @@
  * file that was not in it is normalized with a note. Layout: `tidy` and `redraw`; no `repair`, a relationship stores no
  * geometry to repair.
  */
-import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "../core/contract.ts";
-import { EngineRefusal } from "../core/contract.ts";
-import { canonicalNote, isCanonical } from "../kit/canonical.ts";
-import { parseOps } from "../kit/ops.ts";
+import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "@miragon/modeler-operations";
+import { canonicalNote, EngineRefusal, isCanonical, parseOps } from "@miragon/modeler-operations";
+
 import { MapBatch } from "./apply.ts";
 import { CATALOG, FORMATS, HINTS, SPECS } from "./ops.ts";
 import { redraw, rounded, tidy } from "./place.ts";
@@ -30,7 +29,7 @@ const RULE_FREE = new Set(["title", "move"]);
  * of the refused one (without hints, so the check runs once).
  */
 function run(text: string, raw: readonly unknown[], ctx: EngineContext, hints: boolean): EngineOutput {
-  const ops = parseOps(raw, SPECS, HINTS, ctx.words.operations, FORMATS);
+  const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, ctx.words.operations);
   const doc = readMap(text, ctx.words);
   const canonical = isCanonical(text, writeMap(doc));
   const before = rulesOf(doc);

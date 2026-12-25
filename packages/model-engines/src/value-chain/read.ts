@@ -13,6 +13,8 @@
  * positions the written file will hold (the serializer's three decimals), so
  * that a route is computed from what the canvas will read.
  */
+import type { Point } from "@miragon/modeler-operations";
+import { cut, EngineRefusal, opAt, type ToolWords } from "@miragon/modeler-operations";
 import {
   type ChainConnection,
   COORDINATE_LIMIT,
@@ -23,9 +25,6 @@ import {
   type ValueChainDocument,
 } from "@miragon/value-chain-schema-model";
 
-import { EngineRefusal, type ToolWords } from "../core/contract.ts";
-import type { Point } from "../kit/manhattan.ts";
-import { cut, opAt } from "../kit/report.ts";
 import type { VcRoute, VcShape } from "./layout.ts";
 
 /** the value chain a text holds, or the parse refusal, which points to the host's `words.validate` */

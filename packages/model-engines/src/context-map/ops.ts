@@ -6,10 +6,8 @@
  * are computed from a neighbour hint, never taken as numbers.
  */
 import { RELATIONSHIP_PATTERNS, type RelationshipPattern } from "@miragon/context-maps-schema-model";
+import type { OpCatalog, OpSpec } from "@miragon/modeler-operations";
 import { z } from "zod";
-
-import type { OpCatalog } from "../core/contract.ts";
-import type { OpSpec } from "../kit/ops.ts";
 
 /** a context's kinds: the three subdomain types, and a plain context without one */
 export const CONTEXT_KINDS = ["core", "supporting", "generic", "context"] as const;
@@ -86,7 +84,7 @@ export const SPECS: readonly OpSpec[] = [
     }),
     doc:
       "kind*(core|supporting|generic|context) name* id as rightOf leftOf below above near " +
-      "set{team description fill stroke}  a bounded context; without a hint right of its upstream, else in the grid",
+      "set{team description fill stroke}  a bounded context; without a hint next to its upstream, else in the grid",
   },
   {
     op: "connect",

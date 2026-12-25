@@ -8,9 +8,8 @@
  * does (designIQ's validator: packages/validator/src/notations/context-map.ts). It loads the schema
  * model, so it is a module of its own, which neither the SPA nor the published MCP server loads.
  */
-import { parseDocumentText, validateDocument } from "@miragon/context-maps-schema-model";
-
-import type { ReadingFinding } from "../kit/findings.ts";
+import { ContextMap, parseDocumentText } from "@miragon/context-maps-schema-model";
+import type { ReadingFinding } from "@miragon/modeler-operations";
 
 /**
  * the codes this reading gives a finding itself, in the suite's grammar `<subject>-<problem>`; a rule
@@ -40,7 +39,7 @@ export function contextMapFindings(raw: string): ContextMapFinding[] {
       path: issue.path,
     }));
   }
-  const { errors, warnings } = validateDocument(parsed.document);
+  const { errors, warnings } = ContextMap.of(parsed.document).validate();
   return [...errors, ...warnings].map((finding): ContextMapFinding => ({
     severity: "WARN",
     code: finding.rule,

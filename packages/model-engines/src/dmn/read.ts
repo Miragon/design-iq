@@ -26,9 +26,9 @@
  * reads with a warning is the engine's bug (`unexpected-change`), never saved.
  */
 import { xmlLosses } from "@designiq/notations/xml-losses";
+import { EngineRefusal } from "@miragon/modeler-operations";
 import { DmnModdle } from "dmn-moddle";
 
-import { EngineRefusal } from "../core/contract.ts";
 import type {
   DecisionRuleElement,
   DecisionTableElement,
