@@ -77,6 +77,7 @@ const MODEL_VISIBLE = [
   "edit_model",
   "describe_operations",
   "layout_model",
+  "withdraw_dry_run",
   "simulate_decision",
   "analyze_decision",
   "run_decision_tests",
@@ -303,7 +304,8 @@ test("the server logs designIQ local's widget with its size, and one above its b
  * `state` writes no file of the user's but changes designIQ's own state: which folder later
  * calls use (use_folder's pin), or what a modeler's record says it shows (widget_modeler_moved).
  * The open tools stay `read`: they write designIQ's own state as every folder resolve does
- * (the recent folders, a modeler's record), never a file of the user's.
+ * (the recent folders, a modeler's record), never a file of the user's. So does
+ * withdraw_dry_run (the agent's record).
  */
 const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
   whereami: "read",
@@ -318,6 +320,7 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
   edit_model: "write",
   describe_operations: "read",
   layout_model: "write",
+  withdraw_dry_run: "read",
   simulate_decision: "read",
   analyze_decision: "read",
   run_decision_tests: "read",
@@ -338,7 +341,7 @@ const EFFECT: Readonly<Record<string, "read" | "write" | "state">> = {
 test("every tool has a title and annotations that say what it does: reads read only, writes destructive", async () => {
   const s = sessions.find((x) => x.label === "mcpb ui")!;
   const { tools } = await s.client.listTools();
-  assert.equal(tools.length, 33, "23 model-visible tools and 10 app-only ones");
+  assert.equal(tools.length, 34, "24 model-visible tools and 10 app-only ones");
   assert.deepEqual(tools.map((t) => t.name).sort(), Object.keys(EFFECT).sort(), "every tool has its effect named here");
   for (const t of tools) {
     const a = t.annotations ?? {};
@@ -1299,6 +1302,8 @@ interface WhereamiStructured {
   };
   /** the mcpb kind's modeler records: their folder and how many it holds */
   modelers: { dir: string; count: number } | null;
+  /** the agent's record, which open modelers read: its folder, and how its last write ended */
+  agentRecords: { dir: string; lastWrite: string } | null;
 }
 
 /**
@@ -1430,6 +1435,13 @@ function assertWhereamiMirrored(label: string, answer: { text: string; structure
     same(next("modeler records: "), `${s.modelers.dir} (${s.modelers.count})`, "modeler records");
   }
   assert.equal(s.modelers === null, s.server.kind === "plugin", `${label}: modeler records in the mcpb kind only`);
+  const a = s.agentRecords;
+  assert.ok(a !== null, `${label}: agent records in both kinds`);
+  same(
+    next("agent records (editors that support it show the agent from them): "),
+    `${a.dir}, last write: ${a.lastWrite}`,
+    "agent records",
+  );
   assert.equal(i, lines.length, `${label}: whereami has no line structuredContent leaves out`);
   if (cut >= 0) same(answer.text.slice(cut + 2), c.message ?? "", "refusal");
 }

@@ -176,10 +176,25 @@ export type ChangeAnswer =
        * (VALIDATE_ADDS: a decision's analysis and test cases), which the gate's count leaves out
        */
       save?: { warnings: string[]; errors?: string[]; validateAdds?: string };
+      /** a dry run that would change something: how to take its marks back when the change is dropped */
+      ifDropped?: string;
     }
   | { ok: false; conflict: true; path: string; attempts: number; message: string };
 
-function answerOf(path: string, notation: string, out: ModelEditResult, ids: ReadonlySet<string>): ChangeAnswer {
+/** designIQ cannot see the person's answer to a proposed change, so the agent says when it was a no */
+const IF_DROPPED =
+  "until it is saved, an editor outside this chat that supports it shows you on this model and, in a BPMN process, " +
+  "marks the elements it would change. If it is dropped, because the user says no or for another reason, call " +
+  "withdraw_dry_run with the same path and root.";
+
+/** `marked`: the agent's record tells open modelers what the change marks */
+function answerOf(
+  path: string,
+  notation: string,
+  out: ModelEditResult,
+  ids: ReadonlySet<string>,
+  marked: boolean,
+): ChangeAnswer {
   const wordsOf = engineWordsOf(notation);
   const words = (text: string): string => wordsOf(text, ids);
   if (!out.ok) return { ok: false, conflict: true, path, attempts: out.attempts, message: words(out.message) };
@@ -215,6 +230,7 @@ function answerOf(path: string, notation: string, out: ModelEditResult, ids: Rea
           },
         }
       : {}),
+    ...(marked && isProposal(out) ? { ifDropped: IF_DROPPED } : {}),
   });
 }
 
@@ -248,7 +264,22 @@ async function changeIo(
   return { io, ids };
 }
 
-function options(req: ChangeRequest, engines: EditEngines) {
+/** the elements a change marks for whoever has the diagram open: those of the attempt that was answered */
+interface Marks {
+  ids: readonly string[];
+}
+
+/** a dry run the user can say yes to: it would change something, and the save gate would take it */
+const isProposal = (out: ModelEditResult): boolean => out.ok && !out.unchanged && out.wouldSave === true;
+
+/** tells the agent's record what the change marks; one that is refused or changes nothing marks nothing new */
+function reportMarks(ctx: RepoContext, out: ModelEditResult, { ids }: Marks): void {
+  if (!out.ok) return;
+  if (out.written) ctx.agent?.saved(out.path, ids);
+  else if (isProposal(out)) ctx.agent?.proposed(out.path, ids);
+}
+
+function options(req: ChangeRequest, engines: EditEngines, marks: Marks) {
   return {
     ...(req.dryRun !== undefined ? { dryRun: req.dryRun } : {}),
     ...(req.baseVersion !== undefined ? { baseVersion: req.baseVersion } : {}),
@@ -256,6 +287,9 @@ function options(req: ChangeRequest, engines: EditEngines) {
     registry: engines.registry,
     runner: engines.runner,
     words: LOCAL_TOOL_WORDS,
+    onMarks: (ids: readonly string[]) => {
+      marks.ids = ids;
+    },
   };
 }
 
@@ -267,12 +301,14 @@ export async function editModel(
 ): Promise<ChangeAnswer> {
   const notation = opLaneNotation("edit_model", req.path, engines.registry);
   const { io, ids } = await changeIo(ctx, engines, req.path);
+  const marks: Marks = { ids: [] };
   const out = await asRefusal(
-    () => dispatchEdit(io, req.path, req.ops, options(req, engines)),
+    () => dispatchEdit(io, req.path, req.ops, options(req, engines, marks)),
     ids,
     engineWordsOf(notation),
   );
-  return answerOf(req.path, notation, out, await ids());
+  reportMarks(ctx, out, marks);
+  return answerOf(req.path, notation, out, await ids(), ctx.agent !== undefined);
 }
 
 /** layout_model: a mode the notation has (BPMN: tidy or redraw, with expand and collapse for redraw) */
@@ -288,12 +324,14 @@ export async function layoutModel(
     ...(req.expand ? { expand: req.expand } : {}),
     ...(req.collapse ? { collapse: req.collapse } : {}),
   };
+  const marks: Marks = { ids: [] };
   const out = await asRefusal(
-    () => dispatchLayout(io, req.path, request, options(req, engines)),
+    () => dispatchLayout(io, req.path, request, options(req, engines, marks)),
     ids,
     engineWordsOf(notation),
   );
-  return answerOf(req.path, notation, out, await ids());
+  reportMarks(ctx, out, marks);
+  return answerOf(req.path, notation, out, await ids(), ctx.agent !== undefined);
 }
 
 /** describe_operations' answer */

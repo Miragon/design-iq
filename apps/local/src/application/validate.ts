@@ -17,6 +17,7 @@ import { checkModel, type Finding } from "@miragon/design-iq-validator";
 
 import { Refusal } from "../domain/refusal.ts";
 import { type Diagnostic, DIAGNOSTICS_CAP, type RawFinding, sanitizeFinding } from "../domain/sanitize.ts";
+import { readNamed } from "./agent-presence.ts";
 import type { RepoContext } from "./context.ts";
 import { loadDecisions } from "./decisions.ts";
 import { eachOnce, readerOf } from "./outline-ids.ts";
@@ -67,7 +68,7 @@ export async function validateModels(
   let targets: readonly string[];
   if (opts.path !== undefined) {
     // the gate refuses a path that names no model; a model left out by a duplicate is still checked
-    await ctx.store.read(ctx.repo, opts.path);
+    await readNamed(ctx, opts.path);
     targets = [opts.path];
   } else {
     targets = listing.models.map((m) => m.path);

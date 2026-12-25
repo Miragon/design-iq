@@ -50,6 +50,9 @@ function changeParagraph(edit: readonly string[]): string {
       "its element ids (`describe_operations` lists them and the notation's layout modes; `layout_model` lays " +
       `out the diagram); ${joinWords(TEXT_LANE.map(modelWord), "or")} with \`edit_text\`, one exact replacement ` +
       "whose find you copy from `get_outline` (view element, or view section for Markdown).",
+    "After a dry run (`dryRun`) of `edit_model` or `layout_model` the user says no to, call `withdraw_dry_run`: " +
+      "until then an editor outside this chat that supports it shows you on the model and, in a BPMN process, marks " +
+      "the elements it would change.",
     decisions,
     ...(others.length > 0 ? [`${others.join("; ")}.`] : []),
     "Pass the `baseVersion` from `get_outline` when a repeated edit must not apply twice, and run `validate` " +

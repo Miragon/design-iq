@@ -26,7 +26,8 @@
  * LOCALAPPDATA (with process.execPath, the desktop app's fixed start folder), and for
  * the designIQ workspace, the state file of the recent folders and, in the mcpb kind,
  * the modelers' records beside it (domain/places.ts) USERPROFILE, LOCALAPPDATA,
- * XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's folder, tests).
+ * XDG_STATE_HOME and DESIGNIQ_STATE_DIR (the state file's folder, tests), which also
+ * holds the agent's record instead of ~/.designiq (api/design-iq-agents.ts agentsFolder).
  *
  * stdout is the MCP protocol: the stdio transport is the only writer. The log goes
  * to stderr, one prefixed line per entry, never file text or the widget key. The
@@ -46,7 +47,8 @@
  * and the decision tools read a stored decision there (its view, its analysis).
  * An attempt or a save near the size cap does not keep this thread from answering
  * (docs/local-designiq-phase-2.md, G9). All three are ended when the client
- * closes the connection or on SIGINT and SIGTERM.
+ * closes the connection or on SIGINT, SIGTERM and SIGHUP; the agent's record goes
+ * then too, and on every other exit but a kill.
  */
 import { homedir } from "node:os";
 import path, { dirname, join, resolve } from "node:path";
@@ -57,7 +59,9 @@ import { ENGINES } from "@designiq/model-engines/engines";
 import { BpmnEngine, WorkerRunner } from "@designiq/model-engines/node";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 
+import { agentsFolder } from "../api/design-iq-agents.ts";
 import manifest from "../package.json" with { type: "json" };
+import { fsAgentRecords } from "./adapters/fs/agent-records.ts";
 import { fsFolderProbe } from "./adapters/fs/folder-probe.ts";
 import { fsImportSource } from "./adapters/fs/import-source.ts";
 import { fsModelers } from "./adapters/fs/modelers.ts";
@@ -228,8 +232,21 @@ async function main(): Promise<void> {
       saveGates.close().catch((e: unknown) => log(unexpectedLine("save gate close", e))),
     ]);
   };
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => {
+  // the agent's record, which open modelers read: its folder is the same for every program of the user
+  const agentsDir = agentsFolder({
+    platform: process.platform,
+    env: { DESIGNIQ_STATE_DIR: process.env.DESIGNIQ_STATE_DIR },
+    home: homedir(),
+  });
+  const agentRecords =
+    agentsDir !== undefined ? fsAgentRecords(agentsDir, log, { platform: process.platform }) : undefined;
+  process.once("exit", () => agentRecords?.close());
+
+  // SIGHUP: a closed terminal would end the process without its exit handlers. `on`, not `once`: a closed terminal
+  // sends it twice (the shell and the system), and the second one would end the process before they ran
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(signal, () => {
+      agentRecords?.close();
       void closeEngine().finally(() => process.exit(0));
     });
   }
@@ -287,6 +304,7 @@ async function main(): Promise<void> {
     ...(opts.kind === "mcpb"
       ? { modelers: fsModelers(modelersDir(placesInput), log, { platform: process.platform }) }
       : {}),
+    ...(agentRecords ? { agentRecords } : {}),
     log,
     debug,
     runtime: {
@@ -314,6 +332,7 @@ async function main(): Promise<void> {
     // as the transport pauses its stdin once closed
     process.stdin.unpipe(lines);
     process.stdin.pause();
+    agentRecords?.close();
     void closeEngine();
   };
   await server.connect(transport);

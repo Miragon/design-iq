@@ -103,6 +103,11 @@ A model file is a file with a registered extension in the models folder that the
   names, never coordinates. Try a larger change with `dryRun` first. A dry run saves nothing, so
   the ids it answers name nothing yet: send the whole batch again without `dryRun`, not ops for
   those ids alone. An edit that adds validation errors is refused unless `lint` is `"warn"`.
+- `withdraw_dry_run(path)`: while a dry run is open, an editor that supports it (the Miragon
+  modelers) shows you on the model and, in a BPMN process, marks the elements it would change. When
+  the user says no, or the change is dropped for another reason, call it; the file stays as it is.
+  Saving a change, or another dry run that would save, replaces the marks; a dry run that is refused
+  or changes nothing leaves them.
 - A Context Map's strategic rules (one relationship per pair, roles that fit the pattern) and a
   Value Chain's rules (one connection of a type per pair, no hierarchy in a circle, a step removed
   with its sub-steps) refuse a change whatever `lint` says; the refusal names the operation to
