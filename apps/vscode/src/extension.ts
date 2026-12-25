@@ -33,6 +33,12 @@
  * The status bar says how the document in front stands (live, offline,
  * holding changes until a sign-in, or waiting for one).
  *
+ * Other extensions' editors of these documents (the Miragon modelers) share
+ * the person's canvas presence through the API activate() returns
+ * (api/design-iq-api.d.ts): the presence hub (presence-hub.ts) follows each
+ * room's session as the file system opens, holds and drops it, and writes
+ * only its canvas presence.
+ *
  * A STRUCTURED room (a board) has no Y.Text to bind: VS Code shows it
  * read-only, as its canonical codec text, re-read once the room rests after a
  * change (structured-room.ts). A write is refused with the web app's link,
@@ -56,6 +62,7 @@ import * as vscode from "vscode";
 import WebSocket from "ws";
 import type * as Y from "yjs";
 
+import type { DesignIqExports, UriLike } from "../api/design-iq-api.d.ts";
 import { LiveAuth } from "./auth.ts";
 import { hostJson } from "./host-api.ts";
 import { LEGACY_SECTION, legacyCopies } from "./legacy-settings.ts";
@@ -63,6 +70,7 @@ import { LiveBinding } from "./live-binding.ts";
 import { hostUrls, plainHttpRemote } from "./login-flow.ts";
 import { modelItems, modelUri, repoItems } from "./model-picker.ts";
 import { plainText, refusalNotice, unreadableNotice } from "./notice-text.ts";
+import { PresenceHub } from "./presence-hub.ts";
 import { SCHEME } from "./scheme.ts";
 import { StoreStateNotices } from "./store-state.ts";
 import { followStructured, structuredCodec, structuredNoun, structuredText, webEditorLink } from "./structured-room.ts";
@@ -131,6 +139,9 @@ export type SyncState = "live" | "offline" | "held" | "waiting";
  *  theirs into the room, or the room's text (theirs then opens as a copy) */
 export type HeldChoice = "mine" | "room";
 
+/** what the file system tells the presence hub (presence-hub.ts) of the rooms' sessions */
+type LivePresenceHub = Pick<PresenceHub, "registerClient" | "attach" | "detach" | "moved" | "deactivate">;
+
 /** what the file system needs from the outside — connection + identity */
 interface LiveDeps {
   wsUrl(): string;
@@ -162,6 +173,9 @@ interface LiveDeps {
    *  the changes waited): ask the person whether theirs or the room's stays.
    *  The room's: their text must not be lost, it opens as a copy */
   chooseHeld(room: string, mine: string, languageId: string): Promise<HeldChoice>;
+  /** the presence hub of the API: it learns every session's client (never a peer),
+   *  each room's session as it is held and dropped, and a rename */
+  presenceHub: LivePresenceHub;
 }
 
 /** exported for its unit test (src/test/unit/live-file-system.test.ts) */
@@ -240,6 +254,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
             // forget the doc so the next open reconnects with a fresh credential
             this.takenBack(doc);
             this.docs.delete(name);
+            this.deps.presenceHub.detach(name, session);
             this.detach(name);
             session.destroy();
             this.wake(doc);
@@ -248,6 +263,9 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
         this.deps.onAuthFailed(name, reason);
       },
     });
+    // this window's client in the room: never one of the API's peers, also once the session is replaced
+    const own = session.awareness?.clientID;
+    if (typeof own === "number") this.deps.presenceHub.registerClient(own);
     session.setUser(presence);
     // renamed on the host (#208): this room closes right after the notice —
     // forget the session, mark the file gone, and offer the new one
@@ -256,6 +274,9 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
       if (open?.session !== session) return;
       this.takenBack(open);
       this.docs.delete(name);
+      // every editor's publish on the old room is taken back; a new editor on the new file takes its own
+      this.deps.presenceHub.moved(name);
+      this.deps.presenceHub.detach(name, session);
       this.detach(name);
       session.destroy();
       this.wake(open);
@@ -334,6 +355,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
       // open starts afresh
       this.takenBack(open);
       this.docs.delete(name);
+      this.deps.presenceHub.detach(name, session);
       this.detach(name);
       session.destroy();
       this.wake(open);
@@ -373,6 +395,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
         changed();
       });
       this.docs.set(name, doc);
+      this.deps.presenceHub.attach(name, session);
       // a document already open on this uri (a session re-opened after
       // sign-out or an auth failure) re-reads what changed in between
       if (vscode.workspace.textDocuments.some((d) => d.uri.scheme === SCHEME && roomOf(d.uri) === name)) changed();
@@ -406,6 +429,8 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
       this.emitter.fire([{ type: vscode.FileChangeType.Changed, uri }]);
     });
     this.docs.set(name, doc);
+    // the room's session for the API's handles: their publish goes to it at once
+    this.deps.presenceHub.attach(name, session);
     this.stateEmitter.fire();
     if (openDoc) this.attach(name, openDoc, ytext);
     return doc;
@@ -489,6 +514,7 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
     const binding = this.bindings.get(name);
     if (binding && doc.ytext) binding.hold(doc.unsynced() > 0);
     else this.detach(name);
+    this.deps.presenceHub.detach(name, doc.session);
     doc.session.destroy();
     this.docs.delete(name);
     this.wake(doc);
@@ -714,10 +740,13 @@ export class LiveFileSystem implements vscode.FileSystemProvider {
   }
 
   dispose(): void {
+    // first, while the sessions still exist: every publish is taken back from the rooms
+    this.deps.presenceHub.deactivate();
     for (const name of [...this.bindings.keys()]) this.detach(name);
-    const docs = [...this.docs.values()];
+    const docs = [...this.docs];
     this.docs.clear();
-    for (const doc of docs) {
+    for (const [name, doc] of docs) {
+      this.deps.presenceHub.detach(name, doc.session);
       this.takenBack(doc);
       doc.session.destroy();
       this.wake(doc); // a save still waiting ends: the session is gone
@@ -751,7 +780,34 @@ async function migrateLegacySettings(context: vscode.ExtensionContext): Promise<
   }
 }
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+/** the presence hub of this activation: deactivate() withdraws its publishes */
+let presenceHub: PresenceHub | undefined;
+
+/** designiq.presence.shareSelection as the person set it for VS Code (scope application:
+ *  a value in a checked-in workspace setting is ignored, so it can never switch it on) */
+function shareSelection(): boolean {
+  const set = vscode.workspace.getConfiguration("designiq").inspect<unknown>("presence.shareSelection");
+  const value = set?.globalValue ?? set?.defaultValue;
+  return typeof value === "boolean" ? value : true;
+}
+
+/**
+ * The API's lookup (api/design-iq-api.d.ts): a new handle on the live room of
+ * a designiq: uri, undefined for any other scheme or an authority. It opens no
+ * session and announces no one, and never throws.
+ */
+function presenceOf(hub: PresenceHub, uri: UriLike | string): ReturnType<PresenceHub["handle"]> {
+  try {
+    const parsed = vscode.Uri.parse(String(uri));
+    if (parsed.scheme !== SCHEME || parsed.authority !== "") return undefined;
+    return hub.handle(roomOf(parsed));
+  } catch (err) {
+    console.warn("[designiq] presence: not a uri", err);
+    return undefined;
+  }
+}
+
+export async function activate(context: vscode.ExtensionContext): Promise<DesignIqExports> {
   // before anything reads the host URL, so documents restored with the window
   // connect to the carried-over host; an unwritable settings.json must not
   // keep the extension from starting
@@ -768,8 +824,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   /** what the host said about each room's store (store-state.ts) */
   const storeStates = new StoreStateNotices();
   const webLink = (room: string) => webEditorLink(hostUrls(serverUrl()).http, room, knownRepos);
+  // the window's canvas presence per room, for other extensions' editors (the API below)
+  presenceHub?.deactivate();
+  const hub = new PresenceHub({ sharing: shareSelection() });
+  presenceHub = hub;
 
   const fsProvider = new LiveFileSystem({
+    presenceHub: hub,
     wsUrl: () => hostUrls(serverUrl()).ws,
     token: () => auth.token(),
     presence: () => auth.presence(),
@@ -974,6 +1035,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     fsProvider.onDidChangeState(paint),
     vscode.window.onDidChangeActiveTextEditor(paint),
     vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("designiq.presence.shareSelection")) hub.setSharing(shareSelection());
       if (!e.affectsConfiguration("designiq")) return;
       warnPlainHttp();
       void renderStatus();
@@ -1104,9 +1166,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (choice) void vscode.commands.executeCommand("designiq.login");
     });
   }
+
+  // the API other extensions read (api/design-iq-api.d.ts): v1 only grows, a break ships as v2
+  return {
+    v1: {
+      presence: (uri: UriLike | string) => presenceOf(hub, uri),
+    },
+  } satisfies DesignIqExports;
 }
 
 /** the person pressed Cancel on a loading notification: nothing to report */
 const isCancelled = (err: unknown): boolean => err instanceof Error && err.message === "cancelled";
 
-export function deactivate(): void {}
+/** every publish is taken back while the sessions still exist (the file system's dispose does it too) */
+export function deactivate(): void {
+  presenceHub?.deactivate();
+  presenceHub = undefined;
+}

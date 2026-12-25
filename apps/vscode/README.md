@@ -10,8 +10,11 @@ architecture with AI — live, Git-native, with every model a file in your repo.
 This extension brings its live models into the editor: it opens the Live Host's
 model documents as `designiq://` files — the same live Y.Text the web app and
 the MCP tools edit. The Miragon BPMN Modeler
-(`miragon-gmbh.vs-code-bpmn-modeler`) opens them like any other `.bpmn` file;
-every other notation opens as text. A board (`.board`) has no such text: it
+(`miragon-gmbh.vs-code-bpmn-modeler`) opens the `.bpmn` and `.dmn` files among
+them like any other, and the Miragon modeler-suite editors open the other
+diagrams (Wardley Maps, Team Topologies, Event Storming, Context Maps, Value
+Chains) where they are installed. Markdown, and a notation without an editor,
+opens as text. A board (`.board`) has no such text: it
 syncs element by element, so it opens read-only, as its file's text (one JSON
 line per element), and follows the live board. Boards are edited in the web
 app.
@@ -48,9 +51,10 @@ code --extensionDevelopmentPath=$PWD/apps/vscode
 
 Settings (`designiq.*`):
 
-| Setting     | Default                 | What                                                   |
-| ----------- | ----------------------- | ------------------------------------------------------ |
-| `serverUrl` | `http://localhost:8301` | The Live Host — `http(s)://` or `ws(s)://`, both work. |
+| Setting                   | Default                 | What                                                                                                                                                                 |
+| ------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `serverUrl`               | `http://localhost:8301` | The Live Host — `http(s)://` or `ws(s)://`, both work.                                                                                                               |
+| `presence.shareSelection` | `true`                  | Share your selection (and pointer) in a model's editor with the room, as the web app does. A user setting only: a workspace's `.vscode/settings.json` cannot set it. |
 
 A dev build from before the rename kept the URL under `bpmLive.serverUrl`; <!-- legacy-name-ok: the pre-rename settings key -->
 the first start copies it to `designiq.serverUrl` (user and workspace
@@ -146,6 +150,40 @@ Each open live document announces you (name, avatar, the same color as in
 the web app) in the room's roster; on a `LIVE_AUTH=none` host you show up as
 its local principal (`LIVE_LOCAL_USER`) — no sign-in needed there.
 
+The editors of other extensions that open these documents (the Miragon BPMN
+Modeler, the modeler-suite editors) can show who else is in the model, with
+their selection outlined in their color, and share yours: designIQ hands them
+the room's presence through its API. Turn `designiq.presence.shareSelection`
+off and the room sees you in it, but not what you select.
+
+### The presence API, for extension authors
+
+`activate()` resolves `{ v1 }`. The types, and every rule a consumer relies on,
+are one dependency-free file, [`api/design-iq-api.d.ts`](api/design-iq-api.d.ts):
+copy it into your extension unchanged (the `git.d.ts` pattern). Ask designIQ
+only about a `designiq:` document:
+
+```ts
+import * as vscode from "vscode";
+
+import type { DesignIqExports, DocumentPresence } from "./design-iq-api";
+
+async function presenceOf(uri: vscode.Uri): Promise<DocumentPresence | undefined> {
+  if (uri.scheme !== "designiq") return undefined;
+  const ext = vscode.extensions.getExtension<DesignIqExports>("miragon-gmbh.design-iq");
+  if (!ext) return undefined;
+  const exp = ext.isActive ? ext.exports : await ext.activate().then(undefined, () => undefined);
+  const api = typeof exp?.v1?.presence === "function" ? exp.v1 : undefined;
+  return api?.presence(uri);
+}
+```
+
+Take one handle per editor: `publish({ selection, cursor })` while the editor
+is visible, `publish(null)` when it is hidden, `dispose()` when it closes;
+`onPeers(listener)` delivers the room's other clients. No extension, no
+exports, no `v1` or an `undefined` handle all mean the same: show nothing and
+throw nothing. Declare no `extensionDependencies`.
+
 ## Limits
 
 - The binding keeps an open document and its room converged, but the apply
@@ -171,15 +209,17 @@ its local principal (`LIVE_LOCAL_USER`) — no sign-in needed there.
 - `pnpm --filter design-iq test`: unit tests of the sign-in, picker and
   settings helpers, of the board's read-only lane (`structured-room.ts`), of the
   file system's held changes across a session's end, a sign-in and a sign-out,
-  of the REST time limit, and of the manifest against the ids the code and the
-  release rely on.
+  of the presence API's hub (`presence-hub.ts`) and how the file system feeds
+  it, of the REST time limit, and of the manifest against the ids the code and
+  the release rely on.
 - `pnpm --filter design-iq test:e2e`: a real VS Code (downloaded once) with
   the Miragon modeler, against a running Live Host on `localhost:8301` with
   `LIVE_AUTH=none` (`DESIGNIQ_E2E_HOST` for another one); asserts the picker's
-  data path, content sync both ways, presence and the custom editor. Its board
-  step writes a board into the content checkout, removes it afterwards, and
-  asserts that it opens read-only as its canonical text, follows a guest's
-  element edit and refuses a write.
+  data path, content sync both ways, presence, the presence API and the custom
+  editor. Its board step writes a board into the content checkout, removes it
+  afterwards, and asserts that it opens read-only as its canonical text, follows
+  a guest's element edit and refuses a write; its presence step renames a
+  scratch model it writes and removes the same way.
 - `pnpm --filter design-iq test:e2e:auth`: a real VS Code against a Live Host
   with `LIVE_AUTH=oidc` that the suite starts itself (ports 8650 to 8652), with
   an identity provider of its own and the live-host tests' GitHub stub. It signs

@@ -190,7 +190,13 @@ test("the board's presence is its room's: name, colour and an agent's kind, no a
   };
   const presence = boardPresence(surface);
   presence.setLocal({ cursor: { x: 1, y: 2 }, selection: [] });
-  assert.deepEqual(sent, [{ cursor: { x: 1, y: 2 }, selection: [] }]);
+  presence.setLocal({ cursor: null, selection: ["n_a", "n_a", "", ...Array.from({ length: 60 }, (_, i) => `n_${i}`)] });
+  presence.setLocal(null);
+  assert.deepEqual(sent, [
+    { cursor: { x: 1, y: 2 }, selection: [] },
+    { cursor: null, selection: ["n_a", ...Array.from({ length: 49 }, (_, i) => `n_${i}`)] },
+    null,
+  ]);
   let drawn: unknown;
   presence.onRemote((now) => (drawn = now));
   assert.deepEqual(drawn, [

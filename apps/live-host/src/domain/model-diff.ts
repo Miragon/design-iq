@@ -9,15 +9,17 @@
  * same function covers all of them; the client renders outlines from ids it
  * finds in its own element registry and ignores the rest.
  *
- * Added and changed ids only — a removed element has nothing left to outline.
+ * Added and changed ids only — a removed element has nothing left to outline —
+ * and only ids the document names (elementsOf).
  * A structured document (a board) is compared by its snapshots instead
  * (changedSnapshotIds). Pure: graphs or snapshots in, ids out.
  */
+import { PRESENCE_MAX_SELECTION } from "@designiq/contracts/live";
 import type { ModelGraph } from "@designiq/notations/extract";
 
 /** the client renders at most this many outlines per peer (presence-canvas
  *  MAX_OUTLINES) — capping at the source keeps the awareness payload small */
-export const MAX_CHANGED_IDS = 50;
+export const MAX_CHANGED_IDS = PRESENCE_MAX_SELECTION;
 
 /** JSON with sorted keys — element identity is its content, not key order */
 function canonical(value: unknown): string {
@@ -30,11 +32,17 @@ function canonical(value: unknown): string {
   );
 }
 
+/** the elements by the ids their document names: an element without an id
+ *  ("" in the graph) and an id the extractor made up (`extra.placeId`, a DMN
+ *  requirement's req-<n>, which shifts with the requirements before it) name
+ *  nothing a co-editor's canvas can find, and would only travel as noise */
 function elementsOf(graph: ModelGraph | undefined): Map<string, string> {
   const out = new Map<string, string>();
   if (!graph) return out;
-  for (const node of graph.nodes) out.set(node.id, canonical(node));
-  for (const edge of graph.edges) out.set(edge.id, canonical(edge));
+  for (const node of graph.nodes) if (node.id !== "") out.set(node.id, canonical(node));
+  for (const edge of graph.edges) {
+    if (edge.id !== "" && edge.extra?.placeId !== true) out.set(edge.id, canonical(edge));
+  }
   return out;
 }
 
