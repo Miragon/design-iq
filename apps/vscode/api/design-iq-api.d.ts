@@ -14,7 +14,7 @@
 //   const exp = ext.isActive ? ext.exports : await ext.activate().then(undefined, () => undefined);
 //   const api = typeof exp?.v1?.presence === "function" ? exp.v1 : undefined;
 //   return api?.presence(uri);
-// No extension, undefined exports (designIQ <= 5.22.0 exports nothing), a rejected activate(), no
+// No extension, undefined exports (designIQ <= 6.0.0 exports nothing), a rejected activate(), no
 // v1 or an undefined handle all mean the same: show nothing, publish nothing, throw nothing. While
 // an editor holds no handle, look up again when it becomes visible again (on a window restore
 // the editor can open before designIQ is active). Do not declare extensionDependencies: designIQ
