@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The notation registry: one descriptor per modeling notation (extensions, media kind, editor language). Adding a notation to the platform starts here. reading/ holds the readings Miragon/modeler-suite takes in S1 of ADR 0011, so far Context Map's (extract, derive, findings and outline), on the reading kit of @miragon/modeler-operations (the graph, the derived view, a finding's shape and the outline's shapes); they import nothing of designIQ, and extract.ts, derive.ts, the validator and designIQ local's outline hand off to them.",
+  "description": "The notation registry: one descriptor per modeling notation (extensions, media kind, editor language). Adding a notation to the platform starts here. The readings of the Miragon notations go to Miragon/modeler-suite in S1 of ADR 0011, on the reading kit of @miragon/modeler-operations (the graph, the derived view, a finding's shape and the outline's shapes); Context Map's is there (@miragon/context-maps-operations), and extract.ts and derive.ts hand off to it.",
   "engines": {
     "node": ">=23.6"
   },
@@ -26,19 +26,16 @@
     "./cli": "./cli.ts",
     "./codecs": "./codecs.ts",
     "./team-topology": "./team-topology.ts",
-    "./xml-losses": "./xml-losses.ts",
-    "./reading/context-map/findings": "./reading/context-map/findings.ts",
-    "./reading/context-map/outline": "./reading/context-map/outline.ts"
+    "./xml-losses": "./xml-losses.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts"
   },
-  "//": "@miragon/context-maps-schema-model is a dependency: Context Map's findings (reading/context-map/findings.ts) load it at run time, and the Live Host's image installs with --prod (apps/live-host/Dockerfile), which links no devDependency. Both published packages inline @designiq/notations: the validator, which loads the findings, declares the schema model itself (its own '//'); the MCP server loads only extract and derive, and extract, derive and outline import no package but the kit's root entry, so its dist gains that one import, which it keeps external. @miragon/modeler-operations is a dependency: the readings build on its reading kit (ADR 0011, S1), whose root entry imports neither zod nor a schema model at run time, and both published packages declare it. CI-enforced: pnpm arch, rules reading-set-imports-nothing-of-designiq (reading/ goes to Miragon/modeler-suite, ADR 0011, S1), reading-set-does-no-io and reading-loads-no-package-where-the-spa-loads-it (which lets the kit's root entry through); the validator's pins test holds the schema model to the renderer's.",
+  "//": "@miragon/context-maps-operations is a dependency: extract.ts and derive.ts read a Context Map with its ./reading (ADR 0011, S1), which loads the kit's root entry alone, no schema model and no zod (test/context-map-golden.test.ts), and never with its root entry, which holds the engine and the findings (pnpm arch: one-context-map-engine). @miragon/modeler-operations is a dependency: the readings build on its reading kit, whose root entry imports neither zod nor a schema model at run time. Both published packages inline @designiq/notations and declare the two, so tsdown keeps them out of their dist. @miragon/context-maps-schema-model is a devDependency, which test/templates.test.ts reads the new-file template with; the validator's pins test holds it and the one the operations package brings to the renderer's.",
   "dependencies": {
     "@miragon/board-schema-model": "0.4.0",
     "@miragon/context-maps-operations": "0.1.0",
-    "@miragon/context-maps-schema-model": "0.7.0",
     "@miragon/modeler-operations": "0.2.0",
     "@miragon/wardley-dsl": "0.12.0",
     "@miragon/wardley-schema-model": "0.7.0",
@@ -47,6 +44,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@miragon/context-maps-schema-model": "0.7.0",
     "@miragon/event-storming-dsl": "0.6.0",
     "@miragon/team-topologies-schema-model": "0.26.0",
     "@miragon/value-chain-schema-model": "0.9.0",

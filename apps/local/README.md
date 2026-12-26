@@ -67,7 +67,8 @@ board has no `redraw` (its arrangement is its author's), a Context Map no `repai
 that turns a stored test case red is refused, its dry run too, until the batch names the case in
 `accept` after the user's yes; the case then stays red until a person updates it in the modeler.
 The engines are `@designiq/model-engines` (its `./engines` registry, which only this app loads,
-and the engine kit every engine passes), built on the kit `@miragon/modeler-operations`; the
+and the engine kit every engine passes), built on the kit `@miragon/modeler-operations`; Context
+Map's comes from `@miragon/context-maps-operations`, and so does its outline. The
 [design notes](../../docs/local-designiq-design.md#op-lane) have the details.
 
 ## Layout

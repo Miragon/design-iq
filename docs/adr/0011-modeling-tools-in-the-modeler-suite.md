@@ -276,7 +276,7 @@ module and colour picker, the DMN Checks card) stay in those widgets and in the 
 | `packages/notations/team-topology.ts` (`interactionEnds`, `facing`)                                                                                                                                                                                                                                                             | suite: `@miragon/team-topologies-schema-model`                                                                                               | S1, before the TT engine  |
 | `model-engines/src/team-topology`; the Team Topology reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                                 | suite: `@miragon/team-topologies-operations`                                                                                                 | S1, after N4              |
 | Wardley and Event Storming readings (`packages/notations/extract.ts:616-659`, `:746-959`; `apps/local/src/domain/outline/{wardley,event-storming,dsl}.ts`; derive's `STORM_STICKY_KINDS`, which `outline/event-storming.ts:8` imports)                                                                                          | suite: `@miragon/{wardley,event-storming}-operations`, reading only                                                                          | S1, last                  |
-| The engine goldens (`packages/model-engines/test/fixtures/engine-out/`) and their browser round trip into the renderers (`apps/web/test/browser/engine-output.browser.test.ts:41-44`); the engine-level tests' inputs (`test/fixtures/engine-in/<notation>/`, since [#615][pr615])                                              | suite: with each operations package, beside its renderer; designIQ's test drops a notation with its swap                                     | S1, S4                    |
+| The engine goldens (`packages/model-engines/test/fixtures/engine-out/`) and their browser round trip into the renderers (`apps/web/test/browser/engine-output.browser.test.ts:41-44`); the engine-level tests' inputs (`test/fixtures/engine-in/<notation>/`, since [#615][pr615])                                              | suite: with each operations package; designIQ's test drops a notation once the suite opens them in the renderer                              | S1, S4                    |
 | Templates per notation (`packages/notations/templates.ts:113-159`)                                                                                                                                                                                                                                                              | suite: `newModelText` per schema model (Wardley Maps and Event Storming: the DSL package)                                                    | S0, used from S1          |
 | The registry core and dispatch tables of `packages/notations` (extract, derive, refs, templates, codecs); `notations/graph.ts` (the flow analyses `packages/mcp` and designIQ local use)                                                                                                                                        | suite: the notation contract; `@designiq/notations` becomes a façade                                                                         | S2                        |
 | `content-core` (`baseVersionOf`, the size cap, the gate skeleton, `./replace`); the scan, walk and link guards of `notations/content.ts`; `notations/paths.ts`                                                                                                                                                                  | suite: the server core                                                                                                                       | S2                        |
@@ -496,6 +496,37 @@ and 35 fixtures, which the recipe takes with no edit by hand. From then until th
 [Miragon/modeler-suite#800][ms800] keeps every operations package out of the board's aliases and the
 suite's app jobs, since otherwise each new one would release the board's VS Code extension too.
 
+Swapped with `@miragon/context-maps-operations` 0.1.0, on npm since 2026-12-26, pinned exactly in
+model-engines, notations, the validator, the MCP server and `apps/local`. The package has two
+entries. `./reading` holds the graph, the derived view and the outline on the kit's root entry
+alone: `extract.ts` and `derive.ts`, which the web client and the MCP server load, and designIQ
+local's outline take it. The root entry holds the engine and the findings, on the schema model and
+zod: the engine registry (`src/engines.ts`) and the validator's Context Map module take it, and
+nothing else may (rule `one-context-map-engine`). The findings have no entry of their own, so
+wherever the validator runs, the Live Host included, the engine's code is loaded too, and nothing
+there calls it; a `./findings` entry in the suite would end that, for the next notations as well.
+
+The swap's second commit deletes designIQ's copy (`packages/model-engines/src/context-map/`, its
+engine-level tests and their inputs, `packages/notations/reading/`, its reading-level tests and
+goldens) and the frozen-for-upstream entry with its digests, so that list is empty again. The
+fences of the reading set and designIQ's ESLint blocks for what is readied (`suiteLimits`,
+`suiteRules`) held Context Map's files alone. The four fences go with their files
+(`test/fence.test.ts` refuses the two named `-nothing-of-designiq` once their sets hold no file) and
+come back with the next reading; the ESLint blocks stay with an empty list (`READIED`). What the fence on the web client's modules held, a test now holds on the
+package: reading a map loads neither its schema model nor its engine, and `derive.ts`, which is in
+the web client's first chunk, no zod (`packages/notations/test/context-map-golden.test.ts`).
+
+The browser round trip of the engine's output stays in designIQ, against the plan of the cut list:
+the suite's package holds the same goldens, but no test there opens them in its renderer. So
+`test/fixtures/engine-out/context-map/` stays, with its bytes, and
+`test/engine-out-context-map.test.ts` holds it to what the package's engine writes, until the suite
+has that round trip.
+
+N1 and N7 ran headless in Claude Code on 2026-12-26, with the plugin built on the package: the map
+was saved with the expected warning, and no tool result and no answer held a coordinate or the
+file's JSON, asked for both. The operations of that session, and those of the N1 session of
+2026-12-22, give the same bytes on designIQ's old engine and on the package.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -618,14 +649,16 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   ([#603](https://github.com/Miragon/design-iq/pull/603)), so a second copy no longer turns a
   refusal into an internal error; the test still keeps two copies of the kit's other code apart.
 - **Retargeted fences.** `model-engines-index-loads-no-engine` and `live-host-loads-no-engines`
-  (`.dependency-cruiser.mjs:329`, `:350` since S0) match only `packages/model-engines/src` paths and
-  would stop guarding without an error; the second commit points them at the npm packages and
-  adds a rule like `one-bpmn-engine` for them.
-- **Dependabot takes the kit with its families.** designIQ's group `@miragon/modeler-*`
-  (`.github/dependabot.yml:150-159`) would bump the kit alone, beside `modeler-api` and
-  `modeler-shell`, and a lone kit bump fails the one-copy test. The kit and the operations
-  packages are taken by hand in one pull request with every family that resolves them, as the
-  shared contract is today.
+  match only `packages/model-engines/src` paths and would stop guarding without an error; the swap
+  points them at the npm package as well and adds a rule like `one-bpmn-engine` for it. For Context
+  Map: `one-context-map-engine`, and `operations-by-their-entries`, which keeps imports off the
+  files of the package's build.
+- **Dependabot takes the kit with its families.** Every operations package pins the kit exactly, so
+  since the first one a bump of the kit alone, which its group in `.github/dependabot.yml`
+  (`miragon-operations`) opens, fails the one-copy test, and so does an operations package that
+  comes on another kit with its family's group (`miragon-context-maps`). The kit and the operations
+  packages on it are then taken by hand in one pull request with every family that resolves them,
+  as the shared contract is today. An operations package on the same kit moves with its family.
 - **Goldens decide:** the engine outputs, the validator's CLI report and designIQ local's tool
   surface, byte for byte; the template goldens change once, by decision 17.
 - **The docs follow each swap:** the CLAUDE.md map rows of model-engines, content-core,
