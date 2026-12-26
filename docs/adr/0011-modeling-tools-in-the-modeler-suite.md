@@ -488,6 +488,14 @@ the answers `context-map`. The dispatch's goldens (`test/fixtures/dispatch-out/c
 notations) kept their bytes; the reading's own, which the suite copies, differ from them in that id
 alone.
 
+The rework merged as [#637][pr637], and [Miragon/modeler-suite#801 feat(context-maps): add
+@miragon/context-maps-operations][ms801] copies from its merge commit `bca6215`: 26 TypeScript files
+and 35 fixtures, which the recipe takes with no edit by hand. From then until the swap,
+`test/frozen-for-upstream.test.ts` holds those 61 files to their bytes
+(`test/fixtures/frozen/modeler-suite-801.sha256`). Before it,
+[Miragon/modeler-suite#800][ms800] keeps every operations package out of the board's aliases and the
+suite's app jobs, since otherwise each new one would release the board's VS Code extension too.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -845,6 +853,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr620]: https://github.com/Miragon/design-iq/pull/620
 [pr623]: https://github.com/Miragon/design-iq/pull/623
 [pr631]: https://github.com/Miragon/design-iq/pull/631
+[pr637]: https://github.com/Miragon/design-iq/pull/637
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
@@ -853,6 +862,8 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [ms766]: https://github.com/Miragon/modeler-suite/pull/766
 [ms775]: https://github.com/Miragon/modeler-suite/pull/775
 [ms778]: https://github.com/Miragon/modeler-suite/pull/778
+[ms800]: https://github.com/Miragon/modeler-suite/pull/800
+[ms801]: https://github.com/Miragon/modeler-suite/pull/801
 [ms728]: https://github.com/Miragon/modeler-suite/issues/728
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008
