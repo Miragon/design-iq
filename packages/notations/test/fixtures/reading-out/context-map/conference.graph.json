@@ -1,5 +1,5 @@
 {
-  "notation": "context-map",
+  "notation": "context-maps",
   "nodes": [
     {
       "id": "ctx_auth",

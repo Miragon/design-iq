@@ -42,8 +42,8 @@ import {
 import { type EngineTask, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { contextMapEngine } from "../src/context-map/engine.ts";
-import { writeChanged } from "../src/context-map/read.ts";
-import { ruleOutcome } from "../src/context-map/rules.ts";
+import { MapText } from "../src/context-map/read.ts";
+import { MapRules } from "../src/context-map/rules.ts";
 import {
   BROKEN,
   BROKEN_AT_X,
@@ -310,7 +310,7 @@ test("the rule split follows the schema model: each of its errors refuses, each 
   ];
   for (const [rule, after] of errors) {
     try {
-      ruleOutcome(ContextMap.of(base).validate(), after, { verb: () => "set", op: () => 0 });
+      new MapRules(base).outcome(after, { verb: () => "set", op: () => 0 });
       assert.fail(`${rule}: refused`);
     } catch (e) {
       assert.ok(isEngineRefusal(e), `${rule}: an engine refusal`);
@@ -323,7 +323,7 @@ test("the rule split follows the schema model: each of its errors refuses, each 
     ["protect-the-core", { ...withRelationship({ downstreamRoles: ["CF"] }), contexts: base.contexts }],
   ];
   for (const [rule, after] of warnings) {
-    const lines = ruleOutcome(ContextMap.of(base).validate(), after, { verb: () => "set", op: () => 0 });
+    const lines = new MapRules(base).outcome(after, { verb: () => "set", op: () => 0 });
     assert.ok(
       lines.some((l) => l.startsWith(`${rule}: rel_new: `)),
       `${rule}: a warning line`,
@@ -842,10 +842,14 @@ test("the engine reads back the text it writes: one the canvas would refuse is a
   const [first, ...rest] = small.contexts;
   const doc = { ...small, contexts: [{ ...first!, position: { x: 2 * MAX_COORDINATE, y: 0 } }, ...rest] };
   assert.throws(
-    () => writeChanged(doc),
+    () => new MapText(doc).changed(),
     (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
   );
-  assert.equal(writeChanged(parsed(SMALL)), SMALL, "a map the canvas reads is written as the serializer writes it");
+  assert.equal(
+    new MapText(parsed(SMALL)).changed(),
+    SMALL,
+    "a map the canvas reads is written as the serializer writes it",
+  );
 });
 
 // ── the browser round trip's inputs ─────────────────────────────────────────

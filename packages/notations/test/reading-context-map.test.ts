@@ -1,8 +1,8 @@
 /**
- * Context Map's reading on its own (ADR 0011, S1): extractContextMap, deriveContextMap,
- * contextMapModel and contextMapFindings called directly, as @miragon/context-maps-operations will
- * call them. Their output is held to the goldens designIQ's dispatch is held to
- * (context-map-golden.test.ts) and to the NotationOutline designIQ local drew before the outline
+ * Context Map's reading on its own (ADR 0011, S1): ContextMapSource, ContextMapView,
+ * ContextMapOutline and ContextMapFindings called directly, as @miragon/context-maps-operations will
+ * call them, in the suite's notation id. Their output is held to goldens (designIQ's dispatch to the
+ * same ones in designIQ's id, context-map-golden.test.ts) and to the NotationOutline designIQ local drew before the outline
  * moved here (apps/local/test/fixtures/outline-out/context-map/<map>.model.json, copied byte for
  * byte as <map>.outline.json); the findings to exact objects. The test imports the reading set and
  * node:* only (rule reading-level-tests-import-nothing-of-designiq) and reads the files
@@ -14,14 +14,14 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { deriveContextMap } from "../reading/context-map/derive.ts";
-import { extractContextMap } from "../reading/context-map/extract.ts";
+import { ContextMapView } from "../reading/context-map/derive.ts";
+import { ContextMapSource } from "../reading/context-map/extract.ts";
 import {
   CONTEXT_MAP_FINDING_CODES,
   type ContextMapFinding,
-  contextMapFindings,
+  ContextMapFindings,
 } from "../reading/context-map/findings.ts";
-import { contextMapModel } from "../reading/context-map/outline.ts";
+import { ContextMapOutline } from "../reading/context-map/outline.ts";
 import { CASES, GOLDEN_DIR, GOLDENS, OUTLINE_CASES } from "./reading-context-map-inputs.ts";
 
 const WRITE = process.env.DESIGNIQ_READING_OUT === "write";
@@ -31,12 +31,12 @@ const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 test("Context Map's reading, called directly, is its goldens (DESIGNIQ_READING_OUT=write rewrites them)", () => {
   const outputs = new Map<string, string>();
   for (const [name, raw] of Object.entries(CASES)) {
-    const graph = extractContextMap(raw);
+    const graph = new ContextMapSource(raw).graph();
     outputs.set(`${name}.graph.json`, json(graph));
-    outputs.set(`${name}.view.json`, json(deriveContextMap(graph)));
+    outputs.set(`${name}.view.json`, json(new ContextMapView(graph).derived()));
   }
   for (const [name, raw] of Object.entries(OUTLINE_CASES)) {
-    outputs.set(`${name}.outline.json`, json(contextMapModel(extractContextMap(raw))));
+    outputs.set(`${name}.outline.json`, json(new ContextMapOutline(new ContextMapSource(raw).graph()).model()));
   }
   assert.deepEqual([...outputs.keys()].sort(), [...GOLDENS].sort(), "an output per declared golden");
   if (WRITE) {
@@ -64,7 +64,7 @@ test("a refusal of the schema model is an ERROR document-unreadable per issue, i
     contexts: [{ ...context("a", 0), label: 3, position: { x: "0", y: 0 } }],
     relationships: [],
   });
-  assert.deepEqual(contextMapFindings(twoIssues), [
+  assert.deepEqual(new ContextMapFindings(twoIssues).all(), [
     {
       severity: "ERROR",
       code: "document-unreadable",
@@ -80,7 +80,7 @@ test("a refusal of the schema model is an ERROR document-unreadable per issue, i
   ]);
   // a repeated id: the canvas cannot draw it, so the schema model refuses it
   const repeated = JSON.stringify({ version: 1, contexts: [context("a", 0), context("a", 300)], relationships: [] });
-  assert.deepEqual(contextMapFindings(repeated), [
+  assert.deepEqual(new ContextMapFindings(repeated).all(), [
     {
       severity: "ERROR",
       code: "document-unreadable",
@@ -89,11 +89,11 @@ test("a refusal of the schema model is an ERROR document-unreadable per issue, i
     },
   ]);
   // the document itself: its path is empty
-  assert.deepEqual(contextMapFindings("[]"), [
+  assert.deepEqual(new ContextMapFindings("[]").all(), [
     { severity: "ERROR", code: "document-unreadable", message: "expected an object, got a list", path: [] },
   ]);
   // a text that is no JSON is refused as a whole; the parser's words differ between Node versions
-  const [notJson, ...more] = contextMapFindings('{ "contexts": [ { "id": } ] }');
+  const [notJson, ...more] = new ContextMapFindings('{ "contexts": [ { "id": } ] }').all();
   assert.deepEqual(more, []);
   const { message, ...rest } = notJson!;
   assert.deepEqual(rest, { severity: "ERROR", code: "document-unreadable", path: [] });
@@ -126,9 +126,9 @@ test("the strategic-DDD rules are WARNs whose code is the schema model's rule na
       relationshipId: "r1",
     },
   ];
-  assert.deepEqual(contextMapFindings(map), expected);
+  assert.deepEqual(new ContextMapFindings(map).all(), expected);
   // the shipped example keeps every rule
-  assert.deepEqual(contextMapFindings(CASES.conference!), []);
+  assert.deepEqual(new ContextMapFindings(CASES.conference!).all(), []);
 });
 
 test("the codes the reading gives a finding itself follow the suite's grammar <subject>-<problem>", () => {

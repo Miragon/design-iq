@@ -30,16 +30,13 @@ import {
   CANONICAL_NOTE,
   CONFERENCE,
   ctx,
-  DEFAULT_SIZE,
   LARGE_OPS,
   largeMap,
   LEAK,
   map,
   OUTLINE_LEAK,
   parsed,
-  pastTheBound,
   pileId,
-  pileNearCap,
   pileOf,
   stuckAfter50,
   TEMPLATE,
@@ -57,6 +54,25 @@ import {
   type Ops,
 } from "./engine-kit.ts";
 import { SUBJECT } from "./engine-kit-context-map-subject.ts";
+
+/** the size of a new context */
+const DEFAULT_SIZE = { width: 200, height: 110 } as const;
+
+/** a pile near the size cap: as many contexts as fit in 95 % of it */
+function pileNearCap(
+  at: (i: number) => { x: number; y: number },
+  size: { width: number; height: number } = DEFAULT_SIZE,
+): string {
+  const SAMPLE = 1_000;
+  const empty = Buffer.byteLength(pileOf(0, at, size), "utf8");
+  const perContext = (Buffer.byteLength(pileOf(SAMPLE, at, size), "utf8") - empty) / SAMPLE;
+  return pileOf(Math.floor((KIT_MAX_DOC_BYTES * 0.95 - empty) / perContext), at, size);
+}
+
+/** tidy's no-room for the context `last` of pileOf, which would go past the map's bound right of the one before */
+const pastTheBound = (last: number): string =>
+  `tidy: no room right of ${pileId(last - 1)} for ${pileId(last)} inside the map's bounds; ` +
+  `move ${pileId(last)} with edit_model (below or above a neighbour), then tidy again`;
 
 for (const [name, check] of Object.entries(KIT)) {
   test(`${name} holds for the Context Map engine`, () => check(SUBJECT));

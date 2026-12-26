@@ -396,7 +396,7 @@ Merged on 2026-12-19, the first three designIQ pull requests:
   (`test/kit-toy.ts`) has its own fixture; the host checks stay in `test/engine-kit.ts` until S2.
   `Lint`, `Applied` and `BehaviourDiff` moved to `src/core/host-types.ts`, `BpmnChangeWire` to
   `src/bpmn/edit.ts`. The fence `kit-names-no-notation` keeps every notation out of the kit set,
-  and designIQ's ESLint runs the suite's ratchet on it (`suiteRatchet`, `eslint.config.js`).
+  and designIQ's ESLint ran the suite's ratchet of that time on it until the kit left with #623.
 - [#615][pr615], the fence's blind spots: `test/fence.test.ts` checks every set whose rule ends in
   `-imports-nothing-of-designiq` or `-import-nothing-of-designiq` for JSON imports and for
   relative paths that lead out of its package. The engine-level tests read their 21 inputs from
@@ -413,21 +413,20 @@ Merged on 2026-12-19, the first three designIQ pull requests:
   report stays byte-identical. `@miragon/context-maps-schema-model` moved to the notations'
   dependencies, since the Live Host's image installs with `--prod`.
 
-Measured with the suite's ESLint 10.16.0 and ratchet, the kit and Context Map need no split. The
-other notations' seam pull requests split Team Topology's `place.ts` (1,075 code lines, its `pass`
-810, `packages/model-engines/src/team-topology/place.ts:447`) and `draw`
-(`team-topology/layout.ts:467`, 176 lines, complexity 43), Value Chain's
-`value-chain/apply.ts` (1,018 code lines), `extractEventStorming`
-(`packages/notations/extract.ts:874`, complexity 50) and the Wardley outline's `read`
-(`apps/local/src/domain/outline/wardley.ts:120`, complexity 46); the board needs none. Beyond
-the ratchet, the suite's full lint finds 12 errors in Context Map's reading set (ten
-`jsdoc/multiline-blocks`, two `no-explicit-any`), which designIQ fixes before the copy as well.
-Before the suite's kit pull request: the kit's conformance run directly on the four engines, in a
-test pull request; path-intersection's MIT notice and its NOTICE kept in the `.mcpb`, as
-diagram-js's now is; and the kit's `findLast` (`packages/model-engines/src/kit/ops.ts:113`,
-ES2023), where the suite's shared packages compile with `lib` ES2022. They merged as
-[#618][pr618], [#619][pr619] and [#620][pr620], the last with the suite's lint for the kit, the
-readings and Context Map's engine.
+Measured with the suite's ESLint 10.16.0 and the ratchet it had then, the kit and Context Map need
+no split. The other notations' seam pull requests split Team Topology's `place.ts` (1,075 code
+lines, its `pass` 810, `packages/model-engines/src/team-topology/place.ts:447`) and `draw`
+(`team-topology/layout.ts:467`, 176 lines, complexity 43), Value Chain's `value-chain/apply.ts`
+(1,018 code lines), `extractEventStorming` (`packages/notations/extract.ts:874`, complexity 50) and
+the Wardley outline's `read` (`apps/local/src/domain/outline/wardley.ts:120`, complexity 46); the
+board needs none. Beyond the ratchet, the suite's full lint finds 12 errors in Context Map's reading
+set (ten `jsdoc/multiline-blocks`, two `no-explicit-any`), which designIQ fixes before the copy as
+well. Before the suite's kit pull request: the kit's conformance run directly on the four engines,
+in a test pull request; path-intersection's MIT notice and its NOTICE kept in the `.mcpb`, as
+diagram-js's now is; and the kit's `findLast` (`packages/model-engines/src/kit/ops.ts:113`, ES2023),
+where the suite's shared packages compile with `lib` ES2022. They merged as [#618][pr618],
+[#619][pr619] and [#620][pr620], the last with the suite's lint for the kit, the readings and
+Context Map's engine.
 
 Decided on 2026-12-19 for the kit's pull request, [Miragon/modeler-suite#766 feat: add
 @miragon/modeler-operations][ms766], which copies 21 files from designIQ `88f47b9`:
@@ -473,6 +472,21 @@ of `miragon-modeler`), all five pins in one pull request, which the one-copy tes
 its families, as planned under "Keeping the copies from drifting". N7 ran headless in Claude Code
 with the plugin of the first version and showed no coordinates. N7 by hand in Claude Desktop no
 longer gates the merge (decided on 2026-12-22): the checks run by themselves.
+
+Context Map's engine and reading are readied for their copy the same way, an extraction that
+changes no answer: of the suite's Oxlint findings on a trial copy, 42 functions had no owner and five
+were over complexity 25. The engine is `EngineCall`, `MapText`, `MapRules` with `RuleWords`,
+`NewIds`, `FieldEdit` and, for the drawing, `Placement`, `Tidy` and `Redraw`, each in a file of its
+own (`place.ts` had held all three); the reading is `ContextMapSource`, `ContextMapView`,
+`ContextMapFindings` and `ContextMapOutline`. The goldens hold the bytes, and the old and the new
+code answered the same on about 260,000 random maps. designIQ's ESLint holds both folders to the
+suite's limits (`suiteLimits`) from here on.
+
+Both speak the suite's notation id, `context-maps`, before the copy already (decision 7), so the
+copy needs no edit for it: designIQ's registries (`src/engines.ts`, `extract.ts`, `derive.ts`) give
+the answers `context-map`. The dispatch's goldens (`test/fixtures/dispatch-out/context-map/` of the
+notations) kept their bytes; the reading's own, which the suite copies, differ from them in that id
+alone.
 
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.

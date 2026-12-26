@@ -238,7 +238,8 @@ packages/model-engines/src/
                      objects, coordinate keys refused, issue -> words), report.ts (line templates,
                      cut), canonical.ts (LF compare, the canonical-form note)
   context-map/ board/ value-chain/ team-topology/ dmn/
-    ops.ts read.ts apply.ts place.ts ids.ts write.ts engine.ts (context-map/ also slots.ts and lines.ts)
+    ops.ts read.ts apply.ts place.ts ids.ts engine.ts (context-map/ also draft.ts, slots.ts, lines.ts,
+                     room.ts, tidy.ts, redraw.ts, elements.ts, rules.ts and rule-words.ts)
   bpmn/              unchanged, except that edit.ts runs on core/change.ts
 packages/model-engines/test/
   engine-kit.ts                  the harness (K1 to K15), not a test file itself

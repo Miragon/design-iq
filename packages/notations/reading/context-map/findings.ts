@@ -23,27 +23,36 @@ export interface ContextMapFinding extends ReadingFinding {
   readonly relationshipId?: string;
 }
 
-/**
- * The schema model refuses what the canvas cannot draw (a repeated or
- * reserved id among them), the rest of its strategic-DDD rules are
- * advisory: the canvas opens the map and marks the finding, so a save must
- * not refuse it either.
- */
-export function contextMapFindings(raw: string): ContextMapFinding[] {
-  const parsed = parseDocumentText(raw);
-  if (!parsed.ok) {
-    return (parsed.issues ?? [{ path: [], message: parsed.error }]).map((issue): ContextMapFinding => ({
-      severity: "ERROR",
-      code: "document-unreadable",
-      message: issue.message,
-      path: issue.path,
+/** what the schema model finds in a `.cm.json` text */
+export class ContextMapFindings {
+  readonly #raw: string;
+
+  constructor(raw: string) {
+    this.#raw = raw;
+  }
+
+  /**
+   * The schema model refuses what the canvas cannot draw (a repeated or
+   * reserved id among them), the rest of its strategic-DDD rules are
+   * advisory: the canvas opens the map and marks the finding, so a save must
+   * not refuse it either.
+   */
+  all(): ContextMapFinding[] {
+    const parsed = parseDocumentText(this.#raw);
+    if (!parsed.ok) {
+      return (parsed.issues ?? [{ path: [], message: parsed.error }]).map((issue): ContextMapFinding => ({
+        severity: "ERROR",
+        code: "document-unreadable",
+        message: issue.message,
+        path: issue.path,
+      }));
+    }
+    const { errors, warnings } = ContextMap.of(parsed.document).validate();
+    return [...errors, ...warnings].map((finding): ContextMapFinding => ({
+      severity: "WARN",
+      code: finding.rule,
+      message: finding.message,
+      ...(finding.relationshipId === undefined ? {} : { relationshipId: finding.relationshipId }),
     }));
   }
-  const { errors, warnings } = ContextMap.of(parsed.document).validate();
-  return [...errors, ...warnings].map((finding): ContextMapFinding => ({
-    severity: "WARN",
-    code: finding.rule,
-    message: finding.message,
-    ...(finding.relationshipId === undefined ? {} : { relationshipId: finding.relationshipId }),
-  }));
 }

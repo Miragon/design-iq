@@ -4,7 +4,7 @@
  * on a relationship; around, scope and find), on the shipped conference map and the two maps of
  * outline-views.test.ts whose details are long (orders, roles), and the two refusals of a file that
  * does not read (parseable JSON that is no object, a JSON error); and the NotationOutline each map
- * becomes (contextMapModel), which every view draws from. outline-views matches lines and parts of
+ * becomes (ContextMapOutline), which every view draws from. outline-views matches lines and parts of
  * lines; these goldens hold the whole answer, so a move of the reading cannot change a byte
  * unnoticed.
  *
@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract";
-import { contextMapModel } from "@designiq/notations/reading/context-map/outline";
+import { ContextMapOutline } from "@designiq/notations/reading/context-map/outline";
 
 import { outline } from "../src/domain/outline/index.ts";
 import type { OutlineView } from "../src/domain/outline/types.ts";
@@ -113,7 +113,7 @@ test("Context Map's outline in every view and its NotationOutline are their gold
   }
   for (const map of MODELS) {
     const graph = extractModelGraph("context-map", MAPS[map]!) as ModelGraph;
-    expected.set(`${map}.model.json`, json(contextMapModel(graph)));
+    expected.set(`${map}.model.json`, json(new ContextMapOutline(graph).model()));
   }
   if (WRITE) {
     mkdirSync(GOLDEN, { recursive: true });

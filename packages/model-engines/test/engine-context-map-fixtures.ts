@@ -36,7 +36,7 @@ export const TEMPLATE = `{
 }
 `;
 
-export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
+const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
 /** a map's text, canonical */
 export const map = (
@@ -146,7 +146,7 @@ export const OVERLAPPING = map(
 );
 
 /** contexts at the schema model's bound, two of them overlapping: tidy has no room to push, redraw draws anew */
-export const AT_THE_BOUND = map([
+const AT_THE_BOUND = map([
   ctx("ctx_edge", "Edge", 999_700, 999_800),
   ctx("ctx_over", "Over", 999_750, 999_850),
   ctx("ctx_low", "Low", -1_000_000, -1_000_000),
@@ -180,8 +180,8 @@ export const BROKEN_CONFERENCE = CONFERENCE.replace(/"x": 40/, `"x": ${BROKEN_AT
 export const firstContext = (text: string): BoundedContext | undefined =>
   [...parsed(text).contexts].sort((a, b) => a.id.localeCompare(b.id))[0];
 
-/** a map of contexts in a grid, about 95 % of the size cap */
-function large(): string {
+/** the large map: contexts in a grid, about 95 % of the size cap */
+export function largeMap(): string {
   const at = (i: number) => {
     const id = String(i).padStart(8, "0");
     return ctx(`ctx_${id}`, `Context ${id}`, (i % 100) * 250, Math.floor(i / 100) * 150, {
@@ -194,10 +194,6 @@ function large(): string {
   const n = Math.floor((KIT_MAX_DOC_BYTES * 0.95 - bytes(0)) / unit);
   return map(Array.from({ length: n }, (_, i) => at(i)));
 }
-
-let LARGE: string | undefined;
-/** the large map, built once */
-export const largeMap = (): string => (LARGE ??= large());
 
 /** K13's batch: an add the placement pass places, and a connect the rules check */
 export const LARGE_OPS: Ops = [
@@ -216,7 +212,7 @@ export const CANONICAL_NOTE = "the file was not in the Context Map format's cano
 // ── piles, for tidy ─────────────────────────────────────────────────────────
 
 /** the size of a new context */
-export const DEFAULT_SIZE = { width: 200, height: 110 } as const;
+const DEFAULT_SIZE = { width: 200, height: 110 } as const;
 
 /** the id of the i-th context of pileOf: ids sort as the contexts were made */
 export const pileId = (i: number): string => `ctx_${String(i).padStart(8, "0")}`;
@@ -241,22 +237,6 @@ export const pileOf = (
 export const stuckAfter50 = (stuck: number, hit: number): string =>
   `tidy: ${pileId(stuck)} still overlaps ${pileId(hit)} after 50 moves right; move ${pileId(stuck)} with edit_model ` +
   "(below or above a neighbour), then tidy again, or lay the whole map out anew with layout_model in mode redraw";
-
-/** a pile near the size cap: as many contexts as fit in 95 % of it */
-export function pileNearCap(
-  at: (i: number) => { x: number; y: number },
-  size: { width: number; height: number } = DEFAULT_SIZE,
-): string {
-  const SAMPLE = 1_000;
-  const empty = Buffer.byteLength(pileOf(0, at, size), "utf8");
-  const perContext = (Buffer.byteLength(pileOf(SAMPLE, at, size), "utf8") - empty) / SAMPLE;
-  return pileOf(Math.floor((KIT_MAX_DOC_BYTES * 0.95 - empty) / perContext), at, size);
-}
-
-/** tidy's no-room for the context `last` of pileOf, which would go past the map's bound right of the one before */
-export const pastTheBound = (last: number): string =>
-  `tidy: no room right of ${pileId(last - 1)} for ${pileId(last)} inside the map's bounds; ` +
-  `move ${pileId(last)} with edit_model (below or above a neighbour), then tidy again`;
 
 // ── batches the placement pass has the most to do with ──────────────────────
 

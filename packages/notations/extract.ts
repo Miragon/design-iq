@@ -25,7 +25,7 @@ import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operatio
 
 import { BPMN_DI_ARTIFACT_TAGS, BPMN_FLOW_NODE_TAGS, BPMN_SUB_CONTAINER_TAGS } from "./bpmn-kinds.ts";
 import { byExtension, byId, modelStem, type NotationDescriptor } from "./index.ts";
-import { extractContextMap } from "./reading/context-map/extract.ts";
+import { ContextMapSource } from "./reading/context-map/extract.ts";
 import { interactionEnds } from "./team-topology.ts";
 
 // the graph is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
@@ -1023,7 +1023,8 @@ const EXTRACTORS: Record<string, (raw: string) => ModelGraph> = {
   wardley: extractWardley,
   "team-topology": extractTeamTopology,
   "event-storming": extractEventStorming,
-  "context-map": extractContextMap,
+  // the reading speaks the suite's notation id (ADR 0011, decision 7)
+  "context-map": (raw) => ({ ...new ContextMapSource(raw).graph(), notation: "context-map" }),
   "value-chain": extractValueChain,
   board: extractBoard,
 };
