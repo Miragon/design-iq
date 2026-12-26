@@ -24,7 +24,7 @@
     "@designiq/http-kit": "workspace:*",
     "@designiq/notations": "workspace:*",
     "@miragon/board-schema-model": "0.4.0",
-    "@miragon/bpmn-cli": "0.10.0",
+    "@miragon/bpmn-cli": "0.11.0",
     "@miragon/context-maps-schema-model": "0.7.0",
     "@miragon/design-iq-validator": "workspace:*",
     "@miragon/modeler-operations": "0.2.0",

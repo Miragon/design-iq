@@ -199,8 +199,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@miragon/bpmn-cli':
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.11.0
+        version: 0.11.0
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
@@ -745,8 +745,8 @@ importers:
         specifier: 0.4.0
         version: 0.4.0
       '@miragon/bpmn-cli':
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.11.0
+        version: 0.11.0
       '@miragon/context-maps-schema-model':
         specifier: 0.7.0
         version: 0.7.0(zod@4.6.7)
@@ -1194,13 +1194,13 @@ packages:
     resolution: {integrity: sha512-09JlwNYeD5YYeFrl0dIFfgQKEL+NNiTyUwEtdcPhfftz1mYa7z+ylOPCv/8Z0GqG7X81uyMFvRZDFCRBFTiUPg==}
     engines: {node: '>= 20.12.0'}
 
-  '@bpmn-io/lezer-feel@3.0.1':
-    resolution: {integrity: sha512-+wWg4DP2h8WOEQx2Bz51blsw9dCqKj3kIDKYccABuoAEhzZeDhmm0A2k4ANmm9lf0w5pJmVSYz2djtrbzOvzzA==}
+  '@bpmn-io/lezer-feel@3.1.0':
+    resolution: {integrity: sha512-g9avugg9xYnijF0AGdrtb7LnUdFhDxIpNZKtJzHJ5AIb/FzgpVRrgvkU2oTUrD3TpqvOy5RIXIp0/bjpY0MgcA==}
     engines: {node: '>= 20.12.0'}
 
-  '@bpmn-io/lint-core@0.1.0':
-    resolution: {integrity: sha512-tJvPMmVH8Y8Cs6fFJ5957h9nJS+Vw1VsuMo4Un4MLnMWAKdRO8TS+H11pGDf9mWYUswd/+Ha7WoySCK3pdTUAQ==}
-    engines: {node: '>= 24'}
+  '@bpmn-io/lint-core@0.1.1':
+    resolution: {integrity: sha512-qmsXOFar+UJ9AkRe64PY8r5YFABUVm3HVwkZuvGkk/6vvf0Qt3wcMqyLVXR5VRcsztVTci3Umf2RC8eLL4lMJA==}
+    engines: {node: '>= 20'}
 
   '@bpmn-io/moddle-utils@0.3.0':
     resolution: {integrity: sha512-0kz2PKfjIH3XFtO9Koxh7jV8e1DWWs4rgp0IczhJgluoRHf9Jhq8zX1H3wGJu6+lpg1Rkzc6YW1ezKz+2K8wTg==}
@@ -1925,16 +1925,16 @@ packages:
   '@miragon/board-schema-model@0.4.0':
     resolution: {integrity: sha512-1WEbn0ejDDlW9Scu2ZgGFnz7qqlkKUnB3N85sOEotjBzbIyJCO7dR73R+6JjJajAKHvecYvX8beqvR1/5Znn0A==}
 
-  '@miragon/bpmn-cli@0.10.0':
-    resolution: {integrity: sha512-GITEDEK5dNZHd+Yi/lOAq6RDurNGBs635mo3yJg/nPdOCWe4+4p+1XNcB7KtJDkU+zX3BvCcn8BVX2VRqZH4gw==}
+  '@miragon/bpmn-cli@0.11.0':
+    resolution: {integrity: sha512-AkBN/aoRqvSKrAsd35mURGXFDp22Rv6ciXAVb4602sEdGIz/MyItP2T/lA631K1v39lxqXWimxyaaGrBRk7Tcw==}
     engines: {node: '>=24'}
     hasBin: true
 
-  '@miragon/bpmnlint-plugin-rules@0.19.0':
-    resolution: {integrity: sha512-jjCIu2qL3gDfg82HzVKZEoCfKZVWwaLNHyRP5JVwD6nq5VgHG0ZOcXFwD6ROoueRqjn3NI2nbTViK4mv7PLZeQ==}
+  '@miragon/bpmnlint-plugin-rules@0.26.0':
+    resolution: {integrity: sha512-fYgIUAINyzQeN4+laIEnpK+lqD+KZXHmVzcRw8jc3DEo141FRhJHUdODEXdhQ2w8ksG5hUDXdzJ2pTUwDM7C+A==}
     engines: {node: '>=22'}
     peerDependencies:
-      bpmnlint: '>=11.14.0'
+      bpmnlint: '>=12.2.0'
 
   '@miragon/context-maps-cml@0.2.0':
     resolution: {integrity: sha512-86EehnRjdS7fdX5Kv5FV2KZRBRRYW8DlGnjUpiL5AjAdzilOJe2l7U1Dc5esaTeRQFYq7Z60WVAE+WNQvYd7Gw==}
@@ -3907,8 +3907,8 @@ packages:
   bpmn-moddle@10.4.0:
     resolution: {integrity: sha512-tzNDPw+jYhu2MzE0/vjgYim2OhXiA8S9Mg5zLnaxhphqFFefygwzpftPk8QQ5DgXz1uAIGepDrKb/EB9lAM0gg==}
 
-  bpmnlint-plugin-camunda-compat@2.61.1:
-    resolution: {integrity: sha512-UxoDdMgAqyqf8BWI/iPD7DXw6eqxAa57AQZhem2O1DU2RqCugvZlXm9pD/1VJVWuhvM38PpoJ3ccioTlKFXf9w==}
+  bpmnlint-plugin-camunda-compat@2.63.1:
+    resolution: {integrity: sha512-xUkHb1YLjtlB0eIMI7vjr2gkySOHq0g0hmb8273noygVuQL/vnGIdbFMW0qIrbL2vigrXUh5kQTevuaYWvAbtQ==}
     engines: {node: '>= 20'}
     peerDependencies:
       bpmnlint: '>= 11.6.0'
@@ -3916,9 +3916,9 @@ packages:
   bpmnlint-utils@1.1.1:
     resolution: {integrity: sha512-Afdb77FmwNB3INyUfbzXW40yY+mc0qYU3SgDFeI4zTtduiVomOlfqoXiEaUIGI8Hyh7aVYpmf3O97P2w7x0DYQ==}
 
-  bpmnlint@12.0.0:
-    resolution: {integrity: sha512-0fcO1Lj6eKyMNssMk/BnfLLsuC+Qa2lNQHR1fdSbKzGwQrCW801ILi7EIMADkrz0Kigx/kV3FZCoiG8KsrjXFQ==}
-    engines: {node: '>= 24'}
+  bpmnlint@12.2.0:
+    resolution: {integrity: sha512-n0lVs72kFJpSKFP/0U1X+NYpRjK/TCUZ+Vu/KaOLVVQbQCR14EKlCaA9iMzUS/XGy/fNv4Ujp+Q73Rxxh3SeOw==}
+    engines: {node: '>= 20'}
     hasBin: true
 
   brace-expansion@1.1.22:
@@ -7608,7 +7608,7 @@ snapshots:
 
   '@bpmn-io/feel-analyzer@0.5.1':
     dependencies:
-      '@bpmn-io/lezer-feel': 3.0.1
+      '@bpmn-io/lezer-feel': 3.1.0
       '@lezer/common': 1.5.7
 
   '@bpmn-io/feel-editor@2.8.1':
@@ -7631,13 +7631,13 @@ snapshots:
   '@bpmn-io/feel-lint@3.2.0':
     dependencies:
       '@bpmn-io/feel-analyzer': 0.5.1
-      '@bpmn-io/lezer-feel': 3.0.1
+      '@bpmn-io/lezer-feel': 3.1.0
       '@bpmn-io/semver-compat': 0.1.0
       '@codemirror/language': 6.13.1
 
   '@bpmn-io/lang-feel@4.0.2':
     dependencies:
-      '@bpmn-io/lezer-feel': 3.0.1
+      '@bpmn-io/lezer-feel': 3.1.0
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@lezer/common': 1.5.7
@@ -7648,13 +7648,13 @@ snapshots:
       '@lezer/lr': 1.4.14
       min-dash: 5.1.0
 
-  '@bpmn-io/lezer-feel@3.0.1':
+  '@bpmn-io/lezer-feel@3.1.0':
     dependencies:
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.14
       min-dash: 5.1.0
 
-  '@bpmn-io/lint-core@0.1.0':
+  '@bpmn-io/lint-core@0.1.1':
     dependencies:
       '@bpmn-io/moddle-utils': 0.3.0
       ansi-colors: 4.1.3
@@ -8362,20 +8362,20 @@ snapshots:
 
   '@miragon/board-schema-model@0.4.0': {}
 
-  '@miragon/bpmn-cli@0.10.0':
+  '@miragon/bpmn-cli@0.11.0':
     dependencies:
-      '@miragon/bpmnlint-plugin-rules': 0.19.0(bpmnlint@12.0.0)(moddle@8.2.1)
+      '@miragon/bpmnlint-plugin-rules': 0.26.0(bpmnlint@12.2.0)(moddle@8.2.1)
       '@resvg/resvg-wasm': 2.6.2
-      bpmn-moddle: 10.3.1
-      bpmnlint: 12.0.0
+      bpmn-moddle: 10.4.0
+      bpmnlint: 12.2.0
       commander: 15.1.0
       moddle: 8.2.1
       zod: 4.6.7
 
-  '@miragon/bpmnlint-plugin-rules@0.19.0(bpmnlint@12.0.0)(moddle@8.2.1)':
+  '@miragon/bpmnlint-plugin-rules@0.26.0(bpmnlint@12.2.0)(moddle@8.2.1)':
     dependencies:
-      bpmnlint: 12.0.0
-      bpmnlint-plugin-camunda-compat: 2.61.1(bpmnlint@12.0.0)
+      bpmnlint: 12.2.0
+      bpmnlint-plugin-camunda-compat: 2.63.1(bpmnlint@12.2.0)
       bpmnlint-utils: 1.1.1
       camunda-bpmn-moddle: 8.0.2
       zeebe-bpmn-moddle: 2.0.0(moddle@8.2.1)
@@ -10282,23 +10282,23 @@ snapshots:
       moddle: 8.2.1
       moddle-xml: 13.0.0(moddle@8.2.1)
 
-  bpmnlint-plugin-camunda-compat@2.61.1(bpmnlint@12.0.0):
+  bpmnlint-plugin-camunda-compat@2.63.1(bpmnlint@12.2.0):
     dependencies:
       '@bpmn-io/feel-analyzer': 0.3.0
       '@bpmn-io/lezer-feel': 2.5.0
       '@bpmn-io/moddle-utils': 0.3.0
       '@bpmn-io/semver-compat': 0.1.0
       '@camunda/feel-builtins': 1.5.0
-      bpmnlint: 12.0.0
+      bpmnlint: 12.2.0
       bpmnlint-utils: 1.1.1
       min-dash: 5.1.0
       semver-compare: 1.0.0
 
   bpmnlint-utils@1.1.1: {}
 
-  bpmnlint@12.0.0:
+  bpmnlint@12.2.0:
     dependencies:
-      '@bpmn-io/lint-core': 0.1.0
+      '@bpmn-io/lint-core': 0.1.1
       bpmn-moddle: 10.4.0
       bpmnlint-utils: 1.1.1
       min-dash: 5.1.0
