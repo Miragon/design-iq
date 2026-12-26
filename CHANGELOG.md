@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.0.1](https://github.com/Miragon/design-iq/compare/v6.0.0...v6.0.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **model-engines:** a new context keeps clear of the lines and leaves room for their chips ([#629](https://github.com/Miragon/design-iq/issues/629)) ([7324bf6](https://github.com/Miragon/design-iq/commit/7324bf63e04f7f85e3587f4038d1340a3f176c95))
+
 ## [6.0.0](https://github.com/Miragon/design-iq/compare/v5.22.1...v6.0.0) (2026-12-23)
 
 
