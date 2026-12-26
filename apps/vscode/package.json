@@ -80,7 +80,7 @@
     "@designiq/live-client": "workspace:*",
     "@designiq/notations": "workspace:*",
     "@hocuspocus/provider": "4.11.0",
-    "ws": "8.23.3",
+    "ws": "8.23.4",
     "yjs": "13.6.33"
   },
   "devDependencies": {
