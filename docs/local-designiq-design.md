@@ -2497,7 +2497,8 @@ the built file and imports none of it.
 **Engines move upstream later.** They start in designIQ so that real sessions can settle the op
 vocabulary, then move to Miragon/modeler-suite one notation at a time and come back as exact pins,
 as bpmn-cli did in ADR 0009, with `wardley-dsl-pin.test.ts` kept in lockstep (decided 2026-12-03).
-Until then they can drift from upstream.
+Until then they can drift from upstream. Context Map's is the first one back, as
+`@miragon/context-maps-operations` (ADR 0011, S1).
 
 **stdout is the protocol.** Every reused module logs to stderr only. `@designiq/decisions` loads
 lazily behind the validator's guard that sends `console.info` to stderr while it loads (inferno's

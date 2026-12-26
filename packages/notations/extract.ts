@@ -7,11 +7,13 @@
  * instead of one parser per tool per notation.
  *
  * Node-safe: fast-xml-parser, JSON, regex, the DOM-free Wardley DSL parser
- * and schema model (@miragon/wardley-dsl, @miragon/wardley-schema-model) and
- * the board's schema model (@miragon/board-schema-model) only, no DOM, no
- * editor libraries.
+ * and schema model (@miragon/wardley-dsl, @miragon/wardley-schema-model),
+ * the board's schema model (@miragon/board-schema-model) and Context Map's
+ * reading (@miragon/context-maps-operations/reading, which loads no schema
+ * model) only, no DOM, no editor libraries.
  */
 import { decodeBoard } from "@miragon/board-schema-model";
+import { ContextMapSource } from "@miragon/context-maps-operations/reading";
 import { parseDSL as parseWardleyDsl } from "@miragon/wardley-dsl";
 import { DEFAULT_MAP_TITLE, evolutionStage } from "@miragon/wardley-schema-model";
 import { XMLParser } from "fast-xml-parser";
@@ -25,7 +27,6 @@ import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operatio
 
 import { BPMN_DI_ARTIFACT_TAGS, BPMN_FLOW_NODE_TAGS, BPMN_SUB_CONTAINER_TAGS } from "./bpmn-kinds.ts";
 import { byExtension, byId, modelStem, type NotationDescriptor } from "./index.ts";
-import { ContextMapSource } from "./reading/context-map/extract.ts";
 import { interactionEnds } from "./team-topology.ts";
 
 // the graph is the reading kit's (ADR 0011, S1); every importer keeps taking it from here

@@ -2,8 +2,9 @@
  * The engine checks of the kit (its ./conformance CONFORMANCE: K1 to K11, K13 to
  * K15, K17 and K18) on the four Miragon engines run directly, through directHost,
  * which runs an engine without a gate: as each @miragon/<modeler>-operations
- * package of Miragon/modeler-suite will run the kit's ./conformance on its engine
- * once S1 of ADR 0011 moves them there. The subjects are the ones designIQ's
+ * package of Miragon/modeler-suite runs the kit's ./conformance on its engine
+ * once S1 of ADR 0011 has moved it there. Context Map's does; it stays here, on
+ * designIQ's reading and its registered engine. The subjects are the ones designIQ's
  * engine kit runs through its gate (engine-kit-<notation>-subject.ts): the Context
  * Map, Board, Value Chain and Team Topology engines, and the Team Topology engine
  * under a .ttm.json path but K13, as engine-kit-team-topology.test.ts runs it. The

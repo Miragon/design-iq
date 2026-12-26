@@ -1,11 +1,11 @@
 /**
- * Context Map (`.cm.json`): the findings of its reading (@designiq/notations/reading/context-map/findings)
- * in the validator's words. A refusal of the schema model its canvas opens it with is an ERROR
+ * Context Map (`.cm.json`): the findings of its reading (ContextMapFindings of @miragon/context-maps-operations,
+ * ADR 0011, S1) in the validator's words. A refusal of the schema model its canvas opens it with is an ERROR
  * `context-map/schema` per issue, named by its JSON path; a finding of the strategic-DDD rules is a
  * WARN `context-map/semantics` that names its relationship and ends in its rule. The rule ids stay
  * literals here, where rule-ids.test.ts finds them.
  */
-import { type ContextMapFindingCode, ContextMapFindings } from "@designiq/notations/reading/context-map/findings";
+import { type ContextMapFindingCode, ContextMapFindings } from "@miragon/context-maps-operations";
 
 import type { Finding } from "../finding.ts";
 import { schemaError } from "../schema.ts";

@@ -54,7 +54,7 @@ test("'.' starts no thread: importing it in a fresh process loads no worker_thre
   assert.deepEqual(reported(run.stderr), []);
 });
 
-test("'.' and ./node load no engine: importing them in a fresh process resolves no src/engines.ts", () => {
+test("'.' and ./node load no engine of ./engines: importing them in a fresh process resolves no src/engines.ts", () => {
   const run = node(`
     import { registerHooks } from "node:module";
     const seen = [];

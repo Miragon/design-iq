@@ -151,10 +151,16 @@ updates:
       # over (ADR 0011, S1): packages/model-engines, packages/notations,
       # apps/local, the validator and the MCP server pin it exactly, and
       # packages/model-engines/test/one-kit-copy.test.ts holds one copy in
-      # the lockfile. It is 0.x, and what it refuses reaches agents through
-      # every engine, so it is a PR of its own, before the group below
-      # (dependabot puts a dependency in the first group it matches), taken
-      # with the engines' goldens and the engine-level tests.
+      # the lockfile. An operations package (@miragon/context-maps-operations
+      # so far, which moves with its family's group above) pins the kit
+      # exactly too, so a kit move from this group alone brings a second copy,
+      # and so does an operations package on another kit from its family's
+      # group: that test refuses both. Take the kit by hand in one PR with
+      # every operations package on it, as the shared contract below is taken
+      # with every renderer. The kit keeps a group of its own, before the one
+      # below (dependabot puts a dependency in the first group it matches),
+      # so that its PR tells of the release and the contract's does not wait
+      # for it.
       miragon-operations:
         applies-to: version-updates
         patterns: ["@miragon/modeler-operations"]

@@ -246,6 +246,12 @@ packages/model-engines/test/
   engine-kit-<notation>.test.ts  one per engine, at the top level of test/
 ```
 
+Two parts of this layout have since moved to Miragon/modeler-suite and come back as packages
+(ADR 0011, S1): `kit/`, `core/contract.ts` and the dropped-fields count are
+`@miragon/modeler-operations`, and `context-map/` with its engine-level tests is
+`@miragon/context-maps-operations`. The engine kit's test on Context Map and the browser round
+trip of its output (PR 3) stay here and run the package's engine.
+
 The package's test script runs `test/*.test.ts` (`packages/model-engines/package.json:17`), which
 the shell expands to the top level of `test/` only, and the root `pnpm test` calls that script
 (`package.json:18`). So every kit file sits directly in `test/`; a subfolder would be skipped by
@@ -488,7 +494,7 @@ where it stands is "put" there, not "moved". A DMN `move` of rules or columns sa
 (move): rule Rule_small_order of decision credit-limit-check is row 5 of 5 already; nothing
 moved"), and a moved rule or column that keeps its place has no line.
 
-A Context Map's slots are judged by the map's lines too (`context-map/slots.ts` and `lines.ts`). A
+A Context Map's slots are judged by the map's lines too (the engine's `slots.ts` and `lines.ts`). A
 relationship stores no geometry: the renderer draws it straight from the middle of one context to
 the middle of the other, cropped at both borders and under every box, with a letter at each end
 (U, D, S, C), the chips of that end's roles behind it and a symmetric pattern's chip in the middle.

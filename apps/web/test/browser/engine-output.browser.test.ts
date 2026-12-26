@@ -1,8 +1,9 @@
 /**
  * The browser round trip of the model engines' output (docs/local-designiq-phase-2.md, PR 3):
- * every text the Context Map engine writes for an example of its catalog or in a layout mode
+ * every text the Context Map engine (@miragon/context-maps-operations, ADR 0011, S1) writes for an
+ * example of its catalog or in a layout mode
  * (packages/model-engines/test/fixtures/engine-out/context-map/: example-N, place-*, tidy-* and
- * redraw-*, which the engine's engine-level test, engine-context-map.test.ts, holds current) is imported
+ * redraw-*, which engine-out-context-map.test.ts there holds current) is imported
  * into the Context Map renderer as designIQ mounts it, and its export gives the same bytes back.
  * So the canvas opens what the engine writes, and would write it the same way: an engine's change
  * and a person's later save in the modeler differ by their edits only. The Team Topology engine's
@@ -17,9 +18,9 @@
  *
  * The placement check: a Context Map stores no line, so the engine places a context by where the
  * renderer draws one, straight from middle to middle, and by the size of the letters and role chips
- * on it (packages/model-engines/src/context-map/lines.ts, and the gap in slots.ts). Of every context
- * it placed in those files, the drawing itself is measured here: no box on another, no line under a
- * box, no letter or chip under a box or under another of its line. A renderer that draws them
+ * on it (the engine's src/engine/lines.ts, and the gap in slots.ts, in Miragon/modeler-suite). Of
+ * every context it placed in those files, the drawing itself is measured here: no box on another, no
+ * line under a box, no letter or chip under a box or under another of its line. A renderer that draws them
  * otherwise fails here, not in a person's eyes. Not measured: the renderer's warning triangle, which
  * it hangs on the corner of a chip, on a slanted line over the letter behind it (example-1's C).
  *
