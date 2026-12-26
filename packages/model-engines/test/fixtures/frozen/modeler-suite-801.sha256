@@ -14,10 +14,10 @@ d690788dc568d24117722782252b3cd895a4e0e1d08d5e96499e2f6538da7f21  packages/model
 b36d0103ec187181dd9791ebef7533032829d98ec616ba2c4c99c72217ea9c3c  packages/model-engines/src/context-map/slots.ts
 acb388e9ff9d4ef6166dac0ba4696030da4b42798d6391c92bc856c2d923164d  packages/model-engines/src/context-map/tidy.ts
 78a7edce17148d06bbe0ef3e5c24a7304145ef1094ed94b03e7c58721e15bf4a  packages/model-engines/test/engine-context-map-drawing.ts
-fce4fac380591ea2cd3ae4dde29c4ad420e8ef098df19c80ea6d0c27442eab13  packages/model-engines/test/engine-context-map-fixtures.ts
+c311319503e9111bf7e21479f358caca40cdc3452e08938a8b25c02b13bcea4f  packages/model-engines/test/engine-context-map-fixtures.ts
 ef37a8d8b737d428fd7886d16c0478b8a35224be999b4cf110136abb4c4ba5d1  packages/model-engines/test/engine-context-map-inputs.ts
 7434d5267a263a47519896687bd00a24013b987e2ea378e27a79217078c42d18  packages/model-engines/test/engine-context-map-place.test.ts
-8f98e01ea7944d3989fd8c1eae4563a08b87f0ca7943650bb2b965519e413eba  packages/model-engines/test/engine-context-map.test.ts
+19e31f331e5a39c74ceef60756b4e8cd962b16b641b797f188781d225860f7c8  packages/model-engines/test/engine-context-map.test.ts
 dd92ecf085f586c35807565403905b21bbc84ba38c61fe2f101c28e23b513f1d  packages/model-engines/test/fixtures/engine-in/context-map/conference-planner.cm
 8a6504a698a42958e6df389ee86829594e135a7ac0997564f31206367badaf84  packages/model-engines/test/fixtures/engine-in/context-map/conference-planner.loose.cm
 5da5582fce75bf34647999d4433a30e09d1cb384c0aa81d3afc3f1fcd2bedf2b  packages/model-engines/test/fixtures/engine-in/context-map/conference.cm.json
@@ -58,4 +58,4 @@ fbc4e0377648d6ad479322a4d70b22f1875878a4238d85397c7abbc599ea0f74  packages/notat
 c80567b6c5a7a74d4b7fdf222ee598687791c762ce90e5ec528b809156ac9d8d  packages/notations/test/fixtures/reading-out/context-map/string.graph.json
 b947c98c6736941df762c1dd92090d9b73ba51ee40930cde03c492e70abc88e3  packages/notations/test/fixtures/reading-out/context-map/string.view.json
 bfdfcf2e913168748d1bbac532ab22e7f8b81cae89dbc5dc8e758eb10db1c5f8  packages/notations/test/reading-context-map-inputs.ts
-2e2a3a22add8c4b79c4d1926a43770330b24c1a6eb5e769c085ec8afc38f76ff  packages/notations/test/reading-context-map.test.ts
+f3647b8ac50b7c616f5d92dcff4de6b6e95a269874022766b01f5312e07e8f45  packages/notations/test/reading-context-map.test.ts

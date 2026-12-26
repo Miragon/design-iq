@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
+import { contextMapEngine } from "@miragon/context-maps-operations";
 import {
   type BoundedContext,
   type CmDocument,
@@ -19,7 +20,6 @@ import {
 } from "@miragon/context-maps-schema-model";
 import { DirectEngineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
-import { contextMapEngine } from "../src/context-map/engine.ts";
 import { input } from "./engine-context-map-inputs.ts";
 
 export const PATH = "kit/map.cm.json";

@@ -31,6 +31,7 @@
     "@designiq/mcp-kit": "workspace:*",
     "@designiq/model-engines": "workspace:*",
     "@designiq/notations": "workspace:*",
+    "@miragon/context-maps-operations": "0.1.0",
     "@miragon/design-iq-validator": "workspace:*",
     "@miragon/event-storming-dsl": "0.6.0",
     "@miragon/modeler-operations": "0.2.0",

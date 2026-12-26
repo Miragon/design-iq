@@ -63,6 +63,11 @@ const READING_LEVEL_TESTS = "^packages/notations/test/reading-";
 /** the kit's root entry, published by Miragon/modeler-suite (ADR 0011, S1): pure, no I/O and no side effects
  *  (`sideEffects: false`), the engine kit and the reading kit designIQ held as copies until the swap */
 const KIT_ENTRY = "(^|/)node_modules/@miragon/modeler-operations/dist/index\\.(js|d\\.ts)$";
+/** Context Map's operations package, published by Miragon/modeler-suite (ADR 0011, S1), by its two entries. The
+ *  package itself is the engine and the findings, on the schema model and zod; ./reading is the graph, the derived
+ *  view and the outline on the kit's root entry alone, as pure as that */
+const CONTEXT_MAPS_ENTRY = "(^|/)node_modules/@miragon/context-maps-operations/dist/index\\.(js|d\\.ts)$";
+const CONTEXT_MAPS_READING = "(^|/)node_modules/@miragon/context-maps-operations/dist/reading\\.(js|d\\.ts)$";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
@@ -575,6 +580,41 @@ export default {
       },
     },
     {
+      name: "one-context-map-engine",
+      severity: "error",
+      comment:
+        "Context Map's engine is a package (@miragon/context-maps-operations, ADR 0011, S1), and its root entry is " +
+        "imported in TWO places: the engine registry (packages/model-engines/src/engines.ts), which gives the engine " +
+        "designIQ's notation id and is run in designIQ local alone, and the validator's Context Map module, which " +
+        "words its findings. That entry loads the schema model and zod, so whoever reads a map (notations' " +
+        "extract.ts and derive.ts, which the SPA and the MCP server load, and designIQ local's outline) takes " +
+        "./reading, which loads neither. The findings have no entry of their own: with the validator the engine's " +
+        "code is loaded in the Live Host too, where nothing calls it. Tests may use both entries directly.",
+      from: {
+        path: "^(apps|packages)/",
+        pathNot: [
+          "^packages/model-engines/src/engines\\.ts$",
+          "^packages/validator/src/notations/context-map\\.ts$",
+          "(^|/)test/",
+          "\\.test\\.ts$",
+        ],
+      },
+      to: { path: CONTEXT_MAPS_ENTRY },
+    },
+    {
+      name: "operations-by-their-entries",
+      severity: "error",
+      comment:
+        "An operations package (@miragon/context-maps-operations) is imported by its entries, the package and " +
+        "./reading, never by a file of its dist, as the kit is (kit-by-its-entries): a chunk's name changes with " +
+        "every build, and the entries are its API.",
+      from: { path: "^(apps|packages)/" },
+      to: {
+        path: "(^|/)node_modules/@miragon/context-maps-operations/",
+        pathNot: [CONTEXT_MAPS_ENTRY, CONTEXT_MAPS_READING],
+      },
+    },
+    {
       name: "validator-notations-stand-alone",
       severity: "error",
       comment:
@@ -846,12 +886,13 @@ export default {
       name: "domain-is-pure",
       severity: "error",
       comment:
-        "domain/ = pure business logic: no I/O builtins, no npm, no outer layers. The one npm package let through " +
-        "is the kit's root entry (KIT_ENTRY), as pure as the domain: designIQ local's outline reads with its reading kit.",
+        "domain/ = pure business logic: no I/O builtins, no npm, no outer layers. The npm modules let through are " +
+        "the kit's root entry (KIT_ENTRY) and Context Map's reading on it (CONTEXT_MAPS_READING), as pure as the " +
+        "domain: designIQ local's outline reads with them.",
       from: { path: "^apps/([^/]+)/src/domain/" },
       to: {
         dependencyTypesNot: ["type-only"],
-        pathNot: [KIT_ENTRY],
+        pathNot: [KIT_ENTRY, CONTEXT_MAPS_READING],
         path: [
           "^apps/$1/src/(application|adapters|http)/",
           "^apps/$1/src/server\\.ts$",

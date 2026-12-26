@@ -14,14 +14,15 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { ContextMapView } from "../reading/context-map/derive.ts";
-import { ContextMapSource } from "../reading/context-map/extract.ts";
 import {
   CONTEXT_MAP_FINDING_CODES,
   type ContextMapFinding,
   ContextMapFindings,
-} from "../reading/context-map/findings.ts";
-import { ContextMapOutline } from "../reading/context-map/outline.ts";
+  ContextMapOutline,
+  ContextMapSource,
+  ContextMapView,
+} from "@miragon/context-maps-operations";
+
 import { CASES, GOLDEN_DIR, GOLDENS, OUTLINE_CASES } from "./reading-context-map-inputs.ts";
 
 const WRITE = process.env.DESIGNIQ_READING_OUT === "write";

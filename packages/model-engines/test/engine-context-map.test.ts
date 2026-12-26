@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { contextMapEngine } from "@miragon/context-maps-operations";
 import {
   type BoundedContext,
   type CmDocument,
@@ -41,7 +42,6 @@ import {
 } from "@miragon/modeler-operations";
 import { type EngineTask, type Ops } from "@miragon/modeler-operations/conformance";
 
-import { contextMapEngine } from "../src/context-map/engine.ts";
 import { MapText } from "../src/context-map/read.ts";
 import { MapRules } from "../src/context-map/rules.ts";
 import {

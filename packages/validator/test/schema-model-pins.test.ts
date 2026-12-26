@@ -4,6 +4,11 @@
  * with pins its schema model exactly, so a renderer bump without the
  * validator's pin would let the save gate pass files the new canvas refuses
  * (#266): both move in one PR.
+ * A Context Map it checks with the findings of Context Map's operations package
+ * (@miragon/context-maps-operations, ADR 0011, S1), which pins its schema model
+ * itself, so the validator pins the package and what is held to the renderer is
+ * what the package resolves. Its other half, the graph, the derived view and the
+ * outline, comes with it, whoever reads a map.
  * The CML serializer apps/web exports a Context Map with (#284) moves with
  * them: on a schema model of its own it would write a map by other patterns
  * and roles than the canvas draws. Read from the lockfile, whatever apps/web
@@ -56,7 +61,6 @@ function schemaModelOf(pkg: string, schemaModel: string): string {
 
 for (const [renderer, schemaModel] of [
   ["@miragon/team-topologies-renderer", "@miragon/team-topologies-schema-model"],
-  ["@miragon/context-maps-renderer", "@miragon/context-maps-schema-model"],
   ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model"],
   // the board's codec (@designiq/notations/codecs, inlined here) checks a board with it
   ["@miragon/board-renderer", "@miragon/board-schema-model"],
@@ -102,6 +106,26 @@ for (const [renderer, schemaModel, withZod] of ENGINE_SCHEMA_MODELS) {
       assert.equal(engines.dependencies.zod, zodOf(schemaModel, version), "@designiq/model-engines pins its zod");
   });
 }
+
+test("@miragon/context-maps-operations, which the validator checks a Context Map with, resolves the schema model that apps/web's renderer draws with, and its zod", () => {
+  const operations = "@miragon/context-maps-operations";
+  const schemaModel = "@miragon/context-maps-schema-model";
+  const version = schemaModelOf("@miragon/context-maps-renderer", schemaModel);
+  const pinned = Object.entries(lock.importers).flatMap(([dir, { dependencies }]) => {
+    const dep = dependencies?.[operations];
+    return dep ? [{ dir, ...dep }] : [];
+  });
+  assert.ok(
+    pinned.some(({ dir }) => dir === "packages/validator"),
+    `the validator depends on ${operations}`,
+  );
+  for (const { dir, version: resolved } of pinned) {
+    const snapshot = lock.snapshots[`${operations}@${resolved}`]?.dependencies;
+    assert.equal(bare(snapshot?.[schemaModel]), version, `${dir}: ${schemaModel}`);
+    assert.equal(bare(snapshot?.zod), zodOf(schemaModel, version), `${dir}: zod`);
+  }
+  assert.equal(validator.dependencies.zod, zodOf(schemaModel, version), "the validator provides that zod");
+});
 
 test("Context Map's reading in @designiq/notations pins the @miragon/context-maps-schema-model that apps/web's renderer draws with, and its zod", () => {
   const schemaModel = "@miragon/context-maps-schema-model";

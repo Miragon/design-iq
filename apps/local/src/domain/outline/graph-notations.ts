@@ -1,7 +1,7 @@
 /**
  * The graph outlines of Team Topology, Value Chain and Board, from their
  * ModelGraph (@designiq/notations/extract); Context Map's is its reading's
- * (@designiq/notations/reading/context-map/outline, ADR 0011, S1). A document
+ * (@miragon/context-maps-operations/reading, ADR 0011, S1). A document
  * that misses its schema can hold any JSON where an id, a name or a type
  * belongs: only strings and numbers are shown, never an object, each cut at
  * ITEM_TEXT_CAP (an id, a name, a team's or an element's type where the line
