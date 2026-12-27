@@ -526,6 +526,27 @@ test("a group that grows and pushes a neighbour answers at once beside a note of
   ]);
 });
 
+test("a push answers beside a note so far off that its place no longer counts on by one", async () => {
+  // a relapse never ends: the run stops when its memory is full
+  for (const far of [4.7e18, 1e19, -1e19, 1e308]) {
+    for (const place of [{ x: far }, { y: far }]) {
+      const text = board({
+        n_g: group("G", 0, 0, 640, 420),
+        n_m: note(32, 64, "Member", { parent: "n_g" }),
+        n_right: note(720, 0, "Right"),
+        n_far: note(0, 2_000, "Far", place),
+      });
+      const ops = [
+        { op: "add", kind: "note", text: "Third", in: "n_g" },
+        { op: "add", kind: "note", text: "Fourth", in: "n_g" },
+      ];
+      const { text: after, report } = await engine.apply(text, ops, { path: PATH, words: KIT_WORDS });
+      assert.equal(report.format?.at(-1), "moved n_right right to make room for n_g", JSON.stringify(place));
+      assert.deepEqual(elementsOf(after).n_far, elementsOf(text).n_far, "the note far off stays as it is");
+    }
+  }
+});
+
 test("a neighbour hint in a group keeps out of its padding; near takes the first side free: right, below, left, above", async () => {
   // a group grows right and down only: left of or above its first member lies its padding, no room
   const grouped = board({ n_g: group("G", 0, 0, 640, 420), n_m: note(32, 64, "Member", { parent: "n_g" }) });
