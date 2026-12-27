@@ -74,13 +74,15 @@ export interface PresenceSession {
 
 /** the timers the hub runs (the unit tests pass a scripted one) */
 export interface PresenceClock {
+  /** monotonic milliseconds from any start, never wall time: a system clock that is set back
+   *  (a time sync, a resumed VM) must not stretch a wait */
   now(): number;
   setTimeout(run: () => void, ms: number): unknown;
   clearTimeout(timer: unknown): void;
 }
 
 const SYSTEM_CLOCK: PresenceClock = {
-  now: () => Date.now(),
+  now: () => performance.now(),
   setTimeout: (run, ms) => setTimeout(run, ms),
   clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 };

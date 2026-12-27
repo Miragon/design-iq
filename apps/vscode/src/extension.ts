@@ -72,6 +72,7 @@ import { modelItems, modelUri, repoItems } from "./model-picker.ts";
 import { plainText, refusalNotice, unreadableNotice } from "./notice-text.ts";
 import { PresenceHub } from "./presence-hub.ts";
 import { SCHEME } from "./scheme.ts";
+import { sharesSelection } from "./share-setting.ts";
 import { StoreStateNotices } from "./store-state.ts";
 import { followStructured, structuredCodec, structuredNoun, structuredText, webEditorLink } from "./structured-room.ts";
 
@@ -784,11 +785,12 @@ async function migrateLegacySettings(context: vscode.ExtensionContext): Promise<
 let presenceHub: PresenceHub | undefined;
 
 /** designiq.presence.shareSelection as the person set it for VS Code (scope application:
- *  a value in a checked-in workspace setting is ignored, so it can never switch it on) */
+ *  a value in a checked-in workspace setting is ignored, so it can never switch it on);
+ *  a value that is no boolean is off (share-setting.ts) */
 function shareSelection(): boolean {
-  const set = vscode.workspace.getConfiguration("designiq").inspect<unknown>("presence.shareSelection");
-  const value = set?.globalValue ?? set?.defaultValue;
-  return typeof value === "boolean" ? value : true;
+  const config = vscode.workspace.getConfiguration("designiq");
+  const key = "presence.shareSelection";
+  return sharesSelection(config.inspect<unknown>(key), config.get<unknown>(key));
 }
 
 /**

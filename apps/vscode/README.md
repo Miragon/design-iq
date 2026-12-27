@@ -51,10 +51,10 @@ code --extensionDevelopmentPath=$PWD/apps/vscode
 
 Settings (`designiq.*`):
 
-| Setting                   | Default                 | What                                                                                                                                                                 |
-| ------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `serverUrl`               | `http://localhost:8301` | The Live Host — `http(s)://` or `ws(s)://`, both work.                                                                                                               |
-| `presence.shareSelection` | `true`                  | Share your selection (and pointer) in a model's editor with the room, as the web app does. A user setting only: a workspace's `.vscode/settings.json` cannot set it. |
+| Setting                   | Default                 | What                                                                                                                                                                                              |
+| ------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `serverUrl`               | `http://localhost:8301` | The Live Host — `http(s)://` or `ws(s)://`, both work.                                                                                                                                            |
+| `presence.shareSelection` | `true`                  | Share your selection (and pointer) in a model's editor with the room, as the web app does. A user setting only: a workspace's `.vscode/settings.json` cannot set it. Any value but `true` is off. |
 
 A dev build from before the rename kept the URL under `bpmLive.serverUrl`; <!-- legacy-name-ok: the pre-rename settings key -->
 the first start copies it to `designiq.serverUrl` (user and workspace

@@ -635,6 +635,30 @@ test("a cursor-only change of the holder goes out at most every 33 ms, its last 
   assert.equal(s.writes.length, writes, "the pending move was overtaken");
 });
 
+test("a system clock that is set back holds up neither the last cursor sent nor the last one delivered", async (t) => {
+  const hub = new PresenceHub(); // on its own clock, not the scripted one
+  t.after(() => hub.deactivate()); // ends the waits a failure leaves behind
+  const s = scriptedSession(1);
+  hub.attach(ROOM, s.session);
+  const handle = take(hub);
+  const { calls, listener } = recorder();
+  s.states([guest(2, ["t"], { x: 0, y: 0 })]);
+  handle.onPeers(listener, { cursors: true });
+  handle.publish({ selection: ["a"], cursor: { x: 0, y: 0 } });
+  assert.equal(calls.length, 1);
+  assert.equal(s.writes.length, 1, "the first of each goes at once");
+
+  const wall = Date.now;
+  t.mock.method(Date, "now", () => wall() - 600_000);
+  handle.publish({ selection: ["a"], cursor: { x: 1, y: 0 } });
+  s.states([guest(2, ["t"], { x: 1, y: 0 })]);
+  const sent = () => s.canvas()?.cursor?.x === 1;
+  const delivered = () => calls.at(-1)?.[0]?.canvas?.cursor?.x === 1;
+  const end = performance.now() + 2_000;
+  while (!(sent() && delivered()) && performance.now() < end) await new Promise((next) => setTimeout(next, 5));
+  assert.deepEqual({ sent: sent(), delivered: delivered() }, { sent: true, delivered: true });
+});
+
 test("a rename withdraws every handle of the old room; the handles stay callable and deliver []", () => {
   const { hub } = setup();
   const s = scriptedSession(1);
