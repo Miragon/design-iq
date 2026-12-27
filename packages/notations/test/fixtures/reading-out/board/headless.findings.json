@@ -1,0 +1,8 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "the text has no header line: not a board file",
+    "path": []
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/workshop.board · Board · 5 models, 2 notes, 1 image, 3 groups, 3 arrows\nmodel n_limit \"processes/credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-cred…\" dmn credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-… in g_inner\nin group g_inner \"Orders\" in g_zone\narrows in (1):\n  e_1: n_order -> n_limit (decides)\narrows out (1):\n  e_2: n_limit -> n_note\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3
+  }
+}

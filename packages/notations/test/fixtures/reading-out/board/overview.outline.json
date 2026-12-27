@@ -1,0 +1,102 @@
+{
+  "counts": {
+    "models": 4,
+    "notes": 1,
+    "images": 1,
+    "groups": 1,
+    "arrows": 2
+  },
+  "model": {
+    "title": "Order to cash overview",
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "n_3f9c1a7b2d4e5",
+        "type": "image",
+        "block": "images",
+        "name": "images/landscape.png"
+      },
+      {
+        "id": "n_credit_limit_check_dmn",
+        "type": "model",
+        "block": "models",
+        "name": "processes/credit-limit-check.dmn",
+        "detail": "dmn credit-limit-check",
+        "in": "n_group_order"
+      },
+      {
+        "id": "n_group_order",
+        "type": "group",
+        "block": "groups",
+        "name": "Order"
+      },
+      {
+        "id": "n_invoice_handling_bpmn",
+        "type": "model",
+        "block": "models",
+        "name": "processes/subprocesses/invoice-handling.bpmn",
+        "detail": "bpmn invoice-handling"
+      },
+      {
+        "id": "n_note_ask_finance_about_the",
+        "type": "note",
+        "block": "notes",
+        "text": "Ask finance about the limit\n\nThe credit limit changes every quarter."
+      },
+      {
+        "id": "n_order_to_cash_bpmn",
+        "type": "model",
+        "block": "models",
+        "name": "processes/order-to-cash.bpmn",
+        "detail": "bpmn order-to-cash",
+        "in": "n_group_order"
+      },
+      {
+        "id": "n_order_to_cash_event_storming",
+        "type": "model",
+        "block": "models",
+        "name": "processes/order-to-cash.storm",
+        "detail": "event-storming order-to-cash"
+      }
+    ],
+    "links": [
+      {
+        "id": "e_8a1b2c3d4e5f6",
+        "from": "n_order_to_cash_bpmn",
+        "to": "n_invoice_handling_bpmn",
+        "label": "calls"
+      },
+      {
+        "id": "e_order_to_cash_bpmn_credit_limit_check_dmn",
+        "from": "n_order_to_cash_bpmn",
+        "to": "n_credit_limit_check_dmn",
+        "label": "decides"
+      }
+    ],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ]
+  }
+}

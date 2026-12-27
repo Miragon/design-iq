@@ -1,0 +1,306 @@
+{
+  "counts": {
+    "models": 13,
+    "notes": 14,
+    "images": 3,
+    "groups": 4,
+    "arrows": 7
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "10",
+        "type": "note",
+        "block": "notes",
+        "text": "Ids sort as text"
+      },
+      {
+        "id": "9",
+        "type": "note",
+        "block": "notes",
+        "text": "Ids sort as text"
+      },
+      {
+        "id": "Z",
+        "type": "note",
+        "block": "notes",
+        "text": "Ids sort as text"
+      },
+      {
+        "id": "g_deep",
+        "type": "group",
+        "block": "groups",
+        "name": "Deep",
+        "in": "g_inner"
+      },
+      {
+        "id": "g_inner",
+        "type": "group",
+        "block": "groups",
+        "in": "g_zone"
+      },
+      {
+        "id": "g_zone",
+        "type": "group",
+        "block": "groups",
+        "name": "Sales"
+      },
+      {
+        "id": "n_a_board",
+        "type": "model",
+        "block": "models",
+        "name": "x.board",
+        "detail": "board x"
+      },
+      {
+        "id": "n_document",
+        "type": "model",
+        "block": "models",
+        "name": "docs/guide.md",
+        "detail": "markdown guide"
+      },
+      {
+        "id": "n_file_and_text",
+        "type": "model",
+        "block": "models",
+        "name": "maps/tea.owm",
+        "detail": "wardley tea"
+      },
+      {
+        "id": "n_file_empty",
+        "type": "model",
+        "block": "models"
+      },
+      {
+        "id": "n_file_number",
+        "type": "model",
+        "block": "models"
+      },
+      {
+        "id": "n_image",
+        "type": "image",
+        "block": "images",
+        "name": "assets/sketch.svg",
+        "in": "g_zone"
+      },
+      {
+        "id": "n_image_no_file",
+        "type": "image",
+        "block": "images"
+      },
+      {
+        "id": "n_image_of_model",
+        "type": "image",
+        "block": "images",
+        "name": "processes/order-to-cash.bpmn"
+      },
+      {
+        "id": "n_no_file",
+        "type": "model",
+        "block": "models"
+      },
+      {
+        "id": "n_no_notation",
+        "type": "model",
+        "block": "models",
+        "name": "processes/readme.txt"
+      },
+      {
+        "id": "n_note",
+        "type": "note",
+        "block": "notes",
+        "text": "\n  \n  ## Open questions\r\n\n- one\n- two",
+        "in": "g_zone"
+      },
+      {
+        "id": "n_note_blank",
+        "type": "note",
+        "block": "notes",
+        "text": "  \n\t"
+      },
+      {
+        "id": "n_note_empty",
+        "type": "note",
+        "block": "notes"
+      },
+      {
+        "id": "n_note_long",
+        "type": "note",
+        "block": "notes",
+        "text": "Ask finance about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit "
+      },
+      {
+        "id": "n_note_number",
+        "type": "note",
+        "block": "notes"
+      },
+      {
+        "id": "n_note_with_file",
+        "type": "note",
+        "block": "notes",
+        "text": "A note"
+      },
+      {
+        "id": "n_order",
+        "type": "model",
+        "block": "models",
+        "name": "processes/order-to-cash.bpmn",
+        "detail": "bpmn order-to-cash",
+        "in": "g_deep"
+      },
+      {
+        "id": "n_order_again",
+        "type": "model",
+        "block": "models",
+        "name": "processes/order-to-cash.bpmn",
+        "detail": "bpmn order-to-cash",
+        "in": "g_deep"
+      },
+      {
+        "id": "n_parent_empty",
+        "type": "note",
+        "block": "notes",
+        "text": "In no group"
+      },
+      {
+        "id": "n_parent_gone",
+        "type": "note",
+        "block": "notes",
+        "text": "In a group that is gone",
+        "in": "g_gone"
+      },
+      {
+        "id": "n_parent_note",
+        "type": "note",
+        "block": "notes",
+        "text": "In a note",
+        "in": "n_note"
+      },
+      {
+        "id": "n_parent_number",
+        "type": "note",
+        "block": "notes",
+        "text": "In no group"
+      },
+      {
+        "id": "n_parent_self",
+        "type": "group",
+        "block": "groups",
+        "name": "In itself",
+        "in": "n_parent_self"
+      },
+      {
+        "id": "n_retro",
+        "type": "model",
+        "block": "models",
+        "name": "processes/retro.board",
+        "detail": "board retro",
+        "in": "g_deep"
+      },
+      {
+        "id": "n_stem_empty",
+        "type": "model",
+        "block": "models",
+        "name": "processes/.bpmn",
+        "detail": "bpmn"
+      },
+      {
+        "id": "n_stem_long",
+        "type": "model",
+        "block": "models",
+        "name": "processes/long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-name.dmn",
+        "detail": "dmn long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long…"
+      },
+      {
+        "id": "n_sticker",
+        "type": "sticker",
+        "block": "other",
+        "name": "processes/order-to-cash.bpmn"
+      },
+      {
+        "id": "n_type_empty",
+        "type": "node",
+        "block": "other",
+        "name": "Its type is empty"
+      },
+      {
+        "id": "n_upper",
+        "type": "model",
+        "block": "models",
+        "name": "processes/ORDER.BPMN"
+      },
+      {
+        "id": "ä",
+        "type": "note",
+        "block": "notes",
+        "text": "Ids sort as text"
+      }
+    ],
+    "links": [
+      {
+        "id": "e_empty_end",
+        "from": "",
+        "to": "n_order"
+      },
+      {
+        "id": "e_gone",
+        "from": "n_order",
+        "to": "n_gone"
+      },
+      {
+        "id": "e_label",
+        "from": "n_order",
+        "to": "n_retro",
+        "label": "calls"
+      },
+      {
+        "id": "e_label_long",
+        "from": "n_order",
+        "to": "n_note",
+        "label": "a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label "
+      },
+      {
+        "id": "e_label_number",
+        "from": "n_retro",
+        "to": "n_order"
+      },
+      {
+        "id": "e_no_label",
+        "from": "n_retro",
+        "to": "n_order"
+      },
+      {
+        "id": "e_self",
+        "from": "n_order",
+        "to": "n_order"
+      }
+    ],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ]
+  }
+}

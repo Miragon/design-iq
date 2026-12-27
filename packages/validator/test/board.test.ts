@@ -1,6 +1,6 @@
 /**
  * The board in the validator: a text its canvas would not write back is an
- * ERROR (board/parse, the board codec's strict reader), a model it shows
+ * ERROR (board/parse, the refusal of its strict reader), a model it shows
  * that is not in the repository a WARN, and so are a path that names where a
  * model was before it moved and a board shown on a board.
  */

@@ -1,0 +1,47 @@
+{
+  "counts": {
+    "models": 0,
+    "notes": 1,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "n_note",
+        "type": "note",
+        "block": "notes",
+        "text": "A board without its header"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ]
+  }
+}

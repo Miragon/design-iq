@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/headless.board · Board · 1 note\nnotes (1):\n  note n_note · No header above\n! board/parse line 1: the board does not read strictly, so designIQ refuses to save it as it is (validate).",
+  "truncated": false,
+  "counts": {
+    "models": 0,
+    "notes": 1,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  }
+}

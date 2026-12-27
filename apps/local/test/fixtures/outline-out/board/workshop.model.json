@@ -1,0 +1,141 @@
+{
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3
+  },
+  "model": {
+    "title": "Workshop",
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "g_bare",
+        "type": "group",
+        "block": "groups",
+        "in": "g_inner"
+      },
+      {
+        "id": "g_inner",
+        "type": "group",
+        "block": "groups",
+        "name": "Orders",
+        "in": "g_zone"
+      },
+      {
+        "id": "g_zone",
+        "type": "group",
+        "block": "groups",
+        "name": "Sales"
+      },
+      {
+        "id": "n_guide",
+        "type": "model",
+        "block": "models",
+        "name": "docs/guide.md",
+        "detail": "markdown guide"
+      },
+      {
+        "id": "n_limit",
+        "type": "model",
+        "block": "models",
+        "name": "processes/credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-limit.dmn",
+        "detail": "dmn credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-…",
+        "in": "g_inner"
+      },
+      {
+        "id": "n_long",
+        "type": "note",
+        "block": "notes",
+        "text": "Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. "
+      },
+      {
+        "id": "n_note",
+        "type": "note",
+        "block": "notes",
+        "text": "\n## Open questions\n\n- one\n- two",
+        "in": "g_zone"
+      },
+      {
+        "id": "n_order",
+        "type": "model",
+        "block": "models",
+        "name": "processes/order-to-cash.bpmn",
+        "detail": "bpmn order-to-cash",
+        "in": "g_inner"
+      },
+      {
+        "id": "n_readme",
+        "type": "model",
+        "block": "models",
+        "name": "readme.txt"
+      },
+      {
+        "id": "n_retro",
+        "type": "model",
+        "block": "models",
+        "name": "processes/retro.board",
+        "detail": "board retro",
+        "in": "g_zone"
+      },
+      {
+        "id": "n_sketch",
+        "type": "image",
+        "block": "images",
+        "name": "assets/sketch.svg",
+        "in": "g_gone"
+      },
+      {
+        "id": "n_sticker",
+        "type": "sticker",
+        "block": "other",
+        "name": "A type no build knows"
+      }
+    ],
+    "links": [
+      {
+        "id": "e_1",
+        "from": "n_order",
+        "to": "n_limit",
+        "label": "decides"
+      },
+      {
+        "id": "e_2",
+        "from": "n_limit",
+        "to": "n_note"
+      },
+      {
+        "id": "e_3",
+        "from": "n_note",
+        "to": "n_gone",
+        "label": "became became became became became became became became became became became became became became became became became became became became became became became became became became became became became became "
+      }
+    ],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/workshop.board · Board · 5 models, 2 notes, 1 image, 3 groups, 3 arrows\ntitle \"Workshop\"\ngroups (3):\nmodels (5):\nnotes (2):\nimages (1):\nother elements (1):\narrows (3):\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.\n+3 more groups (use view find or element); +5 more models (use view find or element); +2 more notes (use view find or element); +1 more images (use view find or element); +1 more other elements (use view find or element); +3 more arrows (use view around or element on an id)",
+  "truncated": true,
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3
+  }
+}

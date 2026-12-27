@@ -1,0 +1,87 @@
+{
+  "notation": "board",
+  "meta": {
+    "title": "Order to cash overview"
+  },
+  "nodes": [
+    {
+      "id": "n_3f9c1a7b2d4e5",
+      "type": "image",
+      "name": "images/landscape.png",
+      "extra": {
+        "file": "images/landscape.png"
+      }
+    },
+    {
+      "id": "n_credit_limit_check_dmn",
+      "type": "model",
+      "name": "processes/credit-limit-check.dmn",
+      "extra": {
+        "file": "processes/credit-limit-check.dmn",
+        "notation": "dmn",
+        "model": "credit-limit-check",
+        "parent": "n_group_order"
+      }
+    },
+    {
+      "id": "n_group_order",
+      "type": "group",
+      "name": "Order"
+    },
+    {
+      "id": "n_invoice_handling_bpmn",
+      "type": "model",
+      "name": "processes/subprocesses/invoice-handling.bpmn",
+      "extra": {
+        "file": "processes/subprocesses/invoice-handling.bpmn",
+        "notation": "bpmn",
+        "model": "invoice-handling"
+      }
+    },
+    {
+      "id": "n_note_ask_finance_about_the",
+      "type": "text",
+      "name": "Ask finance about the limit",
+      "extra": {
+        "text": "Ask finance about the limit\n\nThe credit limit changes every quarter."
+      }
+    },
+    {
+      "id": "n_order_to_cash_bpmn",
+      "type": "model",
+      "name": "processes/order-to-cash.bpmn",
+      "extra": {
+        "file": "processes/order-to-cash.bpmn",
+        "notation": "bpmn",
+        "model": "order-to-cash",
+        "parent": "n_group_order"
+      }
+    },
+    {
+      "id": "n_order_to_cash_event_storming",
+      "type": "model",
+      "name": "processes/order-to-cash.storm",
+      "extra": {
+        "file": "processes/order-to-cash.storm",
+        "notation": "event-storming",
+        "model": "order-to-cash"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_8a1b2c3d4e5f6",
+      "from": "n_order_to_cash_bpmn",
+      "to": "n_invoice_handling_bpmn",
+      "kind": "arrow",
+      "name": "calls"
+    },
+    {
+      "id": "e_order_to_cash_bpmn_credit_limit_check_dmn",
+      "from": "n_order_to_cash_bpmn",
+      "to": "n_credit_limit_check_dmn",
+      "kind": "arrow",
+      "name": "decides"
+    }
+  ]
+}

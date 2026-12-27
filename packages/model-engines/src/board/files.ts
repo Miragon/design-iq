@@ -4,110 +4,90 @@
  * repository's listed models (EngineContext.refs, designIQ local's store) the
  * file must be one of them, else `not-a-model` with the closest listed paths;
  * without them, its path alone decides. Either way a board is no model a board
- * shows (`nested-board`) and neither is a Markdown document (`cannot-show`, E16).
- * Which notation a path is of, and so whether it names a model at all, is the
- * host's rule (BoardFiles), handed to the engine when the host makes it
- * (engine.ts boardEngine): designIQ's is its notation registry's.
+ * shows (`nested-board`) and neither is one the host says it cannot show
+ * (`cannot-show`: designIQ's Markdown documents, E16). Which model a path is, and
+ * so whether it names one at all, is the host's rule (ModelFiles), which the
+ * host makes the engine with (engine.ts boardEngine).
  *
  * A path with backslashes (Windows, `processes\order.bpmn`) is the listed model
  * it names when exactly one listed path matches it, case aside, with a note; two
  * or none are `not-a-model`. The board stores the posix path.
  */
-import { closestIds, cut, EngineRefusal, idList, type ModelRefs, opAt, quoted } from "@miragon/modeler-operations";
+import type { ModelFile, ModelFiles } from "@designiq/notations/reading/board";
+import { closestIds, cut, type EngineRefusal, idList, type ModelRefs, quoted } from "@miragon/modeler-operations";
 
-/**
- * The host's rule for the files of its models: which notation a file is of, by
- * its path, and the stem of its name, a model's id. designIQ's is its notation
- * registry's (byExtension, modelStem: src/engines.ts); the engine imports none.
- */
-export interface BoardFiles {
-  /** the id of the notation whose model the file at `path` is, or undefined for a file of none */
-  notationOf(path: string): string | undefined;
-  /** the file stem of a model's path: its file name without its notation's extension */
-  stemOf(path: string): string;
-}
+import type { BatchOp } from "./batch-op.ts";
 
-/** the op a file stands in */
-export interface FileAt {
-  readonly op: number;
-  readonly verb: string;
-}
-
-/** the file a model node stores, and the note a backslash path adds */
-export interface ModelFile {
+/** the file a model node stores, the model it is, and the note a backslash path adds */
+export interface NodeFile {
   readonly path: string;
+  readonly model: ModelFile;
   readonly note?: string;
 }
 
-const notAModel = (at: FileAt, what: string, candidates: readonly string[] = []): EngineRefusal =>
-  new EngineRefusal(
-    "not-a-model",
-    `${opAt(at.op, at.verb)}: ${what}${candidates.length > 0 ? `; candidates: ${idList(candidates, 5)}` : ""}`,
-    "usage",
-    { op: at.op },
-  );
+/** the most listed paths a refusal names */
+const CANDIDATES = 5;
 
-/** a repository-relative path that names no place in the repository: absolute, or climbing out of it */
-const outside = (path: string): boolean =>
-  path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.split("/").some((segment) => segment === "..");
+/** the models a board can show: by the host's rule, and among the listed ones where the host lists them */
+export class ShowableModels {
+  readonly #files: ModelFiles;
+  readonly #listed: ModelRefs["models"];
 
-/** the file `file` names for a model node by the host's rule `files`, or the refusal that says why it shows none */
-export function modelFile(file: string, files: BoardFiles, refs: ModelRefs | undefined, at: FileAt): ModelFile {
-  const where = opAt(at.op, at.verb);
-  let path = file;
-  let note: string | undefined;
-  const listed = refs?.models;
-  if (file.includes("\\")) {
-    const posix = file.replaceAll("\\", "/").replace(/^\.\//, "");
-    if (listed === undefined) {
-      path = posix;
-    } else {
-      const matches = listed.filter((m) => m.path.toLowerCase() === posix.toLowerCase()).map((m) => m.path);
-      if (matches.length > 1) {
-        throw notAModel(
-          at,
-          `${quoted(file)} matches ${matches.length} models of this repository; name one by its path: ` +
-            idList([...matches].sort(), 5),
-        );
-      }
-      path = matches[0] ?? posix;
+  constructor(files: ModelFiles, refs: ModelRefs | undefined) {
+    this.#files = files;
+    this.#listed = refs?.models;
+  }
+
+  /** the file `file` names for a model node, or the refusal of `op` that says why it shows none */
+  named(file: string, op: BatchOp): NodeFile {
+    const path = file.includes("\\") ? this.#posix(file, op) : file;
+    const model = this.#files.modelAt(path);
+    if (model === undefined || ShowableModels.#outside(path)) {
+      throw ShowableModels.#notAModel(op, `${quoted(file)} is not a model file of a registered notation`);
     }
-    note = `${quoted(file)} resolved to ${cut(path)}`;
+    if (model.notation === "board") {
+      const what = `${quoted(file)} is a board, and a board cannot be shown on a board`;
+      throw op.refusal("nested-board", what, "model");
+    }
+    if (model.unshown !== undefined) {
+      const what = `${quoted(file)} is ${model.unshown}, which a board cannot show`;
+      throw op.refusal("cannot-show", what, "model");
+    }
+    if (this.#listed !== undefined && !this.#listed.some((m) => m.path === path)) {
+      const what = `${quoted(file)} is not a model of this repository`;
+      throw ShowableModels.#notAModel(op, what, closestIds(path, this.#shownPaths()));
+    }
+    return { path, model, ...(path === file ? {} : { note: `${quoted(file)} resolved to ${cut(path)}` }) };
   }
-  const notation = files.notationOf(path);
-  if (notation === undefined || outside(path)) {
-    throw notAModel(at, `${quoted(file)} is not a model file of a registered notation`);
+
+  /** a path with backslashes as the listed model it names, case aside, else with slashes */
+  #posix(file: string, op: BatchOp): string {
+    const posix = file.replaceAll("\\", "/").replace(/^\.\//, "");
+    const matches = (this.#listed ?? []).map((m) => m.path).filter((p) => p.toLowerCase() === posix.toLowerCase());
+    if (matches.length > 1) {
+      const what = `${quoted(file)} matches ${matches.length} models of this repository; name one by its path: `;
+      throw ShowableModels.#notAModel(op, what + idList(matches.sort(), CANDIDATES));
+    }
+    return matches[0] ?? posix;
   }
-  if (notation === "board") {
-    throw new EngineRefusal(
-      "nested-board",
-      `${where}: ${quoted(file)} is a board, and a board cannot be shown on a board`,
-      "model",
-      { op: at.op },
-    );
+
+  /** the paths of the listed models a board can show */
+  #shownPaths(): string[] {
+    return (this.#listed ?? [])
+      .map((m) => m.path)
+      .filter((path) => {
+        const model = this.#files.modelAt(path);
+        return model !== undefined && model.notation !== "board" && model.unshown === undefined;
+      });
   }
-  if (notation === "markdown") {
-    throw new EngineRefusal(
-      "cannot-show",
-      `${where}: ${quoted(file)} is a Markdown document, which a board cannot show`,
-      "model",
-      { op: at.op },
-    );
+
+  /** a path that names no place in the repository: absolute, or climbing out of it */
+  static #outside(path: string): boolean {
+    return path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.split("/").some((segment) => segment === "..");
   }
-  if (listed !== undefined && !listed.some((m) => m.path === path)) {
-    // a listed model of a notation other than the board's, a Markdown document aside: what a board shows
-    const shown = listed.filter((m) => {
-      const of = files.notationOf(m.path);
-      return of !== undefined && of !== "board" && m.notation !== "markdown";
-    });
-    throw notAModel(
-      at,
-      `${quoted(file)} is not a model of this repository`,
-      closestIds(
-        path,
-        shown.map((m) => m.path),
-      ),
-    );
+
+  static #notAModel(op: BatchOp, what: string, candidates: readonly string[] = []): EngineRefusal {
+    const closest = candidates.length > 0 ? `; candidates: ${idList(candidates, CANDIDATES)}` : "";
+    return op.refusal("not-a-model", what + closest, "usage");
   }
-  return { path, ...(note !== undefined ? { note } : {}) };
 }

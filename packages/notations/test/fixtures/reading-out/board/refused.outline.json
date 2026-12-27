@@ -1,0 +1,66 @@
+{
+  "counts": {
+    "models": 1,
+    "notes": 2,
+    "images": 0,
+    "groups": 0,
+    "arrows": 1
+  },
+  "model": {
+    "title": "The last title",
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "__proto__",
+        "type": "note",
+        "block": "notes",
+        "text": "An id of its own"
+      },
+      {
+        "id": "n_retro",
+        "type": "model",
+        "block": "models",
+        "name": "processes/retro.board",
+        "detail": "board retro"
+      },
+      {
+        "id": "n_twice",
+        "type": "note",
+        "block": "notes",
+        "text": "second"
+      }
+    ],
+    "links": [
+      {
+        "id": "e_1",
+        "from": "n_twice",
+        "to": "n_retro"
+      }
+    ],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ]
+  }
+}

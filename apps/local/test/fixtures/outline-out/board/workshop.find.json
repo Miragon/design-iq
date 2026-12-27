@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "text": "boards/workshop.board · Board · 5 models, 2 notes, 1 image, 3 groups, 3 arrows\n1 match for \"bpmn\" (id, name or type):\n  model n_order \"processes/order-to-cash.bpmn\" bpmn order-to-cash in g_inner",
+  "truncated": false,
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3,
+    "matches": 1
+  }
+}

@@ -3,32 +3,33 @@
  * engine-level tests (engine-board.test.ts) and designIQ's engine kit on it
  * (engine-kit-board.test.ts) share. Not a test file itself, and like the
  * engine-level tests it imports nothing of designIQ (pnpm arch:
- * engine-level-tests-import-nothing-of-designiq): the template is a literal, the
- * bytes of designIQ's templateFor("board", "kit", "Kit"), and the rule for a
- * model's file the engine is made with (BoardFiles) is a table of the registered
- * notations' extensions, which engine-kit-board.test.ts holds to designIQ's
- * registry (byExtension, modelStem), the rule designIQ makes the engine with.
+ * engine-level-tests-import-nothing-of-designiq) but the type of the rule for a
+ * model's file, which goes to the suite with them (ModelFiles, the Board's
+ * reading): the template is a literal, the bytes of designIQ's
+ * templateFor("board", "kit", "Kit"), and the rule the engine is made with is a
+ * table of the registered notations' extensions, which engine-kit-board.test.ts
+ * holds to designIQ's own (MODEL_FILES), the one designIQ makes the engine with.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
+import type { ModelFiles } from "@designiq/notations/reading/board";
 import { type BoardSnapshot, encodeBoard, parseBoardText, projectBoard } from "@miragon/board-schema-model";
 import type { ModelEngine, ModelRefs } from "@miragon/modeler-operations";
 import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { boardEngine } from "../src/board/engine.ts";
-import type { BoardFiles } from "../src/board/files.ts";
 import { input } from "./engine-board-inputs.ts";
 
 export const PATH = "processes/kit.board";
-export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
+const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
 /**
  * The extensions of the notations designIQ registers (packages/notations,
  * NOTATIONS), each with its notation's id: a file is of the notation whose
  * extension it ends with, the longest one where two match
  */
-export const EXTENSIONS: readonly (readonly [string, string])[] = [
+const EXTENSIONS: readonly (readonly [string, string])[] = [
   [".bpmn", "bpmn"],
   [".dmn", "dmn"],
   [".owm", "wardley"],
@@ -46,13 +47,17 @@ export const EXTENSIONS: readonly (readonly [string, string])[] = [
 const extensionOf = (path: string): readonly [string, string] | undefined =>
   EXTENSIONS.filter(([ext]) => path.endsWith(ext)).sort((a, b) => b[0].length - a[0].length)[0];
 
-/** the rule for a model's file the engine is made with: by EXTENSIONS, a model's id its file name without one */
-export const FILES: BoardFiles = {
-  notationOf: (path) => extensionOf(path)?.[1],
-  stemOf: (path) => {
-    const base = path.split("/").pop() ?? path;
-    const ext = extensionOf(base)?.[0];
-    return ext ? base.slice(0, -ext.length) : base.replace(/\.[^.]+$/, "");
+/**
+ * the rule for a model's file the engine is made with: by EXTENSIONS, a model's
+ * id its file name without one, a Markdown document one a board cannot show
+ */
+export const FILES: ModelFiles = {
+  modelAt: (path) => {
+    const found = extensionOf(path);
+    if (found === undefined) return undefined;
+    const [ext, notation] = found;
+    const model = { notation, id: (path.split("/").pop() ?? path).slice(0, -ext.length) };
+    return notation === "markdown" ? { ...model, unshown: "a Markdown document" } : model;
   },
 };
 
@@ -152,7 +157,7 @@ export const OVERLAPPING = board({
 });
 
 /** the canvas's lines in another order, keys unsorted, no final newline: not canonical */
-export const UNSORTED = [
+const UNSORTED = [
   JSON.stringify({ version: 1, format: "structured-model", meta: { version: 1, title: "Unsorted" } }),
   JSON.stringify({ id: "n_b", type: "text", kind: "node", text: "B", x: 400, y: 0, width: 280, height: 160, z: "b" }),
   JSON.stringify({ id: "n_a", type: "text", kind: "node", text: "A", x: 0, y: 0, width: 280, height: 160, z: "a" }),
@@ -209,7 +214,7 @@ export const OUTLINE_LEAK = `${[
 export const TAIL = Array.from({ length: 3 }, canary);
 export const LONG_A = `n_${"a".repeat(150)}${TAIL[0]}`;
 export const LONG_B = `n_${"b".repeat(150)}${TAIL[1]}`;
-export const LONG_E = `e_${"c".repeat(150)}${TAIL[2]}`;
+const LONG_E = `e_${"c".repeat(150)}${TAIL[2]}`;
 export const LONG_IDS = board({
   [LONG_A]: note(0, 0, "Orders"),
   [LONG_B]: note(100, 40, "Billing"),
@@ -241,7 +246,7 @@ export const LONG_GROUPED = board({
   n_h_2: note(344, 64, "Remind", { parent: LONG_H }),
   n_h_3: note(656, 64, "Collect", { parent: LONG_H }),
 });
-export const LONG_GROUPED_BATCHES: Ops[] = [
+export const LONG_GROUPED_BATCHES: readonly Ops[] = [
   [{ op: "remove", ids: [LONG_G] }],
   [{ op: "ungroup", id: LONG_G }],
   [{ op: "remove", ids: [LONG_M] }],
@@ -264,7 +269,7 @@ export const FOREIGN_NAMES = board({
   e_note_model: arrow("n_note", "n_model"),
 });
 /** the batches that name those nodes in a line: removed, moved, grouped, connected, set */
-export const FOREIGN_NAME_BATCHES: Ops[] = [
+export const FOREIGN_NAME_BATCHES: readonly Ops[] = [
   [{ op: "remove", ids: ["n_note", "n_model", "n_image"] }],
   [{ op: "remove", ids: ["n_note"] }],
   [{ op: "remove", ids: ["n_model"] }],
@@ -292,15 +297,15 @@ export const FIXTURES: readonly { name: string; text: string; canonical: boolean
   { name: "outline-leak", text: OUTLINE_LEAK, canonical: false, foreign: true },
 ];
 
-export const UNREADABLE = canary();
+const UNREADABLE = canary();
 export const BROKEN = `${board({})}{"id":"n_a","kind":"node","x":${UNREADABLE}}\n`;
 /** the strict reader's reason would quote these: a repeated id, header keys, a header's version */
-export const REPEATED_ID = canary();
-export const REPEATED = `${board({})}{"id":"${REPEATED_ID}"}\n{"id":"${REPEATED_ID}"}\n`;
-export const HEADER_KEY = canary();
-export const HEADER = `${JSON.stringify({ format: "structured-model", meta: {}, version: 1, [HEADER_KEY]: 1 })}\n`;
-export const VERSION = canary();
-export const VERSIONED = `${JSON.stringify({ format: "structured-model", meta: {}, version: VERSION })}\n`;
+const REPEATED_ID = canary();
+const REPEATED = `${board({})}{"id":"${REPEATED_ID}"}\n{"id":"${REPEATED_ID}"}\n`;
+const HEADER_KEY = canary();
+const HEADER = `${JSON.stringify({ format: "structured-model", meta: {}, version: 1, [HEADER_KEY]: 1 })}\n`;
+const VERSION = canary();
+const VERSIONED = `${JSON.stringify({ format: "structured-model", meta: {}, version: VERSION })}\n`;
 
 /** the boxes of a text as the canvas draws them: a node's place relative to its group, by group */
 export function boxes(

@@ -1,0 +1,40 @@
+{
+  "counts": {
+    "models": 0,
+    "notes": 0,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [],
+    "links": [],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ]
+  }
+}

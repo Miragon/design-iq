@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "text": "boards/overview.board · Board · 4 models, 1 note, 1 image, 1 group, 2 arrows\n2 matches for \"order-to-cash\" (id, name or type):\n  model n_order_to_cash_bpmn \"processes/order-to-cash.bpmn\" bpmn order-to-cash in n_group_order\n  model n_order_to_cash_event_storming \"processes/order-to-cash.storm\" event-storming order-to-cash",
+  "truncated": false,
+  "counts": {
+    "models": 4,
+    "notes": 1,
+    "images": 1,
+    "groups": 1,
+    "arrows": 2,
+    "matches": 2
+  }
+}

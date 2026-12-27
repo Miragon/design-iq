@@ -11,7 +11,7 @@ import { extractModelGraph, XMLValidator } from "@designiq/notations/extract";
 import type { DslDiagnostic } from "./dsl.ts";
 import { errorText, type Finding, type NotationCheck } from "./finding.ts";
 import { type CheckContext, checkRefs } from "./folder.ts";
-import { checkBoardNodes } from "./notations/board.ts";
+import { checkBoard } from "./notations/board.ts";
 import { checkBpmn } from "./notations/bpmn.ts";
 import { checkContextMap } from "./notations/context-map.ts";
 import { checkDmn } from "./notations/dmn.ts";
@@ -159,9 +159,10 @@ export function checkSchemaModel(raw: string, opts: { file?: string; notation: s
 /**
  * THE one check dispatch: the platform check for whatever notation `ctx.path`
  * is — full checkers for BPMN/DMN, the schema model for the Miragon JSON
- * notations, the codec's strict reader for a board (and what it shows that
- * its canvas cannot), the mediaKind baseline for everything else, plus the
- * generic dangling-reference rule for ANY notation with a refs emitter; `undefined`
+ * notations, the findings of its reading for a board (what its strict reader
+ * refuses, and a board it shows, which its canvas cannot), the mediaKind
+ * baseline for everything else, plus the generic dangling-reference rule for
+ * ANY notation with a refs emitter; `undefined`
  * when the path matches no registered notation (the file is not a model;
  * nothing to check) or `ctx.notation` names none (a mistyped id must not
  * pass a file unchecked). Consumed by the CLI (runCli) AND the Live Host's
@@ -176,11 +177,10 @@ export function checkModel(raw: string, ctx: CheckContext): Finding[] | undefine
         ? checkBpmn(raw, ctx.path)
         : notation === "dmn"
           ? checkDmn(raw, ctx.path)
-          : checkSchemaModel(raw, { file: ctx.path, notation });
-    // what a board shows that its canvas cannot, on a board its reader takes
-    const board =
-      notation === "board" && !base.some((f) => f.severity === "ERROR") ? checkBoardNodes(raw, ctx.path) : [];
-    return [...base, ...board, ...checkRefs(notation, raw, ctx)];
+          : notation === "board"
+            ? checkBoard(raw, ctx.path)
+            : checkSchemaModel(raw, { file: ctx.path, notation });
+    return [...base, ...checkRefs(notation, raw, ctx)];
   } catch (e) {
     // the last line of defence: a reader that throws on a text it cannot read
     // makes that file's ERROR, never a CLI run that ends before the other

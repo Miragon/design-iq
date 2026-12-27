@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/workshop.board · Board · 5 models, 2 notes, 1 image, 3 groups, 3 arrows\ngroup g_zone \"Sales\"\nholds (6):\n  group g_inner \"Orders\" in g_zone\n    group g_bare in g_inner\n    model n_limit \"processes/credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-cred…\" dmn credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-… in g_inner\n    model n_order \"processes/order-to-cash.bpmn\" bpmn order-to-cash in g_inner\n  note n_note in g_zone · ## Open questions - one - two\n  model n_retro \"processes/retro.board\" board retro in g_zone\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3
+  }
+}

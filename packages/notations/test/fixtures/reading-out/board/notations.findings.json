@@ -1,0 +1,8 @@
+[
+  {
+    "severity": "WARN",
+    "code": "nested-board-not-allowed",
+    "message": "board node n_10 shows the board 'models/a.b.board', and a board cannot be shown on a board",
+    "nodeId": "n_10"
+  }
+]

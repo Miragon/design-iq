@@ -1,0 +1,42 @@
+{
+  "notation": "board",
+  "meta": {
+    "title": "The last title"
+  },
+  "nodes": [
+    {
+      "id": "__proto__",
+      "type": "text",
+      "name": "An id of its own",
+      "extra": {
+        "text": "An id of its own"
+      }
+    },
+    {
+      "id": "n_retro",
+      "type": "model",
+      "name": "processes/retro.board",
+      "extra": {
+        "file": "processes/retro.board",
+        "notation": "board",
+        "model": "retro"
+      }
+    },
+    {
+      "id": "n_twice",
+      "type": "text",
+      "name": "second",
+      "extra": {
+        "text": "second"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_1",
+      "from": "n_twice",
+      "to": "n_retro",
+      "kind": "arrow"
+    }
+  ]
+}

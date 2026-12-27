@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/workshop.board · Board · 5 models, 2 notes, 1 image, 3 groups, 3 arrows\naround n_order, depth 3: 7 neighbours, 3 arrows\nmodel n_order \"processes/order-to-cash.bpmn\" bpmn order-to-cash in g_inner\n1 hop (2):\n  model n_limit \"processes/credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-cred…\" dmn credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-… in g_inner\n  group g_inner \"Orders\" in g_zone\n2 hops (3):\n  note n_note in g_zone · ## Open questions - one - two\n  group g_bare in g_inner\n  group g_zone \"Sales\"\n3 hops (2):\n  n_gone (not an element of this model)\n  model n_retro \"processes/retro.board\" board retro in g_zone\narrows (3):\n  e_1: n_order -> n_limit (decides)\n  e_2: n_limit -> n_note\n  e_3: n_note -> n_gone (became became became became became became became became became became became became became became became became became …)\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3
+  }
+}

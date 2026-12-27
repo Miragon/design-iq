@@ -1,0 +1,119 @@
+{
+  "notation": "board",
+  "meta": {
+    "title": "Workshop"
+  },
+  "nodes": [
+    {
+      "id": "n_0",
+      "type": "model",
+      "name": "models/a.b.bpmn",
+      "extra": {
+        "file": "models/a.b.bpmn",
+        "notation": "bpmn",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_1",
+      "type": "model",
+      "name": "models/a.b.dmn",
+      "extra": {
+        "file": "models/a.b.dmn",
+        "notation": "dmn",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_10",
+      "type": "model",
+      "name": "models/a.b.board",
+      "extra": {
+        "file": "models/a.b.board",
+        "notation": "board",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_2",
+      "type": "model",
+      "name": "models/a.b.owm",
+      "extra": {
+        "file": "models/a.b.owm",
+        "notation": "wardley",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_3",
+      "type": "model",
+      "name": "models/a.b.wmap",
+      "extra": {
+        "file": "models/a.b.wmap",
+        "notation": "wardley",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_4",
+      "type": "model",
+      "name": "models/a.b.tt",
+      "extra": {
+        "file": "models/a.b.tt",
+        "notation": "team-topology",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_5",
+      "type": "model",
+      "name": "models/a.b.ttm.json",
+      "extra": {
+        "file": "models/a.b.ttm.json",
+        "notation": "team-topology",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_6",
+      "type": "model",
+      "name": "models/a.b.storm",
+      "extra": {
+        "file": "models/a.b.storm",
+        "notation": "event-storming",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_7",
+      "type": "model",
+      "name": "models/a.b.cm.json",
+      "extra": {
+        "file": "models/a.b.cm.json",
+        "notation": "context-map",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_8",
+      "type": "model",
+      "name": "models/a.b.vc.json",
+      "extra": {
+        "file": "models/a.b.vc.json",
+        "notation": "value-chain",
+        "model": "a.b"
+      }
+    },
+    {
+      "id": "n_9",
+      "type": "model",
+      "name": "models/a.b.md",
+      "extra": {
+        "file": "models/a.b.md",
+        "notation": "markdown",
+        "model": "a.b"
+      }
+    }
+  ],
+  "edges": []
+}

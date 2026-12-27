@@ -1,0 +1,57 @@
+{
+  "counts": {
+    "models": 1,
+    "notes": 1,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  },
+  "model": {
+    "title": "Workshop",
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "n_note",
+        "type": "note",
+        "block": "notes",
+        "text": "Kept"
+      },
+      {
+        "id": "n_order",
+        "type": "model",
+        "block": "models",
+        "name": "processes/order-to-cash.bpmn",
+        "detail": "bpmn order-to-cash"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ],
+    "notes": [
+      "! board/parse line 3: the board does not read strictly, so designIQ refuses to save it as it is (validate)."
+    ]
+  }
+}

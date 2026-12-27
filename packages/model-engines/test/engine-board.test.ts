@@ -7,8 +7,8 @@
  * does with a CRLF board, every refusal code in words, each an EngineRefusal by
  * its code, category and details, the strict reader after every op and every
  * layout mode, the backslash rule for a file, groups that keep their members'
- * place, a group that grows and makes room, tidy, repair and the redraw E22
- * refuses, the bounds, the ids; and the browser round trip's inputs: the
+ * place, a group that grows and makes room, tidy with its budget, repair and the
+ * redraw E22 refuses, the bounds, the ids; and the browser round trip's inputs: the
  * engine's output for every catalog example (example-N.board) and of each layout
  * mode on boards it changes (tidy-*, repair-*) in
  * test/fixtures/engine-out/board/, which this file holds current
@@ -24,7 +24,6 @@
  * A failing assertion names the fixture, the op or the id, never a canary.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -501,37 +500,24 @@ test("a new member grows its group, and the group pushes its neighbours out of i
   assert.deepEqual(pushed.details.ids, ["n_g"], "the group that grew, which the caller can move");
 });
 
-test("a group that grows and pushes a neighbour answers at once beside a note of a negative height and a huge width", () => {
-  // in a child process the test stops: the push's grid of siblings once walked the columns of such a note's cells one
-  // by one, each of them with no row (a board file may hold the note, the strict reader takes any finite size)
+test("a group that grows and pushes a neighbour answers at once beside a note of a negative height and a huge width", async () => {
+  // the push's grid of siblings once walked the columns of such a note's cells one by one, each of them with no row (a
+  // board file may hold the note, the strict reader takes any finite size): at this width that takes many seconds, and ends
   const text = board({
     n_g: group("G", 0, 0, 640, 420),
     n_m: note(32, 64, "Member", { parent: "n_g" }),
     n_right: note(720, 0, "Right"),
-    n_flat: note(0, 2_000, "Flat", { width: 1e15, height: -600 }),
+    n_flat: note(0, 2_000, "Flat", { width: 3e12, height: -600 }),
   });
   const ops = [
     { op: "add", kind: "note", text: "Third", in: "n_g" },
     { op: "add", kind: "note", text: "Fourth", in: "n_g" },
   ];
-  const fixtures = JSON.stringify(new URL("./engine-board-fixtures.ts", import.meta.url).href);
-  const child = spawnSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "--eval",
-      `
-      const { engine } = await import(${fixtures});
-      const ctx = { path: ${JSON.stringify(PATH)}, words: ${JSON.stringify(KIT_WORDS)} };
-      const out = await engine.apply(${JSON.stringify(text)}, ${JSON.stringify(ops)}, ctx);
-      process.stderr.write(JSON.stringify(out.report.format));
-      `,
-    ],
-    { encoding: "utf8", timeout: 20_000 },
-  );
-  assert.equal(child.signal, null, "the child answered within 20 s");
-  assert.equal(child.status, 0, `the child ran to its end: ${child.stderr}`);
-  assert.deepEqual(JSON.parse(child.stderr.trimEnd().split("\n").at(-1)!), [
+  const start = performance.now();
+  const { report } = await engine.apply(text, ops, { path: PATH, words: KIT_WORDS });
+  const took = performance.now() - start;
+  assert.ok(took < 2_000, `the engine answered at once, not after ${Math.round(took)} ms`);
+  assert.deepEqual(report.format, [
     "placed n_note_third in n_g, in its next cell",
     "grew n_g to hold n_note_third",
     "placed n_note_fourth in n_g, in its next cell",
@@ -732,6 +718,23 @@ test("no placement, push, growth or tidy reaches past the board's bounds, nor wr
   const carry = await refusal(carried, [{ op: "move", ids: ["n_g"], rightOf: "n_a" }]);
   assert.equal(carry.code, "no-room", "no member carried past the bounds");
   assert.equal(carry.message, "no room for n_m inside the board's bounds; move nodes apart first");
+});
+
+test("tidy gives up on a pile that takes more than a million hops, and names the note it stopped at", async () => {
+  /** `count` notes on one spot, each of which hops over every one before it */
+  const pile = (count: number): string =>
+    board(
+      Object.fromEntries(Array.from({ length: count }, (_, i) => [`n_${String(i).padStart(5, "0")}`, note(0, 0, "P")])),
+    );
+  assert.equal((await layout(pile(1_414), "tidy")).report.format?.length, 1_413, "998,991 hops");
+  const e = await refusal(pile(1_415), { kind: "layout", mode: "tidy" });
+  assert.equal(e.code, "no-room");
+  assert.equal(
+    e.message,
+    "too many overlaps to tidy in one pass (n_01414 among them); move nodes apart first",
+    "1,000,405 hops",
+  );
+  assert.deepEqual(e.details.ids, ["n_01414"]);
 });
 
 test("layout: tidy separates siblings bottom-up and groups grow; repair turns arrows; redraw is no mode", async () => {
