@@ -1,25 +1,23 @@
 /**
- * The Board engine's fixtures and the engine itself, run directly: what its
- * engine-level tests (engine-board.test.ts) and designIQ's engine kit on it
- * (engine-kit-board.test.ts) share. Not a test file itself, and like the
- * engine-level tests it imports nothing of designIQ (pnpm arch:
- * engine-level-tests-import-nothing-of-designiq) but the type of the rule for a
- * model's file, which goes to the suite with them (ModelFiles, the Board's
- * reading): the template is a literal, the bytes of designIQ's
- * templateFor("board", "kit", "Kit"), and the rule the engine is made with is a
- * table of the registered notations' extensions, which engine-kit-board.test.ts
- * holds to designIQ's own (MODEL_FILES), the one designIQ makes the engine with.
+ * The fixtures designIQ's tests run the Board engine on: its engine kit
+ * (engine-kit-board.test.ts, by its subject engine-kit-board-subject.ts, and
+ * engine-kit-direct.test.ts) and the browser round trip's inputs
+ * (engine-out-board.test.ts). The engine is the suite's package
+ * (@miragon/board-operations, ADR 0011, S1), whose own tests have fixtures of
+ * their own; these are designIQ's, not a test file themselves. The board they
+ * take from the notations package is read there, by its path. Two of them say
+ * again what the package's tests start from, for engine-kit-board.test.ts to hold
+ * to designIQ's: the template (TEMPLATE) and the rule for a model's file those
+ * tests make the engine with (FILES), where designIQ makes it with MODEL_FILES.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
-import type { ModelFiles } from "@designiq/notations/reading/board";
+import type { ModelFiles } from "@miragon/board-operations";
 import { type BoardSnapshot, encodeBoard, parseBoardText, projectBoard } from "@miragon/board-schema-model";
-import type { ModelEngine, ModelRefs } from "@miragon/modeler-operations";
-import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
-
-import { boardEngine } from "../src/board/engine.ts";
-import { input } from "./engine-board-inputs.ts";
+import type { ModelRefs } from "@miragon/modeler-operations";
+import type { Ops } from "@miragon/modeler-operations/conformance";
 
 export const PATH = "processes/kit.board";
 const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
@@ -48,8 +46,9 @@ const extensionOf = (path: string): readonly [string, string] | undefined =>
   EXTENSIONS.filter(([ext]) => path.endsWith(ext)).sort((a, b) => b[0].length - a[0].length)[0];
 
 /**
- * the rule for a model's file the engine is made with: by EXTENSIONS, a model's
- * id its file name without one, a Markdown document one a board cannot show
+ * the rule for a model's file the package's own tests make the engine with: by
+ * EXTENSIONS, a model's id its file name without one, a Markdown document one a
+ * board cannot show
  */
 export const FILES: ModelFiles = {
   modelAt: (path) => {
@@ -61,10 +60,7 @@ export const FILES: ModelFiles = {
   },
 };
 
-/** the Board engine, made with FILES */
-export const engine: ModelEngine = boardEngine(FILES);
-
-/** a new board titled "Kit": designIQ's template, byte for byte */
+/** a new board titled "Kit": designIQ's template, byte for byte, which the package's own tests start from too */
 export const TEMPLATE = `{"format":"structured-model","meta":{"title":"Kit","version":1},"version":1}
 `;
 
@@ -96,7 +92,7 @@ export const group = (text: string, x: number, y: number, width: number, height:
   z: "a",
   ...extra,
 });
-export const arrow = (source: string, target: string, extra: Attrs = {}): Attrs => ({
+const arrow = (source: string, target: string, extra: Attrs = {}): Attrs => ({
   kind: "edge",
   source,
   target,
@@ -128,7 +124,7 @@ export const REFS: ModelRefs = {
 // ── the fixtures ────────────────────────────────────────────────────────────
 
 /** packages/notations' board: a group of two models with an arrow, two models below, a note, an image */
-export const OVERVIEW = input("overview.board");
+export const OVERVIEW = readFileSync(new URL("../../notations/test/fixtures/overview.board", import.meta.url), "utf8");
 
 /** two notes and an arrow */
 export const SMALL = board({
@@ -212,8 +208,8 @@ export const OUTLINE_LEAK = `${[
  * wrong sides, so tidy and repair touch them.
  */
 export const TAIL = Array.from({ length: 3 }, canary);
-export const LONG_A = `n_${"a".repeat(150)}${TAIL[0]}`;
-export const LONG_B = `n_${"b".repeat(150)}${TAIL[1]}`;
+const LONG_A = `n_${"a".repeat(150)}${TAIL[0]}`;
+const LONG_B = `n_${"b".repeat(150)}${TAIL[1]}`;
 const LONG_E = `e_${"c".repeat(150)}${TAIL[2]}`;
 export const LONG_IDS = board({
   [LONG_A]: note(0, 0, "Orders"),
@@ -231,11 +227,11 @@ export const LONG_IDS = board({
  * members, an existing arrow, a neighbour hint's refusal, a growth refusal.
  */
 export const GROUPED_TAIL = Array.from({ length: 5 }, canary);
-export const LONG_G = `n_${"g".repeat(150)}${GROUPED_TAIL[0]}`;
+const LONG_G = `n_${"g".repeat(150)}${GROUPED_TAIL[0]}`;
 export const LONG_M = `n_${"m".repeat(150)}${GROUPED_TAIL[1]}`;
 export const LONG_W = `n_${"w".repeat(150)}${GROUPED_TAIL[2]}`;
-export const LONG_GE = `e_${"d".repeat(150)}${GROUPED_TAIL[3]}`;
-export const LONG_H = `n_${"h".repeat(150)}${GROUPED_TAIL[4]}`;
+const LONG_GE = `e_${"d".repeat(150)}${GROUPED_TAIL[3]}`;
+const LONG_H = `n_${"h".repeat(150)}${GROUPED_TAIL[4]}`;
 export const LONG_GROUPED = board({
   [LONG_G]: group("Orders", 0, 0, 640, 420),
   [LONG_M]: note(32, 64, "Take the order", { parent: LONG_G }),
@@ -320,9 +316,6 @@ export function boxes(
     height: n.attrs.height,
   }));
 }
-
-/** the engine, run directly on texts under PATH with designIQ local's tool words and the repository REFS lists */
-export const BOARD = new DirectEngineRun(engine, { path: PATH, refs: REFS, words: KIT_WORDS });
 
 /** every unreadable board, each with the canary the strict reader's reason would quote */
 export const UNREADABLES: readonly { name: string; text: string; canary: string }[] = [

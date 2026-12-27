@@ -17,12 +17,12 @@
  * XML — this module is imported eagerly by the web SPA
  * (CI: notations-index-and-derive-stay-browser-safe).
  */
+import { BoardOverview } from "@miragon/board-operations/reading";
 import { ContextMapView } from "@miragon/context-maps-operations/reading";
 import { counted, type DerivedView } from "@miragon/modeler-operations";
 
 import { kindOf } from "./bpmn-kinds.ts";
 import type { ModelGraph, ModelNode } from "./extract.ts";
-import { BoardOverview } from "./reading/board/derive.ts";
 
 // the view is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
 export type { DerivedView } from "@miragon/modeler-operations";

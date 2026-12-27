@@ -1,23 +1,25 @@
 /**
- * designIQ's engine kit (engine-kit.ts) on the Board engine (src/board/,
- * docs/local-designiq-phase-2.md 4.2 and 7): K1 to K18 over the template,
- * packages/notations' overview.board, boards built inline (nested groups,
- * overlaps, a file the canvas wrote in another order, an empty text) and the
- * outline-leak test's board with its canaries (engine-board-fixtures.ts); the kit
- * adds a CRLF copy of the first canonical one. Every run is handed the listed
- * models of a repository (EngineContext.refs), as designIQ local's store hands
- * them, and the engine runs as designIQ registers it (src/engines.ts: made with
- * designIQ's rule for a model's file) and as a host runs it: through the gate,
- * the change loop and the worker. The subject is engine-kit-board-subject.ts's.
+ * designIQ's engine kit (engine-kit.ts) on the Board engine
+ * (@miragon/board-operations, ADR 0011, S1; docs/local-designiq-phase-2.md 4.2 and
+ * 7): K1 to K18 over the template, packages/notations' overview.board, boards
+ * built inline (nested groups, overlaps, a file the canvas wrote in another order,
+ * an empty text) and the outline-leak test's board with its canaries
+ * (engine-kit-board-fixtures.ts); the kit adds a CRLF copy of the first canonical
+ * one. Every run is handed the listed models of a repository (EngineContext.refs),
+ * as designIQ local's store hands them, and the engine runs as designIQ registers
+ * it (src/engines.ts: made with designIQ's rule for a model's file) and as a host
+ * runs it: through the gate, the change loop and the worker. The subject is
+ * engine-kit-board-subject.ts's.
  *
  * Beside the kit, what designIQ's host adds to the engine: the AppError
  * `board-edit/<code>` each refusal becomes (ADR 0010, E13), whatever lint says;
- * the gate's answer to the batches whose whole report the engine-level tests
+ * the gate's answer to the batches whose whole report the package's own tests
  * read, with no line added; what describe_operations promises of repair; the
- * template and the rule for a model's file the engine-level tests write as
- * literals, equal to templateFor's and to designIQ's MODEL_FILES; and K13's gated
- * attempts near the cap. What the engine answers itself, run directly, and the
- * browser round trip's inputs are engine-board.test.ts's.
+ * template and the rule for a model's file those tests write as literals, said again
+ * in the fixtures, equal to templateFor's and to designIQ's MODEL_FILES; and K13's gated attempts near the
+ * cap. What the engine answers itself, run directly, is the package's to test (its
+ * test/engine.test.ts in Miragon/modeler-suite); the browser round trip's inputs
+ * are engine-out-board.test.ts's.
  *
  * A failing assertion names the fixture, the op or the id, never a canary.
  */
@@ -32,6 +34,19 @@ import { templateFor } from "@designiq/notations/templates";
 import { encodeBoard, parseBoardText } from "@miragon/board-schema-model";
 
 import { catalogNamesOf, catalogText, type GateTask } from "../src/index.ts";
+import {
+  gate,
+  KIT,
+  KIT_BOUND_MS,
+  KIT_MAX_DOC_BYTES,
+  KIT_WORDS,
+  kitBoundOn,
+  kitGateAddsNothing,
+  kitRefusalMapped,
+  type KitSubject,
+  kitTimed,
+  kitTook,
+} from "./engine-kit.ts";
 import {
   type Attrs,
   board,
@@ -50,20 +65,7 @@ import {
   SMALL,
   TEMPLATE,
   UNREADABLES,
-} from "./engine-board-fixtures.ts";
-import {
-  gate,
-  KIT,
-  KIT_BOUND_MS,
-  KIT_MAX_DOC_BYTES,
-  KIT_WORDS,
-  kitBoundOn,
-  kitGateAddsNothing,
-  kitRefusalMapped,
-  type KitSubject,
-  kitTimed,
-  kitTook,
-} from "./engine-kit.ts";
+} from "./engine-kit-board-fixtures.ts";
 import { boardEngine, large, LARGE_OPS, largeBoard, ROW, SUBJECT } from "./engine-kit-board-subject.ts";
 
 /** `count` ids of a large board's grid notes, from note `from` on, `step` apart */
@@ -104,12 +106,12 @@ for (const [name, check] of Object.entries(KIT)) {
 
 // ── what the host adds ──────────────────────────────────────────────────────
 
-test("the template the engine-level tests write is designIQ's templateFor, byte for byte", () => {
+test("the template the engine's own tests write is designIQ's templateFor, byte for byte", () => {
   assert.equal(templateFor("board", "kit", "Kit"), TEMPLATE);
   assert.equal(encodeBoard({ elements: {}, meta: { title: "Kit", version: 1 } }), TEMPLATE, "a new board's text");
 });
 
-test("the rule for a model's file the engine-level tests make the engine with is designIQ's, its registry's", () => {
+test("the rule for a model's file the engine's own tests make it with is designIQ's, its registry's", () => {
   const paths = [
     ...NOTATIONS.flatMap((n) => n.extensions.map((ext) => `processes/of.${n.id}${ext}`)),
     ...REFS.models!.map((m) => m.path),
@@ -136,7 +138,7 @@ test("the rule for a model's file the engine-level tests make the engine with is
   }
 });
 
-test("the strict reader engine-board.test.ts reads with is the gate's, docCodecForPath's for a board", () => {
+test("the strict reader the engine's own tests read with is the gate's, docCodecForPath's for a board", () => {
   const check = docCodecForPath(PATH)?.check;
   assert.ok(check, "the board has a strict reader");
   for (const f of FIXTURES) {
@@ -180,7 +182,7 @@ test("E13: the gate answers each refusal of the engine as board-edit/<code> with
   ]);
 });
 
-test("the gate adds no line where engine-board.test.ts reads a whole report: no finding", async () => {
+test("the gate adds no line where the engine's own tests read a whole report: no finding", async () => {
   const cases: [KitSubject, string, GateTask][] = [
     [
       SUBJECT,

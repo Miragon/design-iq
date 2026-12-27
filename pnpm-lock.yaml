@@ -231,6 +231,9 @@ importers:
       '@designiq/notations':
         specifier: workspace:*
         version: link:../../packages/notations
+      '@miragon/board-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/context-maps-operations':
         specifier: 0.1.0
         version: 0.1.0(zod@4.6.7)
@@ -649,9 +652,9 @@ importers:
 
   packages/mcp:
     dependencies:
-      '@miragon/board-schema-model':
-        specifier: 0.4.0
-        version: 0.4.0
+      '@miragon/board-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/context-maps-operations':
         specifier: 0.1.0
         version: 0.1.0(zod@4.6.7)
@@ -747,9 +750,9 @@ importers:
       '@designiq/notations':
         specifier: workspace:*
         version: link:../notations
-      '@miragon/board-schema-model':
-        specifier: 0.4.0
-        version: 0.4.0
+      '@miragon/board-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/bpmn-cli':
         specifier: 0.10.0
         version: 0.10.0
@@ -778,6 +781,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@miragon/board-schema-model':
+        specifier: 0.4.0
+        version: 0.4.0
       '@miragon/context-maps-schema-model':
         specifier: 0.7.0
         version: 0.7.0(zod@4.6.7)
@@ -793,6 +799,9 @@ importers:
 
   packages/notations:
     dependencies:
+      '@miragon/board-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/board-schema-model':
         specifier: 0.4.0
         version: 0.4.0
@@ -888,6 +897,9 @@ importers:
 
   packages/validator:
     dependencies:
+      '@miragon/board-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/board-schema-model':
         specifier: 0.4.0
         version: 0.4.0
@@ -1925,6 +1937,12 @@ packages:
   '@mermaid-js/parser@2.0.1':
     resolution: {integrity: sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==}
     engines: {node: '>=22.12.0'}
+
+  '@miragon/board-operations@0.1.0':
+    resolution: {integrity: sha512-/XARjrQts9nBvkL3CKdQ6jAF8bA1yYpePugaVcu40fpx+0a00r79BOr4rIw8q2uPQtu9GbxjISFjl4hi4GzbIw==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^4.6.0
 
   '@miragon/board-renderer@0.4.0':
     resolution: {integrity: sha512-FZimNgqdC+rumNvWqGtSFK5lncYqL1GJrRWe6DdG3jH9B/ZdfYKyJjKObE2xwBqQtW7hDgc1VPuxLgdGm1eeoQ==}
@@ -8363,6 +8381,12 @@ snapshots:
   '@mermaid-js/parser@2.0.1':
     dependencies:
       '@chevrotain/types': 13.2.0
+
+  '@miragon/board-operations@0.1.0(zod@4.6.7)':
+    dependencies:
+      '@miragon/board-schema-model': 0.4.0
+      '@miragon/modeler-operations': 0.2.0(zod@4.6.7)
+      zod: 4.6.7
 
   '@miragon/board-renderer@0.4.0(@types/react@19.3.4)(@xyflow/react@12.12.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(yjs@13.6.33)':
     dependencies:

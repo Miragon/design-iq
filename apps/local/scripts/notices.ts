@@ -37,6 +37,7 @@ import type { Metafile, Plugin } from "esbuild";
  */
 export const WITHOUT_LICENCE_FILE: ReadonlyMap<string, string> = new Map([
   ["@emaarco/dmn-js-simulation", "MIT; its README links the LICENSE of its repository (Marco Schäck)"],
+  ["@miragon/board-operations", "MIT; Miragon's, from Miragon/modeler-suite"],
   ["@miragon/board-schema-model", "MIT; Miragon's, from Miragon/modeler-suite"],
   ["@miragon/context-maps-operations", "MIT; Miragon's, from Miragon/modeler-suite"],
   ["@miragon/context-maps-schema-model", "MIT; Miragon's, from Miragon/modeler-suite"],

@@ -13,7 +13,8 @@
  * The engines themselves are the './engines' entry, which this one never loads.
  * Context Map's engine code is in memory with this entry all the same: the
  * validator takes its findings from the entry of @miragon/context-maps-operations
- * that holds the engine too. Nothing here runs it.
+ * that holds the engine too. Nothing here runs it. The Board's is not: the
+ * validator takes a board's findings from @miragon/board-operations/findings.
  *
  * This entry is DOM-free and starts no thread: content I/O (BpmnEditIo,
  * ModelEditIo), the BPMN engine (BpmnEngineRunner) and the registry are handed in.

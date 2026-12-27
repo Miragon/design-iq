@@ -2,8 +2,8 @@
  * The graph outlines of Team Topology and Value Chain, from their ModelGraph
  * (@designiq/notations/extract), and the Board's with designIQ's note on a
  * text its strict reader refuses. The Board's outline itself is its reading's
- * (@designiq/notations/reading/board/outline), as Context Map's is
- * (@miragon/context-maps-operations/reading, ADR 0011, S1). A document
+ * (@miragon/board-operations/reading, ADR 0011, S1), as Context Map's is
+ * (@miragon/context-maps-operations/reading). A document
  * that misses its schema can hold any JSON where an id, a name or a type
  * belongs: only strings and numbers are shown, never an object, each cut at
  * ITEM_TEXT_CAP (an id, a name, a team's or an element's type where the line
@@ -16,8 +16,8 @@
  * model refuses can hold any text there.
  */
 import type { ModelGraph, ModelNode } from "@designiq/notations/extract";
-import { BoardOutline } from "@designiq/notations/reading/board/outline";
 import { interactionMode } from "@designiq/notations/team-topology";
+import { BoardOutline } from "@miragon/board-operations/reading";
 import { idOf, type NotationOutline, str, titleOf } from "@miragon/modeler-operations";
 
 import { cut } from "./budget.ts";

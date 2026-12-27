@@ -1,13 +1,14 @@
 /**
- * Board (`.board`): the findings of its reading (BoardFindings of @designiq/notations, ADR 0011, S1)
- * under the validator's rule ids. The strict reader's refusal is an ERROR `board/parse`, a model node
- * that shows a board a WARN `board/nested-board`, each in the reading's own words. Such a node is no
- * "shows" reference either (@designiq/notations/refs); the models a board shows are references,
+ * Board (`.board`): the findings of its reading (BoardFindings of @miragon/board-operations, ADR 0011,
+ * S1) under the validator's rule ids. The strict reader's refusal is an ERROR `board/parse`, a model
+ * node that shows a board a WARN `board/nested-board`, each in the reading's own words. Such a node is
+ * no "shows" reference either (@designiq/notations/refs); the models a board shows are references,
  * resolved by the folder (../folder.ts). The rule ids stay literals here, where rule-ids.test.ts
- * finds them.
+ * finds them. The package's ./findings loads the schema model alone, not the engine: the Live Host
+ * runs this module.
  */
 import { MODEL_FILES } from "@designiq/notations/model-files";
-import { type BoardFindingCode, BoardFindings } from "@designiq/notations/reading/board/findings";
+import { type BoardFindingCode, BoardFindings } from "@miragon/board-operations/findings";
 
 import type { Finding } from "../finding.ts";
 

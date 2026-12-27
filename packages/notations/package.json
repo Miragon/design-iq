@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The notation registry: one descriptor per modeling notation (extensions, media kind, editor language). Adding a notation to the platform starts here. The readings of the Miragon notations go to Miragon/modeler-suite in S1 of ADR 0011, on the reading kit of @miragon/modeler-operations (the graph, the derived view, a finding's shape and the outline's shapes); Context Map's is there (@miragon/context-maps-operations), and extract.ts and derive.ts hand off to it.",
+  "description": "The notation registry: one descriptor per modeling notation (extensions, media kind, editor language). Adding a notation to the platform starts here. The readings of the Miragon notations go to Miragon/modeler-suite in S1 of ADR 0011, on the reading kit of @miragon/modeler-operations (the graph, the derived view, a finding's shape and the outline's shapes); Context Map's and the Board's are there (@miragon/context-maps-operations, @miragon/board-operations), and extract.ts and derive.ts hand off to them.",
   "engines": {
     "node": ">=23.6"
   },
@@ -26,9 +26,6 @@
     "./cli": "./cli.ts",
     "./codecs": "./codecs.ts",
     "./model-files": "./model-files.ts",
-    "./reading/board": "./reading/board/index.ts",
-    "./reading/board/findings": "./reading/board/findings.ts",
-    "./reading/board/outline": "./reading/board/outline.ts",
     "./team-topology": "./team-topology.ts",
     "./xml-losses": "./xml-losses.ts"
   },
@@ -36,8 +33,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts"
   },
-  "//": "@miragon/context-maps-operations is a dependency: extract.ts and derive.ts read a Context Map with its ./reading (ADR 0011, S1), which loads the kit's root entry alone, no schema model and no zod (test/context-map-golden.test.ts), and never with its root entry, which holds the engine and the findings (pnpm arch: one-context-map-engine). @miragon/modeler-operations is a dependency: the readings build on its reading kit, whose root entry imports neither zod nor a schema model at run time. Both published packages inline @designiq/notations and declare the two, so tsdown keeps them out of their dist. @miragon/context-maps-schema-model is a devDependency, which test/templates.test.ts reads the new-file template with; the validator's pins test holds it and the one the operations package brings to the renderer's.",
+  "//": "@miragon/context-maps-operations is a dependency: extract.ts and derive.ts read a Context Map with its ./reading (ADR 0011, S1), which loads the kit's root entry alone, no schema model and no zod (test/context-map-golden.test.ts), and never with its root entry, which holds the engine and the findings (pnpm arch: operations-engines-in-the-registry). @miragon/board-operations is one as well: they read a board with its ./reading, handed designIQ's rule for a model's file (./model-files), which loads the kit's root entry and @miragon/board-schema-model, no zod and no engine (test/board-golden.test.ts). @miragon/board-schema-model stays a dependency of its own: codecs.ts, templates.ts and retarget.ts read and write a board with it. @miragon/modeler-operations is a dependency: the readings build on its reading kit, whose root entry imports neither zod nor a schema model at run time. Both published packages inline @designiq/notations and declare the two operations packages and the kit, so tsdown keeps them out of their dist; the validator, which inlines codecs.ts too, declares the board's schema model as well. @miragon/context-maps-schema-model is a devDependency, which test/templates.test.ts reads the new-file template with; the validator's pins test holds it, the board's and the ones the operations packages bring to the renderers'.",
   "dependencies": {
+    "@miragon/board-operations": "0.1.0",
     "@miragon/board-schema-model": "0.4.0",
     "@miragon/context-maps-operations": "0.1.0",
     "@miragon/modeler-operations": "0.2.0",

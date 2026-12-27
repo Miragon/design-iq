@@ -16,11 +16,14 @@
  * release apps/web's @miragon/event-storming-renderer parses with.
  *
  * A .board is written, read and checked with @miragon/board-schema-model
- * (./codecs, ./templates, ./extract, ./retarget), the release apps/web's
+ * (./codecs, ./templates, ./retarget), the release apps/web's
  * @miragon/board-renderer draws with: the Live Host's room, the validator's
  * board/parse and the canvas must agree on what a board file holds. The
- * validator and the read-only MCP server bundle this package, so they pin it
- * too.
+ * validator bundles ./codecs, so it pins it too. The read-only MCP server
+ * bundles none of the three: it reads a board through ./extract and ./derive, with
+ * @miragon/board-operations, whose schema model
+ * packages/validator/test/schema-model-pins.test.ts holds to the renderer's for
+ * every package that depends on it.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -85,7 +88,7 @@ test("packages/notations compares its .storm reader with the @miragon/event-stor
 const BOARD_RENDERER = "@miragon/board-renderer";
 const BOARD_SCHEMA_MODEL = "@miragon/board-schema-model";
 
-for (const workspace of ["packages/notations", "packages/validator", "packages/mcp"]) {
+for (const workspace of ["packages/notations", "packages/validator"]) {
   test(`${workspace} pins the ${BOARD_SCHEMA_MODEL} that apps/web's ${BOARD_RENDERER} draws with`, () => {
     assert.equal(
       manifest(workspace).dependencies?.[BOARD_SCHEMA_MODEL],

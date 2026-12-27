@@ -3,15 +3,15 @@
  * K15, K17 and K18) on the four Miragon engines run directly, through directHost,
  * which runs an engine without a gate: as each @miragon/<modeler>-operations
  * package of Miragon/modeler-suite runs the kit's ./conformance on its engine
- * once S1 of ADR 0011 has moved it there. Context Map's does; it stays here, on
- * designIQ's reading and its registered engine. The subjects are the ones designIQ's
- * engine kit runs through its gate (engine-kit-<notation>-subject.ts): the Context
- * Map, Board, Value Chain and Team Topology engines, and the Team Topology engine
- * under a .ttm.json path but K13, as engine-kit-team-topology.test.ts runs it. The
- * reading is designIQ's (engine-kit.ts DESIGNIQ_READING), what DESIGNIQ_HOST
- * answers besides its gate. Every check passes on every subject: no check is
- * skipped as a known gap. BPMN is no ModelEngine, and the DMN engine stays in
- * designIQ until S4.
+ * once S1 of ADR 0011 has moved it there. Context Map's and the Board's do; they
+ * stay here, on designIQ's reading and its registered engines. The subjects are
+ * the ones designIQ's engine kit runs through its gate
+ * (engine-kit-<notation>-subject.ts): the Context Map, Board, Value Chain and Team
+ * Topology engines, and the Team Topology engine under a .ttm.json path but K13, as
+ * engine-kit-team-topology.test.ts runs it. The reading is designIQ's
+ * (engine-kit.ts DESIGNIQ_READING), what DESIGNIQ_HOST answers besides its gate.
+ * Every check passes on every subject: no check is skipped as a known gap. BPMN is
+ * no ModelEngine, and the DMN engine stays in designIQ until S4.
  *
  * Beside them, the toy's reading (the kit's ./conformance TOY_READING), with
  * which the kit's own kit-conformance.test.ts runs the toy directly, is held to
