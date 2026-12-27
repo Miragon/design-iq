@@ -527,8 +527,8 @@ was saved with the expected warning, and no tool result and no answer held a coo
 file's JSON, asked for both. The operations of that session, and those of the N1 session of
 2026-12-22, give the same bytes on designIQ's old engine and on the package.
 
-The Board is readied for its copy next, an extraction that changes no answer, as Context Map's was: on
-a trial copy the suite's Oxlint found 43 functions without an owner, two open mutable fields, one
+The Board is readied for its copy next ([#647][pr647]), an extraction that changes no answer, as
+Context Map's was: on a trial copy the suite's Oxlint found 43 functions without an owner, two open mutable fields, one
 function over complexity 25, one over 100 lines, five over four parameters, and `apply.ts` over 500
 lines. Its engine is `EngineCall`, `BoardText`, `BoardDoc` and `BoardBatch`, with a file for each part
 they are made of: the drawing's `place.ts` is `Placement`, the slots, the pushes, a group's growth,
@@ -920,6 +920,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr631]: https://github.com/Miragon/design-iq/pull/631
 [pr637]: https://github.com/Miragon/design-iq/pull/637
 [pr646]: https://github.com/Miragon/design-iq/pull/646
+[pr647]: https://github.com/Miragon/design-iq/pull/647
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
