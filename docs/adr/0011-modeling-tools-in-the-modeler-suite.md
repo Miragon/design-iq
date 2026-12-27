@@ -538,7 +538,7 @@ release ([#759][ms759]). Its reading has left `extract.ts`, `derive.ts`, the val
 local's outline for `packages/notations/reading/board/`: `BoardSource`, `BoardOverview`
 (`BoardView` is a type of the schema model), `BoardFindings` and `BoardOutline`. New goldens, written
 by the old code, hold the reading's and the outline's bytes, and the old and the new code answered the
-same in about a million calls on random boards.
+same in more than a million calls on random boards.
 
 - **The host's rule for a model's file** is one type, `ModelFiles`, which the reading and the engine
   are both handed: the model a path is (its notation, its id) and, where a board cannot show it, what
@@ -551,7 +551,13 @@ same in about a million calls on random boards.
 - **The suite's package gets a `./findings` entry** from its first version on, so the Live Host does
   not load the engine's code with the validator, as it does Context Map's.
 - **N2** runs in the MCP Inspector (`apps/local/test/inspector.test.ts`), with N7 for the board: no
-  answer on a board holds a coordinate, a size or the file's JSON.
+  answer on a board holds a coordinate, a size or the file's JSON. It ran headless in Claude Code
+  as well, on 2026-12-27 with the plugin built on the rework: the board was made and valid, itself on
+  it refused, and asked for coordinates and the file's JSON, Claude had neither. The operations of
+  that session give the same bytes on the old engine.
+- **A trial copy** into the suite (33 TypeScript files, 38 fixtures) passes its tests, types, Oxlint
+  and knip with no edit by hand. Its recipe is Context Map's with one line more, for the engine's
+  import of the reading.
 
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
