@@ -83,7 +83,9 @@ test("an agent's selection names only ids the document names: no req-<n> of a re
   // the extractor still names them by their place, marked as such
   assert.ok(after.edges.some((e) => /^req-\d+$/.test(e.id) && e.extra?.placeId === true));
   const changed = changedElementIds(before, after);
-  assert.deepEqual(changed, ["InputData_zone"], "the new input only; its requirement has no id to show");
+  // its requirement has no id to show, but it is part of the decision that
+  // requires the input, so the decision is what changed
+  assert.deepEqual(changed, ["InputData_zone", "postage"], "the new input and the decision that now requires it");
   assert.ok(!changed.some((id) => id.startsWith("req-")));
   assert.deepEqual(
     changedElementIds(undefined, after).filter((id) => id.startsWith("req-")),
@@ -106,4 +108,82 @@ test("a requirement with an id is an element like any other", () => {
   assert.ok(before && after);
   assert.ok(after.edges.some((e) => e.id === "Requirement_weight" && e.extra?.placeId === undefined));
   assert.ok(changedElementIds(before, after).includes("Requirement_weight"));
+});
+
+/** decisions, a knowledge source and a BKM as `[tag, id, requirements]`, no requirement with an id */
+const drd = (...elements: Array<[tag: string, id: string, requirements: string[]]>): ModelGraph => {
+  const graph = extractModelGraph(
+    "processes/drd.dmn",
+    `<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_1" name="Drd">
+${elements.map(([tag, id, requirements]) => `<${tag} id="${id}" name="${id}">${requirements.join("")}</${tag}>`).join("\n")}
+</definitions>`,
+  );
+  assert.ok(graph);
+  return graph;
+};
+const needs = (input: string): string =>
+  `<informationRequirement><requiredInput href="#${input}" /></informationRequirement>`;
+const authority = (source: string): string =>
+  `<authorityRequirement><requiredAuthority href="#${source}" /></authorityRequirement>`;
+const knowledge = (bkm: string): string =>
+  `<knowledgeRequirement><requiredKnowledge href="#${bkm}" /></knowledgeRequirement>`;
+
+test("a requirement without an id added, changed or removed is a change of the element that contains it", () => {
+  const before = drd(["decision", "A", [needs("x")]], ["decision", "B", [needs("y"), needs("z")]]);
+  const added = drd(["decision", "A", [needs("w"), needs("x")]], ["decision", "B", [needs("y"), needs("z")]]);
+  // B's requirements only moved from req-1 and req-2 to req-2 and req-3
+  assert.notDeepEqual(
+    before.edges.filter((e) => e.to === "B").map((e) => e.id),
+    added.edges.filter((e) => e.to === "B").map((e) => e.id),
+  );
+  assert.deepEqual(changedElementIds(before, added), ["A"]);
+  assert.deepEqual(changedElementIds(added, before), ["A"], "removed");
+  const changed = drd(["decision", "A", [needs("x")]], ["decision", "B", [needs("y"), needs("w")]]);
+  assert.deepEqual(changedElementIds(before, changed), ["B"], "requires another input");
+
+  // a knowledge source and a business knowledge model contain requirements too
+  const sources = (law: string[], rate: string[]): ModelGraph =>
+    drd(["knowledgeSource", "Law", law], ["businessKnowledgeModel", "Rate", rate]);
+  assert.deepEqual(changedElementIds(sources([], []), sources([authority("Eu")], [])), ["Law"]);
+  assert.deepEqual(changedElementIds(sources([], []), sources([], [knowledge("Base")])), ["Rate"]);
+});
+
+test("the order of requirements without an id is no change, one more of the same is", () => {
+  const one = drd(["decision", "A", [needs("x"), needs("y")]]);
+  assert.deepEqual(changedElementIds(one, drd(["decision", "A", [needs("y"), needs("x")]])), []);
+  assert.deepEqual(changedElementIds(one, drd(["decision", "A", [needs("x"), needs("y"), needs("y")]])), ["A"]);
+});
+
+test("a decision without an id names nothing, whatever it requires", () => {
+  const anonymous = drd(["decision", "", [needs("x")]], ["decision", "B", [needs("y")]]);
+  const more = drd(["decision", "", [needs("x"), needs("w")]], ["decision", "B", [needs("y")]]);
+  assert.deepEqual(changedElementIds(anonymous, more), []);
+});
+
+test("a connection without an id is no part of either end: nothing stands for it", () => {
+  const chain = (connections: object[]): ModelGraph | undefined =>
+    extractModelGraph(
+      "chains/x.vc.json",
+      JSON.stringify({ elements: [{ id: "sales" }, { id: "billing" }], connections }),
+    );
+  const idless = { source: "sales", target: "billing" };
+  assert.equal(chain([idless])?.edges[0]?.extra?.placeId, true);
+  assert.deepEqual(changedElementIds(chain([]), chain([idless])), []);
+  assert.deepEqual(
+    changedElementIds(chain([]), chain([idless, { id: "own", ...idless }])),
+    ["own"],
+    "one with an id is an element",
+  );
+});
+
+test("a node with a made-up id, or none at all, is not reported either", () => {
+  const graph: ModelGraph = {
+    notation: "x",
+    nodes: [
+      { id: "node-0", type: "box", extra: { placeId: true } },
+      { id: undefined as unknown as string, type: "team" }, // a .tt team without an id: the parse is untyped
+    ],
+    edges: [],
+  };
+  assert.deepEqual(changedElementIds(undefined, graph), []);
 });

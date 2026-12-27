@@ -10,7 +10,8 @@
  * finds in its own element registry and ignores the rest.
  *
  * Added and changed ids only — a removed element has nothing left to outline —
- * and only ids the document names (elementsOf).
+ * and only ids the document names: a part without one (a DMN requirement),
+ * added, changed or removed, shows as its parent (elementsOf).
  * A structured document (a board) is compared by its snapshots instead
  * (changedSnapshotIds). Pure: graphs or snapshots in, ids out.
  */
@@ -32,16 +33,28 @@ function canonical(value: unknown): string {
   );
 }
 
-/** the elements by the ids their document names: an element without an id
- *  ("" in the graph) and an id the extractor made up (`extra.placeId`, a DMN
+/** the elements by the ids their document names. An element without an id and
+ *  one the extractor named by its place in the file (`extra.placeId`, a DMN
  *  requirement's req-<n>, which shifts with the requirements before it) name
- *  nothing a co-editor's canvas can find, and would only travel as noise */
+ *  nothing a co-editor's canvas can find, and would only travel as noise. One
+ *  that is part of another element (`extra.parent`: the decision that requires)
+ *  counts as that element's content, by what it says and never by its place;
+ *  a top-level one (a Value Chain's connection) has nothing to stand for it */
 function elementsOf(graph: ModelGraph | undefined): Map<string, string> {
   const out = new Map<string, string>();
   if (!graph) return out;
-  for (const node of graph.nodes) if (node.id !== "") out.set(node.id, canonical(node));
-  for (const edge of graph.edges) {
-    if (edge.id !== "" && edge.extra?.placeId !== true) out.set(edge.id, canonical(edge));
+  const elements = [...graph.nodes, ...graph.edges];
+  const parts = new Map<string, string[]>();
+  for (const { id: _place, ...part } of elements) {
+    const parent = part.extra?.placeId === true ? part.extra.parent : undefined;
+    if (typeof parent !== "string") continue;
+    const siblings = parts.get(parent);
+    if (siblings) siblings.push(canonical(part));
+    else parts.set(parent, [canonical(part)]);
+  }
+  for (const element of elements) {
+    if (!element.id || element.extra?.placeId === true) continue;
+    out.set(element.id, canonical([element, parts.get(element.id)?.sort() ?? []]));
   }
   return out;
 }

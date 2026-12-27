@@ -128,6 +128,22 @@ test("each element and requirement says whether the diagram draws it", () => {
   );
 });
 
+test("a requirement without an id is named by its place, marked so with the element that contains it", () => {
+  const idless = graph(DMN.replace(/<(\w+Requirement) id="[^"]*">/g, "<$1>"));
+  assert.deepEqual(
+    idless.edges.map((e) => [e.id, e.extra]),
+    [
+      ["req-0", { drawn: false, placeId: true, parent: "limit" }],
+      ["req-1", { drawn: false, placeId: true, parent: "limit" }],
+      ["req-2", { drawn: false, placeId: true, parent: "limit" }],
+      ["req-3", { drawn: false, placeId: true, parent: "Source_policy" }],
+      ["req-4", { drawn: false, placeId: true, parent: "Bkm_score" }],
+    ],
+  );
+  // one with an id carries neither key
+  assert.ok(graph(DMN).edges.every((e) => Object.keys(e.extra ?? {}).join() === "drawn"));
+});
+
 test("a file without DMNDI has no diagram, and nothing in it is drawn", () => {
   const read = graph(DMN.replace(/\s*<dmndi:DMNDI>[\s\S]*<\/dmndi:DMNDI>/, ""));
   assert.equal(read.meta?.diagram, false);
