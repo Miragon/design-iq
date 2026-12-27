@@ -2,7 +2,7 @@
  * checkModel — THE one check dispatch (epic #118 step 3), consumed by the CLI
  * and the Live Host's save gate. Pinned here: notation selection by path,
  * full-checker parity for BPMN/DMN, the schema model for the Miragon JSON
- * notations, the codec's strict reader for a board, the baseline for
+ * notations, the findings of its reading for a board, the baseline for
  * everything else, and `undefined` for non-model files and unknown notation
  * ids. The board's own checks: board.test.ts.
  */
@@ -124,7 +124,7 @@ test("checkModel: the Miragon JSON notations run their schema model", () => {
   }
 });
 
-test("checkModel: a board runs its codec's strict reader, the baseline of a structured notation", () => {
+test("checkModel: a board's reading refuses what its codec's strict reader does, the baseline of a structured notation", () => {
   const header = `{"format":"structured-model","meta":{"title":"B","version":1},"version":1}`;
   for (const raw of ["", `${header}\n`, `${header}\nnot json\n`, `${header}\n${header}\n`]) {
     const findings = checkModel(raw, { path: "boards/a.board" });

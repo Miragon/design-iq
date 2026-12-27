@@ -10,15 +10,11 @@ import type { OpCatalog, OpSpec } from "@miragon/modeler-operations";
 import { z } from "zod";
 
 /** what `add` makes: an image is no kind an op adds (`unsupported`), it is a kind the schema names to say so */
-export const NODE_KINDS = ["model", "note", "group", "image"] as const;
+const NODE_KINDS = ["model", "note", "group", "image"] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
 
 /** a note's colours, as its canvas offers them; "plain" is the note without one */
-export const NOTE_COLORS = ["plain", "amber", "green", "blue", "red"] as const;
-
-/** the sides a neighbour hint names, in the order `near` tries them */
-export const SIDE_HINTS = ["rightOf", "below", "leftOf", "above"] as const;
-export type SideHint = (typeof SIDE_HINTS)[number];
+const NOTE_COLORS = ["plain", "amber", "green", "blue", "red"] as const;
 
 /** where `add` places a node: in a group, or next to a neighbour */
 export const ADD_HINTS = ["in", "rightOf", "leftOf", "below", "above", "near"] as const;

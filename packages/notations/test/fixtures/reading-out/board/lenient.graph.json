@@ -1,0 +1,335 @@
+{
+  "notation": "board",
+  "meta": {
+    "title": null
+  },
+  "nodes": [
+    {
+      "id": "10",
+      "type": "text",
+      "name": "Ids sort as text",
+      "extra": {
+        "text": "Ids sort as text"
+      }
+    },
+    {
+      "id": "9",
+      "type": "text",
+      "name": "Ids sort as text",
+      "extra": {
+        "text": "Ids sort as text"
+      }
+    },
+    {
+      "id": "Z",
+      "type": "text",
+      "name": "Ids sort as text",
+      "extra": {
+        "text": "Ids sort as text"
+      }
+    },
+    {
+      "id": "g_deep",
+      "type": "group",
+      "name": "Deep",
+      "extra": {
+        "parent": "g_inner"
+      }
+    },
+    {
+      "id": "g_inner",
+      "type": "group",
+      "extra": {
+        "parent": "g_zone"
+      }
+    },
+    {
+      "id": "g_zone",
+      "type": "group",
+      "name": "Sales"
+    },
+    {
+      "id": "n_a_board",
+      "type": "model",
+      "name": "x.board",
+      "extra": {
+        "file": "x.board",
+        "notation": "board",
+        "model": "x"
+      }
+    },
+    {
+      "id": "n_document",
+      "type": "model",
+      "name": "docs/guide.md",
+      "extra": {
+        "file": "docs/guide.md",
+        "notation": "markdown",
+        "model": "guide"
+      }
+    },
+    {
+      "id": "n_file_and_text",
+      "type": "model",
+      "name": "maps/tea.owm",
+      "extra": {
+        "file": "maps/tea.owm",
+        "notation": "wardley",
+        "model": "tea"
+      }
+    },
+    {
+      "id": "n_file_empty",
+      "type": "model",
+      "name": "Named by its text"
+    },
+    {
+      "id": "n_file_number",
+      "type": "model"
+    },
+    {
+      "id": "n_image",
+      "type": "image",
+      "name": "assets/sketch.svg",
+      "extra": {
+        "file": "assets/sketch.svg",
+        "parent": "g_zone"
+      }
+    },
+    {
+      "id": "n_image_no_file",
+      "type": "image"
+    },
+    {
+      "id": "n_image_of_model",
+      "type": "image",
+      "name": "processes/order-to-cash.bpmn",
+      "extra": {
+        "file": "processes/order-to-cash.bpmn"
+      }
+    },
+    {
+      "id": "n_no_file",
+      "type": "model"
+    },
+    {
+      "id": "n_no_notation",
+      "type": "model",
+      "name": "processes/readme.txt",
+      "extra": {
+        "file": "processes/readme.txt"
+      }
+    },
+    {
+      "id": "n_note",
+      "type": "text",
+      "name": "  ## Open questions\r",
+      "extra": {
+        "text": "\n  \n  ## Open questions\r\n\n- one\n- two",
+        "parent": "g_zone"
+      }
+    },
+    {
+      "id": "n_note_blank",
+      "type": "text",
+      "extra": {
+        "text": "  \n\t"
+      }
+    },
+    {
+      "id": "n_note_empty",
+      "type": "text"
+    },
+    {
+      "id": "n_note_long",
+      "type": "text",
+      "name": "Ask finance about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit ",
+      "extra": {
+        "text": "Ask finance about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit "
+      }
+    },
+    {
+      "id": "n_note_number",
+      "type": "text"
+    },
+    {
+      "id": "n_note_with_file",
+      "type": "text",
+      "name": "docs/guide.md",
+      "extra": {
+        "file": "docs/guide.md",
+        "text": "A note"
+      }
+    },
+    {
+      "id": "n_order",
+      "type": "model",
+      "name": "processes/order-to-cash.bpmn",
+      "extra": {
+        "file": "processes/order-to-cash.bpmn",
+        "notation": "bpmn",
+        "model": "order-to-cash",
+        "parent": "g_deep"
+      }
+    },
+    {
+      "id": "n_order_again",
+      "type": "model",
+      "name": "processes/order-to-cash.bpmn",
+      "extra": {
+        "file": "processes/order-to-cash.bpmn",
+        "notation": "bpmn",
+        "model": "order-to-cash",
+        "parent": "g_deep"
+      }
+    },
+    {
+      "id": "n_parent_empty",
+      "type": "text",
+      "name": "In no group",
+      "extra": {
+        "text": "In no group"
+      }
+    },
+    {
+      "id": "n_parent_gone",
+      "type": "text",
+      "name": "In a group that is gone",
+      "extra": {
+        "text": "In a group that is gone",
+        "parent": "g_gone"
+      }
+    },
+    {
+      "id": "n_parent_note",
+      "type": "text",
+      "name": "In a note",
+      "extra": {
+        "text": "In a note",
+        "parent": "n_note"
+      }
+    },
+    {
+      "id": "n_parent_number",
+      "type": "text",
+      "name": "In no group",
+      "extra": {
+        "text": "In no group"
+      }
+    },
+    {
+      "id": "n_parent_self",
+      "type": "group",
+      "name": "In itself",
+      "extra": {
+        "parent": "n_parent_self"
+      }
+    },
+    {
+      "id": "n_retro",
+      "type": "model",
+      "name": "processes/retro.board",
+      "extra": {
+        "file": "processes/retro.board",
+        "notation": "board",
+        "model": "retro",
+        "parent": "g_deep"
+      }
+    },
+    {
+      "id": "n_stem_empty",
+      "type": "model",
+      "name": "processes/.bpmn",
+      "extra": {
+        "file": "processes/.bpmn",
+        "notation": "bpmn",
+        "model": ""
+      }
+    },
+    {
+      "id": "n_stem_long",
+      "type": "model",
+      "name": "processes/long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-name.dmn",
+      "extra": {
+        "file": "processes/long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-name.dmn",
+        "notation": "dmn",
+        "model": "long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-name"
+      }
+    },
+    {
+      "id": "n_sticker",
+      "type": "sticker",
+      "name": "processes/order-to-cash.bpmn",
+      "extra": {
+        "file": "processes/order-to-cash.bpmn"
+      }
+    },
+    {
+      "id": "n_type_empty",
+      "type": "",
+      "name": "Its type is empty"
+    },
+    {
+      "id": "n_upper",
+      "type": "model",
+      "name": "processes/ORDER.BPMN",
+      "extra": {
+        "file": "processes/ORDER.BPMN"
+      }
+    },
+    {
+      "id": "ä",
+      "type": "text",
+      "name": "Ids sort as text",
+      "extra": {
+        "text": "Ids sort as text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_empty_end",
+      "from": "",
+      "to": "n_order",
+      "kind": "arrow"
+    },
+    {
+      "id": "e_gone",
+      "from": "n_order",
+      "to": "n_gone",
+      "kind": "arrow"
+    },
+    {
+      "id": "e_label",
+      "from": "n_order",
+      "to": "n_retro",
+      "kind": "arrow",
+      "name": "calls"
+    },
+    {
+      "id": "e_label_long",
+      "from": "n_order",
+      "to": "n_note",
+      "kind": "arrow",
+      "name": "a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label "
+    },
+    {
+      "id": "e_label_number",
+      "from": "n_retro",
+      "to": "n_order",
+      "kind": "arrow"
+    },
+    {
+      "id": "e_no_label",
+      "from": "n_retro",
+      "to": "n_order",
+      "kind": "arrow"
+    },
+    {
+      "id": "e_self",
+      "from": "n_order",
+      "to": "n_order",
+      "kind": "arrow"
+    }
+  ]
+}

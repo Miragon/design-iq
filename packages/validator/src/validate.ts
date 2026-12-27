@@ -9,8 +9,8 @@
  * breaks). It also cross-checks callActivity → calledElement against the other
  * processes in the repo. Nothing else about the layout is assumed. Every other
  * notation gets its own check through checkModel: the schema model of a
- * Miragon JSON notation, the strict reader of a board (its codec's check),
- * the parse baseline of the rest.
+ * Miragon JSON notation, the strict reader of a board (its reading's
+ * findings), the parse baseline of the rest.
  *
  * This module is the library's entry and holds its public API alone; the
  * checks are a module each:

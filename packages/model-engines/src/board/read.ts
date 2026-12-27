@@ -14,31 +14,34 @@
 import { encodeBoard, parseBoardText } from "@miragon/board-schema-model";
 import { EngineRefusal, type ToolWords } from "@miragon/modeler-operations";
 
-/** an element's attributes, as the file holds them (its id is the key it is filed under) */
-export type Attrs = Record<string, unknown>;
+import { BoardDoc } from "./doc.ts";
 
-/** a board as the engine changes it: its elements by id, and the document's own values (the title) */
-export interface Board {
-  readonly elements: Map<string, Attrs>;
-  readonly meta: Record<string, unknown>;
-}
+/** a board as the text of its file */
+export class BoardText {
+  readonly #doc: BoardDoc;
 
-/** the board a text holds, or the parse refusal, which points to the host's `words.validate` */
-export function readBoard(text: string, words: ToolWords): Board {
-  const parsed = parseBoardText(text);
-  if (!parsed.ok) {
-    const line = /^line (\d+) /.exec(parsed.reason)?.[1];
-    throw new EngineRefusal(
-      "parse",
-      `the file does not read as a board${line ? ` (line ${line})` : ""}; ${words.validate} names the problem, ` +
-        "nothing was changed",
-      "model",
-    );
+  constructor(doc: BoardDoc) {
+    this.#doc = doc;
   }
-  // the reader's objects are the engine's own: nothing else holds them
-  return { elements: new Map(Object.entries(parsed.snapshot.elements)), meta: parsed.snapshot.meta };
-}
 
-/** the canonical text of a board */
-export const writeBoard = (board: Board): string =>
-  encodeBoard({ elements: Object.fromEntries(board.elements), meta: board.meta });
+  /** the board a text holds, the batch's own to change, or the parse refusal, which points to the host's `words.validate` */
+  static read(text: string, words: ToolWords): BoardDoc {
+    const parsed = parseBoardText(text);
+    if (!parsed.ok) {
+      const line = /^line (\d+) /.exec(parsed.reason)?.[1];
+      throw new EngineRefusal(
+        "parse",
+        `the file does not read as a board${line ? ` (line ${line})` : ""}; ${words.validate} names the problem, ` +
+          "nothing was changed",
+        "model",
+      );
+    }
+    // the reader's objects are the engine's own: nothing else holds them
+    return new BoardDoc(new Map(Object.entries(parsed.snapshot.elements)), parsed.snapshot.meta);
+  }
+
+  /** the canonical text */
+  canonical(): string {
+    return encodeBoard({ elements: Object.fromEntries(this.#doc.elements), meta: this.#doc.meta });
+  }
+}

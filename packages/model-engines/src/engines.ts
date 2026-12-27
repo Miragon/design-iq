@@ -13,22 +13,19 @@
  *
  * What designIQ says of the Miragon engines beyond the engines themselves is
  * said here, so that they import nothing of designIQ (ADR 0011, S0): the Board
- * engine is made with designIQ's rule for a model's file, the rules of
- * designIQ's validator an engine words itself are named with its entry, and an
- * engine that speaks the suite's notation id gets designIQ's (decision 7).
+ * engine is made with designIQ's rule for a model's file (MODEL_FILES of
+ * @designiq/notations/model-files, which the Board's reading is handed too), the
+ * rules of designIQ's validator an engine words itself are named with its entry,
+ * and an engine that speaks the suite's notation id gets designIQ's (decision 7).
  */
-import { byExtension, modelStem } from "@designiq/notations";
+import { MODEL_FILES } from "@designiq/notations/model-files";
 import { contextMapEngine } from "@miragon/context-maps-operations";
 
 import { boardEngine } from "./board/engine.ts";
-import type { BoardFiles } from "./board/files.ts";
 import { editNotationsOf, type EngineRegistry } from "./core/registry.ts";
 import { dmnEngine } from "./dmn/engine.ts";
 import { teamTopologyEngine } from "./team-topology/engine.ts";
 import { valueChainEngine } from "./value-chain/engine.ts";
-
-/** designIQ's rule for the file a board's model node names: a registered notation's by extension, its stem the id */
-const MODEL_FILES: BoardFiles = { notationOf: (path) => byExtension(path)?.id, stemOf: modelStem };
 
 /** the registered engines, by notation id */
 export const ENGINES: EngineRegistry = {

@@ -3,21 +3,22 @@
  * engine-level tests (engine-board.test.ts) and designIQ's engine kit on it
  * (engine-kit-board.test.ts) share. Not a test file itself, and like the
  * engine-level tests it imports nothing of designIQ (pnpm arch:
- * engine-level-tests-import-nothing-of-designiq): the template is a literal, the
- * bytes of designIQ's templateFor("board", "kit", "Kit"), and the rule for a
- * model's file the engine is made with (BoardFiles) is a table of the registered
- * notations' extensions, which engine-kit-board.test.ts holds to designIQ's
- * registry (byExtension, modelStem), the rule designIQ makes the engine with.
+ * engine-level-tests-import-nothing-of-designiq) but the type of the rule for a
+ * model's file, which goes to the suite with them (ModelFiles, the Board's
+ * reading): the template is a literal, the bytes of designIQ's
+ * templateFor("board", "kit", "Kit"), and the rule the engine is made with is a
+ * table of the registered notations' extensions, which engine-kit-board.test.ts
+ * holds to designIQ's own (MODEL_FILES), the one designIQ makes the engine with.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
+import type { ModelFiles } from "@designiq/notations/reading/board";
 import { type BoardSnapshot, encodeBoard, parseBoardText, projectBoard } from "@miragon/board-schema-model";
 import type { ModelEngine, ModelRefs } from "@miragon/modeler-operations";
 import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 
 import { boardEngine } from "../src/board/engine.ts";
-import type { BoardFiles } from "../src/board/files.ts";
 import { input } from "./engine-board-inputs.ts";
 
 export const PATH = "processes/kit.board";
@@ -46,13 +47,17 @@ export const EXTENSIONS: readonly (readonly [string, string])[] = [
 const extensionOf = (path: string): readonly [string, string] | undefined =>
   EXTENSIONS.filter(([ext]) => path.endsWith(ext)).sort((a, b) => b[0].length - a[0].length)[0];
 
-/** the rule for a model's file the engine is made with: by EXTENSIONS, a model's id its file name without one */
-export const FILES: BoardFiles = {
-  notationOf: (path) => extensionOf(path)?.[1],
-  stemOf: (path) => {
-    const base = path.split("/").pop() ?? path;
-    const ext = extensionOf(base)?.[0];
-    return ext ? base.slice(0, -ext.length) : base.replace(/\.[^.]+$/, "");
+/**
+ * the rule for a model's file the engine is made with: by EXTENSIONS, a model's
+ * id its file name without one, a Markdown document one a board cannot show
+ */
+export const FILES: ModelFiles = {
+  modelAt: (path) => {
+    const found = extensionOf(path);
+    if (found === undefined) return undefined;
+    const [ext, notation] = found;
+    const model = { notation, id: (path.split("/").pop() ?? path).slice(0, -ext.length) };
+    return notation === "markdown" ? { ...model, unshown: "a Markdown document" } : model;
   },
 };
 

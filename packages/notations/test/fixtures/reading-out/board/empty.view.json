@@ -1,0 +1,19 @@
+{
+  "notation": "board",
+  "name": null,
+  "summary": "Board with no elements",
+  "stats": {
+    "models": 0,
+    "notes": 0,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  },
+  "detail": {
+    "models": [],
+    "notes": [],
+    "images": [],
+    "groups": [],
+    "arrows": []
+  }
+}

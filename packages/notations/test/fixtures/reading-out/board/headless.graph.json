@@ -1,0 +1,17 @@
+{
+  "notation": "board",
+  "meta": {
+    "title": null
+  },
+  "nodes": [
+    {
+      "id": "n_note",
+      "type": "text",
+      "name": "A board without its header",
+      "extra": {
+        "text": "A board without its header"
+      }
+    }
+  ],
+  "edges": []
+}

@@ -1,0 +1,25 @@
+{
+  "notation": "board",
+  "name": null,
+  "summary": "Board with 1 note",
+  "stats": {
+    "models": 0,
+    "notes": 1,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  },
+  "detail": {
+    "models": [],
+    "notes": [
+      {
+        "element": "n_note",
+        "text": "A board without its header",
+        "group": null
+      }
+    ],
+    "images": [],
+    "groups": [],
+    "arrows": []
+  }
+}

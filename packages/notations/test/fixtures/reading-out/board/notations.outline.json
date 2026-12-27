@@ -1,0 +1,118 @@
+{
+  "counts": {
+    "models": 11,
+    "notes": 0,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  },
+  "model": {
+    "title": "Workshop",
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "n_0",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.bpmn",
+        "detail": "bpmn a.b"
+      },
+      {
+        "id": "n_1",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.dmn",
+        "detail": "dmn a.b"
+      },
+      {
+        "id": "n_10",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.board",
+        "detail": "board a.b"
+      },
+      {
+        "id": "n_2",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.owm",
+        "detail": "wardley a.b"
+      },
+      {
+        "id": "n_3",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.wmap",
+        "detail": "wardley a.b"
+      },
+      {
+        "id": "n_4",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.tt",
+        "detail": "team-topology a.b"
+      },
+      {
+        "id": "n_5",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.ttm.json",
+        "detail": "team-topology a.b"
+      },
+      {
+        "id": "n_6",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.storm",
+        "detail": "event-storming a.b"
+      },
+      {
+        "id": "n_7",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.cm.json",
+        "detail": "context-map a.b"
+      },
+      {
+        "id": "n_8",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.vc.json",
+        "detail": "value-chain a.b"
+      },
+      {
+        "id": "n_9",
+        "type": "model",
+        "block": "models",
+        "name": "models/a.b.md",
+        "detail": "markdown a.b"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ]
+  }
+}

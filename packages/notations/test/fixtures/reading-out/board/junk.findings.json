@@ -1,0 +1,8 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "line 1 is no JSON",
+    "path": []
+  }
+]

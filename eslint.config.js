@@ -50,10 +50,13 @@ function suiteRules(files) {
 }
 
 // what S1 of ADR 0011 moves to Miragon/modeler-suite, is still here and is readied for the suite's lint: its sources,
-// which hold the suite's limits, and the tests that go with them, which hold its rules as the sources do. Nothing right
-// now: the engine kit, its conformance, its toy engine and the reading kit went first (@miragon/modeler-operations),
-// then Context Map's engine and reading (@miragon/context-maps-operations).
-const READIED = { sources: [], tests: [] };
+// which hold the suite's limits, and the tests that go with them, which hold its rules as the sources do. Right now the
+// Board's engine and reading: the engine kit, its conformance, its toy engine and the reading kit went first
+// (@miragon/modeler-operations), then Context Map's engine and reading (@miragon/context-maps-operations).
+const READIED = {
+  sources: ["packages/model-engines/src/board/**/*.ts", "packages/notations/reading/**/*.ts"],
+  tests: ["packages/model-engines/test/engine-board*.ts", "packages/notations/test/reading-*.ts"],
+};
 
 export default tseslint.config(
   {

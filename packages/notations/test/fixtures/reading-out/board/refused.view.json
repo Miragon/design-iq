@@ -1,0 +1,45 @@
+{
+  "notation": "board",
+  "name": "The last title",
+  "summary": "Board with 1 model, 2 notes, 1 arrow",
+  "stats": {
+    "models": 1,
+    "notes": 2,
+    "images": 0,
+    "groups": 0,
+    "arrows": 1
+  },
+  "detail": {
+    "models": [
+      {
+        "element": "n_retro",
+        "path": "processes/retro.board",
+        "notation": "board",
+        "id": "retro",
+        "group": null
+      }
+    ],
+    "notes": [
+      {
+        "element": "__proto__",
+        "text": "An id of its own",
+        "group": null
+      },
+      {
+        "element": "n_twice",
+        "text": "second",
+        "group": null
+      }
+    ],
+    "images": [],
+    "groups": [],
+    "arrows": [
+      {
+        "element": "e_1",
+        "from": "n_twice",
+        "to": "n_retro",
+        "label": null
+      }
+    ]
+  }
+}

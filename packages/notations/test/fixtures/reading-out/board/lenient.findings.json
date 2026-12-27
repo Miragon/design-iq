@@ -1,0 +1,14 @@
+[
+  {
+    "severity": "WARN",
+    "code": "nested-board-not-allowed",
+    "message": "board node n_a_board shows the board 'x.board', and a board cannot be shown on a board",
+    "nodeId": "n_a_board"
+  },
+  {
+    "severity": "WARN",
+    "code": "nested-board-not-allowed",
+    "message": "board node n_retro shows the board 'processes/retro.board', and a board cannot be shown on a board",
+    "nodeId": "n_retro"
+  }
+]

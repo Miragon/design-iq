@@ -25,6 +25,10 @@
     "./paths": "./paths.ts",
     "./cli": "./cli.ts",
     "./codecs": "./codecs.ts",
+    "./model-files": "./model-files.ts",
+    "./reading/board": "./reading/board/index.ts",
+    "./reading/board/findings": "./reading/board/findings.ts",
+    "./reading/board/outline": "./reading/board/outline.ts",
     "./team-topology": "./team-topology.ts",
     "./xml-losses": "./xml-losses.ts"
   },
