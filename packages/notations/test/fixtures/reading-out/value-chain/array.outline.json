@@ -1,0 +1,32 @@
+{
+  "counts": {
+    "elements": 0,
+    "steps": 0,
+    "orgUnits": 0,
+    "connections": 0
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [],
+    "links": [],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": []
+  }
+}

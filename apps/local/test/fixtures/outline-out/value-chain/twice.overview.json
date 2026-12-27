@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/twice.vc.json · Value Chain · 6 elements, 5 steps, 4 connections\nsteps (5):\n  step s_order \"Order\"\n  step s_order \"Order again\"\n  step s_pack \"Pack\"\n  step s_wrap \"Pack\"\n  step (no id) \"No id\"\nother elements (1):\n  element 7\nconnections (4):\n  s_pack: s_order -> s_wrap hierarchy\n  c_one: s_order -> s_pack sequence\n  c_one: s_pack -> s_order sequence\n  conn-3:  ->  connection",
+  "truncated": false,
+  "counts": {
+    "elements": 6,
+    "steps": 5,
+    "orgUnits": 0,
+    "connections": 4
+  }
+}

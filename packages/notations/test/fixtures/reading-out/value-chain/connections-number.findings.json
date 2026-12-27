@@ -1,0 +1,26 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected number, received undefined",
+    "path": [
+      "schemaVersion"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received undefined",
+    "path": [
+      "meta"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected array, received number",
+    "path": [
+      "connections"
+    ]
+  }
+]

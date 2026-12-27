@@ -1,0 +1,97 @@
+{
+  "notation": "value-chain",
+  "name": "Porter Value Chain",
+  "summary": "Value Chain with 8 elements, 7 connections",
+  "stats": {
+    "elements": 8,
+    "connections": 7
+  },
+  "detail": {
+    "elements": [
+      {
+        "id": "org-development",
+        "type": "orgUnit",
+        "name": "Entwicklung"
+      },
+      {
+        "id": "step-assembly",
+        "type": "step",
+        "name": "Assembly"
+      },
+      {
+        "id": "step-inbound",
+        "type": "step",
+        "name": "Inbound Logistics"
+      },
+      {
+        "id": "step-marketing",
+        "type": "step",
+        "name": "Marketing & Sales"
+      },
+      {
+        "id": "step-operations",
+        "type": "step",
+        "name": "Operations"
+      },
+      {
+        "id": "step-outbound",
+        "type": "step",
+        "name": "Outbound Logistics"
+      },
+      {
+        "id": "step-service",
+        "type": "step",
+        "name": "Service"
+      },
+      {
+        "id": "step-testing",
+        "type": "step",
+        "name": "Testing"
+      }
+    ],
+    "connections": [
+      {
+        "id": "assign-1",
+        "from": "step-testing",
+        "to": "org-development",
+        "type": "assignment"
+      },
+      {
+        "id": "hier-1",
+        "from": "step-operations",
+        "to": "step-assembly",
+        "type": "hierarchy"
+      },
+      {
+        "id": "hier-2",
+        "from": "step-operations",
+        "to": "step-testing",
+        "type": "hierarchy"
+      },
+      {
+        "id": "seq-1",
+        "from": "step-inbound",
+        "to": "step-operations",
+        "type": "sequence"
+      },
+      {
+        "id": "seq-2",
+        "from": "step-operations",
+        "to": "step-outbound",
+        "type": "sequence"
+      },
+      {
+        "id": "seq-3",
+        "from": "step-outbound",
+        "to": "step-marketing",
+        "type": "sequence"
+      },
+      {
+        "id": "seq-4",
+        "from": "step-marketing",
+        "to": "step-service",
+        "type": "sequence"
+      }
+    ]
+  }
+}

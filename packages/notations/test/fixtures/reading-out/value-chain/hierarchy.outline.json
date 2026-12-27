@@ -1,0 +1,157 @@
+{
+  "counts": {
+    "elements": 6,
+    "steps": 5,
+    "orgUnits": 1,
+    "connections": 9
+  },
+  "model": {
+    "title": "Levels",
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "s_sell",
+        "type": "step",
+        "block": "steps",
+        "name": "Sell"
+      },
+      {
+        "id": "s_offer",
+        "type": "step",
+        "block": "steps",
+        "name": "Offer"
+      },
+      {
+        "id": "s_price",
+        "type": "step",
+        "block": "steps",
+        "name": "Price"
+      },
+      {
+        "id": "s_discount",
+        "type": "step",
+        "block": "steps",
+        "name": "Discount"
+      },
+      {
+        "id": "s_deliver",
+        "type": "step",
+        "block": "steps",
+        "name": "Deliver"
+      },
+      {
+        "id": "o_sales",
+        "type": "orgUnit",
+        "block": "org units",
+        "name": "Sales"
+      }
+    ],
+    "links": [
+      {
+        "id": "h_offer",
+        "from": "s_sell",
+        "to": "s_offer",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "h_price",
+        "from": "s_offer",
+        "to": "s_price",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "h_discount",
+        "from": "s_price",
+        "to": "s_discount",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "h_price_again",
+        "from": "s_offer",
+        "to": "s_price",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "h_price_two",
+        "from": "s_deliver",
+        "to": "s_price",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "h_circle",
+        "from": "s_discount",
+        "to": "s_sell",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "h_org",
+        "from": "s_sell",
+        "to": "o_sales",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "q_deliver",
+        "from": "s_sell",
+        "to": "s_deliver",
+        "detail": "sequence"
+      },
+      {
+        "id": "a_sales",
+        "from": "o_sales",
+        "to": "s_sell",
+        "detail": "assignment"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": [
+      [
+        "s_sell",
+        [
+          "s_offer",
+          "o_sales"
+        ]
+      ],
+      [
+        "s_offer",
+        [
+          "s_price",
+          "s_price"
+        ]
+      ],
+      [
+        "s_price",
+        [
+          "s_discount"
+        ]
+      ],
+      [
+        "s_deliver",
+        [
+          "s_price"
+        ]
+      ],
+      [
+        "s_discount",
+        [
+          "s_sell"
+        ]
+      ]
+    ]
+  }
+}

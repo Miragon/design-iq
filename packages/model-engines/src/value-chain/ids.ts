@@ -8,7 +8,7 @@
  * long id the outline hides. A collision is numbered `_2`, `_3`; a name without a
  * Latin letter or digit gets the prefix and the smallest free number (`step-1`).
  * An id the canvas reserves (its root, an engine root, a built-in object
- * property: the schema model's checks) is never taken. Pure.
+ * property: the schema model's checks) is never taken.
  */
 import { freeId, slugOf } from "@miragon/modeler-operations";
 import { type ConnectionType, type ElementType, RESERVED_IDS } from "@miragon/value-chain-schema-model";
@@ -16,15 +16,8 @@ import { type ConnectionType, type ElementType, RESERVED_IDS } from "@miragon/va
 /** the prefix the canvas's engine gives its implicit roots (the schema model refuses an id that starts with it) */
 const ENGINE_ROOT_PREFIX = "__implicitroot";
 
-/** whether the schema model refuses `id` as reserved for the diagram or as a built-in object property */
-export const isReservedId = (id: string): boolean =>
-  RESERVED_IDS.includes(id) || id.startsWith(ENGINE_ROOT_PREFIX) || Object.hasOwn(Object.prototype, id);
-
 /** the most of a name or of an end's id a new id carries */
 const PART_CAP = 40;
-
-/** `text` as a part of an id: its slug, at most PART_CAP characters, no trailing separator */
-const part = (text: string): string => slugOf(text, "-").slice(0, PART_CAP).replace(/-+$/, "");
 
 const ELEMENT_PREFIX: Readonly<Record<ElementType, string>> = { step: "step-", orgUnit: "org-" };
 const CONNECTION_PREFIX: Readonly<Record<ConnectionType, string>> = {
@@ -33,27 +26,51 @@ const CONNECTION_PREFIX: Readonly<Record<ConnectionType, string>> = {
   assignment: "assign-",
 };
 
-/** a new element's id, from its name */
-export function elementId(kind: ElementType, name: string, taken: (id: string) => boolean): string {
-  const prefix = ELEMENT_PREFIX[kind];
-  const slug = part(name);
-  if (slug !== "") return freeId(`${prefix}${slug}`, taken, isReservedId);
-  for (let n = 1; ; n++) {
-    const id = `${prefix}${n}`;
-    if (!taken(id) && !isReservedId(id)) return id;
+/**
+ * The ids a batch gives what it makes: one is free where no element or connection
+ * has it now, so the id of what the batch removed can be given again.
+ */
+export class NewIds {
+  readonly #isTaken: (id: string) => boolean;
+
+  /** `isTaken`: whether an element or a connection has an id at the time it is asked */
+  constructor(isTaken: (id: string) => boolean) {
+    this.#isTaken = isTaken;
+  }
+
+  /** whether the schema model refuses `id` as reserved for the diagram or as a built-in object property */
+  static isReserved(id: string): boolean {
+    return RESERVED_IDS.includes(id) || id.startsWith(ENGINE_ROOT_PREFIX) || Object.hasOwn(Object.prototype, id);
+  }
+
+  /** a new element's id, from its name */
+  element(kind: ElementType, name: string): string {
+    const prefix = ELEMENT_PREFIX[kind];
+    const slug = NewIds.#part(name);
+    if (slug !== "") return this.#free(`${prefix}${slug}`);
+    let n = 1;
+    while (this.#isTaken(`${prefix}${n}`) || NewIds.isReserved(`${prefix}${n}`)) n++;
+    return `${prefix}${n}`;
+  }
+
+  /** a new connection's id, from its type and its ends' ids */
+  connection(type: ConnectionType, source: string, target: string): string {
+    return this.#free(`${CONNECTION_PREFIX[type]}${NewIds.#endPart(source)}-${NewIds.#endPart(target)}`);
+  }
+
+  /** `base`, numbered where it is taken */
+  #free(base: string): string {
+    return freeId(base, this.#isTaken, NewIds.isReserved);
+  }
+
+  /** `text` as a part of an id: its slug, at most PART_CAP characters, no trailing separator */
+  static #part(text: string): string {
+    return slugOf(text, "-").slice(0, PART_CAP).replace(/-+$/, "");
+  }
+
+  /** an end's part of a connection id: its id without an element's prefix, as a slug */
+  static #endPart(id: string): string {
+    const prefix = Object.values(ELEMENT_PREFIX).find((p) => id.startsWith(p)) ?? "";
+    return NewIds.#part(id.slice(prefix.length)) || "element";
   }
 }
-
-/** an end's part of a connection id: its id without `step-` or `org-`, as a slug */
-function endPart(id: string): string {
-  const bare = id.startsWith("step-") ? id.slice(5) : id.startsWith("org-") ? id.slice(4) : id;
-  return part(bare) || "element";
-}
-
-/** a new connection's id, from its type and its ends */
-export const connectionId = (
-  type: ConnectionType,
-  source: string,
-  target: string,
-  taken: (id: string) => boolean,
-): string => freeId(`${CONNECTION_PREFIX[type]}${endPart(source)}-${endPart(target)}`, taken, isReservedId);

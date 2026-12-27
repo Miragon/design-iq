@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/levels.vc.json · Value Chain · 9 elements, 5 steps, 1 org unit, 7 connections\naround o_sales, depth 3: 6 neighbours, 6 connections\norgUnit o_sales \"Sales\"\n1 hop (1):\n  step s_sell \"Sell\"\n2 hops (2):\n  step s_offer \"Offer\"\n  step s_deliver \"Deliver\"\n3 hops (3):\n  step s_price \"Price\"\n  s_gone (not an element of this model)\n  step s_long \"Deliver to every customer to every customer to every customer to every customer to every customer to every customer to …\"\nconnections (6):\n  h_offer: s_sell -> s_offer hierarchy\n  h_price: s_offer -> s_price hierarchy\n  h_gone: s_offer -> s_gone hierarchy\n  q_deliver: s_sell -> s_deliver sequence\n  a_sales: o_sales -> s_sell assignment\n  k_long: s_deliver -> s_long sequence yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "elements": 9,
+    "steps": 5,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/unreadable",
+  "message": "chains/null-element.vc.json does not read as a Value Chain: value-chain/read. Run validate for the findings."
+}

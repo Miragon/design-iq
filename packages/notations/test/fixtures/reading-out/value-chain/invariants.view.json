@@ -1,0 +1,58 @@
+{
+  "notation": "value-chain",
+  "name": "Rules",
+  "summary": "Value Chain with 5 elements, 3 connections",
+  "stats": {
+    "elements": 5,
+    "connections": 3
+  },
+  "detail": {
+    "elements": [
+      {
+        "id": "vc-root",
+        "type": "step",
+        "name": "The diagram's own id"
+      },
+      {
+        "id": "__implicitroot_1",
+        "type": "step",
+        "name": "The editor's own id"
+      },
+      {
+        "id": "toString",
+        "type": "step",
+        "name": "An id every object has"
+      },
+      {
+        "id": "s_order",
+        "type": "step",
+        "name": "Order"
+      },
+      {
+        "id": "o_sales",
+        "type": "orgUnit",
+        "name": "Sales"
+      }
+    ],
+    "connections": [
+      {
+        "id": "c_sequence",
+        "from": "s_order",
+        "to": "o_sales",
+        "type": "sequence"
+      },
+      {
+        "id": "c_assignment",
+        "from": "s_order",
+        "to": "vc-root",
+        "type": "assignment"
+      },
+      {
+        "id": "c_self",
+        "from": "s_order",
+        "to": "s_order",
+        "type": "sequence"
+      }
+    ]
+  }
+}

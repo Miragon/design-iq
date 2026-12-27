@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/porter.vc.json · Value Chain · 8 elements, 7 steps, 1 org unit, 7 connections\nstep step-operations \"Operations\"\nholds (2):\n  step step-assembly \"Assembly\"\n  step step-testing \"Testing\"\nconnections in (1):\n  seq-1: step-inbound -> step-operations sequence\nconnections out (3):\n  hier-1: step-operations -> step-assembly hierarchy\n  hier-2: step-operations -> step-testing hierarchy\n  seq-2: step-operations -> step-outbound sequence",
+  "truncated": false,
+  "counts": {
+    "elements": 8,
+    "steps": 7,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

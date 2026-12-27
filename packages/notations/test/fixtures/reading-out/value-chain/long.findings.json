@@ -1,0 +1,32 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      2,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      0,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      1,
+      "connectionType"
+    ]
+  }
+]

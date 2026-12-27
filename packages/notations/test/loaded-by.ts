@@ -1,6 +1,7 @@
 /**
- * What importing a module loads, for the tests that hold what a reading's package brings along
- * (context-map-golden.test.ts, board-golden.test.ts). Not a test file itself.
+ * What importing a module loads, for the tests that hold what a notation's reading brings along
+ * (context-map-golden.test.ts, board-golden.test.ts, value-chain-golden.test.ts). Not a test file
+ * itself.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

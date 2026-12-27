@@ -1,0 +1,132 @@
+{
+  "counts": {
+    "elements": 8,
+    "steps": 7,
+    "orgUnits": 1,
+    "connections": 7
+  },
+  "model": {
+    "title": "Porter Value Chain",
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "org-development",
+        "type": "orgUnit",
+        "block": "org units",
+        "name": "Entwicklung"
+      },
+      {
+        "id": "step-assembly",
+        "type": "step",
+        "block": "steps",
+        "name": "Assembly"
+      },
+      {
+        "id": "step-inbound",
+        "type": "step",
+        "block": "steps",
+        "name": "Inbound Logistics"
+      },
+      {
+        "id": "step-marketing",
+        "type": "step",
+        "block": "steps",
+        "name": "Marketing & Sales"
+      },
+      {
+        "id": "step-operations",
+        "type": "step",
+        "block": "steps",
+        "name": "Operations"
+      },
+      {
+        "id": "step-outbound",
+        "type": "step",
+        "block": "steps",
+        "name": "Outbound Logistics"
+      },
+      {
+        "id": "step-service",
+        "type": "step",
+        "block": "steps",
+        "name": "Service"
+      },
+      {
+        "id": "step-testing",
+        "type": "step",
+        "block": "steps",
+        "name": "Testing"
+      }
+    ],
+    "links": [
+      {
+        "id": "assign-1",
+        "from": "step-testing",
+        "to": "org-development",
+        "detail": "assignment"
+      },
+      {
+        "id": "hier-1",
+        "from": "step-operations",
+        "to": "step-assembly",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "hier-2",
+        "from": "step-operations",
+        "to": "step-testing",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "seq-1",
+        "from": "step-inbound",
+        "to": "step-operations",
+        "detail": "sequence"
+      },
+      {
+        "id": "seq-2",
+        "from": "step-operations",
+        "to": "step-outbound",
+        "detail": "sequence"
+      },
+      {
+        "id": "seq-3",
+        "from": "step-outbound",
+        "to": "step-marketing",
+        "detail": "sequence"
+      },
+      {
+        "id": "seq-4",
+        "from": "step-marketing",
+        "to": "step-service",
+        "detail": "sequence"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": [
+      [
+        "step-operations",
+        [
+          "step-assembly",
+          "step-testing"
+        ]
+      ]
+    ]
+  }
+}

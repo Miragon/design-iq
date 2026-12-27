@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/levels.vc.json · Value Chain · 9 elements, 5 steps, 1 org unit, 7 connections\nconn-6: s_long -> x_supplier sequence\nfrom step s_long \"Deliver to every customer to every customer to every customer to every customer to every customer to every customer to …\"\nto supplier x_supplier \"Supplier\"\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "elements": 9,
+    "steps": 5,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

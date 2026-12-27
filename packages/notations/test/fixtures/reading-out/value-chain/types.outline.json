@@ -1,0 +1,155 @@
+{
+  "counts": {
+    "elements": 10,
+    "steps": 3,
+    "orgUnits": 1,
+    "connections": 8
+  },
+  "model": {
+    "title": "Types",
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "t_step",
+        "type": "step",
+        "block": "steps",
+        "name": "A step"
+      },
+      {
+        "id": "t_org",
+        "type": "orgUnit",
+        "block": "org units",
+        "name": "An org unit"
+      },
+      {
+        "id": "t_supplier",
+        "type": "supplier",
+        "block": "other elements",
+        "name": "A supplier"
+      },
+      {
+        "id": "t_upper",
+        "type": "STEP",
+        "block": "other elements",
+        "name": "A step in capitals"
+      },
+      {
+        "id": "t_spaced",
+        "type": "step ",
+        "block": "other elements",
+        "name": "A step with a space"
+      },
+      {
+        "id": "t_constructor",
+        "type": "constructor",
+        "block": "other elements",
+        "name": "Constructor"
+      },
+      {
+        "id": "t_to_string",
+        "type": "toString",
+        "block": "other elements",
+        "name": "To string"
+      },
+      {
+        "id": "t_proto",
+        "type": "__proto__",
+        "block": "other elements",
+        "name": "Proto"
+      },
+      {
+        "id": "constructor",
+        "type": "step",
+        "block": "steps",
+        "name": "An id an object has"
+      },
+      {
+        "id": "__proto__",
+        "type": "step",
+        "block": "steps",
+        "name": "An id of an object's own"
+      }
+    ],
+    "links": [
+      {
+        "id": "k_sequence",
+        "from": "t_step",
+        "to": "t_spaced",
+        "detail": "sequence"
+      },
+      {
+        "id": "k_assignment",
+        "from": "t_org",
+        "to": "t_step",
+        "detail": "assignment"
+      },
+      {
+        "id": "k_supply",
+        "from": "t_supplier",
+        "to": "t_step",
+        "detail": "supply"
+      },
+      {
+        "id": "k_constructor",
+        "from": "constructor",
+        "to": "__proto__",
+        "detail": "constructor"
+      },
+      {
+        "id": "k_upper",
+        "from": "t_step",
+        "to": "t_upper",
+        "detail": "Hierarchy"
+      },
+      {
+        "id": "k_spaced",
+        "from": "t_step",
+        "to": "t_spaced",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "k_proto",
+        "from": "__proto__",
+        "to": "constructor",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "__proto__",
+        "from": "t_step",
+        "to": "t_proto",
+        "detail": "__proto__"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": [
+      [
+        "t_step",
+        [
+          "t_spaced"
+        ]
+      ],
+      [
+        "__proto__",
+        [
+          "constructor"
+        ]
+      ]
+    ]
+  }
+}

@@ -10,6 +10,9 @@
  * held to the renderer is what the package resolves, for every package that takes its
  * engine, its findings or its reading. The board's schema model the validator pins
  * besides: the board's codec, which it inlines, reads and writes a board with it.
+ * A Value Chain it checks with the findings of its reading in @designiq/notations
+ * (reading/value-chain/findings.ts, ADR 0011, S1), which find what is wrong with a chain with that
+ * schema model and zod: notations pins them too.
  * The CML serializer apps/web exports a Context Map with (#284) moves with
  * them: on a schema model of its own it would write a map by other patterns
  * and roles than the canvas draws. Read from the lockfile, whatever apps/web
@@ -144,6 +147,13 @@ for (const [operations, renderer, schemaModel] of [
       );
   });
 }
+
+test("Value Chain's reading in @designiq/notations pins the @miragon/value-chain-schema-model that apps/web's renderer draws with, and its zod", () => {
+  const schemaModel = "@miragon/value-chain-schema-model";
+  const version = schemaModelOf("@miragon/value-chain-renderer", schemaModel);
+  assert.equal(notations.dependencies[schemaModel], version, `@designiq/notations pins ${schemaModel} exactly`);
+  assert.equal(notations.dependencies.zod, zodOf(schemaModel, version), "@designiq/notations pins its zod");
+});
 
 test("@designiq/model-engines pins the dmn-moddle that apps/web's dmn-js reads a decision with (through dmn-js-shared)", () => {
   const dmnJs = lock.importers["apps/web"]?.dependencies?.["dmn-js"]?.version;

@@ -14,7 +14,7 @@
  * Consumers that need those FIELDS keep calling them directly.
  *
  * Pure + browser-safe: operates on the already-parsed ModelGraph, no fs, no
- * XML — this module is imported eagerly by the web SPA
+ * XML — the web SPA loads this module too, with its DMN checks panel
  * (CI: notations-index-and-derive-stay-browser-safe).
  */
 import { BoardOverview } from "@miragon/board-operations/reading";
@@ -23,6 +23,7 @@ import { counted, type DerivedView } from "@miragon/modeler-operations";
 
 import { kindOf } from "./bpmn-kinds.ts";
 import type { ModelGraph, ModelNode } from "./extract.ts";
+import { ValueChainView } from "./reading/value-chain/index.ts";
 
 // the view is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
 export type { DerivedView } from "@miragon/modeler-operations";
@@ -474,22 +475,7 @@ const DERIVERS: Record<string, (graph: ModelGraph) => DerivedView> = {
   },
   // the reading speaks the suite's notation id (ADR 0011, decision 7)
   "context-map": (graph) => ({ ...new ContextMapView(graph).derived(), notation: "context-map" }),
-  "value-chain": (graph) => {
-    const stats = { elements: graph.nodes.length, connections: graph.edges.length };
-    const name = graph.meta?.name;
-    return {
-      notation: "value-chain",
-      name: typeof name === "string" ? name : null,
-      summary: `Value Chain with ${counted(stats)}`,
-      stats,
-      // the document's own ids: an element's is the one its canvas selects and a todo anchors to; the
-      // canvas (value-chain-renderer 0.8.0) addresses no connection, so those are listed for reading only
-      detail: {
-        elements: graph.nodes.map((n) => ({ id: n.id, type: n.type, name: n.name ?? null })),
-        connections: graph.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, type: e.kind })),
-      },
-    };
-  },
+  "value-chain": (graph) => new ValueChainView(graph).derived(),
   board: (graph) => new BoardOverview(graph).derived(),
 };
 

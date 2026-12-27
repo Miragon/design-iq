@@ -32,16 +32,14 @@ import {
 } from "../src/index.ts";
 import { valueChainEngine } from "../src/value-chain/engine.ts";
 import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
+import { org, PATH } from "./engine-value-chain-fixtures.ts";
 import {
   boundsOf,
   chain,
   conn,
   detached,
-  FAR,
   FOREIGN,
-  org,
   OVERLAPPING,
-  PATH,
   pile,
   PORTER,
   routesOf,
@@ -139,7 +137,8 @@ test("parse: the change loop refuses an unreadable value chain as value-chain-ed
 /**
  * A value chain near the size cap: rows of steps in sequence, every third
  * with a sub-step and an org unit; every tenth sub-step overlaps its parent and
- * every fifth route reaches neither of its elements, so tidy and repair work.
+ * every fifth route reaches neither of its elements (`conn`'s without one), so
+ * tidy and repair work.
  */
 function large(): string {
   const PER_ROW = 40;
@@ -156,7 +155,9 @@ function large(): string {
           { x: x - 60, y: y + 30 },
           { x: x + 30, y: y + 30 },
         ];
-        connections.push(conn(`seq-${i}`, "sequence", id("step", i - 1), id("step", i), i % 5 === 0 ? FAR : route));
+        connections.push(
+          conn(`seq-${i}`, "sequence", id("step", i - 1), id("step", i), i % 5 === 0 ? undefined : route),
+        );
       }
       if (i % 3 !== 0) continue;
       elements.push(step(id("sub", i), x, y + (i % 10 === 0 ? 40 : 120)));
@@ -164,7 +165,7 @@ function large(): string {
         { x: x + 80, y: y + 60 },
         { x: x + 80, y: y + 120 },
       ];
-      connections.push(conn(`hier-${i}`, "hierarchy", id("step", i), id("sub", i), i % 5 === 0 ? FAR : down));
+      connections.push(conn(`hier-${i}`, "hierarchy", id("step", i), id("sub", i), i % 5 === 0 ? undefined : down));
       elements.push(org(id("org", i), x + 15, y + 240));
       connections.push(
         conn(`assign-${i}`, "assignment", id("sub", i), id("org", i), [

@@ -1,0 +1,107 @@
+{
+  "counts": {
+    "elements": 2,
+    "steps": 2,
+    "orgUnits": 0,
+    "connections": 7
+  },
+  "model": {
+    "title": "Ends",
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "s_order",
+        "type": "step",
+        "block": "steps",
+        "name": "Order"
+      },
+      {
+        "id": "s_pack",
+        "type": "step",
+        "block": "steps",
+        "name": "Pack"
+      }
+    ],
+    "links": [
+      {
+        "id": "c_target_gone",
+        "from": "s_order",
+        "to": "s_gone",
+        "detail": "sequence"
+      },
+      {
+        "id": "c_source_gone",
+        "from": "s_gone",
+        "to": "s_order",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "c_both_gone",
+        "from": "s_gone",
+        "to": "s_lost",
+        "detail": "assignment"
+      },
+      {
+        "id": "c_self",
+        "from": "s_order",
+        "to": "s_order",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "c_of_connection",
+        "from": "c_self",
+        "to": "s_pack",
+        "detail": "sequence"
+      },
+      {
+        "id": "c_no_ends",
+        "from": "",
+        "to": "",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "c_no_target",
+        "from": "s_order",
+        "to": "",
+        "detail": "sequence"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": [
+      [
+        "s_gone",
+        [
+          "s_order"
+        ]
+      ],
+      [
+        "s_order",
+        [
+          "s_order"
+        ]
+      ],
+      [
+        "",
+        [
+          ""
+        ]
+      ]
+    ]
+  }
+}

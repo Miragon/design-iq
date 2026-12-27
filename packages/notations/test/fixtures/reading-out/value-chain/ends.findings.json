@@ -1,0 +1,32 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "connections",
+      5,
+      "source"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "connections",
+      5,
+      "target"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "connections",
+      6,
+      "target"
+    ]
+  }
+]

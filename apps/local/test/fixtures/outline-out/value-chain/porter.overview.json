@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/porter.vc.json · Value Chain · 8 elements, 7 steps, 1 org unit, 7 connections\ntitle \"Porter Value Chain\"\nsteps (7):\n  step step-assembly \"Assembly\"\n  step step-inbound \"Inbound Logistics\"\n  step step-marketing \"Marketing & Sales\"\n  step step-operations \"Operations\"\n  step step-outbound \"Outbound Logistics\"\n  step step-service \"Service\"\n  step step-testing \"Testing\"\norg units (1):\n  orgUnit org-development \"Entwicklung\"\nconnections (7):\n  assign-1: step-testing -> org-development assignment\n  hier-1: step-operations -> step-assembly hierarchy\n  hier-2: step-operations -> step-testing hierarchy\n  seq-1: step-inbound -> step-operations sequence\n  seq-2: step-operations -> step-outbound sequence\n  seq-3: step-outbound -> step-marketing sequence\n  seq-4: step-marketing -> step-service sequence",
+  "truncated": false,
+  "counts": {
+    "elements": 8,
+    "steps": 7,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

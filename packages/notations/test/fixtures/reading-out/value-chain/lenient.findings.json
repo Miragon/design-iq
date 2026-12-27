@@ -1,0 +1,602 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected number, received string",
+    "path": [
+      "schemaVersion"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received number",
+    "path": [
+      "meta",
+      "name"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "elements",
+      1,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received undefined",
+    "path": [
+      "elements",
+      1,
+      "bounds"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received null",
+    "path": [
+      "elements",
+      2,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Too small: expected string to have >=1 characters",
+    "path": [
+      "elements",
+      3,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received number",
+    "path": [
+      "elements",
+      4,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received number",
+    "path": [
+      "elements",
+      4,
+      "name"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received boolean",
+    "path": [
+      "elements",
+      5,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received boolean",
+    "path": [
+      "elements",
+      5,
+      "name"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received object",
+    "path": [
+      "elements",
+      6,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received object",
+    "path": [
+      "elements",
+      6,
+      "name"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received array",
+    "path": [
+      "elements",
+      7,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received array",
+    "path": [
+      "elements",
+      7,
+      "name"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      8,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      9,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      10,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      11,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      12,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      13,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      14,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      15,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received string",
+    "path": [
+      "elements",
+      16
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received number",
+    "path": [
+      "elements",
+      17
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received boolean",
+    "path": [
+      "elements",
+      18
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received array",
+    "path": [
+      "elements",
+      19
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "connections",
+      0,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      0,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected array, received undefined",
+    "path": [
+      "connections",
+      0,
+      "waypoints"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received null",
+    "path": [
+      "connections",
+      1,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      1,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received null",
+    "path": [
+      "connections",
+      1,
+      "source"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received null",
+    "path": [
+      "connections",
+      1,
+      "target"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Too small: expected string to have >=1 characters",
+    "path": [
+      "connections",
+      2,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      2,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Too small: expected string to have >=1 characters",
+    "path": [
+      "connections",
+      2,
+      "source"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Too small: expected string to have >=1 characters",
+    "path": [
+      "connections",
+      2,
+      "target"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received number",
+    "path": [
+      "connections",
+      3,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      3,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received number",
+    "path": [
+      "connections",
+      3,
+      "source"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received number",
+    "path": [
+      "connections",
+      3,
+      "target"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received boolean",
+    "path": [
+      "connections",
+      4,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      4,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received boolean",
+    "path": [
+      "connections",
+      4,
+      "source"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received boolean",
+    "path": [
+      "connections",
+      4,
+      "target"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received object",
+    "path": [
+      "connections",
+      5,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      5,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received object",
+    "path": [
+      "connections",
+      5,
+      "source"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received object",
+    "path": [
+      "connections",
+      5,
+      "target"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received array",
+    "path": [
+      "connections",
+      6,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      6,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received array",
+    "path": [
+      "connections",
+      6,
+      "source"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received array",
+    "path": [
+      "connections",
+      6,
+      "target"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "connections",
+      7,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      7,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "connections",
+      7,
+      "source"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "connections",
+      7,
+      "target"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected array, received undefined",
+    "path": [
+      "connections",
+      7,
+      "waypoints"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received string",
+    "path": [
+      "connections",
+      8
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received number",
+    "path": [
+      "connections",
+      9
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received array",
+    "path": [
+      "connections",
+      10
+    ]
+  }
+]

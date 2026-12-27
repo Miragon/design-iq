@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/porter.vc.json · Value Chain · 8 elements, 7 steps, 1 org unit, 7 connections\ntitle \"Porter Value Chain\"\nsteps (7):\n  step step-assembly \"Assembly\"\norg units (1):\nconnections (7):\n+6 more steps (use view find or element); +1 more org units (use view find or element); +7 more connections (use view around or element on an id)",
+  "truncated": true,
+  "counts": {
+    "elements": 8,
+    "steps": 7,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

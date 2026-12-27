@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/levels.vc.json · Value Chain · 9 elements, 5 steps, 1 org unit, 7 connections\nstep s_offer \"Offer\"\nholds (2):\n  step s_price \"Price\"\n  s_gone",
+  "truncated": false,
+  "counts": {
+    "elements": 9,
+    "steps": 5,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

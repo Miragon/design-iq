@@ -1,0 +1,195 @@
+{
+  "notation": "value-chain",
+  "name": null,
+  "summary": "Value Chain with 20 elements, 11 connections",
+  "stats": {
+    "elements": 20,
+    "connections": 11
+  },
+  "detail": {
+    "elements": [
+      {
+        "id": "s_ok",
+        "type": "step",
+        "name": "Order"
+      },
+      {
+        "type": "step",
+        "name": "No id"
+      },
+      {
+        "id": null,
+        "type": "step",
+        "name": "The id null"
+      },
+      {
+        "id": "",
+        "type": "step",
+        "name": ""
+      },
+      {
+        "id": 7,
+        "type": "step",
+        "name": 12
+      },
+      {
+        "id": true,
+        "type": "step",
+        "name": false
+      },
+      {
+        "id": {
+          "of": "an object"
+        },
+        "type": "step",
+        "name": {
+          "text": "an object"
+        }
+      },
+      {
+        "id": [
+          "s_ok"
+        ],
+        "type": "step",
+        "name": [
+          "a list"
+        ]
+      },
+      {
+        "id": "s_type_null",
+        "type": "element",
+        "name": null
+      },
+      {
+        "id": "s_type_empty",
+        "type": "",
+        "name": "Its type is empty"
+      },
+      {
+        "id": "s_type_number",
+        "type": 5,
+        "name": "Its type is a number"
+      },
+      {
+        "id": "s_type_object",
+        "type": {
+          "step": true
+        },
+        "name": "Its type is an object"
+      },
+      {
+        "id": "s_type_list",
+        "type": [
+          "step"
+        ],
+        "name": "Its type is a list"
+      },
+      {
+        "id": "s_label",
+        "type": "element",
+        "name": null
+      },
+      {
+        "id": "s_bare",
+        "type": "element",
+        "name": null
+      },
+      {
+        "type": "element",
+        "name": null
+      },
+      {
+        "type": "element",
+        "name": null
+      },
+      {
+        "type": "element",
+        "name": null
+      },
+      {
+        "type": "element",
+        "name": null
+      },
+      {
+        "type": "element",
+        "name": null
+      }
+    ],
+    "connections": [
+      {
+        "id": "conn-0",
+        "from": "s_ok",
+        "to": "s_ok",
+        "type": "connection"
+      },
+      {
+        "id": "conn-1",
+        "from": null,
+        "to": null,
+        "type": "connection"
+      },
+      {
+        "id": "",
+        "from": "",
+        "to": "",
+        "type": ""
+      },
+      {
+        "id": 3,
+        "from": 5,
+        "to": 6,
+        "type": 4
+      },
+      {
+        "id": false,
+        "from": false,
+        "to": true,
+        "type": true
+      },
+      {
+        "id": {
+          "of": "an object"
+        },
+        "from": {
+          "of": "an object"
+        },
+        "to": {
+          "of": "an object"
+        },
+        "type": {
+          "of": "an object"
+        }
+      },
+      {
+        "id": [
+          "c"
+        ],
+        "from": [
+          "s_ok"
+        ],
+        "to": [
+          "s_bare"
+        ],
+        "type": [
+          "hierarchy"
+        ]
+      },
+      {
+        "id": "conn-7",
+        "type": "connection"
+      },
+      {
+        "id": "conn-8",
+        "type": "connection"
+      },
+      {
+        "id": "conn-9",
+        "type": "connection"
+      },
+      {
+        "id": "conn-10",
+        "type": "connection"
+      }
+    ]
+  }
+}

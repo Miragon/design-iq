@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "chains/porter.vc.json · Value Chain · 8 elements, 7 steps, 1 org unit, 7 connections\n2 matches for \"logistics\" (id, name or type):\n  step step-inbound \"Inbound Logistics\"\n  step step-outbound \"Outbound Logistics\"",
+  "truncated": false,
+  "counts": {
+    "elements": 8,
+    "steps": 7,
+    "orgUnits": 1,
+    "connections": 7,
+    "matches": 2
+  }
+}

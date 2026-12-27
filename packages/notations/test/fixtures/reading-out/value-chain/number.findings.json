@@ -1,0 +1,8 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received number",
+    "path": []
+  }
+]

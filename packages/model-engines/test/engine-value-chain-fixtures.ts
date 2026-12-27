@@ -38,7 +38,7 @@ export const TEMPLATE = `{
 }
 `;
 
-export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
+const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
 export const doc = (text: string): ValueChainDocument => parseDocumentJSON(text.replaceAll("\r\n", "\n"));
 
@@ -71,14 +71,14 @@ export const chain = (elements: DiagramElement[], connections: ChainConnection[]
 
 /** made in the modeler: every route as its layouter draws it */
 export const PORTER = input("porter.vc.json");
-export const PORTER_WEB = input("porter.web.vc.json");
+const PORTER_WEB = input("porter.web.vc.json");
 /** made in an older modeler: its sequences end short of the notch the layouter crops at today */
-export const ORDER_TO_CASH = input("order-to-cash.vc.json");
+const ORDER_TO_CASH = input("order-to-cash.vc.json");
 /** keys unsorted and foreign keys: not in canonical form */
-export const FOREIGN = input("order-to-cash.foreign.vc.json");
+const FOREIGN = input("order-to-cash.foreign.vc.json");
 /** coordinates past the format's three decimals */
-export const LOOSE = input("order-to-cash.loose.vc.json");
-export const VALIDATOR = input("value-chain.vc.json");
+const LOOSE = input("order-to-cash.loose.vc.json");
+const VALIDATOR = input("value-chain.vc.json");
 
 /** the outline-leak test's chain (apps/local/test/outline-leak.test.ts), canaries where no result shows them */
 export const LEAK = Array.from({ length: 6 }, canary);
@@ -131,7 +131,7 @@ export const TAIL = Array.from({ length: 4 }, canary);
 export const LONG_A = `step-${"a".repeat(150)}${TAIL[0]}`;
 export const LONG_B = `step-${"b".repeat(150)}${TAIL[1]}`;
 export const LONG_ORG = `org-${"o".repeat(150)}${TAIL[2]}`;
-export const LONG_SEQ = `seq-${"c".repeat(150)}${TAIL[3]}`;
+const LONG_SEQ = `seq-${"c".repeat(150)}${TAIL[3]}`;
 export const LONG_IDS = chain(
   [step(LONG_A, 40, 40), step(LONG_B, 100, 60), org(LONG_ORG, 300, 300)],
   [conn(LONG_SEQ, "sequence", LONG_A, LONG_B)],
@@ -171,14 +171,14 @@ export const FIXTURES: readonly { name: string; text: string; canonical: boolean
   { name: "at the bound", text: AT_THE_BOUND, canonical: true },
 ];
 
-export const UNREADABLE = canary();
+const UNREADABLE = canary();
 export const BROKEN = `{"schemaVersion": 1, "meta": {"name": ${UNREADABLE}`;
 /** porter.vc.json broken where a coordinate is, as the canary sweep breaks it */
-export const BROKEN_AT_X = canary();
-export const BROKEN_PORTER = PORTER.replace(/"x": 460/, `"x": ${BROKEN_AT_X}`);
+const BROKEN_AT_X = canary();
+const BROKEN_PORTER = PORTER.replace(/"x": 460/, `"x": ${BROKEN_AT_X}`);
 /** a bound with a key the schema model does not take: the canvas refuses it, so the engine does */
-export const STRICT_BOUNDS = canary();
-export const BOUNDS_NOTE = PORTER.replace(/"height": 60,/, `"height": 60, "note": "${STRICT_BOUNDS}",`);
+const STRICT_BOUNDS = canary();
+const BOUNDS_NOTE = PORTER.replace(/"height": 60,/, `"height": 60, "note": "${STRICT_BOUNDS}",`);
 
 /** the boxes of a text, as the kit compares them */
 export function boxes(

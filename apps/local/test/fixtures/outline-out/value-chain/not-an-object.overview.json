@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/unreadable",
+  "message": "chains/not-an-object.vc.json does not read as a Value Chain: value-chain/not-an-object line 1. Run validate for the findings."
+}

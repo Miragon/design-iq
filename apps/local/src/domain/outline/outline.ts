@@ -11,6 +11,7 @@
 import { byId } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
 import { extractModelGraph, type ModelGraph, parseXml, XMLValidator } from "@designiq/notations/extract";
+import { ValueChainOutline } from "@designiq/notations/reading/value-chain/outline";
 import { ContextMapOutline } from "@miragon/context-maps-operations/reading";
 
 import { withArticle } from "../article.ts";
@@ -18,7 +19,7 @@ import { cut } from "./budget.ts";
 import { dmnCounts, dmnModel, dmnView } from "./dmn.ts";
 import { stormModel } from "./event-storming.ts";
 import { graphView, type Refuse, type ViewContext } from "./graph.ts";
-import { boardModel, teamTopologyModel, valueChainModel } from "./graph-notations.ts";
+import { boardModel, teamTopologyModel } from "./graph-notations.ts";
 import { jsonErrorLine } from "./json-error.ts";
 import { markdownCounts, markdownModel, markdownView } from "./markdown.ts";
 import {
@@ -178,7 +179,7 @@ export function outline(input: OutlineInput): OutlineResult {
           : descriptor.id === "context-map"
             ? new ContextMapOutline(graph).model()
             : descriptor.id === "value-chain"
-              ? valueChainModel(graph)
+              ? new ValueChainOutline(graph).model()
               : boardModel(graph, boardStrictProblem(input.text));
   return graphView(built.model, input.view, contextFor(built.counts), descriptor.label);
 }

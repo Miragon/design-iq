@@ -9,7 +9,7 @@
  * the reading's answers to these inputs; they differ from the goldens here in the notation id
  * alone, the suite's there and designIQ's here (ADR 0011, decision 7), which the second test holds
  * on the package itself. The third holds what the package brings along: designIQ's web client
- * loads derive.ts in its first chunk.
+ * loads derive.ts too, with its DMN checks panel.
  *
  * One golden per case and output in test/fixtures/dispatch-out/context-map/,
  * `<case>.graph.json` and `<case>.view.json`, written as JSON.stringify(x, null, 2) and a line
@@ -93,8 +93,8 @@ test("the dispatch changes the notation id of the reading's answer and nothing e
 });
 
 test("reading a Context Map loads neither its schema model nor its engine, and derive.ts no zod", () => {
-  // derive.ts is in the web client's first chunk (rule notations-index-and-derive-stay-browser-safe), extract.ts in
-  // its editors' and in the MCP server's dist; extract.ts loads other notations' schema models, with their zod
+  // the web client loads derive.ts (rule notations-index-and-derive-stay-browser-safe) and extract.ts in lazy chunks,
+  // the MCP server's dist holds both; extract.ts loads other notations' schema models, with their zod
   const reading = /\/@miragon\/context-maps-operations\/dist\/reading\.js$/;
   const engine = /\/@miragon\/(context-maps-operations\/dist\/index\.js$|context-maps-schema-model\/)/;
   for (const module of ["../derive.ts", "../extract.ts"]) {
@@ -109,7 +109,7 @@ test("reading a Context Map loads neither its schema model nor its engine, and d
       module,
     );
   }
-  // the Board's reading brings its schema model, which has no zod: templates.ts has it in that chunk already
+  // the Board's reading brings its schema model, which has no zod: templates.ts has it in the client's first chunk
   const heavy = /\/node_modules\/(zod|@miragon\/(?!board-)[^/]+-schema-model)\//;
   assert.deepEqual(
     loadedBy(new URL("../derive.ts", import.meta.url)).filter((url) => heavy.test(url)),

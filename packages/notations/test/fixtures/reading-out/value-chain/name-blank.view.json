@@ -1,0 +1,19 @@
+{
+  "notation": "value-chain",
+  "name": null,
+  "summary": "Value Chain with 1 element, 0 connections",
+  "stats": {
+    "elements": 1,
+    "connections": 0
+  },
+  "detail": {
+    "elements": [
+      {
+        "id": "a",
+        "type": "step",
+        "name": "Order"
+      }
+    ],
+    "connections": []
+  }
+}

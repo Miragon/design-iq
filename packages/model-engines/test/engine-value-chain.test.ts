@@ -39,7 +39,7 @@ import type { Ops } from "@miragon/modeler-operations/conformance";
 import { COORDINATE_LIMIT, type ValueChainDocument } from "@miragon/value-chain-schema-model";
 
 import { valueChainEngine } from "../src/value-chain/engine.ts";
-import { writeChecked } from "../src/value-chain/read.ts";
+import { ChainText } from "../src/value-chain/read.ts";
 import {
   AT_THE_BOUND,
   bowtie,
@@ -432,6 +432,7 @@ test("usage: hints a kind does not take, a link on an org unit, coordinates, a c
       [{ op: "set", id: "org-development", set: { link: "x" } }],
       /^op 0 \(set\): link is a step's; an org unit has none$/,
     ],
+    [[{ op: "set", id: "org-development", unset: ["link"] }], /^op 0 \(set\): link is a step's; an org unit has none$/],
     [
       [{ op: "set", id: "seq-1", set: { name: "x" } }],
       /^op 0 \(set\): seq-1 is a connection; set takes an element's name, color and link$/,
@@ -715,7 +716,7 @@ test("the engine reads back the text it writes: a finding there names the op tha
     connections: [...d.connections, conn("seq-loop", "sequence", "step-inbound", "step-inbound")],
   };
   assert.throws(
-    () => writeChecked(selfLoop, (id) => (id === "seq-loop" ? { op: 2, verb: "connect" } : undefined)),
+    () => new ChainText(selfLoop).checked((id) => (id === "seq-loop" ? { op: 2, verb: "connect" } : undefined)),
     (e: unknown) =>
       isEngineRefusal(e) &&
       e.code === "not-allowed" &&
@@ -724,11 +725,11 @@ test("the engine reads back the text it writes: a finding there names the op tha
         "op 2 (connect): the value chain it writes breaks the format's rules at seq-loop; nothing was changed",
   );
   assert.throws(
-    () => writeChecked(selfLoop, () => undefined),
+    () => new ChainText(selfLoop).checked(() => undefined),
     (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
   );
   assert.equal(
-    writeChecked(d, () => undefined),
+    new ChainText(d).checked(() => undefined),
     PORTER,
     "a value chain the canvas reads is written as the serializer writes it",
   );

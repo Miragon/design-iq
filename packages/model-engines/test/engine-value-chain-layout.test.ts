@@ -1,6 +1,6 @@
 /**
  * The Value Chain layouter (docs/local-designiq-phase-2.md, PR 7a and 4.3): the
- * port of @miragon/value-chain-renderer 0.11.1's VcLayouter and append rules in
+ * port of @miragon/value-chain-renderer's VcLayouter and append rules in
  * src/value-chain/, with the layout modes `tidy`, `redraw` (PR 7b) and `repair`,
  * run directly, as Miragon/modeler-suite will run it (ADR 0011, S1). Its
  * operations are engine-value-chain.test.ts's.
@@ -40,8 +40,11 @@ import {
 import type { EngineTask } from "@miragon/modeler-operations/conformance";
 import { COORDINATE_LIMIT } from "@miragon/value-chain-schema-model";
 
-import { appendSlot } from "../src/value-chain/place.ts";
-import { chainOf, writeChanged, writeLaidOut } from "../src/value-chain/read.ts";
+import { Chain } from "../src/value-chain/chain.ts";
+import { ChainShape } from "../src/value-chain/elements.ts";
+import { HintedPlace } from "../src/value-chain/place.ts";
+import { ChainText } from "../src/value-chain/read.ts";
+import { Sweep } from "../src/value-chain/sweep.ts";
 import {
   boundsOf,
   chain,
@@ -473,27 +476,32 @@ test("the engine reads back the text it writes: one the canvas would refuse is a
   const d = doc(PORTER);
   const bad = { ...d, elements: d.elements.map((e, i) => (i === 0 ? { ...e, bounds: { ...e.bounds, x: 2e9 } } : e)) };
   assert.throws(
-    () => writeChanged(bad),
+    () => new ChainText(bad).readBack(),
     (e: unknown) => isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal",
   );
-  assert.equal(writeChanged(d), PORTER, "a value chain the canvas reads is written as the serializer writes it");
+  assert.equal(
+    new ChainText(d).readBack(),
+    PORTER,
+    "a value chain the canvas reads is written as the serializer writes it",
+  );
 
   // a layout's read-back holds what a layout writes, positions and routes, to the schema model's rules for them
   const internal = (e: unknown): boolean =>
     isEngineRefusal(e) && e.code === "unexpected-change" && e.category === "internal";
-  const far = chainOf(d);
-  far.shapes.get("step-service")!.x = 2e9;
-  assert.throws(() => writeLaidOut(far), internal, "a position past the limit");
-  const off = chainOf(d);
-  off.routes[0]!.waypoints = [
+  const laidOut = (c: Chain): string => new ChainText(c.toDoc()).laidOut();
+  const far = new Chain(d);
+  far.shapes.get("step-service")!.moveTo(2e9, 122);
+  assert.throws(() => laidOut(far), internal, "a position past the limit");
+  const off = new Chain(d);
+  off.routes[0]!.runAlong([
     { x: 0, y: Number.NaN },
     { x: 0, y: 0 },
-  ];
-  assert.throws(() => writeLaidOut(off), internal, "a route that is no number");
-  const short = chainOf(d);
-  short.routes[0]!.waypoints = [{ x: 0, y: 0 }];
-  assert.throws(() => writeLaidOut(short), internal, "a route of one point");
-  assert.equal(writeLaidOut(chainOf(d)), PORTER, "a chain the layout left as it was: the serializer's text");
+  ]);
+  assert.throws(() => laidOut(off), internal, "a route that is no number");
+  const short = new Chain(d);
+  short.routes[0]!.runAlong([{ x: 0, y: 0 }]);
+  assert.throws(() => laidOut(short), internal, "a route of one point");
+  assert.equal(laidOut(new Chain(d)), PORTER, "a chain the layout left as it was: the serializer's text");
 });
 
 // ── the append rules ────────────────────────────────────────────────────────
@@ -501,16 +509,21 @@ test("the engine reads back the text it writes: one the canvas would refuse is a
 test("the append rules: the slot the modeler gives a new element next to an element, past what is in the way", () => {
   const STEP = { width: 160, height: 60 };
   const ORG = { width: 130, height: 60 };
-  const porter = chainOf(doc(PORTER));
-  const at = (id: string) => porter.shapes.get(id)!;
-  assert.deepEqual(appendSlot(porter, at("step-service"), "sequence", STEP), { x: 1095, y: 122 }, "after Service");
-  assert.deepEqual(appendSlot(porter, at("step-testing"), "assignment", ORG), { x: 395, y: 514 }, "for Testing");
-  assert.deepEqual(appendSlot(porter, at("step-operations"), "hierarchy", STEP), { x: 380, y: 499 }, "stacked");
-  assert.deepEqual(appendSlot(porter, at("step-service"), "hierarchy", STEP), { x: 985, y: 229 }, "a first child");
-  assert.deepEqual(appendSlot(porter, at("step-inbound"), "sequence", STEP), { x: 275, y: 512 }, "swept down");
-  const orderToCash = chainOf(doc(ORDER_TO_CASH));
+  /** the corner of an element of `size` placed at `hint` of the step `id`, swept down past the elements there */
+  const slot = (chain: Chain, id: string, hint: HintedPlace["hint"], size: typeof STEP): { x: number; y: number } => {
+    const corner = new HintedPlace(hint, chain.shapes.get(id)!).corner(size);
+    const added = new ChainShape({ id: "new", type: hint === "for" ? "orgUnit" : "step", ...corner, ...size });
+    new Sweep([added], chain.shapes.values()).run((s, down) => s.moveTo(s.x, s.y + down));
+    return { x: added.x, y: added.y };
+  };
+  const porter = new Chain(doc(PORTER));
+  assert.deepEqual(slot(porter, "step-service", "after", STEP), { x: 1095, y: 122 }, "after Service");
+  assert.deepEqual(slot(porter, "step-testing", "for", ORG), { x: 395, y: 514 }, "for Testing");
+  assert.deepEqual(slot(porter, "step-operations", "under", STEP), { x: 380, y: 499 }, "stacked");
+  assert.deepEqual(slot(porter, "step-service", "under", STEP), { x: 985, y: 229 }, "a first child");
+  assert.deepEqual(slot(porter, "step-inbound", "after", STEP), { x: 275, y: 512 }, "swept down");
   assert.deepEqual(
-    appendSlot(orderToCash, orderToCash.shapes.get("step-order")!, "hierarchy", STEP),
+    slot(new Chain(doc(ORDER_TO_CASH)), "step-order", "under", STEP),
     { x: 400, y: 200 },
     "children on one row: right of the last",
   );

@@ -1,0 +1,144 @@
+{
+  "counts": {
+    "elements": 9,
+    "steps": 5,
+    "orgUnits": 1,
+    "connections": 7
+  },
+  "model": {
+    "title": "Levels",
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "s_sell",
+        "type": "step",
+        "block": "steps",
+        "name": "Sell"
+      },
+      {
+        "id": "s_offer",
+        "type": "step",
+        "block": "steps",
+        "name": "Offer"
+      },
+      {
+        "id": "s_price",
+        "type": "step",
+        "block": "steps",
+        "name": "Price"
+      },
+      {
+        "id": "s_deliver",
+        "type": "step",
+        "block": "steps",
+        "name": "Deliver"
+      },
+      {
+        "id": "s_long",
+        "type": "step",
+        "block": "steps",
+        "name": "Deliver to every customer to every customer to every customer to every customer to every customer to every customer to every customer to every customer to every customer to every customer "
+      },
+      {
+        "id": "o_sales",
+        "type": "orgUnit",
+        "block": "org units",
+        "name": "Sales"
+      },
+      {
+        "id": "x_supplier",
+        "type": "supplier",
+        "block": "other elements",
+        "name": "Supplier"
+      },
+      {
+        "id": "x_constructor",
+        "type": "constructor",
+        "block": "other elements",
+        "name": "Constructor"
+      },
+      {
+        "id": "x_long",
+        "type": "another type another type another type another type another type another type another type another type another type another type another type another type ",
+        "block": "other elements",
+        "name": "A type past the cut"
+      }
+    ],
+    "links": [
+      {
+        "id": "h_offer",
+        "from": "s_sell",
+        "to": "s_offer",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "h_price",
+        "from": "s_offer",
+        "to": "s_price",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "h_gone",
+        "from": "s_offer",
+        "to": "s_gone",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "q_deliver",
+        "from": "s_sell",
+        "to": "s_deliver",
+        "detail": "sequence"
+      },
+      {
+        "id": "a_sales",
+        "from": "o_sales",
+        "to": "s_sell",
+        "detail": "assignment"
+      },
+      {
+        "id": "k_long",
+        "from": "s_deliver",
+        "to": "s_long",
+        "detail": "sequence yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…"
+      },
+      {
+        "id": "conn-6",
+        "from": "s_long",
+        "to": "x_supplier",
+        "detail": "sequence"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": [
+      [
+        "s_sell",
+        [
+          "s_offer"
+        ]
+      ],
+      [
+        "s_offer",
+        [
+          "s_price",
+          "s_gone"
+        ]
+      ]
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "The key \"__proto__\" is not allowed.",
+    "path": [
+      "meta",
+      "__proto__"
+    ]
+  }
+]

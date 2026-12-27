@@ -132,9 +132,12 @@ updates:
       miragon-team-topologies:
         applies-to: version-updates
         patterns: ["@miragon/team-topologies-*"]
-      # the renderer apps/web draws .vc.json files with (#287) and the schema
-      # model the validator checks them with (#266): a 0.x minor can change
-      # what the canvas opens and what a save refuses
+      # the renderer apps/web draws .vc.json files with (#287), and the schema
+      # model it pins exactly, which packages/notations (the findings of the
+      # Value Chain reading, with which the validator checks a file, #266),
+      # packages/validator (which inlines them) and packages/model-engines
+      # (the engine) pin as a runtime dependency: a 0.x minor can change what
+      # the canvas opens and what a save refuses
       miragon-value-chain:
         applies-to: version-updates
         patterns: ["@miragon/value-chain-*"]

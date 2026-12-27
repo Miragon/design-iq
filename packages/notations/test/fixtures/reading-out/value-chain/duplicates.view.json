@@ -1,0 +1,71 @@
+{
+  "notation": "value-chain",
+  "name": "Twice",
+  "summary": "Value Chain with 4 elements, 6 connections",
+  "stats": {
+    "elements": 4,
+    "connections": 6
+  },
+  "detail": {
+    "elements": [
+      {
+        "id": "s_order",
+        "type": "step",
+        "name": "Order"
+      },
+      {
+        "id": "s_order",
+        "type": "step",
+        "name": "Order again"
+      },
+      {
+        "id": "s_pack",
+        "type": "step",
+        "name": "Order"
+      },
+      {
+        "id": "c_one",
+        "type": "step",
+        "name": "An element with a connection's id"
+      }
+    ],
+    "connections": [
+      {
+        "id": "c_one",
+        "from": "s_order",
+        "to": "s_pack",
+        "type": "sequence"
+      },
+      {
+        "id": "c_one",
+        "from": "s_order",
+        "to": "s_pack",
+        "type": "hierarchy"
+      },
+      {
+        "id": "conn-2",
+        "from": "s_order",
+        "to": "s_pack",
+        "type": "sequence"
+      },
+      {
+        "id": "conn-2",
+        "from": "s_pack",
+        "to": "s_order",
+        "type": "sequence"
+      },
+      {
+        "id": "conn-4",
+        "from": "s_order",
+        "to": "s_pack",
+        "type": "hierarchy"
+      },
+      {
+        "id": "s_pack",
+        "from": "s_order",
+        "to": "s_pack",
+        "type": "sequence"
+      }
+    ]
+  }
+}

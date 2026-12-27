@@ -18,7 +18,7 @@ import {
 import { valueChainEngine } from "../src/value-chain/engine.ts";
 import { input } from "./engine-value-chain-inputs.ts";
 
-export const PATH = "kit/chain.vc.json";
+const PATH = "kit/chain.vc.json";
 
 // ── the fixtures ────────────────────────────────────────────────────────────
 
@@ -46,14 +46,14 @@ export const step = (id: string, x: number, y: number, width = 160, height = 60)
   name: id,
   bounds: { x, y, width, height },
 });
-export const org = (id: string, x: number, y: number): DiagramElement => ({
+const org = (id: string, x: number, y: number): DiagramElement => ({
   id,
   elementType: "orgUnit",
   name: id,
   bounds: { x, y, width: 130, height: 60 },
 });
-/** a route that reaches neither of its elements */
-export const FAR: Point[] = [
+/** a route that reaches neither of its elements, which `conn` gives a connection without one */
+const FAR: readonly Point[] = [
   { x: -500, y: -500 },
   { x: -400, y: -500 },
 ];
@@ -62,7 +62,7 @@ export const conn = (
   connectionType: ChainConnection["connectionType"],
   source: string,
   target: string,
-  waypoints: Point[] = FAR,
+  waypoints: readonly Point[] = FAR,
 ): ChainConnection => ({ id, connectionType, source, target, waypoints });
 
 export const chain = (elements: DiagramElement[], connections: ChainConnection[], name = "Kit"): string =>
@@ -172,7 +172,7 @@ export const SHAPES = chain(
 );
 
 /** the renderer's VcLayouter on SHAPES, connection by connection */
-export const SHAPES_ROUTES: Record<string, [number, number][]> = {
+export const SHAPES_ROUTES: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
   "seq-a-b": [
     [200, 70],
     [290, 70],

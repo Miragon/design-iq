@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/empty.vc.json · Value Chain · 0 elements, 0 connections\ntitle \"New value chain\"",
+  "truncated": false,
+  "counts": {
+    "elements": 0,
+    "steps": 0,
+    "orgUnits": 0,
+    "connections": 0
+  }
+}

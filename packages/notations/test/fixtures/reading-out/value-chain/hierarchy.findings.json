@@ -1,0 +1,12 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Connection \"h_org\" (hierarchy) must not connect step to orgUnit.",
+    "path": [
+      "connections",
+      6,
+      "connectionType"
+    ]
+  }
+]

@@ -1,13 +1,14 @@
 /**
- * Value Chain (`.vc.json`): the file read with the schema model its canvas opens it with, each
- * issue an ERROR `value-chain/schema`.
+ * Value Chain (`.vc.json`): the findings of its reading (ValueChainFindings of @designiq/notations,
+ * ADR 0011, S1) in the validator's words. What the schema model its canvas opens it with refuses is an
+ * ERROR `value-chain/schema` per issue, named by its JSON path. The rule id stays a literal here,
+ * where rule-ids.test.ts finds it.
  */
-import { documentIssues as valueChainIssues } from "@miragon/value-chain-schema-model";
+import { ValueChainFindings } from "@designiq/notations/reading/value-chain/findings";
 
 import type { Finding } from "../finding.ts";
 import { schemaError } from "../schema.ts";
 
-/** the Value Chain check of a text that is JSON (the baseline's) */
 export function checkValueChain(raw: string, file: string): Finding[] {
-  return valueChainIssues(JSON.parse(raw)).map(schemaError("value-chain/schema", file));
+  return new ValueChainFindings(raw).all().map(schemaError("value-chain/schema", file));
 }

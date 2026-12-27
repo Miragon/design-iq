@@ -1,0 +1,122 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      2,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      3,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      4,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      5,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      6,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid discriminator value. Expected 'step' | 'orgUnit'",
+    "path": [
+      "elements",
+      7,
+      "elementType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      2,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      3,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      4,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      5,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      6,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input",
+    "path": [
+      "connections",
+      7,
+      "connectionType"
+    ]
+  }
+]

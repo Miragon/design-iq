@@ -1,0 +1,32 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received undefined",
+    "path": [
+      "connections",
+      2,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected array, received undefined",
+    "path": [
+      "connections",
+      2,
+      "waypoints"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected string, received null",
+    "path": [
+      "connections",
+      4,
+      "id"
+    ]
+  }
+]

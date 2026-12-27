@@ -661,7 +661,7 @@ test("ContextMapSource: lenient like the schema-model's migrate — missing cont
   }
 });
 
-test("extractValueChain: the shipped porter.vc.json example is pinned — ids and names are the document's own", () => {
+test("ValueChainSource: the shipped porter.vc.json example is pinned — ids and names are the document's own", () => {
   const graph = extractModelGraph("chains/porter.vc.json", fixture("porter.vc.json"));
   assert.deepEqual(JSON.parse(JSON.stringify(graph)), {
     notation: "value-chain",
@@ -688,7 +688,7 @@ test("extractValueChain: the shipped porter.vc.json example is pinned — ids an
   });
 });
 
-test("extractValueChain: lenient on what the schema requires — type and id defaults", () => {
+test("ValueChainSource: lenient on what the schema requires — type and id defaults", () => {
   const graph = extractModelGraph(
     "chains/loose.vc.json",
     JSON.stringify({
