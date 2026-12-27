@@ -1,0 +1,97 @@
+{
+  "notation": "board",
+  "name": "Workshop",
+  "summary": "Board with 11 models",
+  "stats": {
+    "models": 11,
+    "notes": 0,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  },
+  "detail": {
+    "models": [
+      {
+        "element": "n_0",
+        "path": "models/a.b.bpmn",
+        "notation": "bpmn",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_1",
+        "path": "models/a.b.dmn",
+        "notation": "dmn",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_10",
+        "path": "models/a.b.board",
+        "notation": "board",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_2",
+        "path": "models/a.b.owm",
+        "notation": "wardley",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_3",
+        "path": "models/a.b.wmap",
+        "notation": "wardley",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_4",
+        "path": "models/a.b.tt",
+        "notation": "team-topology",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_5",
+        "path": "models/a.b.ttm.json",
+        "notation": "team-topology",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_6",
+        "path": "models/a.b.storm",
+        "notation": "event-storming",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_7",
+        "path": "models/a.b.cm.json",
+        "notation": "context-map",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_8",
+        "path": "models/a.b.vc.json",
+        "notation": "value-chain",
+        "id": "a.b",
+        "group": null
+      },
+      {
+        "element": "n_9",
+        "path": "models/a.b.md",
+        "notation": "markdown",
+        "id": "a.b",
+        "group": null
+      }
+    ],
+    "notes": [],
+    "images": [],
+    "groups": [],
+    "arrows": []
+  }
+}

@@ -9,6 +9,10 @@
  * pin it not and reach it through workspace packages that do. A filtered install (designIQ local's Windows
  * job installs designIQ local and what it depends on) links the kit for its importers alone: the last test
  * resolves it from those and names the others, which a full install (Checks) resolves too.
+ *
+ * An operations package on the kit (OPERATIONS: Context Map's) is held the same way, for the same reasons,
+ * and it pins the kit exactly itself: a kit bump without the operations packages', or theirs without the
+ * kit's, would bring the second copy, so its kit is the workspace's, in the lockfile and on disk.
  */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -21,41 +25,63 @@ import { parse } from "yaml";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const KIT = "@miragon/modeler-operations";
+/** the operations packages of Miragon/modeler-suite that designIQ takes, each an engine and a reading on the kit */
+const OPERATIONS = ["@miragon/context-maps-operations"] as const;
 
 type Deps = Record<string, { specifier: string; version: string }>;
 const lock = parse(readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8")) as {
   importers: Record<string, { dependencies?: Deps; devDependencies?: Deps }>;
-  snapshots: Record<string, unknown>;
+  snapshots: Record<string, { dependencies?: Record<string, string> } | null>;
 };
 
-/** each importer that depends on the kit, with its specifier and the snapshot it resolves */
-const importers = Object.entries(lock.importers).flatMap(([dir, deps]) => {
-  const dep = deps.dependencies?.[KIT] ?? deps.devDependencies?.[KIT];
-  return dep ? [{ dir, ...dep }] : [];
-});
+/** each importer that depends on a package, with its specifier and the snapshot it resolves */
+const importersOf = (pkg: string): { dir: string; specifier: string; version: string }[] =>
+  Object.entries(lock.importers).flatMap(([dir, deps]) => {
+    const dep = deps.dependencies?.[pkg] ?? deps.devDependencies?.[pkg];
+    return dep ? [{ dir, ...dep }] : [];
+  });
 
-const resolvedFrom = (dir: string): string => realpathSync(createRequire(join(ROOT, dir, "package.json")).resolve(KIT));
+const snapshotsOf = (pkg: string): string[] => Object.keys(lock.snapshots).filter((key) => key.startsWith(`${pkg}@`));
 
-test("the lockfile holds one snapshot of the kit: one version with one set of peers", () => {
-  const snapshots = Object.keys(lock.snapshots).filter((key) => key.startsWith(`${KIT}@`));
-  assert.equal(snapshots.length, 1, `one snapshot, found ${snapshots.join(", ") || "none"}`);
-  assert.ok(importers.length > 0, "an importer depends on the kit");
-  for (const { dir, version } of importers) assert.equal(`${KIT}@${version}`, snapshots[0], dir);
-});
+/** the file a package resolves another to, by the package's own package.json */
+const resolvedFrom = (manifest: string, pkg: string): string => realpathSync(createRequire(manifest).resolve(pkg));
+const manifestOf = (dir: string): string => join(ROOT, dir, "package.json");
 
-test("every importer that depends on the kit pins the same exact version", () => {
-  assert.ok(
-    importers.some(({ dir }) => dir === "packages/model-engines"),
-    "@designiq/model-engines is among them",
-  );
-  for (const { dir, specifier } of importers) assert.match(specifier, /^\d+\.\d+\.\d+$/, `${dir} pins exactly`);
-  assert.equal(new Set(importers.map(({ specifier }) => specifier)).size, 1, "one version");
-});
+for (const [name, pkg] of [["the kit", KIT], ...OPERATIONS.map((pkg) => [pkg, pkg] as const)] as const) {
+  const importers = importersOf(pkg);
 
-test("every importer that depends on the kit and is installed here loads the same file", (t) => {
-  const own = resolvedFrom("packages/model-engines");
-  const installed = importers.filter(({ dir }) => existsSync(join(ROOT, dir, "node_modules", KIT)));
-  const others = importers.filter((importer) => !installed.includes(importer)).map(({ dir }) => dir);
-  if (others.length > 0) t.diagnostic(`not installed here: ${others.join(", ")}`);
-  for (const { dir } of installed) assert.equal(resolvedFrom(dir), own, dir);
-});
+  test(`the lockfile holds one snapshot of ${name}: one version with one set of peers`, () => {
+    const snapshots = snapshotsOf(pkg);
+    assert.equal(snapshots.length, 1, `one snapshot, found ${snapshots.join(", ") || "none"}`);
+    assert.ok(importers.length > 0, `an importer depends on ${name}`);
+    for (const { dir, version } of importers) assert.equal(`${pkg}@${version}`, snapshots[0], dir);
+  });
+
+  test(`every importer that depends on ${name} pins the same exact version`, () => {
+    assert.ok(
+      importers.some(({ dir }) => dir === "packages/model-engines"),
+      "@designiq/model-engines is among them",
+    );
+    for (const { dir, specifier } of importers) assert.match(specifier, /^\d+\.\d+\.\d+$/, `${dir} pins exactly`);
+    assert.equal(new Set(importers.map(({ specifier }) => specifier)).size, 1, "one version");
+  });
+
+  test(`every importer that depends on ${name} and is installed here loads the same file`, (t) => {
+    const own = resolvedFrom(manifestOf("packages/model-engines"), pkg);
+    const installed = importers.filter(({ dir }) => existsSync(join(ROOT, dir, "node_modules", pkg)));
+    const others = importers.filter((importer) => !installed.includes(importer)).map(({ dir }) => dir);
+    if (others.length > 0) t.diagnostic(`not installed here: ${others.join(", ")}`);
+    for (const { dir } of installed) assert.equal(resolvedFrom(manifestOf(dir), pkg), own, dir);
+  });
+}
+
+for (const pkg of OPERATIONS) {
+  test(`${pkg} builds on the workspace's kit, in the lockfile and on disk`, () => {
+    const kit = snapshotsOf(KIT)[0];
+    assert.ok(kit, "the lockfile has the kit");
+    for (const key of snapshotsOf(pkg))
+      assert.equal(`${KIT}@${lock.snapshots[key]?.dependencies?.[KIT]}`, kit, `${key} resolves the kit`);
+    const own = manifestOf("packages/model-engines");
+    assert.equal(resolvedFrom(resolvedFrom(own, pkg), KIT), resolvedFrom(own, KIT), "the same file");
+  });
+}

@@ -15,7 +15,7 @@
  * the gate's answer to the batches whose whole report the engine-level tests
  * read, with no line added; what describe_operations promises of repair; the
  * template and the rule for a model's file the engine-level tests write as
- * literals, equal to templateFor's and to designIQ's registry; and K13's gated
+ * literals, equal to templateFor's and to designIQ's MODEL_FILES; and K13's gated
  * attempts near the cap. What the engine answers itself, run directly, and the
  * browser round trip's inputs are engine-board.test.ts's.
  *
@@ -27,6 +27,7 @@ import { test } from "node:test";
 import { AppError } from "@designiq/http-kit";
 import { byExtension, modelStem, NOTATIONS } from "@designiq/notations";
 import { docCodecForPath } from "@designiq/notations/codecs";
+import { MODEL_FILES } from "@designiq/notations/model-files";
 import { templateFor } from "@designiq/notations/templates";
 import { encodeBoard, parseBoardText } from "@miragon/board-schema-model";
 
@@ -35,7 +36,6 @@ import {
   type Attrs,
   board,
   elementsOf,
-  EXTENSIONS,
   FILES,
   FIXTURES,
   group,
@@ -109,13 +109,9 @@ test("the template the engine-level tests write is designIQ's templateFor, byte 
   assert.equal(encodeBoard({ elements: {}, meta: { title: "Kit", version: 1 } }), TEMPLATE, "a new board's text");
 });
 
-test("the rule for a model's file the engine-level tests make the engine with is designIQ's registry's", () => {
-  assert.deepEqual(
-    [...EXTENSIONS].map(([ext, id]) => `${ext} ${id}`).sort(),
-    NOTATIONS.flatMap((n) => n.extensions.map((ext) => `${ext} ${n.id}`)).sort(),
-    "every registered extension, of its notation",
-  );
+test("the rule for a model's file the engine-level tests make the engine with is designIQ's, its registry's", () => {
   const paths = [
+    ...NOTATIONS.flatMap((n) => n.extensions.map((ext) => `processes/of.${n.id}${ext}`)),
     ...REFS.models!.map((m) => m.path),
     "processes/order-to-csh.bpmn",
     "processes\\order-to-cash.bpmn",
@@ -133,8 +129,10 @@ test("the rule for a model's file the engine-level tests make the engine with is
     "a.b.c",
   ];
   for (const path of paths) {
-    assert.equal(FILES.notationOf(path), byExtension(path)?.id, `${path}: its notation`);
-    assert.equal(FILES.stemOf(path), modelStem(path), `${path}: its stem`);
+    const model = FILES.modelAt(path);
+    assert.deepEqual(model, MODEL_FILES.modelAt(path), `${path}: the model it is`);
+    assert.equal(model?.notation, byExtension(path)?.id, `${path}: its notation`);
+    if (model !== undefined) assert.equal(model.id, modelStem(path), `${path}: its stem`);
   }
 });
 

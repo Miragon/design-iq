@@ -1,0 +1,50 @@
+{
+  "counts": {
+    "models": 0,
+    "notes": 1,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "groups",
+        "title": "groups"
+      },
+      {
+        "key": "models",
+        "title": "models"
+      },
+      {
+        "key": "notes",
+        "title": "notes"
+      },
+      {
+        "key": "images",
+        "title": "images"
+      },
+      {
+        "key": "other",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "n_note",
+        "type": "note",
+        "block": "notes",
+        "text": "No header above"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "arrow",
+      "arrows"
+    ],
+    "notes": [
+      "! board/parse line 1: the board does not read strictly, so designIQ refuses to save it as it is (validate)."
+    ]
+  }
+}

@@ -1,0 +1,262 @@
+{
+  "notation": "board",
+  "name": null,
+  "summary": "Board with 13 models, 14 notes, 3 images, 4 groups, 7 arrows",
+  "stats": {
+    "models": 13,
+    "notes": 14,
+    "images": 3,
+    "groups": 4,
+    "arrows": 7
+  },
+  "detail": {
+    "models": [
+      {
+        "element": "n_a_board",
+        "path": "x.board",
+        "notation": "board",
+        "id": "x",
+        "group": null
+      },
+      {
+        "element": "n_document",
+        "path": "docs/guide.md",
+        "notation": "markdown",
+        "id": "guide",
+        "group": null
+      },
+      {
+        "element": "n_file_and_text",
+        "path": "maps/tea.owm",
+        "notation": "wardley",
+        "id": "tea",
+        "group": null
+      },
+      {
+        "element": "n_file_empty",
+        "path": null,
+        "notation": null,
+        "id": null,
+        "group": null
+      },
+      {
+        "element": "n_file_number",
+        "path": null,
+        "notation": null,
+        "id": null,
+        "group": null
+      },
+      {
+        "element": "n_no_file",
+        "path": null,
+        "notation": null,
+        "id": null,
+        "group": null
+      },
+      {
+        "element": "n_no_notation",
+        "path": "processes/readme.txt",
+        "notation": null,
+        "id": null,
+        "group": null
+      },
+      {
+        "element": "n_order",
+        "path": "processes/order-to-cash.bpmn",
+        "notation": "bpmn",
+        "id": "order-to-cash",
+        "group": "g_deep"
+      },
+      {
+        "element": "n_order_again",
+        "path": "processes/order-to-cash.bpmn",
+        "notation": "bpmn",
+        "id": "order-to-cash",
+        "group": "g_deep"
+      },
+      {
+        "element": "n_retro",
+        "path": "processes/retro.board",
+        "notation": "board",
+        "id": "retro",
+        "group": "g_deep"
+      },
+      {
+        "element": "n_stem_empty",
+        "path": "processes/.bpmn",
+        "notation": "bpmn",
+        "id": "",
+        "group": null
+      },
+      {
+        "element": "n_stem_long",
+        "path": "processes/long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-name.dmn",
+        "notation": "dmn",
+        "id": "long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-name",
+        "group": null
+      },
+      {
+        "element": "n_upper",
+        "path": "processes/ORDER.BPMN",
+        "notation": null,
+        "id": null,
+        "group": null
+      }
+    ],
+    "notes": [
+      {
+        "element": "10",
+        "text": "Ids sort as text",
+        "group": null
+      },
+      {
+        "element": "9",
+        "text": "Ids sort as text",
+        "group": null
+      },
+      {
+        "element": "Z",
+        "text": "Ids sort as text",
+        "group": null
+      },
+      {
+        "element": "n_note",
+        "text": "\n  \n  ## Open questions\r\n\n- one\n- two",
+        "group": "g_zone"
+      },
+      {
+        "element": "n_note_blank",
+        "text": "  \n\t",
+        "group": null
+      },
+      {
+        "element": "n_note_empty",
+        "text": "",
+        "group": null
+      },
+      {
+        "element": "n_note_long",
+        "text": "Ask finance about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit about the limit ",
+        "group": null
+      },
+      {
+        "element": "n_note_number",
+        "text": "",
+        "group": null
+      },
+      {
+        "element": "n_note_with_file",
+        "text": "A note",
+        "group": null
+      },
+      {
+        "element": "n_parent_empty",
+        "text": "In no group",
+        "group": null
+      },
+      {
+        "element": "n_parent_gone",
+        "text": "In a group that is gone",
+        "group": "g_gone"
+      },
+      {
+        "element": "n_parent_note",
+        "text": "In a note",
+        "group": "n_note"
+      },
+      {
+        "element": "n_parent_number",
+        "text": "In no group",
+        "group": null
+      },
+      {
+        "element": "ä",
+        "text": "Ids sort as text",
+        "group": null
+      }
+    ],
+    "images": [
+      {
+        "element": "n_image",
+        "path": "assets/sketch.svg",
+        "group": "g_zone"
+      },
+      {
+        "element": "n_image_no_file",
+        "path": null,
+        "group": null
+      },
+      {
+        "element": "n_image_of_model",
+        "path": "processes/order-to-cash.bpmn",
+        "group": null
+      }
+    ],
+    "groups": [
+      {
+        "element": "g_deep",
+        "label": "Deep",
+        "group": "g_inner"
+      },
+      {
+        "element": "g_inner",
+        "label": null,
+        "group": "g_zone"
+      },
+      {
+        "element": "g_zone",
+        "label": "Sales",
+        "group": null
+      },
+      {
+        "element": "n_parent_self",
+        "label": "In itself",
+        "group": "n_parent_self"
+      }
+    ],
+    "arrows": [
+      {
+        "element": "e_empty_end",
+        "from": "",
+        "to": "n_order",
+        "label": null
+      },
+      {
+        "element": "e_gone",
+        "from": "n_order",
+        "to": "n_gone",
+        "label": null
+      },
+      {
+        "element": "e_label",
+        "from": "n_order",
+        "to": "n_retro",
+        "label": "calls"
+      },
+      {
+        "element": "e_label_long",
+        "from": "n_order",
+        "to": "n_note",
+        "label": "a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label a long label "
+      },
+      {
+        "element": "e_label_number",
+        "from": "n_retro",
+        "to": "n_order",
+        "label": null
+      },
+      {
+        "element": "e_no_label",
+        "from": "n_retro",
+        "to": "n_order",
+        "label": null
+      },
+      {
+        "element": "e_self",
+        "from": "n_order",
+        "to": "n_order",
+        "label": null
+      }
+    ]
+  }
+}

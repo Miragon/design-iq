@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "text": "boards/broken.board · Board · 1 model, 1 note\n2 matches for \"n_\" (id, name or type):\n  note n_note · Kept\n  model n_order \"processes/order-to-cash.bpmn\" bpmn order-to-cash",
+  "truncated": false,
+  "counts": {
+    "models": 1,
+    "notes": 1,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0,
+    "matches": 2
+  }
+}

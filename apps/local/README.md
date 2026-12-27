@@ -17,9 +17,10 @@ and the plugin's `displayName`. The ids stay `designiq-local` (the server, so th
 Phases 1 and 2 are built: the server in both kinds (`--kind plugin` for Claude Code, `--kind mcpb`
 for Claude Desktop), the Claude Code plugin `design-iq-local` in `plugin/` with its guard hook, the
 `.mcpb`, and an edit tool for every notation ([per notation](#per-notation)). The checks N0 to N8
-of [phase 2's plan](../../docs/local-designiq-phase-2.md#9-checks-only-the-user-can-do), which a
-person runs with a build in Claude Code and Claude Desktop, are still open; what of them needs
-neither Claude nor Claude Desktop runs in [the MCP Inspector](#in-the-mcp-inspector) by itself.
+of [phase 2's plan](../../docs/local-designiq-phase-2.md#9-checks-only-the-user-can-do) are not all
+done: what of them needs neither Claude nor Claude Desktop runs in
+[the MCP Inspector](#in-the-mcp-inspector) by itself (N0, N1, N2 and N7 so far), what only Claude shows
+in a headless Claude Code session.
 
 The `.mcpb` is a release asset: every designIQ release after 5.20.0 carries `miragon-design.mcpb`
 (5.19.0 and 5.20.0 `design-iq-local.mcpb`), its `.sha256` and a build provenance attestation,
@@ -67,7 +68,8 @@ board has no `redraw` (its arrangement is its author's), a Context Map no `repai
 that turns a stored test case red is refused, its dry run too, until the batch names the case in
 `accept` after the user's yes; the case then stays red until a person updates it in the modeler.
 The engines are `@designiq/model-engines` (its `./engines` registry, which only this app loads,
-and the engine kit every engine passes), built on the kit `@miragon/modeler-operations`; the
+and the engine kit every engine passes), built on the kit `@miragon/modeler-operations`; Context
+Map's comes from `@miragon/context-maps-operations`, and so does its outline. The
 [design notes](../../docs/local-designiq-design.md#op-lane) have the details.
 
 ## Layout
@@ -142,7 +144,7 @@ Two tests use it without a person:
 
 | Test                                       | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                            | Where it runs                                                                                                                                                              |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inspector.test.ts`, the Inspector's CLI   | The handshake; every input schema; the modeler's resource behind the tools that open one and behind no other; an outline, a dry run, an edit and two refusals on a Context Map; no coordinate, size, waypoint or JSON of the file in any of these answers (N7)                                                                                                                                                                                           | `test`, on Linux and macOS. Not in `test:portable`: ten more starts of a client on the transport the other suites already run on Windows                                   |
+| `inspector.test.ts`, the Inspector's CLI   | The handshake; every input schema; the modeler's resource behind the tools that open one and behind no other; an outline, a dry run, an edit and two refusals on a Context Map; a board made from nothing with two models in a group, an arrow and a note, valid, read back and refused on itself (N2); no coordinate, size, waypoint or JSON of the file in any answer on the map or on a board (N7)                                                    | `test`, on Linux and macOS. Not in `test:portable`: eighteen more starts of a client on the transport the other suites already run on Windows                              |
 | `inspector-widget.test.ts`, its web client | The seven modelers of the `.mcpb` in headless Chromium: each draws its file and has its typeface and icon font, although the host's CSP refuses the inlined ones; opening writes nothing; a context dragged with the mouse changes only its position; an edit another process makes shows in the open modeler, the new context where it belongs (N0, steps 1 and 2, and N1, steps 3 to 5); no page error, and no refusal of the CSP but the two it names | `local-widget`; elsewhere it skips without a built `.mcpb` or without the browser (`pnpm --filter @miragon/design-iq-local exec playwright install --only-shell chromium`) |
 
 The second leaves a picture of every modeler in `apps/local/dist/inspector`; CI keeps them when it

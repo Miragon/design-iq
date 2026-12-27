@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/broken.board · Board · 1 model, 1 note\ntitle \"Workshop\"\nmodels (1):\n  model n_order \"processes/order-to-cash.bpmn\" bpmn order-to-cash\nnotes (1):\n  note n_note · Kept\n! board/parse line 3: the board does not read strictly, so designIQ refuses to save it as it is (validate).",
+  "truncated": false,
+  "counts": {
+    "models": 1,
+    "notes": 1,
+    "images": 0,
+    "groups": 0,
+    "arrows": 0
+  }
+}

@@ -7,9 +7,10 @@
  * letter or digit numbered (`n_note_1`). The id the board's format refuses
  * (`__proto__`, which its strict reader turns down) is never taken.
  */
+import type { ModelFile } from "@designiq/notations/reading/board";
 import { freeId, slugOf } from "@miragon/modeler-operations";
 
-import type { BoardFiles } from "./files.ts";
+import type { Attrs } from "./elements.ts";
 
 /**
  * the most of a name, a file stem or an end's id a new id carries: two parts and
@@ -18,37 +19,74 @@ import type { BoardFiles } from "./files.ts";
  */
 const PART_CAP = 40;
 
-/** the id the board's format refuses */
-export const isReservedId = (id: string): boolean => id === "__proto__";
+/**
+ * The ids a batch gives its new elements, each taken from then on. Taken before are
+ * the ids of the board's elements and the ids an element names (a parent, an
+ * arrow's ends) that no element has.
+ */
+export class NewIds {
+  readonly #taken = new Set<string>();
 
-/** the slug of `words`, at most PART_CAP characters */
-const part = (words: string): string => slugOf(words).slice(0, PART_CAP).replace(/_+$/, "");
+  constructor(elements: ReadonlyMap<string, Attrs>) {
+    for (const [id, a] of elements) {
+      this.#taken.add(id);
+      for (const named of [a.parent, a.source, a.target]) if (typeof named === "string") this.#taken.add(named);
+    }
+  }
 
-/** `prefix` plus the slug of `words`, or plus the smallest free number when it has none */
-function fromWords(prefix: string, words: string, taken: (id: string) => boolean): string {
-  const slug = part(words);
-  if (slug !== "") return freeId(`${prefix}${slug}`, taken, isReservedId);
-  for (let n = 1; ; n++) {
-    const id = `${prefix}${n}`;
-    if (!taken(id)) return id;
+  /** the id the board's format refuses */
+  static isReserved(id: string): boolean {
+    return id === "__proto__";
+  }
+
+  /** takes an id an op names; false where it is taken already */
+  claim(id: string): boolean {
+    if (this.#taken.has(id)) return false;
+    this.#taken.add(id);
+    return true;
+  }
+
+  /** a model node's id: its file's model id and notation */
+  modelNode({ id, notation }: ModelFile): string {
+    return this.#free(`n_${NewIds.#part(id) || "model"}_${NewIds.#part(notation)}`);
+  }
+
+  group(name: string): string {
+    return this.#fromWords("n_group_", name);
+  }
+
+  /** a note's id: the first four words of its text */
+  note(text: string): string {
+    return this.#fromWords("n_note_", text.trim().split(/\s+/).slice(0, 4).join(" "));
+  }
+
+  arrow(source: string, target: string): string {
+    return this.#free(`e_${NewIds.#endPart(source)}_${NewIds.#endPart(target)}`);
+  }
+
+  /** `prefix` plus the slug of `words`, or plus the smallest free number when it has none */
+  #fromWords(prefix: string, words: string): string {
+    const slug = NewIds.#part(words);
+    if (slug !== "") return this.#free(`${prefix}${slug}`);
+    let n = 1;
+    while (!this.claim(`${prefix}${n}`)) n++;
+    return `${prefix}${n}`;
+  }
+
+  /** `base`, numbered where it is taken */
+  #free(base: string): string {
+    const id = freeId(base, (taken) => this.#taken.has(taken), NewIds.isReserved);
+    this.#taken.add(id);
+    return id;
+  }
+
+  /** the slug of `words`, at most PART_CAP characters */
+  static #part(words: string): string {
+    return slugOf(words).slice(0, PART_CAP).replace(/_+$/, "");
+  }
+
+  /** an end's part of an arrow id: its id without `n_`, as a slug */
+  static #endPart(id: string): string {
+    return NewIds.#part(id.startsWith("n_") ? id.slice(2) : id) || "node";
   }
 }
-
-/** a model node's id: its file's stem and its notation's id, by the host's rule `files` */
-export function modelNodeId(file: string, files: BoardFiles, taken: (id: string) => boolean): string {
-  const notation = part(files.notationOf(file) ?? "model");
-  const stem = part(files.stemOf(file)) || "model";
-  return freeId(`n_${stem}_${notation}`, taken, isReservedId);
-}
-
-export const groupId = (name: string, taken: (id: string) => boolean): string => fromWords("n_group_", name, taken);
-
-/** a note's id: the first four words of its text */
-export const noteId = (text: string, taken: (id: string) => boolean): string =>
-  fromWords("n_note_", text.trim().split(/\s+/).slice(0, 4).join(" "), taken);
-
-/** an end's part of an arrow id: its id without `n_`, as a slug, at most PART_CAP characters */
-const endPart = (id: string): string => part(id.startsWith("n_") ? id.slice(2) : id) || "node";
-
-export const arrowId = (source: string, target: string, taken: (id: string) => boolean): string =>
-  freeId(`e_${endPart(source)}_${endPart(target)}`, taken, isReservedId);

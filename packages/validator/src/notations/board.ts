@@ -1,27 +1,26 @@
 /**
- * Board (`.board`): what a board shows that its canvas cannot. The strict read of its text (the
- * board codec's check, @designiq/notations/codecs from @miragon/board-schema-model) is the
- * baseline every structured notation gets (check.ts), and the models it shows are references,
- * resolved by the folder (../folder.ts).
+ * Board (`.board`): the findings of its reading (BoardFindings of @designiq/notations, ADR 0011, S1)
+ * under the validator's rule ids. The strict reader's refusal is an ERROR `board/parse`, a model node
+ * that shows a board a WARN `board/nested-board`, each in the reading's own words. Such a node is no
+ * "shows" reference either (@designiq/notations/refs); the models a board shows are references,
+ * resolved by the folder (../folder.ts). The rule ids stay literals here, where rule-ids.test.ts
+ * finds them.
  */
-import { extractModelGraph } from "@designiq/notations/extract";
+import { MODEL_FILES } from "@designiq/notations/model-files";
+import { type BoardFindingCode, BoardFindings } from "@designiq/notations/reading/board/findings";
 
 import type { Finding } from "../finding.ts";
 
-/**
- * A board shows the repository's models, never another board: the board
- * renderer has no editor for one and draws the node as a file it cannot
- * show. A WARN, as everything else on the board opens and saves; such a
- * node is no "shows" reference either (@designiq/notations/refs).
- */
-export function checkBoardNodes(raw: string, file: string): Finding[] {
-  const graph = extractModelGraph("board", raw);
-  return (graph?.nodes ?? [])
-    .filter((n) => n.type === "model" && n.extra?.notation === "board")
-    .map((n) => ({
-      severity: "WARN",
-      ruleId: "board/nested-board",
-      file,
-      message: `board node ${n.id} shows the board '${String(n.extra?.file)}', and a board cannot be shown on a board`,
-    }));
+const RULES: Readonly<Record<BoardFindingCode, string>> = {
+  "document-unreadable": "board/parse",
+  "nested-board-not-allowed": "board/nested-board",
+};
+
+export function checkBoard(raw: string, file: string): Finding[] {
+  return new BoardFindings(raw, MODEL_FILES).all().map((finding): Finding => ({
+    severity: finding.severity,
+    ruleId: RULES[finding.code],
+    file,
+    message: finding.message,
+  }));
 }

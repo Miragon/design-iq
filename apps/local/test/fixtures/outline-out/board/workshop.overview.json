@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/workshop.board · Board · 5 models, 2 notes, 1 image, 3 groups, 3 arrows\ntitle \"Workshop\"\ngroups (3):\n  group g_bare in g_inner\n  group g_inner \"Orders\" in g_zone\n  group g_zone \"Sales\"\nmodels (5):\n  model n_guide \"docs/guide.md\" markdown guide\n  model n_limit \"processes/credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-cred…\" dmn credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-credit-… in g_inner\n  model n_order \"processes/order-to-cash.bpmn\" bpmn order-to-cash in g_inner\n  model n_readme \"readme.txt\"\n  model n_retro \"processes/retro.board\" board retro in g_zone\nnotes (2):\n  note n_long · Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask…\n  note n_note in g_zone · ## Open questions - one - two\nimages (1):\n  image n_sketch \"assets/sketch.svg\" in g_gone\nother elements (1):\n  sticker n_sticker \"A type no build knows\"\narrows (3):\n  e_1: n_order -> n_limit (decides)\n  e_2: n_limit -> n_note\n  e_3: n_note -> n_gone (became became became became became became became became became became became became became became became became became …)\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3
+  }
+}

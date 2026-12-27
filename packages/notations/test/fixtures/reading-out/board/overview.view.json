@@ -1,0 +1,79 @@
+{
+  "notation": "board",
+  "name": "Order to cash overview",
+  "summary": "Board with 4 models, 1 note, 1 image, 1 group, 2 arrows",
+  "stats": {
+    "models": 4,
+    "notes": 1,
+    "images": 1,
+    "groups": 1,
+    "arrows": 2
+  },
+  "detail": {
+    "models": [
+      {
+        "element": "n_credit_limit_check_dmn",
+        "path": "processes/credit-limit-check.dmn",
+        "notation": "dmn",
+        "id": "credit-limit-check",
+        "group": "n_group_order"
+      },
+      {
+        "element": "n_invoice_handling_bpmn",
+        "path": "processes/subprocesses/invoice-handling.bpmn",
+        "notation": "bpmn",
+        "id": "invoice-handling",
+        "group": null
+      },
+      {
+        "element": "n_order_to_cash_bpmn",
+        "path": "processes/order-to-cash.bpmn",
+        "notation": "bpmn",
+        "id": "order-to-cash",
+        "group": "n_group_order"
+      },
+      {
+        "element": "n_order_to_cash_event_storming",
+        "path": "processes/order-to-cash.storm",
+        "notation": "event-storming",
+        "id": "order-to-cash",
+        "group": null
+      }
+    ],
+    "notes": [
+      {
+        "element": "n_note_ask_finance_about_the",
+        "text": "Ask finance about the limit\n\nThe credit limit changes every quarter.",
+        "group": null
+      }
+    ],
+    "images": [
+      {
+        "element": "n_3f9c1a7b2d4e5",
+        "path": "images/landscape.png",
+        "group": null
+      }
+    ],
+    "groups": [
+      {
+        "element": "n_group_order",
+        "label": "Order",
+        "group": null
+      }
+    ],
+    "arrows": [
+      {
+        "element": "e_8a1b2c3d4e5f6",
+        "from": "n_order_to_cash_bpmn",
+        "to": "n_invoice_handling_bpmn",
+        "label": "calls"
+      },
+      {
+        "element": "e_order_to_cash_bpmn_credit_limit_check_dmn",
+        "from": "n_order_to_cash_bpmn",
+        "to": "n_credit_limit_check_dmn",
+        "label": "decides"
+      }
+    ]
+  }
+}

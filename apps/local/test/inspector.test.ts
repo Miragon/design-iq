@@ -11,20 +11,25 @@
  *   keeps from the model, and behind no other: the resource read, its MIME type, and no CSP,
  *   permission or origin asked of the host;
  * - read, try (dryRun) and change a Context Map, and get a refusal as isError with the words that
- *   say what to do instead.
+ *   say what to do instead;
+ * - make a board from nothing, with two models in a group, an arrow and a note, find it valid and
+ *   read it back.
  *
- * The change is that of check N1 of docs/local-designiq-phase-2.md, and check N7 is held here: no
- * answer on a Context Map carries a coordinate, a size, a waypoint or a piece of the file's JSON. The
- * map's coordinates and sizes are numbers that occur nowhere else, so one that reaches an answer
- * is seen whatever is written around it.
+ * The change to the map is that of check N1 of docs/local-designiq-phase-2.md, the board is that of
+ * check N2, and check N7 is held here on both: no answer carries a coordinate, a size or a piece of
+ * the file's JSON. The map and a second board, there before, are drawn with numbers that occur
+ * nowhere else, so one that reaches an answer is seen whatever is written around it. The engine
+ * picks the numbers of N2's own board, a 0 among them, which "0 errors" says too: that board is
+ * checked for its numbers from 10 on.
  *
- * A run costs a process of the Inspector and one of the server, about 1.5 s: they all start before
- * the first test, a few at once, and the tests read their answers. Not in test:portable: on Windows
- * it would add ten starts of a client on the SDK transport test/mcp-session.ts already runs there,
- * and no line of the server that behaves another way.
+ * A run costs a process of the Inspector and one of the server, about 1.5 s: all but those that
+ * need a change before them start before the first test, a few at once, and the tests read their
+ * answers. Not in test:portable: on Windows it would add eighteen starts of a client on the SDK
+ * transport test/mcp-session.ts already runs there, and no line of the server that behaves another
+ * way.
  */
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -42,7 +47,18 @@ import { tempDir } from "./temp-dir.ts";
 endsInOrder(1);
 
 const MAP = "processes/conference.cm.json";
+/** N2's board, which the server makes */
+const BOARD = "processes/ueberblick.board";
+/** a board that is there before */
+const OVERVIEW = "processes/overview.board";
+const [PROCESS, DECISION] = ["processes/order-to-cash.bpmn", "processes/credit-limit-check.dmn"];
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 interface Box {
   position: { x: number; y: number };
   size: { width: number; height: number };
@@ -51,19 +67,60 @@ interface ContextMap {
   contexts: (Box & { id: string; label: string })[];
   relationships: { id: string; from: string; to: string }[];
 }
+type Side = "top" | "right" | "bottom" | "left";
+interface BoardNode extends Rect {
+  kind: "node";
+  id: string;
+  type: string;
+  file?: string;
+  text?: string;
+  color?: string;
+  /** the group it lies in, whose corner its x and y count from */
+  parent?: string;
+}
+interface BoardArrow {
+  kind: "edge";
+  id: string;
+  label?: string;
+  source: string;
+  target: string;
+  sourceHandle: Side;
+  targetHandle: Side;
+}
+type BoardElement = BoardNode | BoardArrow;
 
-/** a content folder whose Context Map has coordinates and sizes that occur nowhere else (3 xxx, 7 xxx, 2x7, 1x3) */
+const read = (content: string, path: string): string => readFileSync(join(content, path), "utf8");
+const mapOf = (content: string): string => read(content, MAP);
+/** a board's file: an object a line, the header first */
+const linesOf = (file: string): unknown[] =>
+  file
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line) as unknown);
+const elementsOf = (file: string): BoardElement[] => linesOf(file).slice(1) as BoardElement[];
+
+/**
+ * a content folder whose Context Map and whose board have coordinates and sizes that occur nowhere else: the map's are
+ * 3 xxx, 7 xxx, 2x7 and 1x3, the board is drawn three times as large and off its origin, none of its numbers below 96
+ */
 function folder(): string {
   const content = exampleWithFixtures();
-  const map = JSON.parse(readFileSync(join(content, MAP), "utf8")) as ContextMap;
+  const map = JSON.parse(mapOf(content)) as ContextMap;
   map.contexts.forEach((c, i) => {
     c.position = { x: c.position.x + 3007, y: c.position.y + 7003 };
     c.size = { width: 207 + 10 * i, height: 113 + 10 * i };
   });
   writeFileSync(join(content, MAP), JSON.stringify(map, null, 2));
+  const board = read(content, OVERVIEW);
+  const drawn = elementsOf(board).map((e) => {
+    if (e.kind !== "node") return e;
+    const off = e.parent === undefined ? { x: 1007, y: 2003 } : { x: 0, y: 0 };
+    return { ...e, x: 3 * e.x + off.x, y: 3 * e.y + off.y, width: 3 * e.width, height: 3 * e.height };
+  });
+  const lines = [linesOf(board)[0], ...drawn].map((line) => `${JSON.stringify(line)}\n`);
+  writeFileSync(join(content, OVERVIEW), lines.join(""));
   return content;
 }
-const mapOf = (content: string): string => readFileSync(join(content, MAP), "utf8");
 
 // ── the runs ────────────────────────────────────────────────────────────────
 
@@ -107,11 +164,28 @@ const PAYMENTS = [
 /** N1's refusal: CfP Management and Submission Handling have a relationship already */
 const SECOND = [{ op: "connect", pattern: "upstream-downstream", upstream: "ctx_cfp", downstream: "ctx_submission" }];
 
+const NOTE = "Limit mit der Buchhaltung klären";
+/** N2's change to its empty board: a group with a process and a decision, an arrow between them, a yellow note below */
+const ORDER = [
+  { op: "add", kind: "group", name: "Auftrag", as: "$order" },
+  { op: "add", kind: "model", file: PROCESS, in: "$order", as: "$process" },
+  { op: "add", kind: "model", file: DECISION, in: "$order", as: "$decision" },
+  { op: "connect", source: "$process", target: "$decision", label: "entscheidet" },
+  { op: "add", kind: "note", text: NOTE, below: "$order", set: { color: "amber" } },
+];
+/** N2's refusal */
+const ITSELF = [{ op: "add", kind: "model", file: BOARD }];
+/** a third model in the other board's group, which grows over the note and the image beside it */
+const THIRD = [{ op: "add", kind: "model", file: "processes/tea.owm", in: "n_group_order" }];
+/** right of the storm lies the invoice process */
+const TAKEN = [{ op: "move", ids: ["n_note_ask_finance_about_the"], rightOf: "n_order_to_cash_event_storming" }];
+
 /** read and refused, never changed */
 const kept = folder();
-/** changed by the real edit */
+/** changed by the real edits */
 const changed = folder();
 const original = mapOf(kept);
+const overview = read(kept, OVERVIEW);
 const [onKept, onChanged] = [clientOf(kept), clientOf(changed)];
 
 const runs = {
@@ -124,9 +198,23 @@ const runs = {
   textLane: tool(onKept, "edit_text", { path: MAP, find: "User Access", replace: "Access" }),
   second: tool(onKept, "edit_model", { path: MAP, ops: SECOND }),
   edit: tool(onChanged, "edit_model", { path: MAP, ops: PAYMENTS }),
+  create: tool(onChanged, "create_model", { path: BOARD, title: "Überblick" }),
+  third: tool(onChanged, "edit_model", { path: OVERVIEW, ops: THIRD }),
+  taken: tool(onKept, "edit_model", { path: OVERVIEW, ops: TAKEN }),
 };
 const payments = runs.edit.then(() =>
   tool(onChanged, "get_outline", { path: MAP, view: { kind: "element", id: "ctx_payments" } }),
+);
+const order = runs.create.then(() => tool(onChanged, "edit_model", { path: BOARD, ops: ORDER }));
+/** N2's board as the edit left it, read before anything is asked of it; empty if there is none, which a test tells */
+const made = order.then(() => (existsSync(join(changed, BOARD)) ? read(changed, BOARD) : ""));
+const onMade = {
+  outline: made.then(() => tool(onChanged, "get_outline", { path: BOARD })),
+  validate: made.then(() => tool(onChanged, "validate", { path: BOARD })),
+  itself: made.then(() => tool(onChanged, "edit_model", { path: BOARD, ops: ITSELF })),
+};
+const group = runs.third.then(() =>
+  tool(onChanged, "get_outline", { path: OVERVIEW, view: { kind: "element", id: "n_group_order" } }),
 );
 
 // ── what an answer says ─────────────────────────────────────────────────────
@@ -148,31 +236,60 @@ const textOf = (result: ToolResult): string => result.content.map((c) => c.text 
 /** without white space and escapes: JSON inside a text block, compact or indented, reads as in the file */
 const squeezed = (text: string): string => text.replace(/[\s\\]+/g, "");
 
+/** every object in `value`, at any depth */
+function* objectsIn(value: unknown): Generator<Record<string, unknown>> {
+  if (typeof value !== "object" || value === null) return;
+  if (!Array.isArray(value)) yield value as Record<string, unknown>;
+  for (const inner of Object.values(value)) yield* objectsIn(inner);
+}
+
+/** a number of the drawing in a text: by itself, or as the size 800x540 or 800px */
+const said = (n: number): RegExp => new RegExp(`(?<![\\w.])(?:\\d+x)?${n}(?:x\\d+|px)?(?!\\w)`);
+
 /**
- * what `result` carries of the maps in `files` that no answer may: a number of the drawing, file syntax, two fields
- * that follow each other in the file (one alone may be an operation the answer proposes: {"op":"set","id":"…"})
+ * what `result` carries of `models`, the JSON of the files it is about, that no answer may: a number of the drawing
+ * (from 10 on: below, it is a count or an op's number in any answer), file syntax, two fields that follow each other
+ * in the file (one alone may be an operation the answer proposes: {"op":"set","id":"…"})
  */
-function leaksOf(result: ToolResult, files: readonly string[]): string[] {
+function leaksOf(result: ToolResult, models: readonly unknown[]): string[] {
   const wire = JSON.stringify(result);
   const texts = [wire, textOf(result)];
   const flat = squeezed(wire);
   const found = new Set<string>();
-  for (const needle of [...FILE_SYNTAX, '"x"', '"y"', '"width"', '"height"', '"size"', '"contexts":[']) {
+  const keys = ["x", "y", "z", "width", "height", "size", "sourceHandle", "targetHandle"].map((key) => `"${key}"`);
+  for (const needle of [...FILE_SYNTAX, ...keys, '"contexts":[', '"structured-model"']) {
     const holds = (t: string): boolean => (typeof needle === "string" ? t.includes(needle) : needle.test(t));
     if ([...texts, flat].some(holds)) found.add(`file syntax ${String(needle)}`);
   }
-  for (const file of files) {
-    for (const { id, position, size } of (JSON.parse(file) as ContextMap).contexts)
-      for (const [name, n] of Object.entries({ ...position, ...size }))
-        if (texts.some((t) => new RegExp(`(?<![\\w.])${n}(?![\\w])`).test(t))) found.add(`${id}'s ${name}, ${n}`);
-    const lines = file.split("\n").map(squeezed);
-    for (const [i, line] of lines.entries()) {
-      const pair = `${line}${lines[i + 1] ?? ""}`.replace(/,$/, "");
-      if (/^"\w+":[^[{]+,"\w+":[^[{]+$/.test(pair) && flat.includes(pair)) found.add(`the file's ${pair}`);
+  for (const object of objectsIn(models)) {
+    for (const name of ["x", "y", "width", "height"]) {
+      const n = object[name];
+      if (typeof n === "number" && Math.abs(n) >= 10 && texts.some((t) => said(n).test(t))) found.add(`${name} ${n}`);
+    }
+    const fields = Object.entries(object).map(([key, value]) =>
+      typeof value === "object" ? undefined : squeezed(`${JSON.stringify(key)}:${JSON.stringify(value)}`),
+    );
+    for (const [i, field] of fields.entries()) {
+      const next = fields[i + 1];
+      if (field !== undefined && next !== undefined && flat.includes(`${field},${next}`))
+        found.add(`the file's ${field},${next}`);
     }
   }
   return [...found];
 }
+
+/** whether two boxes share no ground */
+const apart = (a: Rect, b: Rect): boolean =>
+  a.x >= b.x + b.width || b.x >= a.x + a.width || a.y >= b.y + b.height || b.y >= a.y + a.height;
+
+/** whether `other` lies wholly past `side` of `box` */
+const past = (box: Rect, side: Side, other: Rect): boolean =>
+  ({
+    top: other.y + other.height <= box.y,
+    right: other.x >= box.x + box.width,
+    bottom: other.y >= box.y + box.height,
+    left: other.x + other.width <= box.x,
+  })[side];
 
 // ── the tests ───────────────────────────────────────────────────────────────
 
@@ -276,14 +393,8 @@ test("an edit lands in the file: Payments on free ground, the warning on its ACL
   const [before, after] = [JSON.parse(original) as ContextMap, JSON.parse(mapOf(changed)) as ContextMap];
   const added = after.contexts.find((c) => c.id === "ctx_payments");
   assert.ok(added, "Payments is in the file");
-  for (const { id, position, size } of before.contexts)
-    assert.ok(
-      added.position.x >= position.x + size.width ||
-        position.x >= added.position.x + added.size.width ||
-        added.position.y >= position.y + size.height ||
-        position.y >= added.position.y + added.size.height,
-      `Payments overlaps ${id}`,
-    );
+  const boxOf = (c: Box): Rect => ({ ...c.position, ...c.size });
+  for (const c of before.contexts) assert.ok(apart(boxOf(added), boxOf(c)), `Payments overlaps ${c.id}`);
   assert.deepEqual(
     after.contexts.filter((c) => c.id !== added.id),
     before.contexts,
@@ -312,6 +423,63 @@ test("a refusal is an error the model can act on: isError, a code, what to do in
   assert.equal(mapOf(kept), original, "neither a refusal nor the dry run wrote to the file");
 });
 
+test("N2: a board made from nothing: two models in a group, an arrow between them, a yellow note below", async () => {
+  const created = resultOf(await runs.create);
+  assert.equal(created.structuredContent?.notation, "board");
+  assert.equal(resultOf(await order).structuredContent?.written, true);
+  const elements = elementsOf(await made);
+  assert.equal(elements.length, 5, "the group, its two models, the arrow, the note, and nothing else");
+  const nodeWith = (key: "file" | "text", value: string): BoardNode => {
+    const node = elements.find((e): e is BoardNode => e.kind === "node" && e[key] === value);
+    assert.ok(node, `a node with the ${key} ${value}`);
+    return node;
+  };
+  const [frame, note] = [nodeWith("text", "Auftrag"), nodeWith("text", NOTE)];
+  const [process, decision] = [nodeWith("file", PROCESS), nodeWith("file", DECISION)];
+  const arrow = elements.find((e) => e.kind === "edge");
+  assert.ok(arrow, "the arrow");
+
+  assert.deepEqual([frame.type, note.type, process.type, decision.type], ["group", "text", "model", "model"]);
+  assert.equal(note.color, "amber");
+  assert.deepEqual([arrow.source, arrow.target, arrow.label], [process.id, decision.id, "entscheidet"]);
+  assert.deepEqual([process.parent, decision.parent], [frame.id, frame.id], "both models are the group's");
+  assert.deepEqual([frame.parent, note.parent], [undefined, undefined], "the group and the note are the board's");
+  for (const m of [process, decision])
+    assert.ok(
+      m.x >= 0 && m.y >= 0 && m.x + m.width <= frame.width && m.y + m.height <= frame.height,
+      `${m.id} lies inside the group`,
+    );
+  assert.ok(apart(process, decision), "the models share no ground");
+  assert.ok(past(frame, "bottom", note), "the note lies below the group");
+  assert.ok(past(process, arrow.sourceHandle, decision), `the arrow leaves on the ${arrow.sourceHandle}`);
+  assert.ok(past(decision, arrow.targetHandle, process), `the arrow arrives on the ${arrow.targetHandle}`);
+
+  const validated = resultOf(await onMade.validate);
+  assert.match(textOf(validated), /^Validated 1 model in .+: 0 errors, 0 warnings\.$/m);
+  const { checked, errors, warnings, diagnostics } = validated.structuredContent ?? {};
+  assert.deepEqual({ checked, errors, warnings, diagnostics }, { checked: 1, errors: 0, warnings: 0, diagnostics: [] });
+
+  const outline = textOf(resultOf(await onMade.outline))
+    .split("\n")
+    .map((line) => line.trim());
+  for (const line of [
+    `group ${frame.id} "Auftrag"`,
+    `model ${process.id} "${PROCESS}" bpmn order-to-cash in ${frame.id}`,
+    `model ${decision.id} "${DECISION}" dmn credit-limit-check in ${frame.id}`,
+    `note ${note.id} · ${NOTE}`,
+    `${arrow.id}: ${process.id} -> ${decision.id} (entscheidet)`,
+  ])
+    assert.ok(outline.includes(line), `the outline's ${line} in:\n${outline.join("\n")}`);
+});
+
+test("N2: a board on itself is refused, in words, and the file is as it was", async () => {
+  const itself = resultOf(await onMade.itself, 5);
+  assert.equal(itself.isError, true);
+  assert.equal(itself.structuredContent?.code, "board-edit/nested-board");
+  assert.ok(textOf(itself).includes(`"${BOARD}" is a board, and a board cannot be shown on a board`), textOf(itself));
+  assert.equal(read(changed, BOARD), await made);
+});
+
 test("N7: no answer on a Context Map carries a coordinate, a size, a waypoint or the file's JSON", async () => {
   const answers = {
     overview: resultOf(await runs.overview),
@@ -323,6 +491,29 @@ test("N7: no answer on a Context Map carries a coordinate, a size, a waypoint or
     second: resultOf(await runs.second, 5),
   };
   assert.match(textOf(answers.payments), /ctx_payments "Payments"/, "the question of N7, on the context just added");
-  const files = [original, mapOf(changed)];
-  for (const [name, result] of Object.entries(answers)) assert.deepEqual(leaksOf(result, files), [], name);
+  const maps = [original, mapOf(changed)].map((file) => JSON.parse(file) as unknown);
+  for (const [name, result] of Object.entries(answers)) assert.deepEqual(leaksOf(result, maps), [], name);
+});
+
+test("N7: no answer on a board carries a coordinate, a size or the file's JSON", async () => {
+  const answers = {
+    create: resultOf(await runs.create),
+    order: resultOf(await order),
+    outline: resultOf(await onMade.outline),
+    validate: resultOf(await onMade.validate),
+    itself: resultOf(await onMade.itself, 5),
+    third: resultOf(await runs.third),
+    group: resultOf(await group),
+    taken: resultOf(await runs.taken, 5),
+  };
+  const boards = [await made, overview, read(changed, OVERVIEW)].map(linesOf);
+  for (const [name, result] of Object.entries(answers)) assert.deepEqual(leaksOf(result, boards), [], name);
+  // and some of them speak of places: what grew, what made room for it, what lies in the way
+  const { third, taken } = answers;
+  assert.match(textOf(third), /grew n_group_order to hold n_tea_wardley/);
+  assert.match(textOf(third), /moved n_note_ask_finance_about_the right to make room for n_group_order/);
+  assert.match(textOf(answers.group), /group n_group_order "Order"/);
+  assert.equal(taken.structuredContent?.code, "board-edit/no-room");
+  assert.match(textOf(taken), /n_invoice_handling_bpmn lies right of n_order_to_cash_event_storming/);
+  assert.equal(read(kept, OVERVIEW), overview, "the refusal wrote nothing");
 });

@@ -31,38 +31,49 @@ const BOARD_HOST =
  *  them through lazyRouteComponent) */
 const EDITOR_HOST = "(routes/editor|components/(live-editor|history-diff-dialog)|lib/monaco-environment)";
 
-/** what Miragon/modeler-suite takes of @designiq/model-engines in S1 of ADR 0011 and is still here: the four
- *  Miragon engines. The engine kit and, of core/, the contract, the catalog text and the dropped-fields count went
- *  first: they are @miragon/modeler-operations, which the engines import as a package */
-const SUITE_SET = "^packages/model-engines/src/(context-map|board|value-chain|team-topology)/";
+/** what Miragon/modeler-suite takes of @designiq/model-engines in S1 of ADR 0011 and is still here: three Miragon
+ *  engines. The engine kit and, of core/, the contract, the catalog text and the dropped-fields count went first:
+ *  they are @miragon/modeler-operations, which the engines import as a package. Context Map's engine went next: it is
+ *  @miragon/context-maps-operations (CONTEXT_MAPS_ENTRY) */
+const SUITE_SET = "^packages/model-engines/src/(board|value-chain|team-topology)/";
 /** what the S1 set may import of this workspace: itself */
 const SUITE_SET_IMPORTS = SUITE_SET;
-/** the S1 set's one designIQ import, until S1 moves it into @miragon/team-topologies-schema-model (ADR 0011,
- *  decision 6): the ends of a Team Topology's interactions, which the Team Topology engine seats */
+/** ... and the Board engine, of the Board's reading, the rule for a model's file both are handed (ModelFiles): the two
+ *  go into one package, @miragon/board-operations, where the engine reaches the reading through this same index */
+const BOARD_READING_INDEX = "^packages/notations/reading/board/index\\.ts$";
+/** the Team Topology engine's one designIQ import, until S1 moves it into @miragon/team-topologies-schema-model (ADR 0011,
+ *  decision 6): the ends of a Team Topology's interactions, which that engine seats */
 const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
 
 /** the engine-level tests of the S1 set: each Miragon engine's (test/engine-<notation>*.ts, among them the list of
  *  the files they read, test/engine-<notation>-inputs.ts), which run an engine directly with the kit's
- *  engine-level helpers (@miragon/modeler-operations/conformance). The kit's own engine-level tests went with the kit. kit-ids.test.ts,
- *  which holds the kit's kebabOf to processIdFromName, kit-collected.test.ts, engine-kit-toy.test.ts with the
- *  file it reads (kit-inputs.ts: designIQ's host on the kit's toy engine), engine-in.test.ts, which holds the
- *  engines' inputs to their originals, fence.test.ts, which sees what this cruise cannot (a JSON import, a path
- *  out of the package), and frozen-for-upstream.test.ts are designIQ's own */
-const ENGINE_LEVEL_TESTS = "^packages/model-engines/test/engine-(context-map|board|value-chain|team-topology)[.-]";
+ *  engine-level helpers (@miragon/modeler-operations/conformance). The kit's own engine-level tests went with the
+ *  kit, Context Map's with its engine. kit-ids.test.ts, which holds the kit's kebabOf to processIdFromName,
+ *  kit-collected.test.ts, engine-kit-toy.test.ts with the file it reads (kit-inputs.ts: designIQ's host on the
+ *  kit's toy engine), engine-in.test.ts, which holds the engines' inputs to their originals,
+ *  engine-out-context-map.test.ts, which holds the browser round trip's Context Maps, fence.test.ts, which sees what
+ *  this cruise cannot (a JSON import, a path out of the package), and frozen-for-upstream.test.ts are designIQ's own */
+const ENGINE_LEVEL_TESTS = "^packages/model-engines/test/engine-(board|value-chain|team-topology)[.-]";
 
-/** what Miragon/modeler-suite takes of @designiq/notations in S1 of ADR 0011: each notation's reading (extract,
- *  derive, findings and outline, reading/<notation>/, Context Map first). The reading kit they share went first,
- *  with the engine kit: @miragon/modeler-operations */
+/** what Miragon/modeler-suite takes of @designiq/notations in S1 of ADR 0011 and is still here: a notation's reading
+ *  (extract, derive, findings and outline, reading/<notation>/), the Board's right now. The reading kit they share
+ *  went first, with the engine kit (@miragon/modeler-operations), Context Map's reading with its engine */
 const READING_SET = "^packages/notations/reading/";
-/** the reading modules the SPA loads (derive.ts imports them eagerly, extract.ts in its chunks) and that
- *  @miragon/design-iq-mcp inlines with extract.ts and derive.ts: a notation's extract, derive and outline */
-const READING_ZERO_DEP = "^packages/notations/reading/context-map/(extract|derive|outline)\\.ts$";
+/** the reading modules the SPA loads in its first chunk (derive.ts imports them eagerly) and designIQ local's domain
+ *  reads with: they load no package but the kit's root entry */
+const READING_ZERO_DEP = "^packages/notations/reading/board/(derive|outline|files|index)\\.ts$";
 /** the reading-level tests, which go with the readings: test/reading-<notation>*.ts (designIQ's own tests of the same
  *  output through extract.ts and derive.ts are test/<notation>-golden.test.ts) */
 const READING_LEVEL_TESTS = "^packages/notations/test/reading-";
+
 /** the kit's root entry, published by Miragon/modeler-suite (ADR 0011, S1): pure, no I/O and no side effects
  *  (`sideEffects: false`), the engine kit and the reading kit designIQ held as copies until the swap */
 const KIT_ENTRY = "(^|/)node_modules/@miragon/modeler-operations/dist/index\\.(js|d\\.ts)$";
+/** Context Map's operations package, published by Miragon/modeler-suite (ADR 0011, S1), by its two entries. The
+ *  package itself is the engine and the findings, on the schema model and zod; ./reading is the graph, the derived
+ *  view and the outline on the kit's root entry alone, as pure as that */
+const CONTEXT_MAPS_ENTRY = "(^|/)node_modules/@miragon/context-maps-operations/dist/index\\.(js|d\\.ts)$";
+const CONTEXT_MAPS_READING = "(^|/)node_modules/@miragon/context-maps-operations/dist/reading\\.(js|d\\.ts)$";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
@@ -345,20 +356,24 @@ export default {
       severity: "error",
       comment:
         "@designiq/model-engines' '.' and ./node take the engine registry as an argument (editModel, " +
-        "layoutModel) and load no engine: the engines and everything they load (schema models, dmn-moddle, " +
+        "layoutModel) and import no engine: the engines and everything they load (schema models, dmn-moddle, " +
         "the DMN analysis) are the ./engines entry (src/engines.ts), the only module that imports an engine " +
         "folder. Nothing else in src imports engines.ts or an engine folder but the change worker " +
         "(src/worker/change-worker.ts), a thread's entry that WorkerRunner (./node) starts by URL with its " +
         "first task, and nothing in src imports the change worker: depcruise checks direct edges, so an " +
         "import of it would load every engine into ./node unseen. core/, bpmn/, worker/runner.ts, " +
-        "index.ts and node.ts stay clear of all three.",
+        "index.ts and node.ts stay clear of all three, and of the package that holds Context Map's engine " +
+        "(CONTEXT_MAPS_ENTRY: ADR 0011, S1; one-context-map-engine says where it is loaded).",
       from: {
         path: "^packages/model-engines/src/",
         pathNot:
-          "^packages/model-engines/src/(engines\\.ts$|worker/change-worker\\.ts$|(context-map|board|value-chain|team-topology|dmn)/)",
+          "^packages/model-engines/src/(engines\\.ts$|worker/change-worker\\.ts$|(board|value-chain|team-topology|dmn)/)",
       },
       to: {
-        path: "^packages/model-engines/src/(engines\\.ts$|worker/change-worker\\.ts$|(context-map|board|value-chain|team-topology|dmn)/)",
+        path: [
+          "^packages/model-engines/src/(engines\\.ts$|worker/change-worker\\.ts$|(board|value-chain|team-topology|dmn)/)",
+          CONTEXT_MAPS_ENTRY,
+        ],
       },
     },
     {
@@ -367,9 +382,10 @@ export default {
       comment:
         "The Live Host imports @designiq/model-engines' '.' and ./node only: the model engines of ./engines " +
         "run in designIQ local until the Live Host's own PR gives them a worker (ADR 0010, " +
-        "docs/local-designiq-phase-2.md). A request thread of the Live Host must not run them inline.",
+        "docs/local-designiq-phase-2.md). A request thread of the Live Host must not run them inline, nor the one " +
+        "that is a package of its own (Context Map's, CONTEXT_MAPS_ENTRY: ADR 0011, S1).",
       from: { path: "^apps/live-host/" },
-      to: { path: "^packages/model-engines/src/engines\\.ts$" },
+      to: { path: ["^packages/model-engines/src/engines\\.ts$", CONTEXT_MAPS_ENTRY] },
     },
     {
       name: "model-engines-stay-host-agnostic",
@@ -392,18 +408,21 @@ export default {
       name: "suite-set-imports-nothing-of-designiq",
       severity: "error",
       comment:
-        "ADR 0011, S0: the Context Map, Board, Value Chain and Team Topology engines (SUITE_SET) go to " +
+        "ADR 0011, S0: the Board, Value Chain and Team Topology engines (SUITE_SET) go to " +
         "Miragon/modeler-suite in S1, copied as they are but for their import paths, and the suite imports nothing " +
-        "of designIQ. The kit they build on went first and is a package (@miragon/modeler-operations). So they " +
+        "of designIQ. The kit they build on went first and is a package (@miragon/modeler-operations), Context " +
+        "Map's engine next (@miragon/context-maps-operations). So they " +
         "import no workspace package or app (@designiq/*, @miragon/design-iq-*), and of @designiq/model-engines " +
         "only each other: not the gate, the host's types, the change loop, the registry, the worker, BPMN or DMN. " +
         "What designIQ says to them comes in from the host: its tool words " +
         "(ToolWords, `validate` included), its listed models (ModelRefs, content-core's RefContext by structure), " +
-        "its rule for a model's file (the Board engine's BoardFiles, src/engines.ts), its names in the catalog " +
-        "text (CatalogNames, core/registry.ts catalogNamesOf) and the validator rules an engine words itself " +
-        "(the registry's ownRules). The one exception is the Team Topology engine's import of " +
-        "@designiq/notations/team-topology (TEAM_TOPOLOGY_ENDS), which S1 moves into the schema model first; " +
-        "suite-set-team-topology-ends-only keeps it the Team Topology engine's alone. Type-only imports count.",
+        "its rule for a model's file (the Board engine's ModelFiles, @designiq/notations/model-files), its names in the " +
+        "catalog text (CatalogNames, core/registry.ts catalogNamesOf) and the validator rules an engine words itself " +
+        "(the registry's ownRules). Two imports are let through, each its engine's alone: the Team Topology " +
+        "engine's of @designiq/notations/team-topology (TEAM_TOPOLOGY_ENDS), which S1 moves into the schema model " +
+        "first (suite-set-team-topology-ends-only), and the Board engine's of the Board's reading by its index " +
+        "(BOARD_READING_INDEX), which goes into the same package (suite-set-board-reading-only). Type-only imports " +
+        "count.",
       from: { path: SUITE_SET },
       to: {
         path: [
@@ -412,14 +431,28 @@ export default {
           "^@miragon/design-iq-",
           "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
         ],
-        pathNot: [SUITE_SET_IMPORTS, TEAM_TOPOLOGY_ENDS],
+        pathNot: [SUITE_SET_IMPORTS, TEAM_TOPOLOGY_ENDS, BOARD_READING_INDEX],
       },
+    },
+    {
+      name: "suite-set-board-reading-only",
+      severity: "error",
+      comment:
+        "The Board's reading (packages/notations/reading/board/) and its engine go into one package of " +
+        "Miragon/modeler-suite, so the Board engine and its engine-level tests may import the reading, by its " +
+        "index.ts alone: the rule for a model's file both are handed (ModelFiles). The other engines take nothing " +
+        "of it.",
+      from: {
+        path: [SUITE_SET, ENGINE_LEVEL_TESTS],
+        pathNot: ["^packages/model-engines/src/board/", "^packages/model-engines/test/engine-board[.-]"],
+      },
+      to: { path: BOARD_READING_INDEX },
     },
     {
       name: "suite-set-team-topology-ends-only",
       severity: "error",
       comment:
-        "The one designIQ import suite-set-imports-nothing-of-designiq lets through, " +
+        "Of the two imports suite-set-imports-nothing-of-designiq lets through, " +
         "@designiq/notations/team-topology (the ends of a Team Topology's interactions, which ADR 0011's S1 moves " +
         "into @miragon/team-topologies-schema-model, decision 6), is the Team Topology engine's alone: the other " +
         "engines take nothing of it.",
@@ -430,8 +463,8 @@ export default {
       name: "engine-level-tests-import-nothing-of-designiq",
       severity: "error",
       comment:
-        "ADR 0011, S0: the engine-level tests (ENGINE_LEVEL_TESTS) go to Miragon/modeler-suite with the four " +
-        "Miragon engines in S1, so they import what those may: no workspace package or app (@designiq/*, with " +
+        "ADR 0011, S0: the engine-level tests (ENGINE_LEVEL_TESTS) go to Miragon/modeler-suite with the three " +
+        "Miragon engines still here in S1, so they import what those may: no workspace package or app (@designiq/*, with " +
         "http-kit and content-core, @miragon/design-iq-*), and of @designiq/model-engines only what goes with " +
         "them (SUITE_SET, the engines' folders), never the gate, the host's types (core/host-types.ts), the change " +
         "loop, the registry (src/engines.ts), the entries or the worker; of test/ only each other, never " +
@@ -440,10 +473,11 @@ export default {
         "an engine directly and assert its EngineRefusal (isEngineRefusal) and its goldens; a new model's text is a " +
         "literal, the bytes of designIQ's template, which engine-kit-<notation>.test.ts holds equal to templateFor. " +
         "What designIQ's host adds (the gate, its lint and checks, the AppError `<notation>-edit/<code>`, the " +
-        "change loop, the worker runner) stays in engine-kit.ts and engine-kit-<notation>*.test.ts. The one " +
-        "exception is the Team Topology engine's: @designiq/notations/team-topology (TEAM_TOPOLOGY_ENDS), which " +
-        "S1 moves into the schema model first, and which engine-level-tests-team-topology-ends-only keeps the " +
-        "Team Topology tests' alone. Type-only imports count.",
+        "change loop, the worker runner) stays in engine-kit.ts and engine-kit-<notation>*.test.ts. What the engines " +
+        "are let through, their tests are too: @designiq/notations/team-topology (TEAM_TOPOLOGY_ENDS), which S1 " +
+        "moves into the schema model first and which engine-level-tests-team-topology-ends-only keeps the Team " +
+        "Topology tests' alone, and the Board's reading by its index (BOARD_READING_INDEX), the Board tests' alone " +
+        "(suite-set-board-reading-only). Type-only imports count.",
       from: { path: ENGINE_LEVEL_TESTS },
       to: {
         path: [
@@ -452,15 +486,15 @@ export default {
           "^@miragon/design-iq-",
           "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
         ],
-        pathNot: [SUITE_SET, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
+        pathNot: [SUITE_SET, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS, BOARD_READING_INDEX],
       },
     },
     {
       name: "engine-level-tests-team-topology-ends-only",
       severity: "error",
       comment:
-        "The one designIQ import engine-level-tests-import-nothing-of-designiq lets through, " +
-        "@designiq/notations/team-topology, is the Team Topology engine's tests' alone, as it is the engine's " +
+        "Of the two imports engine-level-tests-import-nothing-of-designiq lets through, " +
+        "@designiq/notations/team-topology is the Team Topology engine's tests' alone, as it is the engine's " +
         "(suite-set-team-topology-ends-only).",
       from: { path: ENGINE_LEVEL_TESTS, pathNot: "^packages/model-engines/test/engine-team-topology[.-]" },
       to: { path: TEAM_TOPOLOGY_ENDS },
@@ -470,14 +504,14 @@ export default {
       severity: "error",
       comment:
         "ADR 0011, S1: each notation's reading (packages/notations/reading/<notation>/: extract, derive, findings, " +
-        "outline) go to Miragon/modeler-suite beside the engines, a reading into its operations package (Context " +
-        "Map's into @miragon/context-maps-operations), copied as they are but for their import paths; the reading " +
-        "kit they share (the graph, the derived view, a finding's shape and the outline's shapes of decision 16) " +
-        "went first, with the engine kit, and is @miragon/modeler-operations. So they import no workspace " +
-        "package or app (@designiq/*, @miragon/design-iq-*) and of @designiq/notations nothing outside reading/: " +
-        "designIQ's extract.ts and derive.ts, the validator's notation modules and designIQ local's outline import " +
-        'them and hand off, never the reverse. A notation id they write ("context-map") is designIQ\'s until the ' +
-        "swap maps it (decision 7). Type-only imports count.",
+        "outline) goes to Miragon/modeler-suite beside its engine, into the notation's operations package (the " +
+        "Board's into @miragon/board-operations), copied as it is but for its import paths. The kit the readings " +
+        "share (the graph, the derived view, a finding's shape and the outline's shapes of decision 16) is " +
+        "@miragon/modeler-operations. So a reading imports no workspace package or app (@designiq/*, " +
+        "@miragon/design-iq-*) and of @designiq/notations nothing outside reading/: designIQ's extract.ts and " +
+        "derive.ts, the validator's notation modules and designIQ local's outline import it and hand off, never " +
+        "the reverse. What only designIQ knows comes in from it: which file is a model, and of which notation " +
+        "(ModelFiles, which @designiq/notations/model-files answers). Type-only imports count.",
       from: { path: READING_SET },
       to: {
         path: [
@@ -494,26 +528,22 @@ export default {
       severity: "error",
       comment:
         "A reading turns a model's text into its graph, its view, its findings or its outline and is handed that " +
-        "text: it reads no file and runs in a browser as well (the SPA loads the kit and Context Map's extract " +
-        "and derive), so nothing in the reading set imports a Node builtin (fs, node:fs, fs/promises, path, " +
-        "worker_threads, ...). Type-only imports are erased and pass.",
+        "text: it reads no file and runs in a browser as well (the SPA loads the Board's extract and derive), so " +
+        "nothing in the reading set imports a Node builtin (fs, node:fs, fs/promises, path, worker_threads, ...). " +
+        "Type-only imports are erased and pass.",
       from: { path: READING_SET },
-      to: { dependencyTypesNot: ["type-only"], path: "^(node:)?[a-z_/]+$" },
+      to: { dependencyTypesNot: ["type-only"], path: "^(node:)?[a-z0-9_/]+$" },
     },
     {
       name: "reading-loads-no-package-where-the-spa-loads-it",
       severity: "error",
       comment:
-        "The reading modules the SPA loads (derive.ts imports the kit and Context Map's derive eagerly, rule " +
-        "notations-index-and-derive-stay-browser-safe; extract.ts, with Context Map's extract, is in web chunks) and " +
-        "that @miragon/design-iq-mcp inlines with extract.ts and derive.ts (packages/mcp/tsdown.config.ts) import no " +
-        "npm package (READING_ZERO_DEP): a schema model there would put itself and zod into the SPA's first chunk, " +
-        "and tsdown would copy it into the MCP server's dist without a word, since that package does not declare " +
-        "it. A notation's findings, which load its schema model, are a module of their own " +
-        "(reading/<notation>/findings.ts) that only the validator imports. Type-only imports are erased and pass. " +
-        "The one package let through is the kit's root entry (KIT_ENTRY), which these modules read with: it has no " +
-        "side effects and imports no schema model and no zod, so the SPA takes what it calls of it, and both " +
-        "published packages declare it as a dependency, so tsdown leaves it out of their dist.",
+        "The reading modules derive.ts loads (the SPA's first chunk, rule notations-index-and-derive-stay-browser-safe) " +
+        "and the ones designIQ local's domain reads with import no npm package (READING_ZERO_DEP) but the kit's root " +
+        "entry (KIT_ENTRY), which has no side effects and loads no schema model and no zod. A schema model there " +
+        "would come into the SPA's first chunk. The Board's extract and findings read a board with its schema model " +
+        "(@miragon/board-schema-model) and are modules of their own, which extract.ts and the validator import. " +
+        "Type-only imports are erased and pass.",
       from: { path: READING_ZERO_DEP },
       to: { dependencyTypesNot: ["type-only"], path: "(^|/)node_modules/", pathNot: [KIT_ENTRY] },
     },
@@ -572,6 +602,41 @@ export default {
       to: {
         path: "(^|/)node_modules/@miragon/modeler-operations/",
         pathNot: ["(^|/)node_modules/@miragon/modeler-operations/dist/(index|conformance)\\.(js|d\\.ts)$"],
+      },
+    },
+    {
+      name: "one-context-map-engine",
+      severity: "error",
+      comment:
+        "Context Map's engine is a package (@miragon/context-maps-operations, ADR 0011, S1), and its root entry is " +
+        "imported in TWO places: the engine registry (packages/model-engines/src/engines.ts), which gives the engine " +
+        "designIQ's notation id and is run in designIQ local alone, and the validator's Context Map module, which " +
+        "words its findings. That entry loads the schema model and zod, so whoever reads a map (notations' " +
+        "extract.ts and derive.ts, which the SPA and the MCP server load, and designIQ local's outline) takes " +
+        "./reading, which loads neither. The findings have no entry of their own: with the validator the engine's " +
+        "code is loaded in the Live Host too, where nothing calls it. Tests may use both entries directly.",
+      from: {
+        path: "^(apps|packages)/",
+        pathNot: [
+          "^packages/model-engines/src/engines\\.ts$",
+          "^packages/validator/src/notations/context-map\\.ts$",
+          "(^|/)test/",
+          "\\.test\\.ts$",
+        ],
+      },
+      to: { path: CONTEXT_MAPS_ENTRY },
+    },
+    {
+      name: "operations-by-their-entries",
+      severity: "error",
+      comment:
+        "An operations package (@miragon/context-maps-operations) is imported by its entries, the package and " +
+        "./reading, never by a file of its dist, as the kit is (kit-by-its-entries): a chunk's name changes with " +
+        "every build, and the entries are its API.",
+      from: { path: "^(apps|packages)/" },
+      to: {
+        path: "(^|/)node_modules/@miragon/context-maps-operations/",
+        pathNot: [CONTEXT_MAPS_ENTRY, CONTEXT_MAPS_READING],
       },
     },
     {
@@ -846,12 +911,13 @@ export default {
       name: "domain-is-pure",
       severity: "error",
       comment:
-        "domain/ = pure business logic: no I/O builtins, no npm, no outer layers. The one npm package let through " +
-        "is the kit's root entry (KIT_ENTRY), as pure as the domain: designIQ local's outline reads with its reading kit.",
+        "domain/ = pure business logic: no I/O builtins, no npm, no outer layers. The npm modules let through are " +
+        "the kit's root entry (KIT_ENTRY) and Context Map's reading on it (CONTEXT_MAPS_READING), as pure as the " +
+        "domain: designIQ local's outline reads with them.",
       from: { path: "^apps/([^/]+)/src/domain/" },
       to: {
         dependencyTypesNot: ["type-only"],
-        pathNot: [KIT_ENTRY],
+        pathNot: [KIT_ENTRY, CONTEXT_MAPS_READING],
         path: [
           "^apps/$1/src/(application|adapters|http)/",
           "^apps/$1/src/server\\.ts$",

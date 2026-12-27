@@ -1,7 +1,9 @@
 /**
- * The graph outlines of Team Topology, Value Chain and Board, from their
- * ModelGraph (@designiq/notations/extract); Context Map's is its reading's
- * (@designiq/notations/reading/context-map/outline, ADR 0011, S1). A document
+ * The graph outlines of Team Topology and Value Chain, from their ModelGraph
+ * (@designiq/notations/extract), and the Board's with designIQ's note on a
+ * text its strict reader refuses. The Board's outline itself is its reading's
+ * (@designiq/notations/reading/board/outline), as Context Map's is
+ * (@miragon/context-maps-operations/reading, ADR 0011, S1). A document
  * that misses its schema can hold any JSON where an id, a name or a type
  * belongs: only strings and numbers are shown, never an object, each cut at
  * ITEM_TEXT_CAP (an id, a name, a team's or an element's type where the line
@@ -14,6 +16,7 @@
  * model refuses can hold any text there.
  */
 import type { ModelGraph, ModelNode } from "@designiq/notations/extract";
+import { BoardOutline } from "@designiq/notations/reading/board/outline";
 import { interactionMode } from "@designiq/notations/team-topology";
 import { idOf, type NotationOutline, str, titleOf } from "@miragon/modeler-operations";
 
@@ -166,68 +169,15 @@ export function valueChainModel(graph: ModelGraph): NotationOutline {
 }
 
 /**
- * `strictProblem`: why the board's strict reader refuses the text (the line
- * only, never the reason's words, which can quote the file), undefined when
- * it reads.
+ * The Board's outline is its reading's (BoardOutline); what designIQ does with a text the strict
+ * reader refuses is said here, as the model's note. `strictProblem`: why it refuses the text (the
+ * line only, never the reason's words, which can quote the file), undefined when it reads.
  */
 export function boardModel(graph: ModelGraph, strictProblem: string | undefined): NotationOutline {
-  const items: Item[] = graph.nodes.map((n) => {
-    const type = str(n.type) ?? "node";
-    const file = str(n.extra?.file);
-    const parent = str(n.extra?.parent);
-    const within = parent ? { in: parent } : {};
-    if (type === "model") {
-      const notation = str(n.extra?.notation);
-      const model = str(n.extra?.model);
-      return {
-        id: idOf(n),
-        type,
-        block: "models",
-        ...(file ? { name: file } : {}),
-        ...(notation ? { detail: `${notation}${model ? ` ${cut(model)}` : ""}` } : {}),
-        ...within,
-      };
-    }
-    if (type === "text") {
-      const text = str(n.extra?.text);
-      return { id: idOf(n), type: "note", block: "notes", ...(text ? { text } : {}), ...within };
-    }
-    if (type === "image") return { id: idOf(n), type, block: "images", ...(file ? { name: file } : {}), ...within };
-    const name = str(n.name);
-    return { id: idOf(n), type, block: type === "group" ? "groups" : "other", ...(name ? { name } : {}), ...within };
-  });
-  const links: Link[] = graph.edges.map((e) => {
-    const label = str(e.name);
-    return { id: idOf(e), from: str(e.from) ?? "", to: str(e.to) ?? "", ...(label ? { label } : {}) };
-  });
-  const count = (block: string): number => items.filter((i) => i.block === block).length;
-  return {
-    counts: {
-      models: count("models"),
-      notes: count("notes"),
-      images: count("images"),
-      groups: count("groups"),
-      arrows: links.length,
-    },
-    model: {
-      title: titleOf(graph),
-      blocks: [
-        { key: "groups", title: "groups" },
-        { key: "models", title: "models" },
-        { key: "notes", title: "notes" },
-        { key: "images", title: "images" },
-        { key: "other", title: "other elements" },
-      ],
-      items,
-      links,
-      linkNoun: ["arrow", "arrows"],
-      ...(strictProblem
-        ? {
-            notes: [
-              `! board/parse ${strictProblem}: the board does not read strictly, so designIQ refuses to save it as it is (validate).`,
-            ],
-          }
-        : {}),
-    },
-  };
+  const board = new BoardOutline(graph).model();
+  if (!strictProblem) return board;
+  const notes = [
+    `! board/parse ${strictProblem}: the board does not read strictly, so designIQ refuses to save it as it is (validate).`,
+  ];
+  return { ...board, model: { ...board.model, notes } };
 }

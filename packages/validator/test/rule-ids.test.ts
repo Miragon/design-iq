@@ -268,6 +268,7 @@ const RULE_IDS = [
   "<notation>/xml",
   "baseline/parse",
   "board/nested-board",
+  "board/parse",
   "bpmn/comment",
   "bpmn/complexity",
   "bpmn/di",

@@ -231,6 +231,9 @@ importers:
       '@designiq/notations':
         specifier: workspace:*
         version: link:../../packages/notations
+      '@miragon/context-maps-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/design-iq-validator':
         specifier: workspace:*
         version: link:../../packages/validator
@@ -649,6 +652,9 @@ importers:
       '@miragon/board-schema-model':
         specifier: 0.4.0
         version: 0.4.0
+      '@miragon/context-maps-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/modeler-operations':
         specifier: 0.2.0
         version: 0.2.0(zod@4.6.7)
@@ -747,9 +753,9 @@ importers:
       '@miragon/bpmn-cli':
         specifier: 0.10.0
         version: 0.10.0
-      '@miragon/context-maps-schema-model':
-        specifier: 0.7.0
-        version: 0.7.0(zod@4.6.7)
+      '@miragon/context-maps-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/design-iq-validator':
         specifier: workspace:*
         version: link:../validator
@@ -772,6 +778,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@miragon/context-maps-schema-model':
+        specifier: 0.7.0
+        version: 0.7.0(zod@4.6.7)
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -787,9 +796,9 @@ importers:
       '@miragon/board-schema-model':
         specifier: 0.4.0
         version: 0.4.0
-      '@miragon/context-maps-schema-model':
-        specifier: 0.7.0
-        version: 0.7.0(zod@4.6.7)
+      '@miragon/context-maps-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/modeler-operations':
         specifier: 0.2.0
         version: 0.2.0(zod@4.6.7)
@@ -809,6 +818,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@miragon/context-maps-schema-model':
+        specifier: 0.7.0
+        version: 0.7.0(zod@4.6.7)
       '@miragon/event-storming-dsl':
         specifier: 0.6.0
         version: 0.6.0(zod@4.6.7)
@@ -879,9 +891,9 @@ importers:
       '@miragon/board-schema-model':
         specifier: 0.4.0
         version: 0.4.0
-      '@miragon/context-maps-schema-model':
-        specifier: 0.7.0
-        version: 0.7.0(zod@4.6.7)
+      '@miragon/context-maps-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/event-storming-dsl':
         specifier: 0.6.0
         version: 0.6.0(zod@4.6.7)
@@ -1938,6 +1950,12 @@ packages:
 
   '@miragon/context-maps-cml@0.2.0':
     resolution: {integrity: sha512-86EehnRjdS7fdX5Kv5FV2KZRBRRYW8DlGnjUpiL5AjAdzilOJe2l7U1Dc5esaTeRQFYq7Z60WVAE+WNQvYd7Gw==}
+
+  '@miragon/context-maps-operations@0.1.0':
+    resolution: {integrity: sha512-Yq1b8IVIF1WJJ7KINwNhggZ5LVSjVNr0gvmKVO93QlSuu3wE2h+Xg3DFWbNVN/cMhCDx6OJPSfSn251jmD0M9g==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^4.6.0
 
   '@miragon/context-maps-renderer@0.11.0':
     resolution: {integrity: sha512-Cdv7btz1XC/uq3CYqiutEiyRcIFwoZxlDeUHENGxmnlO3G+22yOeIn9MbFuYvAbIpT/llxU1P2KqnPelfBajFA==}
@@ -8387,6 +8405,12 @@ snapshots:
       '@miragon/context-maps-schema-model': 0.7.0(zod@4.6.7)
     transitivePeerDependencies:
       - zod
+
+  '@miragon/context-maps-operations@0.1.0(zod@4.6.7)':
+    dependencies:
+      '@miragon/context-maps-schema-model': 0.7.0(zod@4.6.7)
+      '@miragon/modeler-operations': 0.2.0(zod@4.6.7)
+      zod: 4.6.7
 
   '@miragon/context-maps-renderer@0.11.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':
     dependencies:
