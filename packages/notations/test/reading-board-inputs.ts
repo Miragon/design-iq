@@ -17,7 +17,7 @@ export const INPUTS = ["./fixtures/overview.board"] as const;
 const read = (path: (typeof INPUTS)[number]): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
 /** the notation a model file's extension says, by the ids and extensions the goldens name */
-export const EXTENSIONS: ReadonlyMap<string, string> = new Map([
+const EXTENSIONS: ReadonlyMap<string, string> = new Map([
   [".bpmn", "bpmn"],
   [".dmn", "dmn"],
   [".owm", "wardley"],
@@ -142,7 +142,7 @@ export const CASES: Readonly<Record<string, string>> = {
 export const GOLDEN_DIR = fileURLToPath(new URL("./fixtures/reading-out/board/", import.meta.url));
 
 /** what the reading answers per case: its graph, its view, its outline and its findings */
-export const OUTPUTS = ["graph", "view", "outline", "findings"] as const;
+const OUTPUTS = ["graph", "view", "outline", "findings"] as const;
 
 /** the goldens in GOLDEN_DIR: each case's outputs */
 export const GOLDENS: readonly string[] = Object.keys(CASES).flatMap((name) =>

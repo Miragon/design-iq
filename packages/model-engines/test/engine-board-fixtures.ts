@@ -22,14 +22,14 @@ import { boardEngine } from "../src/board/engine.ts";
 import { input } from "./engine-board-inputs.ts";
 
 export const PATH = "processes/kit.board";
-export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
+const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
 /**
  * The extensions of the notations designIQ registers (packages/notations,
  * NOTATIONS), each with its notation's id: a file is of the notation whose
  * extension it ends with, the longest one where two match
  */
-export const EXTENSIONS: readonly (readonly [string, string])[] = [
+const EXTENSIONS: readonly (readonly [string, string])[] = [
   [".bpmn", "bpmn"],
   [".dmn", "dmn"],
   [".owm", "wardley"],
@@ -157,7 +157,7 @@ export const OVERLAPPING = board({
 });
 
 /** the canvas's lines in another order, keys unsorted, no final newline: not canonical */
-export const UNSORTED = [
+const UNSORTED = [
   JSON.stringify({ version: 1, format: "structured-model", meta: { version: 1, title: "Unsorted" } }),
   JSON.stringify({ id: "n_b", type: "text", kind: "node", text: "B", x: 400, y: 0, width: 280, height: 160, z: "b" }),
   JSON.stringify({ id: "n_a", type: "text", kind: "node", text: "A", x: 0, y: 0, width: 280, height: 160, z: "a" }),
@@ -214,7 +214,7 @@ export const OUTLINE_LEAK = `${[
 export const TAIL = Array.from({ length: 3 }, canary);
 export const LONG_A = `n_${"a".repeat(150)}${TAIL[0]}`;
 export const LONG_B = `n_${"b".repeat(150)}${TAIL[1]}`;
-export const LONG_E = `e_${"c".repeat(150)}${TAIL[2]}`;
+const LONG_E = `e_${"c".repeat(150)}${TAIL[2]}`;
 export const LONG_IDS = board({
   [LONG_A]: note(0, 0, "Orders"),
   [LONG_B]: note(100, 40, "Billing"),
@@ -246,7 +246,7 @@ export const LONG_GROUPED = board({
   n_h_2: note(344, 64, "Remind", { parent: LONG_H }),
   n_h_3: note(656, 64, "Collect", { parent: LONG_H }),
 });
-export const LONG_GROUPED_BATCHES: Ops[] = [
+export const LONG_GROUPED_BATCHES: readonly Ops[] = [
   [{ op: "remove", ids: [LONG_G] }],
   [{ op: "ungroup", id: LONG_G }],
   [{ op: "remove", ids: [LONG_M] }],
@@ -269,7 +269,7 @@ export const FOREIGN_NAMES = board({
   e_note_model: arrow("n_note", "n_model"),
 });
 /** the batches that name those nodes in a line: removed, moved, grouped, connected, set */
-export const FOREIGN_NAME_BATCHES: Ops[] = [
+export const FOREIGN_NAME_BATCHES: readonly Ops[] = [
   [{ op: "remove", ids: ["n_note", "n_model", "n_image"] }],
   [{ op: "remove", ids: ["n_note"] }],
   [{ op: "remove", ids: ["n_model"] }],
@@ -297,15 +297,15 @@ export const FIXTURES: readonly { name: string; text: string; canonical: boolean
   { name: "outline-leak", text: OUTLINE_LEAK, canonical: false, foreign: true },
 ];
 
-export const UNREADABLE = canary();
+const UNREADABLE = canary();
 export const BROKEN = `${board({})}{"id":"n_a","kind":"node","x":${UNREADABLE}}\n`;
 /** the strict reader's reason would quote these: a repeated id, header keys, a header's version */
-export const REPEATED_ID = canary();
-export const REPEATED = `${board({})}{"id":"${REPEATED_ID}"}\n{"id":"${REPEATED_ID}"}\n`;
-export const HEADER_KEY = canary();
-export const HEADER = `${JSON.stringify({ format: "structured-model", meta: {}, version: 1, [HEADER_KEY]: 1 })}\n`;
-export const VERSION = canary();
-export const VERSIONED = `${JSON.stringify({ format: "structured-model", meta: {}, version: VERSION })}\n`;
+const REPEATED_ID = canary();
+const REPEATED = `${board({})}{"id":"${REPEATED_ID}"}\n{"id":"${REPEATED_ID}"}\n`;
+const HEADER_KEY = canary();
+const HEADER = `${JSON.stringify({ format: "structured-model", meta: {}, version: 1, [HEADER_KEY]: 1 })}\n`;
+const VERSION = canary();
+const VERSIONED = `${JSON.stringify({ format: "structured-model", meta: {}, version: VERSION })}\n`;
 
 /** the boxes of a text as the canvas draws them: a node's place relative to its group, by group */
 export function boxes(

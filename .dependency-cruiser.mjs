@@ -41,8 +41,8 @@ const SUITE_SET_IMPORTS = SUITE_SET;
 /** ... and the Board engine, of the Board's reading, the rule for a model's file both are handed (ModelFiles): the two
  *  go into one package, @miragon/board-operations, where the engine reaches the reading through this same index */
 const BOARD_READING_INDEX = "^packages/notations/reading/board/index\\.ts$";
-/** the S1 set's one designIQ import, until S1 moves it into @miragon/team-topologies-schema-model (ADR 0011,
- *  decision 6): the ends of a Team Topology's interactions, which the Team Topology engine seats */
+/** the Team Topology engine's one designIQ import, until S1 moves it into @miragon/team-topologies-schema-model (ADR 0011,
+ *  decision 6): the ends of a Team Topology's interactions, which that engine seats */
 const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
 
 /** the engine-level tests of the S1 set: each Miragon engine's (test/engine-<notation>*.ts, among them the list of
@@ -452,7 +452,7 @@ export default {
       name: "suite-set-team-topology-ends-only",
       severity: "error",
       comment:
-        "The one designIQ import suite-set-imports-nothing-of-designiq lets through, " +
+        "Of the two imports suite-set-imports-nothing-of-designiq lets through, " +
         "@designiq/notations/team-topology (the ends of a Team Topology's interactions, which ADR 0011's S1 moves " +
         "into @miragon/team-topologies-schema-model, decision 6), is the Team Topology engine's alone: the other " +
         "engines take nothing of it.",
@@ -493,8 +493,8 @@ export default {
       name: "engine-level-tests-team-topology-ends-only",
       severity: "error",
       comment:
-        "The one designIQ import engine-level-tests-import-nothing-of-designiq lets through, " +
-        "@designiq/notations/team-topology, is the Team Topology engine's tests' alone, as it is the engine's " +
+        "Of the two imports engine-level-tests-import-nothing-of-designiq lets through, " +
+        "@designiq/notations/team-topology is the Team Topology engine's tests' alone, as it is the engine's " +
         "(suite-set-team-topology-ends-only).",
       from: { path: ENGINE_LEVEL_TESTS, pathNot: "^packages/model-engines/test/engine-team-topology[.-]" },
       to: { path: TEAM_TOPOLOGY_ENDS },
@@ -532,7 +532,7 @@ export default {
         "nothing in the reading set imports a Node builtin (fs, node:fs, fs/promises, path, worker_threads, ...). " +
         "Type-only imports are erased and pass.",
       from: { path: READING_SET },
-      to: { dependencyTypesNot: ["type-only"], path: "^(node:)?[a-z_/]+$" },
+      to: { dependencyTypesNot: ["type-only"], path: "^(node:)?[a-z0-9_/]+$" },
     },
     {
       name: "reading-loads-no-package-where-the-spa-loads-it",

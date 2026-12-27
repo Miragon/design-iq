@@ -694,7 +694,7 @@ title    name*
   coordinates relative to their group. New nodes go on top in z, a new group behind everything
   (`fractionalIndexBetween`). The sides an arrow faces, the group padding and a new node's size are
   `@miragon/board-schema-model`'s (`facingSides`, `GROUP_PADDING`, `NEW_NODE`), which has them since
-  0.4.0: board-renderer's helpers import yjs and React (F32).
+  0.3.0: board-renderer's helpers import yjs and React (F32).
 - **Groups do not nest**, as on the canvas (board-renderer's actions never put a group into a
   group): no op puts a group into one, or a new group around one or around nodes in one
   (`board-edit/usage`). A hand-made board that nests them is read, changed and laid out as it is.

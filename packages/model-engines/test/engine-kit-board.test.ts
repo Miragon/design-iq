@@ -36,7 +36,6 @@ import {
   type Attrs,
   board,
   elementsOf,
-  EXTENSIONS,
   FILES,
   FIXTURES,
   group,
@@ -111,12 +110,8 @@ test("the template the engine-level tests write is designIQ's templateFor, byte 
 });
 
 test("the rule for a model's file the engine-level tests make the engine with is designIQ's, its registry's", () => {
-  assert.deepEqual(
-    [...EXTENSIONS].map(([ext, id]) => `${ext} ${id}`).sort(),
-    NOTATIONS.flatMap((n) => n.extensions.map((ext) => `${ext} ${n.id}`)).sort(),
-    "every registered extension, of its notation",
-  );
   const paths = [
+    ...NOTATIONS.flatMap((n) => n.extensions.map((ext) => `processes/of.${n.id}${ext}`)),
     ...REFS.models!.map((m) => m.path),
     "processes/order-to-csh.bpmn",
     "processes\\order-to-cash.bpmn",

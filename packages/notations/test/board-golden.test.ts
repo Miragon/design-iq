@@ -18,7 +18,7 @@ import { deriveView } from "../derive.ts";
 import { extractModelGraph } from "../extract.ts";
 import { NOTATIONS } from "../index.ts";
 import { MODEL_FILES } from "../model-files.ts";
-import { CASES, EXTENSIONS, FILES, GOLDEN_DIR } from "./reading-board-inputs.ts";
+import { CASES, FILES, GOLDEN_DIR } from "./reading-board-inputs.ts";
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -33,7 +33,9 @@ test("the Board's graph and view through designIQ's dispatch are the reading's g
 
 test("the reading-level tests' rule for a model's file is designIQ's, on every registered extension", () => {
   const registered = NOTATIONS.flatMap((n) => n.extensions.map((extension) => [extension, n.id] as const));
-  assert.deepEqual([...EXTENSIONS].sort(), [...registered].sort());
+  // the case has a model node of every extension of the rule's table
+  const inTable = [...CASES.notations!.matchAll(/"file":"models\/a\.b(\.[^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(inTable.sort(), registered.map(([extension]) => extension).sort());
   const paths = registered.flatMap(([extension]) => [
     `order${extension}`,
     `processes/sub/order.to-cash${extension}`,

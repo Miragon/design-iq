@@ -18,8 +18,8 @@
  * engine places a node as the canvas does. Every node whose box changes is named
  * in a format line, in ids and words, never a number of the file.
  *
- * The engine runs on the stdio server's own thread, so no step scans every
- * sibling once per node it moves: a cascade of pushes files the siblings in a
+ * A host may run the engine on the thread that answers its clients, so no step
+ * scans every sibling once per node it moves: a cascade of pushes files the siblings in a
  * grid (siblings.ts), tidy's kept boxes are indexed (tidy.ts), and the budgets of
  * both end a pile in no-room.
  */
