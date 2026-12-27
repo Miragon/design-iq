@@ -59,10 +59,12 @@ class SiblingGrid {
     return [...found].sort();
   }
 
-  /** the cells a box covers, or undefined for a box too large (or not finite) to file */
+  /** the cells a box covers, or undefined for a box too large, too far off (or not finite) to file */
   static #keys(r: Rect): string[] | undefined {
     const [x0, x1] = [Math.floor(r.x / GRID_CELL), Math.floor((r.x + r.width) / GRID_CELL)];
     const [y0, y1] = [Math.floor(r.y / GRID_CELL), Math.floor((r.y + r.height) / GRID_CELL)];
+    // past 2^53 a cell's number plus one is the same number: the walk over the cells below would never end
+    if (![x0, x1, y0, y1].every(Number.isSafeInteger)) return undefined;
     if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= GRID_MAX_CELLS)) return undefined;
     // a negative size (a board file may hold one) can leave a box no column or no row of cells, however many of the
     // other: it lies under none, and its count of none passed the check above
