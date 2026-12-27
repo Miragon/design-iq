@@ -22,6 +22,11 @@
  * that shares its selection only) has its name pill anchored to the first
  * outlined element.
  *
+ * A shape is outlined by a box around it. A connection (a BPMN sequence flow)
+ * has no box: it is traced along its own waypoints, since the box around a
+ * bent flow would frame elements nobody selected. A name pill it anchors
+ * starts at the middle of its length.
+ *
  * The cursor speaks in the ROOT view's coordinates (CanvasPresence): on a
  * bpmn-js drill-down plane (a collapsed sub-process opened) the pointer
  * publishes null, and no peer's cursor is drawn, since neither would land on
@@ -43,12 +48,13 @@
  * map's components, the canvas ids them `cmp_<name>`. Every element that
  * carries the name is outlined (a Wardley pipeline carries its
  * component's). The outline is the box the surface reports (contract 1.2
- * `bounds`), read from the live canvas: an element created or renamed here
- * has a document id the canvas's own registry learns only at the next
- * import. What the surface does not address is not shared: a
- * selected Wardley note, annotation, region or drawing, or an Event
- * Storming note or drawing, publishes nothing, because the ids the text
- * gives those move to another element when a line above them changes.
+ * `bounds`; a connection's lies around its waypoints), read from the live
+ * canvas: an element created or renamed here has a document id the canvas's
+ * own registry learns only at the next import. What the surface does not
+ * address is not shared: a selected Wardley note, annotation, region or
+ * drawing, or an Event Storming note or drawing, publishes nothing, because
+ * the ids the text gives those move to another element when a line above
+ * them changes.
  */
 import { type CanvasPresence, PRESENCE_MAX_SELECTION, type PresenceUser } from "@designiq/contracts/live";
 import { normalizeCanvas } from "@designiq/live-client/presence";
@@ -74,13 +80,20 @@ export interface PresenceSurface {
   onRemote(cb: (peers: RemotePresence[]) => void): () => void;
 }
 
-/** an element's box in model space */
-interface Box {
+interface Point {
   x: number;
   y: number;
+}
+
+/** an element's box in model space */
+interface Box extends Point {
   width: number;
   height: number;
 }
+
+/** what is drawn for a selected element: the box around it, or the line a
+ *  connection takes */
+type Mark = { box: Box } | { line: Point[] };
 
 /** the slice of a collaborative modeler's element surface presence reads */
 export interface PresenceElements {
@@ -97,6 +110,8 @@ interface ElementLike {
   y?: number;
   width?: number;
   height?: number;
+  /** a connection's path; a shape has none */
+  waypoints?: Point[];
   labelTarget?: ElementLike;
   /** diagram-js: the element it sits in, up to its plane's root */
   parent?: ElementLike;
@@ -106,6 +121,10 @@ interface CanvasLike {
   /** created on first use; default index = utility layer, ABOVE elements */
   getLayer(name: string): SVGElement;
   viewbox(): { x: number; y: number; scale: number };
+  /** the root on screen; on a canvas without any root it CREATES one */
+  getRootElement?(): unknown;
+  /** every plane's root, none on a canvas not imported yet; creates nothing */
+  getRootElements?(): unknown[];
 }
 interface RegistryLike {
   get(id: string): ElementLike | undefined;
@@ -175,6 +194,37 @@ function shapeBox(element: ElementLike | undefined): Box | undefined {
   return { x: element.x, y: element.y ?? 0, width: element.width, height: element.height ?? 0 };
 }
 
+/** a connection's path: the waypoints that are points (a NaN would poison the
+ *  attribute), or undefined where they make no line */
+function connectionLine(element: ElementLike): Point[] | undefined {
+  if (!Array.isArray(element.waypoints)) return undefined;
+  const line = element.waypoints.filter((point) => Number.isFinite(point?.x) && Number.isFinite(point?.y));
+  return line.length > 1 ? line : undefined;
+}
+
+/** the point halfway along a line; the start of one without a length */
+function middleOf(line: Point[]): Point {
+  const segments = line.slice(1).map((to, i) => {
+    const from = line[i]!;
+    return { from, to, length: Math.hypot(to.x - from.x, to.y - from.y) };
+  });
+  let left = segments.reduce((sum, { length }) => sum + length, 0) / 2;
+  for (const { from, to, length } of segments) {
+    if (left < length) {
+      const share = left / length;
+      return { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
+    }
+    left -= length;
+  }
+  return line[0]!;
+}
+
+/** the root on screen, or undefined on a canvas that has none yet: asked for
+ *  its root, such a canvas would create one */
+function rootOnScreen(canvas: CanvasLike): unknown {
+  return canvas.getRootElements?.().length ? (canvas.getRootElement?.() ?? undefined) : undefined;
+}
+
 /** the root of the plane an element sits on (the top of its parent chain), or
  *  undefined for an element without a parent: nothing says where it is */
 function rootOf(element: ElementLike): ElementLike | undefined {
@@ -219,18 +269,22 @@ export function attachPresenceCanvas(
   const registry = modeler.get("elementRegistry") as RegistryLike;
   const container = canvas.getContainer();
 
-  /** false on a drill-down plane, read from diagram-js's root.set (asking
-   *  the canvas for its root would create one on a canvas not imported yet) */
-  let rootView = true;
-  /** the root on screen as root.set named it; undefined until one was heard */
-  let shownRoot: unknown;
+  /** the root on screen: the canvas's at the attach (the BPMN widget goes live
+   *  on a viewer already mounted, maybe drilled down, and a text that does not
+   *  render brings no import), then root.set's; undefined before any import */
+  let shownRoot = rootOnScreen(canvas);
+  /** false on a drill-down plane */
+  let rootView = !isDrillDownRoot(shownRoot);
 
   // ── local: pointer + selection → setLocal, throttled ───────────────────────
   const local: CanvasPresence = { cursor: null, selection: [] };
-  let lastPublish = 0;
+  // performance.now(), not Date.now(): a clock set back would hold the trailing
+  // publish for as long as the step. It starts near 0 with the page, so the
+  // first publish is due whatever it reads
+  let lastPublish = -Infinity;
   let trailing: ReturnType<typeof setTimeout> | undefined;
   const publish = (): void => {
-    lastPublish = Date.now();
+    lastPublish = performance.now();
     presence.setLocal(normalizeCanvas({ cursor: local.cursor, selection: local.selection }));
   };
   const publishNow = (): void => {
@@ -239,7 +293,7 @@ export function attachPresenceCanvas(
     publish();
   };
   const publishThrottled = (): void => {
-    const due = lastPublish + PUBLISH_MS - Date.now();
+    const due = lastPublish + PUBLISH_MS - performance.now();
     if (due <= 0) publishNow();
     else if (trailing === undefined) {
       trailing = setTimeout(() => {
@@ -315,23 +369,30 @@ export function attachPresenceCanvas(
     // a peer's entry is an element id, else (with an element surface) an
     // element name; the names are read once per render, and only on a miss
     let names: Map<string, string[]> | undefined;
-    // an element of another plane than the one on screen is not drawn; before
-    // any root.set, the root view is on screen, so no drill-down plane's
+    // an element of another plane than the one on screen is not drawn; while
+    // the canvas has named no root, a drill-down plane's is not either
     const onScreen = (element: ElementLike): boolean => {
       const root = rootOf(element);
       if (root === undefined) return true;
       return shownRoot === undefined ? !isDrillDownRoot(root) : root === shownRoot;
     };
-    const boxOf = (id: string): Box | undefined => {
-      if (elements?.bounds) return elements.bounds(id);
+    const markOf = (id: string): Mark | undefined => {
+      if (elements?.bounds) {
+        const box = elements.bounds(id);
+        return box && { box };
+      }
       const element = registry.get(id);
-      return element && onScreen(element) ? shapeBox(element) : undefined;
+      if (!element || !onScreen(element)) return undefined;
+      const box = shapeBox(element);
+      if (box) return { box };
+      const line = connectionLine(element);
+      return line && { line };
     };
-    const boxesOf = (id: string): Box[] => {
-      const byId = boxOf(id);
+    const marksOf = (id: string): Mark[] => {
+      const byId = markOf(id);
       if (byId || !elements) return byId ? [byId] : [];
       names ??= idsByName(elements.list());
-      return (names.get(id) ?? []).flatMap((namedId) => boxOf(namedId) ?? []);
+      return (names.get(id) ?? []).flatMap((namedId) => markOf(namedId) ?? []);
     };
 
     for (const peer of peers) {
@@ -343,26 +404,38 @@ export function attachPresenceCanvas(
       // the layer FIRST — a throw here would blank every peer's presence, so
       // the shape is re-checked (belt and suspenders against future callers)
       const selection = Array.isArray(peer.canvas.selection) ? peer.canvas.selection : [];
-      let anchor: { x: number; y: number } | undefined; // the first outlined box
-      const boxes = selection
+      let anchor: Point | undefined; // on the first outlined element
+      const marks = selection
         .slice(0, MAX_OUTLINES)
-        .flatMap((id) => (typeof id === "string" ? boxesOf(id) : []))
+        .flatMap((id) => (typeof id === "string" ? marksOf(id) : []))
         .slice(0, MAX_OUTLINES);
-      for (const box of boxes) {
-        const outline = svg("rect");
-        outline.setAttribute("x", String(box.x - 3));
-        outline.setAttribute("y", String(box.y - 3));
-        outline.setAttribute("width", String(box.width + 6));
-        outline.setAttribute("height", String(box.height + 6));
-        outline.setAttribute("rx", "3");
+      for (const mark of marks) {
+        let outline: SVGElement;
+        if ("box" in mark) {
+          const { box } = mark;
+          outline = svg("rect");
+          outline.setAttribute("x", String(box.x - 3));
+          outline.setAttribute("y", String(box.y - 3));
+          outline.setAttribute("width", String(box.width + 6));
+          outline.setAttribute("height", String(box.height + 6));
+          outline.setAttribute("rx", "3");
+          outline.setAttribute("stroke-width", "1.5");
+          anchor ??= { x: box.x - 3, y: box.y - 3 };
+        } else {
+          outline = svg("polyline");
+          outline.setAttribute("points", mark.line.map(({ x, y }) => `${x},${y}`).join(" "));
+          // it lies on the connection: wide enough to show over its line, and
+          // the connection keeps the clicks
+          outline.setAttribute("stroke-width", "3");
+          outline.setAttribute("style", "pointer-events: none");
+          anchor ??= middleOf(mark.line);
+        }
         outline.setAttribute("fill", "none");
         outline.setAttribute("stroke", color);
-        outline.setAttribute("stroke-width", "1.5");
         // constant screen width regardless of zoom
         outline.setAttribute("vector-effect", "non-scaling-stroke");
         if (agent) outline.setAttribute("stroke-dasharray", "5 3");
         layer.appendChild(outline);
-        anchor ??= { x: box.x - 3, y: box.y - 3 };
       }
 
       const cursor = cursors ? peer.canvas.cursor : null;
