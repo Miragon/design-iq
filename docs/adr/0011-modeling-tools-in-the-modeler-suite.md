@@ -559,6 +559,16 @@ same in more than a million calls on random boards.
   and knip with no edit by hand. Its recipe is Context Map's with one line more, for the engine's
   import of the reading.
 
+The rework merged as [#647][pr647], a fix for a note very far off as [#648][pr648], and
+[Miragon/modeler-suite#813 feat(board): add @miragon/board-operations][ms813] copies from the fix's
+merge commit `46213dc`: those 33 TypeScript files and 38 fixtures. From then until the swap,
+`test/frozen-for-upstream.test.ts` holds the 71 files to their bytes
+(`test/fixtures/frozen/modeler-suite-813.sha256`). Before it, [Miragon/modeler-suite#812][ms812]
+teaches the board's peer test the new package, so that adding it does not release the board's
+renderer and VS Code extension. The review of the package found that K11, the kit's check of foreign
+fields, proves nothing about a `.board` file, which is no JSON document: the package has a test of
+its own for the keys, the kinds of element and the board's fields the engine does not know.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -921,6 +931,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr637]: https://github.com/Miragon/design-iq/pull/637
 [pr646]: https://github.com/Miragon/design-iq/pull/646
 [pr647]: https://github.com/Miragon/design-iq/pull/647
+[pr648]: https://github.com/Miragon/design-iq/pull/648
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
@@ -931,6 +942,8 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [ms778]: https://github.com/Miragon/modeler-suite/pull/778
 [ms800]: https://github.com/Miragon/modeler-suite/pull/800
 [ms801]: https://github.com/Miragon/modeler-suite/pull/801
+[ms812]: https://github.com/Miragon/modeler-suite/pull/812
+[ms813]: https://github.com/Miragon/modeler-suite/pull/813
 [ms728]: https://github.com/Miragon/modeler-suite/issues/728
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008
