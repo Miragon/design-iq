@@ -8,6 +8,10 @@
  *      custom editor (openWith) and assert the custom-editor tab is live
  *   5. a board (a structured room) opens read-only as its canonical text, follows
  *      a guest's element edit, refuses a write and leaves the room's Y.Text empty
+ *   6. the presence API (api/design-iq-api.d.ts, #608): its shape and lookup, a
+ *      guest's selection in onPeers and a publish at the guest, the caps, a
+ *      sign-out, the shareSelection setting, a rename of a scratch model, and a
+ *      handle on the board (step 5)
  *
  * Server contract (multi-repo): HTTP + ws share ONE port (8301), room names are
  * repo-qualified (<owner>/<repo>/<path>). Needs the Live Host running with
@@ -15,7 +19,7 @@
  */
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 
-import { CONTENT_KEY, ELEMENTS_KEY } from "@designiq/contracts/live";
+import { CONTENT_KEY, EDITOR_EXTENSION_ID, ELEMENTS_KEY } from "@designiq/contracts/live";
 import type { Me, ModelInfo } from "@designiq/contracts/live-host";
 import { readSnapshot } from "@designiq/live-client/structured";
 import { docCodecFor } from "@designiq/notations/codecs";
@@ -24,6 +28,7 @@ import * as vscode from "vscode";
 import WebSocket from "ws";
 import type * as Y from "yjs";
 
+import type { DesignIqExports, DocumentPresence, Peer } from "../../api/design-iq-api.d.ts";
 import { hostJson } from "../host-api.ts";
 import { modelItems } from "../model-picker.ts";
 import { SCHEME } from "../scheme.ts";
@@ -47,6 +52,12 @@ const MIRAGON = "miragon-gmbh.vs-code-bpmn-modeler";
  *  repo-relative path, which differs in the starter mirror), so the step
  *  writes this one and removes it afterwards */
 const BOARD = "process-documentation/processes/vscode-e2e.board";
+/** step 6's scratch model, written and removed by the step as the board is; its
+ *  rename lands in RENAMED */
+const SCRATCH = "process-documentation/processes/vscode-e2e-presence.md";
+const RENAMED = "process-documentation/processes/vscode-e2e-presence-moved.md";
+/** a guest's identity in the room: its colour is the palette's slot 1, in capitals */
+const GUEST_USER = { name: "E2E Guest", color: "#0E7490" };
 const results: string[] = [];
 const pass = (m: string) => results.push(`PASS  ${m}`);
 const fail = (m: string) => results.push(`FAIL  ${m}`);
@@ -58,6 +69,55 @@ async function until(what: string, pred: () => boolean, ms = 8000): Promise<numb
     await new Promise((r) => setTimeout(r, 50));
   }
   return Date.now() - start;
+}
+
+/** until(), as one PASS or FAIL line */
+async function check(what: string, pred: () => boolean, ms: number): Promise<boolean> {
+  try {
+    const t = await until(what, pred, ms);
+    pass(`${what} (${t}ms)`);
+    return true;
+  } catch {
+    fail(what);
+    return false;
+  }
+}
+
+/** a raw Hocuspocus guest in `room`, its socket its own; with `user`, it announces it */
+async function guestIn(room: string, user?: { name: string; color: string }) {
+  const socket = new HocuspocusProviderWebsocket({ url: WS, WebSocketPolyfill: WebSocket as never });
+  const provider = new HocuspocusProvider({ websocketProvider: socket, name: room, token: "e2e-guest" });
+  provider.attach();
+  await new Promise<void>((res, rej) => {
+    provider.on("synced", () => res());
+    setTimeout(() => rej(new Error(`guest sync timeout in ${room}`)), 8000);
+  });
+  if (user) provider.setAwarenessField("user", user);
+  /** the room's other clients that announce `name`, with their awareness states */
+  const clientsOf = (name: string): Array<[number, Record<string, unknown>]> =>
+    [...(provider.awareness?.getStates() ?? new Map<number, Record<string, unknown>>())].filter(
+      ([id, state]) => id !== provider.awareness?.clientID && (state.user as { name?: unknown })?.name === name,
+    );
+  return {
+    provider,
+    clientsOf,
+    statesOf: (name: string) => clientsOf(name).map(([, state]) => state),
+    destroy: () => {
+      provider.destroy();
+      socket.destroy();
+    },
+  };
+}
+
+/** what a guest sees of a client's canvas field: its selection, or null without one */
+const selectionOf = (state: Record<string, unknown>): string[] | null => {
+  const canvas = state.canvas as { selection?: unknown } | null | undefined;
+  return Array.isArray(canvas?.selection) ? (canvas.selection as string[]) : null;
+};
+
+/** the API as another extension reads it */
+function designIqApi(): DesignIqExports | undefined {
+  return vscode.extensions.getExtension<DesignIqExports>(EDITOR_EXTENSION_ID)?.exports;
 }
 
 export async function run(): Promise<void> {
@@ -167,6 +227,10 @@ export async function run(): Promise<void> {
       if (i >= 0) ytext.delete(i, m.length + 1);
     }
     await until("live markers gone from the document", () => !doc.getText().includes("vscode-e2e-live"), 4000);
+
+    // 6 — the presence API, on the open document (before step 4 opens the custom editor)
+    await presenceStep(uri, doc, ytext, expected);
+    await renameStep(expected);
 
     // 4 — the Miragon custom editor on the SAME virtual document
     const miragon = vscode.extensions.getExtension(MIRAGON);
@@ -287,6 +351,23 @@ async function boardStep(): Promise<void> {
     if (guest.document.getText(CONTENT_KEY).length === 0) pass("board: nothing landed in the room's Y.Text");
     else fail("board: the room's Y.Text holds text");
 
+    // 6 — a handle on the read-only board publishes into the board room
+    const handle = designIqApi()?.v1?.presence(uri);
+    if (!handle) fail("presence: no handle on the board");
+    else {
+      handle.publish({ selection: ["n_note"] });
+      const others = () =>
+        [...(guest.awareness?.getStates() ?? new Map<number, Record<string, unknown>>())]
+          .filter(([id]) => id !== guest.awareness?.clientID)
+          .map(([, state]) => state);
+      await check(
+        "presence: a handle on the board publishes into the board room",
+        () => others().some((state) => selectionOf(state)?.[0] === "n_note"),
+        1000,
+      );
+      handle.dispose();
+    }
+
     // the room keeps its edited lineage in live.db: back to the file's text, so
     // the next run opens the same board
     note.set("text", "vscode-e2e");
@@ -296,5 +377,222 @@ async function boardStep(): Promise<void> {
     guest.destroy();
     socket.destroy();
     if (existsSync(disk)) unlinkSync(disk);
+  }
+}
+
+/** 6 — the presence API on the open live document: its shape and lookup, a
+ *  guest's selection in onPeers, a publish at the guest, the caps, a sign-out,
+ *  the setting; the room's Y.Text stays as it was */
+async function presenceStep(uri: vscode.Uri, doc: vscode.TextDocument, ytext: Y.Text, me: string): Promise<void> {
+  const exports = designIqApi();
+  const v1 = exports?.v1;
+  if (exports && Object.keys(exports).join() === "v1" && v1 && Object.keys(v1).join() === "presence")
+    pass("presence: the exports are { v1: { presence } }");
+  else fail(`presence: the exports are ${JSON.stringify(Object.keys(exports ?? {}))}`);
+  if (!v1) return;
+  const before = ytext.toString();
+
+  const fileHandle = v1.presence(vscode.Uri.file(`${CONTENT_ROOT}/${FILE}`));
+  const authorityHandle = v1.presence("designiq://owner/repo/x.bpmn");
+  if (fileHandle === undefined && authorityHandle === undefined)
+    pass("presence: no handle for a file: uri nor a designiq: uri with an authority");
+  else fail("presence: a handle for a file: uri or a designiq: uri with an authority");
+  const others = [v1.presence("designiq:/owner/repo/x.board"), v1.presence("designiq:/owner/repo/x.bmc")];
+  if (others.every((h) => h !== undefined)) pass("presence: .board and .bmc get a handle");
+  else fail("presence: no handle for .board or .bmc");
+  for (const h of others) h?.dispose();
+
+  const guest = await guestIn(DOC, GUEST_USER);
+  const handles: DocumentPresence[] = [];
+  try {
+    guest.provider.setAwarenessField("canvas", { cursor: null, selection: ["E2E_Guest_Task"] });
+    // the string and its vscode.Uri reach the same room
+    const byUri = v1.presence(uri);
+    const byString = v1.presence(`${SCHEME}:/${DOC}`);
+    if (!byUri || !byString) {
+      fail("presence: no handle on the open live document");
+      return;
+    }
+    handles.push(byUri, byString);
+    let fromUri: Peer[] = [];
+    let fromString: Peer[] = [];
+    /** every client any delivery named: this window's own must never be among them */
+    const named = new Set<string>();
+    byUri.onPeers((peers) => {
+      fromUri = peers;
+      for (const p of peers) named.add(p.user.name);
+    });
+    byString.onPeers((peers) => void (fromString = peers));
+    const guestPeer = (peers: Peer[]) =>
+      peers.find(
+        (p) =>
+          p.user.name === GUEST_USER.name &&
+          p.user.color === GUEST_USER.color &&
+          p.user.colorSlot === 1 &&
+          p.user.kind === "human" &&
+          p.canvas?.selection[0] === "E2E_Guest_Task",
+      );
+    await check(
+      "presence: a guest's selection reaches onPeers with its name, colour and slot",
+      () => guestPeer(fromUri) !== undefined,
+      1000,
+    );
+    await check(
+      "presence: the string designiq:/… and its vscode.Uri reach the same room",
+      () => {
+        // both must see the guest: two undefined peers prove nothing
+        const a = guestPeer(fromUri);
+        const b = guestPeer(fromString);
+        return a !== undefined && b !== undefined && a.clientId === b.clientId;
+      },
+      1000,
+    );
+
+    const mine = () => guest.statesOf(me);
+    byUri.publish({ selection: ["E2E_Task"] });
+    await check(
+      "presence: a publish reaches the guest",
+      () => mine().some((state) => selectionOf(state)?.[0] === "E2E_Task"),
+      1000,
+    );
+
+    // the person's setting: off, the room sees no canvas and still the user
+    const config = vscode.workspace.getConfiguration("designiq");
+    await config.update("presence.shareSelection", false, vscode.ConfigurationTarget.Global);
+    await check(
+      "presence: shareSelection off takes the canvas back and keeps the user",
+      () => mine().length > 0 && mine().every((state) => selectionOf(state) === null),
+      2000,
+    );
+    await config.update("presence.shareSelection", undefined, vscode.ConfigurationTarget.Global);
+    await check(
+      "presence: shareSelection on again sends the canvas",
+      () => mine().some((state) => selectionOf(state)?.[0] === "E2E_Task"),
+      2000,
+    );
+
+    // a sign-out ends the session (on a LIVE_AUTH=none host the document opens a new one):
+    // the publish is on the new one without a new publish()
+    const ended = new Set(guest.clientsOf(me).map(([id]) => id));
+    await vscode.commands.executeCommand("designiq.logout");
+    await check(
+      "presence: after designiq.logout the last publish is back without a new publish()",
+      () => guest.clientsOf(me).some(([id, state]) => !ended.has(id) && selectionOf(state)?.[0] === "E2E_Task"),
+      8000,
+    );
+    // the ended session's client leaves the room with its socket
+    await until("the ended session's client gone", () => mine().length === 1, 4000).catch(() => undefined);
+    await check(
+      "presence: onPeers has the guest again after the sign-out",
+      () => guestPeer(fromUri) !== undefined,
+      4000,
+    );
+
+    // the caps: 10,000 ids go out as 50, and the room takes them
+    byUri.publish({ selection: Array.from({ length: 10_000 }, (_, i) => `E2E_Id_${i}`) });
+    await check(
+      "presence: a 10,000-id publish arrives as 50 ids",
+      () => mine().some((state) => selectionOf(state)?.length === 50),
+      1000,
+    );
+    const marker = `<!-- vscode-e2e-presence-${Date.now()} -->`;
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(uri, new vscode.Position(doc.lineCount, 0), `${marker}\n`);
+    await vscode.workspace.applyEdit(edit);
+    await check(
+      "presence: the room stays open, a text edit after the capped publish reaches the guest",
+      () => guest.provider.document.getText(CONTENT_KEY).toString().includes(marker),
+      4000,
+    );
+    const text = guest.provider.document.getText(CONTENT_KEY);
+    const at = text.toString().indexOf(`${marker}\n`);
+    if (at >= 0) text.delete(at, marker.length + 1);
+    await until("the presence marker gone from the document", () => !doc.getText().includes(marker), 4000).catch(
+      () => undefined,
+    );
+
+    byUri.dispose();
+    await check(
+      "presence: dispose() takes the publish back",
+      () => mine().length > 0 && mine().every((state) => selectionOf(state) === null),
+      1000,
+    );
+    if (!named.has(me)) pass("presence: this window's clients never show as peers");
+    else fail("presence: this window's own client showed as a peer");
+    await check("presence: the room's Y.Text is unchanged", () => ytext.toString() === before, 4000);
+  } finally {
+    for (const h of handles) h.dispose();
+    guest.destroy();
+  }
+}
+
+/** 6 — a rename through the host: the old handle delivers [] and keeps working, a
+ *  handle on the new uri reaches a guest there. On a scratch model the step
+ *  writes and removes, as the board step does */
+async function renameStep(me: string): Promise<void> {
+  const v1 = designIqApi()?.v1;
+  if (!v1) return;
+  const from = `${CONTENT_ROOT}/${SCRATCH}`;
+  const to = `${CONTENT_ROOT}/${RENAMED}`;
+  writeFileSync(from, "# VS Code e2e presence\n");
+  if (existsSync(to)) unlinkSync(to);
+  const handles: DocumentPresence[] = [];
+  let guest: Awaited<ReturnType<typeof guestIn>> | undefined;
+  try {
+    const oldUri = vscode.Uri.parse(`${SCHEME}:/${HOST_REPO}/${SCRATCH}`);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(oldUri), { preview: false });
+    const old = v1.presence(oldUri);
+    if (!old) {
+      fail("presence: no handle on the scratch model");
+      return;
+    }
+    handles.push(old);
+    let delivered: Peer[] | undefined;
+    old.onPeers((peers) => void (delivered = peers));
+    old.publish({ selection: ["E2E_Scratch"] });
+    guest = await guestIn(`${HOST_REPO}/${SCRATCH}`, GUEST_USER);
+    await check("presence: the scratch model's handle sees the guest", () => (delivered?.length ?? 0) > 0, 2000);
+
+    // the guest stays in the room until the host retires it with the rename
+    const renamed = await hostJson<{ path: string }>(`${HOST}/api/repos/${HOST_REPO}/rename`, {
+      method: "POST",
+      body: { path: SCRATCH, name: "vscode-e2e-presence-moved" },
+    });
+    if (renamed.path === RENAMED) pass(`presence: the host renamed the scratch model to ${renamed.path}`);
+    else fail(`presence: the rename went to ${renamed.path}`);
+    await check("presence: after a rename the old handle delivers []", () => delivered?.length === 0, 4000);
+    guest.destroy();
+    guest = undefined;
+    try {
+      old.publish({ selection: ["E2E_Scratch_After"] });
+      pass("presence: the old handle stays callable");
+    } catch {
+      fail("presence: the old handle threw");
+    }
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+
+    // the new file opens in a new editor with its own handle
+    const newUri = vscode.Uri.parse(`${SCHEME}:/${HOST_REPO}/${renamed.path}`);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(newUri), { preview: false });
+    guest = await guestIn(`${HOST_REPO}/${renamed.path}`, GUEST_USER);
+    const next = v1.presence(newUri);
+    if (next) {
+      handles.push(next);
+      next.publish({ selection: ["E2E_Renamed"] });
+    }
+    const seen = guest;
+    await check(
+      "presence: a handle on the new uri reaches a guest there",
+      () => seen.statesOf(me).some((state) => selectionOf(state)?.[0] === "E2E_Renamed"),
+      2000,
+    );
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    await new Promise((r) => setTimeout(r, 3000)); // let write-through settle before the file goes
+  } catch (err) {
+    fail(`presence: the rename step failed, ${(err as Error).message}`);
+  } finally {
+    for (const h of handles) h.dispose();
+    guest?.destroy();
+    for (const path of [from, to]) if (existsSync(path)) unlinkSync(path);
   }
 }

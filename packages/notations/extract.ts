@@ -369,6 +369,16 @@ function requiredHref(req: Record<string, unknown>, keys: readonly string[]): st
   return undefined;
 }
 
+/** the mark of a requirement the file names no id for: the graph names it by
+ *  its place (req-<n>), an id no client or tool can find in the document, so
+ *  what publishes ids to others (the Live Host's agent presence) leaves it
+ *  out and names the element that contains it instead (`parent`): the one
+ *  that requires. A top-level element so marked (a Value Chain's conn-<n>)
+ *  has no `parent`. A Context Map's rel-<n> carries no mark yet: its reading
+ *  is @miragon/context-maps-operations' (Miragon/modeler-suite#811) */
+const placeId = (id: unknown, parent: string): { placeId?: true; parent?: string } =>
+  typeof id === "string" && id !== "" ? {} : { placeId: true, parent };
+
 /** an element's text attribute, "" when it has none */
 const attributeOf = (element: Record<string, unknown>, name: string): string => {
   const value = element[`@_${name}`];
@@ -506,7 +516,7 @@ function extractDmn(raw: string): ModelGraph {
           from: target.href.replace(/^#/, ""),
           to: id,
           kind: "informationRequirement",
-          extra: { drawn: drawn(req["@_id"]) },
+          extra: { drawn: drawn(req["@_id"]), ...placeId(req["@_id"], id) },
         });
       }
     }
@@ -530,12 +540,13 @@ function extractDmn(raw: string): ModelGraph {
         const href = requiredHref(req, REQUIRED_BY_KIND[kind]);
         if (!href) continue;
         const id = attributeOf(req, "id");
+        const requiring = attributeOf(element, "id");
         edges.push({
           id: id || `req-${edges.length}`,
           from: href.replace(/^#/, ""),
-          to: attributeOf(element, "id"),
+          to: requiring,
           kind,
-          extra: { drawn: drawn(id) },
+          extra: { drawn: drawn(id), ...placeId(id, requiring) },
         });
       }
     }
@@ -954,6 +965,8 @@ function extractEventStorming(raw: string): ModelGraph {
 // `{ schemaVersion, meta, elements, connections }`
 // (@miragon/value-chain-schema-model ValueChainDocument): a `step` or
 // `orgUnit` element is labelled by its `name`, the schema has no other label.
+// A connection without an id gets `conn-<index>`, marked as made up
+// (`extra.placeId`): the canvas refuses such a file, so nothing there has it.
 
 function extractValueChain(raw: string): ModelGraph {
   const data = JSON.parse(raw) as { meta?: { name?: unknown }; elements?: any[]; connections?: any[] };
@@ -971,6 +984,7 @@ function extractValueChain(raw: string): ModelGraph {
       from: c.source,
       to: c.target,
       kind: c.connectionType ?? "connection",
+      ...(c.id === undefined || c.id === null ? { extra: { placeId: true } } : {}),
     })),
   };
 }

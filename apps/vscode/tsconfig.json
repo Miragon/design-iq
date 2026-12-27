@@ -8,5 +8,5 @@
     // properties / enums are fine here — the base's erasableSyntaxOnly does not apply
     "erasableSyntaxOnly": false
   },
-  "include": ["src"]
+  "include": ["src", "api"]
 }

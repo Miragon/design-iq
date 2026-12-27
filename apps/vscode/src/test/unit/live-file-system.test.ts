@@ -12,6 +12,10 @@
  * right taken away) keeps the document: what is typed until the sign-in is
  * held and reaches the room then, over the same session. A document reads as
  * saved only once the host has every change of it.
+ *
+ * The presence API's hub (presence-hub.ts) is the real one: the file system
+ * tells it of every room's session as it is held and dropped, so a handle's
+ * publish follows the room across sessions, a refusal and a rename.
  */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -78,11 +82,20 @@ interface ScriptedSession {
   unsynced: number;
   destroyed: boolean;
   reauths: number;
+  /** the client id of the session's awareness */
+  clientId: number;
+  /** what the presence hub wrote into the session's canvas field last (undefined: nothing yet) */
+  canvas: unknown;
+  /** the host renamed the room's file (#208) */
+  move(notice: { type: string; to: string; room: string; by: string }): void;
+  /** the room's other clients' awareness states change */
+  peers(states: Array<{ clientId: number; user?: unknown; canvas?: unknown }>): void;
 }
 /** the transaction origin of what the host sends a session: no change of the session's own */
 const HOST = { source: "host" };
 type OpenOptions = { room: string; token: string | (() => string); onAuthenticationFailed?: (reason: string) => void };
 const opened: ScriptedSession[] = [];
+let nextClientId = 1000;
 (globalThis as { __openLiveSession?: unknown }).__openLiveSession = (opts: OpenOptions) => {
   const on: Record<string, Array<(arg: unknown) => void>> = {
     store: [],
@@ -90,7 +103,14 @@ const opened: ScriptedSession[] = [];
     synced: [],
     close: [],
     unsynced: [],
+    refused: [],
+    change: [],
+    moved: [],
   };
+  /** whether the socket is up, as onOnline reports it at once */
+  let up = false;
+  /** the awareness's states as y-protocols holds them: by client id, the session's own included */
+  const states = new Map<number, unknown>();
   let resolveSynced!: () => void;
   let rejectSynced!: (err: Error) => void;
   const synced = new Promise<void>((resolve, reject) => {
@@ -104,12 +124,23 @@ const opened: ScriptedSession[] = [];
     content: doc.getText("content"),
     destroyed: false,
     reauths: 0,
+    clientId: nextClientId++,
+    canvas: undefined,
+    move: (notice) => {
+      for (const cb of on.moved!) cb(notice);
+    },
+    peers: (next) => {
+      for (const id of [...states.keys()]) if (id !== script.clientId) states.delete(id);
+      for (const { clientId, ...state } of next) states.set(clientId, state);
+      for (const cb of [...on.change!]) cb(undefined);
+    },
     store: (payload) => {
       const notice = parseStoreNotice(payload);
       if (notice) for (const cb of on.store!) cb(notice);
     },
-    online: (up) => {
-      for (const cb of on.online!) cb(up);
+    online: (now) => {
+      up = now;
+      for (const cb of on.online!) cb(now);
     },
     synced: () => {
       resolveSynced();
@@ -117,6 +148,7 @@ const opened: ScriptedSession[] = [];
     },
     refuse: (reason) => {
       opts.onAuthenticationFailed?.(reason);
+      for (const cb of on.refused!) cb(reason);
       rejectSynced(new Error(`auth failed: ${reason}`)); // as the real one: an open waiting for its sync fails
     },
     close: (reason) => {
@@ -143,11 +175,26 @@ const opened: ScriptedSession[] = [];
   return {
     doc,
     content: script.content,
+    awareness: {
+      clientID: script.clientId,
+      getStates: () => states,
+      on: (_event: string, cb: (arg: unknown) => void) => void on.change!.push(cb),
+      off: (_event: string, cb: (arg: unknown) => void) => {
+        on.change = on.change!.filter((c) => c !== cb);
+      },
+    },
     setUser: () => undefined,
+    setCanvasPresence: (canvas: unknown) => {
+      script.canvas = canvas;
+      // as y-protocols: the own state changes, and every listener hears of it
+      states.set(script.clientId, { canvas });
+      for (const cb of [...on.change!]) cb(undefined);
+    },
+    onSignInRefused: subscribe("refused"),
     reauthenticate: () => {
       script.reauths++;
     },
-    onMoved: () => () => undefined,
+    onMoved: subscribe("moved"),
     onDocClose: subscribe("close"),
     onSynced: subscribe("synced"),
     onStoreState: subscribe("store"),
@@ -158,7 +205,7 @@ const opened: ScriptedSession[] = [];
     },
     onOnline: (cb: (up: boolean) => void) => {
       on.online!.push(cb as (arg: unknown) => void);
-      cb(false); // as the real session: the socket's state at once, not up yet
+      cb(up); // as the real session: the socket's state at once (not up before the test says so)
       return () => undefined;
     },
     whenSynced: () => synced,
@@ -184,6 +231,7 @@ registerHooks({
   },
 });
 const { LiveFileSystem } = await import("../../extension.ts");
+const { PresenceHub } = await import("../../presence-hub.ts");
 /** the stub (the same module the extension imports) */
 const vscode = (await import("vscode")) as unknown as {
   workspace: {
@@ -208,7 +256,10 @@ function fileSystem(
   const asked: Array<{ room: string; mine: string }> = [];
   /** the closes the person was told of: the session ended with them */
   const closed: string[] = [];
+  /** the presence hub of the API, as activate() hands it to the file system */
+  const hub = new PresenceHub({ log: () => undefined });
   const fs = new LiveFileSystem({
+    presenceHub: hub,
     wsUrl: () => "ws://127.0.0.1:1",
     token: async () => token(),
     presence: async () => ({ name: "Alice", color: "#335de5" }),
@@ -225,7 +276,7 @@ function fileSystem(
       return choice;
     },
   });
-  return { fs, told, refusals, asked, closed };
+  return { fs, told, refusals, asked, closed, hub };
 }
 
 const uri = { scheme: "designiq", path: `/${ROOM}` } as unknown as Parameters<
@@ -524,6 +575,7 @@ test("held changes the renewed room cannot merge are neither carried nor dropped
 test("a held document refuses a save while the person has still to choose", async (t) => {
   let answer!: (choice: "mine" | "room") => void;
   const fs = new LiveFileSystem({
+    presenceHub: new PresenceHub(),
     wsUrl: () => "ws://127.0.0.1:1",
     token: async () => "token",
     presence: async () => ({ name: "Alice", color: "#335de5" }),
@@ -1193,4 +1245,136 @@ test("a pull whose session ends while a peer's next change waits stops instead o
   await settle();
   assert.deepEqual(failures, [], "no RangeError: maximum call stack size exceeded");
   assert.notEqual(fs.syncState(ROOM), "live", "held until a sign-in");
+});
+
+// ── the API's presence (presence-hub.ts): the file system tells the hub of every room's session ──
+
+/** a peer's awareness state as a web tab sends it */
+const BOB = { clientId: 7, user: { name: "Bob", color: "#0e7490" }, canvas: { cursor: null, selection: ["Task_2"] } };
+const BOB_DELIVERED = {
+  clientId: 7,
+  user: { name: "Bob", color: "#0e7490", colorSlot: 1, kind: "human" },
+  canvas: { cursor: null, selection: ["Task_2"] },
+};
+
+test("presence: a handle's publish reaches the room's session once it is held, and the next one after a sign-out", async (t) => {
+  const { fs, hub } = fileSystem();
+  resetAfter(t, fs);
+  const sessions = opened.length;
+  const handle = hub.handle(ROOM)!;
+  const seen: unknown[][] = [];
+  handle.onPeers((peers) => void seen.push(peers));
+  handle.publish({ selection: ["Task_1"] });
+  assert.equal(opened.length, sessions, "a handle and its publish open no session");
+  assert.deepEqual(seen, [[]], "no session: no peers");
+
+  const opening = fs.stat(uri);
+  const s = await session();
+  assert.equal(s.canvas, undefined, "nothing is written before the session is the room's");
+  sync(s, hostRoom("<definitions />"));
+  await opening;
+  assert.deepEqual(s.canvas, { cursor: null, selection: ["Task_1"] });
+  s.peers([BOB]);
+  assert.deepEqual(seen.at(-1), [BOB_DELIVERED]);
+
+  fs.closeAll(); // a sign-out
+  assert.deepEqual(seen.at(-1), [], "the session is gone: no peers");
+  const reopening = fs.stat(uri);
+  const next = await session();
+  sync(next, hostRoom("<definitions />"));
+  await reopening;
+  assert.deepEqual(next.canvas, { cursor: null, selection: ["Task_1"] }, "back without a new publish");
+  next.peers([{ clientId: s.clientId, user: { name: "Alice", color: "#335de5" } }, BOB]);
+  assert.deepEqual(seen.at(-1), [BOB_DELIVERED], "the replaced session's client is never a peer");
+});
+
+test("presence: a refused session delivers no peers until its sign-in synced; a withdrawal meanwhile holds", async (t) => {
+  const { fs, hub } = fileSystem();
+  resetAfter(t, fs);
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, hostRoom("<definitions />"));
+  await opening;
+  const handle = hub.handle(ROOM)!;
+  const seen: unknown[][] = [];
+  handle.onPeers((peers) => void seen.push(peers));
+  handle.publish({ selection: ["Task_1"] });
+  s.peers([BOB]);
+  assert.deepEqual(seen.at(-1), [BOB_DELIVERED]);
+
+  s.refuse(SESSION_EXPIRED); // kept: its document is open
+  assert.equal(s.destroyed, false);
+  assert.deepEqual(seen.at(-1), [], "refused: no peers");
+  handle.publish(null);
+  assert.equal(s.canvas, null, "a withdrawal holds at once, refused or not");
+  handle.publish({ selection: ["Task_3"] });
+  assert.deepEqual(s.canvas, { cursor: null, selection: ["Task_3"] }, "written: the sign-in's sync sends it");
+
+  await fs.signedIn(); // the same session signs in again, in place
+  assert.equal(s.reauths, 1);
+  s.synced();
+  assert.deepEqual(seen.at(-1), [BOB_DELIVERED], "the refusal ended at the sync");
+  assert.deepEqual(s.canvas, { cursor: null, selection: ["Task_3"] }, "the same session, the same publish");
+  handle.dispose();
+  assert.equal(s.canvas, null);
+});
+
+test("presence: closing the room's last document keeps the publish; a rename takes back every handle's", async (t) => {
+  const { fs, hub } = fileSystem();
+  resetAfter(t, fs);
+  const editor = textDocument(ROOM, "<definitions />");
+  vscode.workspace.textDocuments.push(editor);
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, hostRoom("<definitions />"));
+  await opening;
+  const a = hub.handle(ROOM)!;
+  const b = hub.handle(ROOM)!;
+  const seen: unknown[][] = [];
+  a.onPeers((peers) => void seen.push(peers));
+  a.publish({ selection: ["Task_1"] });
+  b.publish({ selection: [], cursor: { x: 1, y: 2 } });
+  s.peers([BOB]);
+
+  fs.unbind(editor as never); // its last TextDocument closed: the session stays for the next open
+  vscode.workspace.textDocuments.length = 0;
+  assert.deepEqual(s.canvas, { cursor: null, selection: ["Task_1"] }, "the record stays on the wire");
+
+  const renamed = "acme/models/processes/invoice.bpmn";
+  s.move({ type: "moved", to: "processes/invoice.bpmn", room: renamed, by: "Bob" });
+  assert.equal(s.destroyed, true);
+  assert.equal(s.canvas, null, "the old room's publish is taken back");
+  assert.deepEqual(seen.at(-1), [], "the old handle delivers []");
+  a.publish({ selection: ["Task_1"] }); // still callable
+  b.dispose();
+
+  // the room's next session gets what was published after the rename, not before
+  const reopening = fs.stat(uri);
+  const next = await session();
+  sync(next, hostRoom("<definitions />"));
+  await reopening;
+  assert.deepEqual(next.canvas, { cursor: null, selection: ["Task_1"] });
+});
+
+test("presence: the file system's dispose withdraws every publish while the sessions exist, and ends the API", async () => {
+  const { fs, hub } = fileSystem();
+  const opening = fs.stat(uri);
+  const s = await session();
+  sync(s, hostRoom("<definitions />"));
+  await opening;
+  const handle = hub.handle(ROOM)!;
+  const seen: unknown[][] = [];
+  handle.onPeers((peers) => void seen.push(peers));
+  handle.publish({ selection: ["Task_1"] });
+  s.peers([BOB]);
+  const calls = seen.length;
+  fs.dispose();
+  assert.equal(s.canvas, null, "withdrawn");
+  assert.equal(s.destroyed, true);
+  assert.deepEqual(seen.slice(calls), [[]], "each listener once with []");
+  assert.equal(hub.handle(ROOM), undefined, "no handle after the deactivation");
+  handle.publish({ selection: ["Task_2"] });
+  assert.equal(s.canvas, null, "a no-op");
 });

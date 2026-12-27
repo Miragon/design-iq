@@ -26,8 +26,9 @@
  *    it is attached to in extra, never an edge); position and size are
  *    dropped;
  *  - value-chain: elementType/connectionType default to "element"/
- *    "connection" and missing connection ids become `conn-<index>`
- *    (lenient like the other extractors; the schema requires all three).
+ *    "connection" and missing connection ids become `conn-<index>`, marked
+ *    as made up (`placeId` in extra; lenient like the other extractors, the
+ *    schema requires all three).
  *
  * Compared through a JSON round-trip: the WIRE representation is what is
  * pinned (in memory, absent fields ride as `undefined` properties).
@@ -699,7 +700,7 @@ test("extractValueChain: lenient on what the schema requires — type and id def
     notation: "value-chain",
     meta: { name: null },
     nodes: [{ id: "a", type: "element", name: "A" }],
-    edges: [{ id: "conn-0", from: "a", to: "a", kind: "connection" }],
+    edges: [{ id: "conn-0", from: "a", to: "a", kind: "connection", extra: { placeId: true } }],
   });
 });
 

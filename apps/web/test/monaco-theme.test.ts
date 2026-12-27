@@ -169,7 +169,8 @@ test("presence palette: the CI entries are the CI tokens; the fallback is the CI
   // and amber carry no white name label (CI §3.3)
   assert.ok(!palette.includes(CD.blau) && !palette.includes(CD.blauLink));
   assert.ok(!palette.includes(CD.success) && !palette.includes(CD.warning));
-  assert.equal(FALLBACK_PRESENCE_COLOR, CD.textLeise);
+  // the contract writes it in lower case beside the palette, the token copy in upper
+  assert.equal(FALLBACK_PRESENCE_COLOR.toLowerCase(), CD.textLeise.toLowerCase());
   assert.ok(!palette.includes(FALLBACK_PRESENCE_COLOR.toUpperCase()));
   assert.ok(contrast(CD.weiss, FALLBACK_PRESENCE_COLOR) >= 4.5);
   assert.equal(ALIASES.card, CD.weiss); // the canvas the cursors sit on

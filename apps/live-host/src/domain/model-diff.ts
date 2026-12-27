@@ -9,15 +9,18 @@
  * same function covers all of them; the client renders outlines from ids it
  * finds in its own element registry and ignores the rest.
  *
- * Added and changed ids only — a removed element has nothing left to outline.
+ * Added and changed ids only — a removed element has nothing left to outline —
+ * and only ids the document names: a part without one (a DMN requirement),
+ * added, changed or removed, shows as its parent (elementsOf).
  * A structured document (a board) is compared by its snapshots instead
  * (changedSnapshotIds). Pure: graphs or snapshots in, ids out.
  */
+import { PRESENCE_MAX_SELECTION } from "@designiq/contracts/live";
 import type { ModelGraph } from "@designiq/notations/extract";
 
 /** the client renders at most this many outlines per peer (presence-canvas
  *  MAX_OUTLINES) — capping at the source keeps the awareness payload small */
-export const MAX_CHANGED_IDS = 50;
+export const MAX_CHANGED_IDS = PRESENCE_MAX_SELECTION;
 
 /** JSON with sorted keys — element identity is its content, not key order */
 function canonical(value: unknown): string {
@@ -30,11 +33,29 @@ function canonical(value: unknown): string {
   );
 }
 
+/** the elements by the ids their document names. An element without an id and
+ *  one the extractor named by its place in the file (`extra.placeId`, a DMN
+ *  requirement's req-<n>, which shifts with the requirements before it) name
+ *  nothing a co-editor's canvas can find, and would only travel as noise. One
+ *  that is part of another element (`extra.parent`: the decision that requires)
+ *  counts as that element's content, by what it says and never by its place;
+ *  a top-level one (a Value Chain's connection) has nothing to stand for it */
 function elementsOf(graph: ModelGraph | undefined): Map<string, string> {
   const out = new Map<string, string>();
   if (!graph) return out;
-  for (const node of graph.nodes) out.set(node.id, canonical(node));
-  for (const edge of graph.edges) out.set(edge.id, canonical(edge));
+  const elements = [...graph.nodes, ...graph.edges];
+  const parts = new Map<string, string[]>();
+  for (const { id: _place, ...part } of elements) {
+    const parent = part.extra?.placeId === true ? part.extra.parent : undefined;
+    if (typeof parent !== "string") continue;
+    const siblings = parts.get(parent);
+    if (siblings) siblings.push(canonical(part));
+    else parts.set(parent, [canonical(part)]);
+  }
+  for (const element of elements) {
+    if (!element.id || element.extra?.placeId === true) continue;
+    out.set(element.id, canonical([element, parts.get(element.id)?.sort() ?? []]));
+  }
   return out;
 }
 
