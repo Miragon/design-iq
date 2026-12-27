@@ -10,6 +10,7 @@
 import { serializeDocumentText } from "@miragon/context-maps-schema-model";
 
 import { ENGINES } from "../src/engines.ts";
+import type { Box, KitSubject, Ops } from "./engine-kit.ts";
 import {
   BROKEN,
   BROKEN_AT_X,
@@ -28,8 +29,7 @@ import {
   TWINS,
   UNREADABLE,
   WALLED,
-} from "./engine-context-map-fixtures.ts";
-import type { Box, KitSubject, Ops } from "./engine-kit.ts";
+} from "./engine-kit-context-map-fixtures.ts";
 
 /** the Context Map engine as designIQ registers it: with the validator's rules it words itself (src/engines.ts) */
 const contextMapEngine = ENGINES["context-map"]!;

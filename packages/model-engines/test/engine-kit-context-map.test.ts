@@ -1,20 +1,23 @@
 /**
- * designIQ's engine kit (engine-kit.ts) on the Context Map engine (src/context-map/,
- * docs/local-designiq-phase-2.md 4.1 and 7): K1 to K18 over the template,
+ * designIQ's engine kit (engine-kit.ts) on the Context Map engine
+ * (@miragon/context-maps-operations, ADR 0011, S1; docs/local-designiq-phase-2.md
+ * 4.1 and 7): K1 to K18 over the template,
  * conference.cm.json, the five Context Map fixtures of apps/web's browser tests
  * (read under a .cm.json path), the outline-leak test's map with its canaries and
- * a map with overlapping contexts (engine-context-map-fixtures.ts); the kit adds a
+ * a map with overlapping contexts (engine-kit-context-map-fixtures.ts); the kit adds a
  * CRLF copy of the first canonical one. The engine runs as designIQ registers it
  * (src/engines.ts) and as a host runs it: through the gate, the change loop and
  * the worker. The subject is engine-kit-context-map-subject.ts's.
  *
  * Beside the kit, what designIQ's host adds to the engine: the AppError
  * `context-map-edit/<code>` each refusal becomes (ADR 0010, E13), whatever lint
- * says; the gate's answer to the batches whose whole report the engine-level tests
- * read, with no line added; the dropped-fields note; no finding a redraw adds; the
- * template the engine-level tests write as a literal, equal to templateFor's; and
+ * says; the gate's answer to the batches whose whole report the package's own
+ * tests read, with no line added; the dropped-fields note; no finding a redraw adds;
+ * the template those tests write as a literal, equal to templateFor's; and
  * K13's gated attempts near the cap. What the engine answers itself, run directly,
- * and the browser round trip's inputs are engine-context-map.test.ts's.
+ * is the package's to test (its test/engine.test.ts and test/place.test.ts in
+ * Miragon/modeler-suite); the browser round trip's inputs are
+ * engine-out-context-map.test.ts's.
  *
  * A failing assertion names the fixture, the op or the rule, never a canary.
  */
@@ -26,6 +29,17 @@ import { templateFor } from "@designiq/notations/templates";
 import type { CmDocument } from "@miragon/context-maps-schema-model";
 
 import type { Applied, GateTask } from "../src/index.ts";
+import {
+  gate,
+  KIT,
+  KIT_MAX_DOC_BYTES,
+  kitBoundOn,
+  kitGateAddsNothing,
+  kitRefusalMapped,
+  kitTimed,
+  kitTook,
+  type Ops,
+} from "./engine-kit.ts";
 import {
   CANONICAL_NOTE,
   CONFERENCE,
@@ -40,19 +54,8 @@ import {
   pileOf,
   stuckAfter50,
   TEMPLATE,
-} from "./engine-context-map-fixtures.ts";
-import { input } from "./engine-context-map-inputs.ts";
-import {
-  gate,
-  KIT,
-  KIT_MAX_DOC_BYTES,
-  kitBoundOn,
-  kitGateAddsNothing,
-  kitRefusalMapped,
-  kitTimed,
-  kitTook,
-  type Ops,
-} from "./engine-kit.ts";
+  webMap,
+} from "./engine-kit-context-map-fixtures.ts";
 import { SUBJECT } from "./engine-kit-context-map-subject.ts";
 
 /** the size of a new context */
@@ -87,7 +90,7 @@ const STACKED = map(
   Array.from({ length: 30 }, (_, i) => ctx(`ctx_${String(i).padStart(2, "0")}`, `C${i}`, 995_000, 0)),
 );
 
-test("the template the engine-level tests write is designIQ's templateFor, byte for byte", () => {
+test("the template the engine's own tests write is designIQ's templateFor, byte for byte", () => {
   assert.equal(templateFor("context-map", "kit", "Kit"), TEMPLATE);
 });
 
@@ -108,8 +111,8 @@ test("E13: the gate answers each refusal of the engine as context-map-edit/<code
   ]);
 });
 
-test("the gate adds no line where engine-context-map.test.ts reads a whole report: no finding, no dropped field", async () => {
-  const planner = input("conference-planner.cm");
+test("the gate adds no line where the engine's own tests read a whole report: no finding, no dropped field", async () => {
+  const planner = webMap("conference-planner");
   const core = (await apply(planner, [{ op: "retype", id: "ctx_notification", kind: "core" }])).text;
   const teams = (await apply(core, [{ op: "set", id: "ctx_cfp", set: { team: "Call for Papers Team" } }])).text;
   const cases: [string, GateTask][] = [

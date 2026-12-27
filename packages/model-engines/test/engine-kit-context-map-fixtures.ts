@@ -1,14 +1,17 @@
 /**
- * The Context Map engine's fixtures and the engine itself, run directly: what
- * its engine-level tests (engine-context-map.test.ts) and designIQ's engine kit
- * on it (engine-kit-context-map.test.ts) share. Not a test file itself, and like
- * the engine-level tests it imports nothing of designIQ (pnpm arch:
- * engine-level-tests-import-nothing-of-designiq): the template is a literal,
- * the bytes of designIQ's templateFor("context-map", "kit", "Kit"), which
- * engine-kit-context-map.test.ts holds equal.
+ * The fixtures designIQ's tests run the Context Map engine on: its engine kit
+ * (engine-kit-context-map.test.ts, by its subject engine-kit-context-map-subject.ts,
+ * and engine-kit-direct.test.ts) and the browser round trip's inputs
+ * (engine-out-context-map.test.ts). The engine is the suite's package
+ * (@miragon/context-maps-operations, ADR 0011, S1), whose own tests have fixtures
+ * of their own; these are designIQ's, not a test file themselves. The maps they
+ * take from other packages are the ones the web client's browser tests and the
+ * notations package read, by their paths: the engine is tested on the very models
+ * the renderer draws.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import {
   type BoundedContext,
@@ -17,17 +20,15 @@ import {
   type Relationship,
   serializeDocumentText,
 } from "@miragon/context-maps-schema-model";
-import { DirectEngineRun, KIT_MAX_DOC_BYTES, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
+import { KIT_MAX_DOC_BYTES, type Ops } from "@miragon/modeler-operations/conformance";
 
-import { contextMapEngine } from "../src/context-map/engine.ts";
-import { input } from "./engine-context-map-inputs.ts";
+/** a fixture of another package, by its path from this file */
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
-export const PATH = "kit/map.cm.json";
+/** a Context Map of apps/web's browser tests (a .cm file, which the tests here put under a .cm.json path) */
+export const webMap = (name: string): string => read(`../../../apps/web/test/browser/fixtures/context-map/${name}.cm`);
 
-/** the engine, run directly on texts under PATH with designIQ local's tool words */
-export const CONTEXT_MAP = new DirectEngineRun(contextMapEngine, { path: PATH, words: KIT_WORDS });
-
-/** a new Context Map titled "Kit": designIQ's template, byte for byte */
+/** a new Context Map titled "Kit": designIQ's template, byte for byte, which the package's own tests start from too */
 export const TEMPLATE = `{
   "version": 1,
   "title": "Kit",
@@ -74,7 +75,7 @@ export const parsed = (text: string): CmDocument => {
 // ── the fixtures ────────────────────────────────────────────────────────────
 
 /** notations' fixture: it lacks its final newline, so it is not in canonical form (F22) */
-export const CONFERENCE = input("conference.cm.json");
+export const CONFERENCE = read("../../notations/test/fixtures/conference.cm.json");
 
 /** the outline-leak test's map (apps/local/test/outline-leak.test.ts), canaries where no result shows them */
 export const LEAK = Array.from({ length: 6 }, canary);
@@ -125,9 +126,9 @@ export const SMALL = map([ctx("ctx_orders", "Orders", 40, 40), ctx("ctx_billing"
  * outline shows them.
  */
 export const TAIL = Array.from({ length: 3 }, canary);
-export const LONG_A = `ctx_${"a".repeat(150)}${TAIL[0]}`;
-export const LONG_B = `ctx_${"b".repeat(150)}${TAIL[1]}`;
-export const LONG_REL = `rel_${"c".repeat(150)}${TAIL[2]}`;
+const LONG_A = `ctx_${"a".repeat(150)}${TAIL[0]}`;
+const LONG_B = `ctx_${"b".repeat(150)}${TAIL[1]}`;
+const LONG_REL = `rel_${"c".repeat(150)}${TAIL[2]}`;
 export const LONG_IDS = map(
   [ctx(LONG_A, "Orders", 40, 40), ctx(LONG_B, "Billing", 100, 60)],
   [{ id: LONG_REL, from: LONG_A, to: LONG_B, pattern: "upstream-downstream" }],
@@ -155,16 +156,16 @@ const AT_THE_BOUND = map([
 /** every fixture: whether it is in the engine's canonical form, whether it carries foreign fields */
 export const FIXTURES: readonly { name: string; text: string; canonical: boolean; foreign?: boolean }[] = [
   { name: "conference", text: CONFERENCE, canonical: false },
-  { name: "conference-planner", text: input("conference-planner.cm"), canonical: true },
-  { name: "conference-planner.loose", text: input("conference-planner.loose.cm"), canonical: false },
-  { name: "order-fulfilment", text: input("order-fulfilment.cm"), canonical: true },
+  { name: "conference-planner", text: webMap("conference-planner"), canonical: true },
+  { name: "conference-planner.loose", text: webMap("conference-planner.loose"), canonical: false },
+  { name: "order-fulfilment", text: webMap("order-fulfilment"), canonical: true },
   {
     name: "order-fulfilment.foreign",
-    text: input("order-fulfilment.foreign.cm"),
+    text: webMap("order-fulfilment.foreign"),
     canonical: false,
     foreign: true,
   },
-  { name: "order-fulfilment.loose", text: input("order-fulfilment.loose.cm"), canonical: false },
+  { name: "order-fulfilment.loose", text: webMap("order-fulfilment.loose"), canonical: false },
   { name: "outline-leak", text: OUTLINE_LEAK, canonical: false, foreign: true },
   { name: "overlapping", text: OVERLAPPING, canonical: true },
   { name: "at the bound", text: AT_THE_BOUND, canonical: true },
@@ -237,32 +238,3 @@ export const pileOf = (
 export const stuckAfter50 = (stuck: number, hit: number): string =>
   `tidy: ${pileId(stuck)} still overlaps ${pileId(hit)} after 50 moves right; move ${pileId(stuck)} with edit_model ` +
   "(below or above a neighbour), then tidy again, or lay the whole map out anew with layout_model in mode redraw";
-
-// ── batches the placement pass has the most to do with ──────────────────────
-
-/** a hub and seven downstreams of it, with every width of role chips the rules allow at its end */
-export const HUB_OPS: Ops = [
-  { op: "add", kind: "core", name: "Hub", as: "$hub" },
-  ...[["OHS", "PL"], ["OHS"], ["PL"], [], ["OHS", "PL"], ["OHS"], ["PL"]].flatMap((upstreamRoles, i) => [
-    { op: "add", kind: "generic", name: `Client ${i + 1}`, as: `$client${i + 1}` },
-    {
-      op: "connect",
-      pattern: "upstream-downstream",
-      upstream: "$hub",
-      downstream: `$client${i + 1}`,
-      set: { upstreamRoles, downstreamRoles: [i % 2 === 0 ? "ACL" : "CF"] },
-    },
-  ]),
-];
-
-/** on conference.cm.json an upstream of a context on the map's far side: it has no neighbour to go right of */
-export const IDENTITY_OPS: Ops = [
-  { op: "add", kind: "generic", name: "Identity", as: "$identity" },
-  {
-    op: "connect",
-    pattern: "upstream-downstream",
-    upstream: "$identity",
-    downstream: "ctx_schedule",
-    set: { upstreamRoles: ["OHS"], downstreamRoles: ["ACL"] },
-  },
-];

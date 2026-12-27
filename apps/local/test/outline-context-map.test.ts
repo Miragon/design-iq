@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract";
-import { ContextMapOutline } from "@designiq/notations/reading/context-map/outline";
+import { ContextMapOutline } from "@miragon/context-maps-operations/reading";
 
 import { outline } from "../src/domain/outline/index.ts";
 import type { OutlineView } from "../src/domain/outline/types.ts";

@@ -32,28 +32,7 @@ type Frozen = {
   roots: readonly string[];
 };
 
-const FROZEN: readonly Frozen[] = [
-  {
-    // @miragon/context-maps-operations, Context Map's engine and reading (ADR 0011, S1)
-    upstream: "Miragon/modeler-suite#801",
-    from: "bca6215041911edd4ba1dd1324593cffef9ff912",
-    roots: [
-      "packages/model-engines/src/context-map",
-      "packages/model-engines/test/engine-context-map-drawing.ts",
-      "packages/model-engines/test/engine-context-map-fixtures.ts",
-      "packages/model-engines/test/engine-context-map-inputs.ts",
-      "packages/model-engines/test/engine-context-map-place.test.ts",
-      "packages/model-engines/test/engine-context-map.test.ts",
-      "packages/model-engines/test/fixtures/engine-in/context-map",
-      "packages/model-engines/test/fixtures/engine-out/context-map",
-      "packages/notations/reading/context-map",
-      "packages/notations/test/reading-context-map-inputs.ts",
-      "packages/notations/test/reading-context-map.test.ts",
-      "packages/notations/test/fixtures/conference.cm.json",
-      "packages/notations/test/fixtures/reading-out/context-map",
-    ],
-  },
-];
+const FROZEN: readonly Frozen[] = [];
 
 /** the repository's root */
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));

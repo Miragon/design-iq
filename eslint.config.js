@@ -12,7 +12,7 @@ import tseslint from "typescript-eslint";
 
 // The limits Miragon/modeler-suite holds its sources to (its tooling/oxlint.mjs, sourceLimits): complexity 25, 100
 // lines a function, 500 a file, four parameters. What moves there by ADR 0011 holds them here first, so that it
-// moves as measured: the PR that readies an engine or a reading for its copy adds its files to the blocks below.
+// moves as measured: the PR that readies an engine or a reading for its copy adds its files to READIED below.
 // That every function has an owner (C11), with no class of static members alone, has no ESLint rule: the copy
 // recipe's run of the suite's Oxlint checks it.
 const linesAtMost = (max) => ["error", { max, skipBlankLines: true, skipComments: true }];
@@ -48,6 +48,12 @@ function suiteRules(files) {
     },
   };
 }
+
+// what S1 of ADR 0011 moves to Miragon/modeler-suite, is still here and is readied for the suite's lint: its sources,
+// which hold the suite's limits, and the tests that go with them, which hold its rules as the sources do. Nothing right
+// now: the engine kit, its conformance, its toy engine and the reading kit went first (@miragon/modeler-operations),
+// then Context Map's engine and reading (@miragon/context-maps-operations).
+const READIED = { sources: [], tests: [] };
 
 export default tseslint.config(
   {
@@ -181,7 +187,6 @@ export default tseslint.config(
       "packages/mcp-kit/widgets.ts",
       "packages/notations/graph.ts",
       "packages/notations/paths.ts",
-      "packages/notations/reading/**/*.ts",
     ],
     rules: { "no-console": "error" },
   },
@@ -191,17 +196,10 @@ export default tseslint.config(
     files: ["apps/local/src/**/*.ts"],
     rules: { "no-console": ["error", { allow: ["error", "warn"] }] },
   },
-  // what S1 of ADR 0011 moves to Miragon/modeler-suite, is still here and is readied for the suite's lint so far:
-  // Context Map's engine and the readings (the engine kit, its conformance, its toy engine and the reading kit went
-  // first: @miragon/modeler-operations)
-  suiteLimits(["packages/model-engines/src/context-map/**/*.ts", "packages/notations/reading/**/*.ts"]),
-  // ... with their tests: Context Map's engine-level tests and the reading-level tests
-  suiteRules([
-    "packages/model-engines/src/context-map/**/*.ts",
-    "packages/model-engines/test/engine-context-map*.ts",
-    "packages/notations/reading/**/*.ts",
-    "packages/notations/test/reading-*.ts",
-  ]),
+  // the suite's lint on what is readied for it (an empty files list is an error, so none while nothing is)
+  ...(READIED.sources.length > 0
+    ? [suiteLimits(READIED.sources), suiteRules([...READIED.sources, ...READIED.tests])]
+    : []),
   // ── architecture complement (see .dependency-cruiser.mjs) — rules a dependency
   //    graph can't see, because they're globals/properties, not imports.
   // 1) env access belongs in the composition roots (server.ts) — WARN ratchet:

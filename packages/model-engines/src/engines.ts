@@ -1,10 +1,12 @@
 /**
  * The './engines' entry of @designiq/model-engines: the registry of the model
  * engines (ENGINES, notation id to its ModelEngine) and the notations edit_model
- * changes. The only module that imports the engine folders, and only designIQ
- * local imports it: the Live Host loads '.' and './node', which take a registry
- * as an argument and load no engine (pnpm arch: model-engines-index-loads-no-engine,
- * live-host-loads-no-engines).
+ * changes. The only module that imports the engine folders and that runs the
+ * engine of an operations package of Miragon/modeler-suite (Context Map's,
+ * @miragon/context-maps-operations: ADR 0011, S1), and only designIQ local
+ * imports it: the Live Host loads '.' and './node', which take a registry as an
+ * argument and run no engine of their own (pnpm arch: one-context-map-engine,
+ * model-engines-index-loads-no-engine, live-host-loads-no-engines).
  *
  * BPMN is no ModelEngine (bpmn-cli, its gate inside, its worker thread): it is
  * never in ENGINES, and the dispatch (core/dispatch.ts) sends it to its own use-cases.
@@ -16,10 +18,10 @@
  * engine that speaks the suite's notation id gets designIQ's (decision 7).
  */
 import { byExtension, modelStem } from "@designiq/notations";
+import { contextMapEngine } from "@miragon/context-maps-operations";
 
 import { boardEngine } from "./board/engine.ts";
 import type { BoardFiles } from "./board/files.ts";
-import { contextMapEngine } from "./context-map/engine.ts";
 import { editNotationsOf, type EngineRegistry } from "./core/registry.ts";
 import { dmnEngine } from "./dmn/engine.ts";
 import { teamTopologyEngine } from "./team-topology/engine.ts";
