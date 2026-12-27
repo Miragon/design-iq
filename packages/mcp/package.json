@@ -60,7 +60,7 @@
     "test": "node --test --test-timeout=300000 --import ../../scripts/test-exit-guard.mjs test/*.test.ts"
   },
   "dependencies": {
-    "@miragon/board-schema-model": "0.4.0",
+    "@miragon/board-operations": "0.1.0",
     "@miragon/context-maps-operations": "0.1.0",
     "@miragon/modeler-operations": "0.2.0",
     "@miragon/wardley-dsl": "0.12.0",

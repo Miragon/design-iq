@@ -569,6 +569,38 @@ renderer and VS Code extension. The review of the package found that K11, the ki
 fields, proves nothing about a `.board` file, which is no JSON document: the package has a test of
 its own for the keys, the kinds of element and the board's fields the engine does not know.
 
+Swapped in [#652][pr652] with `@miragon/board-operations` 0.1.0, pinned exactly in the same five manifests
+as Context Map's package. Three entries, each for whoever needs no more than it:
+
+- **`./reading`**, the graph, the derived view, the outline and the type of the host's rule
+  (`ModelFiles`): `extract.ts`, `derive.ts` and `model-files.ts` of the notations and designIQ local's
+  outline take it. Unlike Context Map's, it loads the board's schema model, which decodes a board,
+  but no zod and no engine (`packages/notations/test/board-golden.test.ts`). The web client's first
+  chunk had that schema model before the swap, by `templates.ts`.
+- **`./findings`**, on the schema model alone: the validator's Board module takes it. So the Live Host
+  loads no code of the Board's engine (`packages/model-engines/test/entries.test.ts`).
+- **The root entry**, which holds the engine, on the schema model and zod: the engine registry
+  (`src/engines.ts`) alone takes it, and makes the engine with designIQ's rule, `MODEL_FILES`.
+
+The rules hold both packages from here on: `one-context-map-engine` is
+`operations-engines-in-the-registry` now, and `operations-by-their-entries` names both.
+
+With the swap went designIQ's copy (`packages/model-engines/src/board/`,
+`packages/notations/reading/board/`), the engine-level and reading-level tests with their inputs,
+the reading's goldens of the outline and the findings, and the frozen-for-upstream entry with its
+digests, so that list is empty again. The fences that held the Board's files alone went too: the
+four of the reading set, which come back with the next reading, and `suite-set-board-reading-only`.
+The ESLint blocks for what is readied have an empty list again (`READIED`). What stays is what tests
+designIQ's side: the engine kit through designIQ's gate, change loop and worker, the goldens of
+designIQ's dispatch (`packages/notations/test/fixtures/dispatch-out/board/`, the reading's goldens
+of the graph and the view, moved there with their bytes) and of designIQ local's outline, and the
+browser round trip, for the same reason as Context Map's: the suite's package holds the goldens, but
+no test there opens them in its renderer. `test/engine-out-board.test.ts` holds
+`test/fixtures/engine-out/board/` to what the package's engine writes, until the suite has that
+round trip. The package's own tests start from a template and a rule for a model's file they write
+themselves; designIQ's tests say both again, as they were at the swap, and hold them to
+`templateFor` and `MODEL_FILES`.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -693,12 +725,13 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
 - **Retargeted fences.** `model-engines-index-loads-no-engine` and `live-host-loads-no-engines`
   match only `packages/model-engines/src` paths and would stop guarding without an error; the swap
   points them at the npm package as well and adds a rule like `one-bpmn-engine` for it. For Context
-  Map: `one-context-map-engine`, and `operations-by-their-entries`, which keeps imports off the
-  files of the package's build.
+  Map and the Board: `operations-engines-in-the-registry` (`one-context-map-engine` until the
+  Board's swap), and `operations-by-their-entries`, which keeps imports off the files of the
+  packages' builds.
 - **Dependabot takes the kit with its families.** Every operations package pins the kit exactly, so
   since the first one a bump of the kit alone, which its group in `.github/dependabot.yml`
   (`miragon-operations`) opens, fails the one-copy test, and so does an operations package that
-  comes on another kit with its family's group (`miragon-context-maps`). The kit and the operations
+  comes on another kit with its family's group (`miragon-context-maps`, `miragon-board`). The kit and the operations
   packages on it are then taken by hand in one pull request with every family that resolves them,
   as the shared contract is today. An operations package on the same kit moves with its family.
 - **Goldens decide:** the engine outputs, the validator's CLI report and designIQ local's tool
@@ -932,6 +965,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr646]: https://github.com/Miragon/design-iq/pull/646
 [pr647]: https://github.com/Miragon/design-iq/pull/647
 [pr648]: https://github.com/Miragon/design-iq/pull/648
+[pr652]: https://github.com/Miragon/design-iq/pull/652
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758

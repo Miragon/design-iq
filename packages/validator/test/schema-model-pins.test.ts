@@ -4,11 +4,12 @@
  * with pins its schema model exactly, so a renderer bump without the
  * validator's pin would let the save gate pass files the new canvas refuses
  * (#266): both move in one PR.
- * A Context Map it checks with the findings of Context Map's operations package
- * (@miragon/context-maps-operations, ADR 0011, S1), which pins its schema model
- * itself, so the validator pins the package and what is held to the renderer is
- * what the package resolves, for every package that takes its engine, its
- * findings or its reading.
+ * A Context Map and a board it checks with the findings of their operations packages
+ * (@miragon/context-maps-operations, @miragon/board-operations: ADR 0011, S1), each of
+ * which pins its schema model itself, so the validator pins the package and what is
+ * held to the renderer is what the package resolves, for every package that takes its
+ * engine, its findings or its reading. The board's schema model the validator pins
+ * besides: the board's codec, which it inlines, reads and writes a board with it.
  * The CML serializer apps/web exports a Context Map with (#284) moves with
  * them: on a schema model of its own it would write a map by other patterns
  * and roles than the canvas draws. Read from the lockfile, whatever apps/web
@@ -17,8 +18,9 @@
  * (@designiq/model-engines/engines) read and write them with the same schema models,
  * on the zod that schema model resolves: an engine on another one would write a
  * file the canvas reads differently (docs/local-designiq-phase-2.md, "Exact pins").
- * Context Map's engine is the operations package's, so its schema model is that package's
- * too, and the tests that build their maps with the schema model itself pin the same one.
+ * Context Map's engine and the Board's are the operations packages', so their schema models
+ * are those packages' too, and the tests that build their models with a schema model itself
+ * pin the same one.
  * The model engines (@designiq/model-engines) read and write a decision with
  * dmn-moddle, so they pin the one dmn-js reads it with (through dmn-js-shared),
  * and check its FEEL cells with the feelin the decision analysis reads them with.
@@ -79,14 +81,12 @@ test("apps/web's @miragon/context-maps-cml writes CML from the schema model its 
 });
 
 /**
- * the schema models an engine of @designiq/model-engines reads and writes its notation with, their renderers,
- * and whether the schema model resolves a zod the engines must share (the board's takes none). Context Map's
- * engine is a package, which brings its own: the test after these holds it
+ * the schema models an engine of @designiq/model-engines reads and writes its notation with, and their renderers.
+ * Context Map's engine and the Board's are packages, which bring their own: the tests after these hold them
  */
 const ENGINE_SCHEMA_MODELS = [
-  ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model", true],
-  ["@miragon/team-topologies-renderer", "@miragon/team-topologies-schema-model", true],
-  ["@miragon/board-renderer", "@miragon/board-schema-model", false],
+  ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model"],
+  ["@miragon/team-topologies-renderer", "@miragon/team-topologies-schema-model"],
 ] as const;
 
 /** the zod a schema model's snapshot resolves, as the lockfile has it */
@@ -98,38 +98,52 @@ function zodOf(schemaModel: string, version: string): string {
   return zod;
 }
 
-for (const [renderer, schemaModel, withZod] of ENGINE_SCHEMA_MODELS) {
-  test(`the model engines pin the ${schemaModel} that apps/web's ${renderer} draws with${withZod ? ", and its zod" : ""}`, () => {
+for (const [renderer, schemaModel] of ENGINE_SCHEMA_MODELS) {
+  test(`the model engines pin the ${schemaModel} that apps/web's ${renderer} draws with, and its zod`, () => {
     const version = schemaModelOf(renderer, schemaModel);
     assert.equal(engines.dependencies[schemaModel], version, `@designiq/model-engines pins ${schemaModel} exactly`);
-    if (withZod)
-      assert.equal(engines.dependencies.zod, zodOf(schemaModel, version), "@designiq/model-engines pins its zod");
+    assert.equal(engines.dependencies.zod, zodOf(schemaModel, version), "@designiq/model-engines pins its zod");
   });
 }
 
-test("@miragon/context-maps-operations, Context Map's engine, findings and reading, resolves the schema model that apps/web's renderer draws with, and its zod", () => {
-  const operations = "@miragon/context-maps-operations";
+/** the zod the workspace is on, by the schema model of Context Map: the Board's takes none, its package's ops do */
+const workspaceZod = (): string => {
   const schemaModel = "@miragon/context-maps-schema-model";
-  const version = schemaModelOf("@miragon/context-maps-renderer", schemaModel);
-  const pinned = Object.entries(lock.importers).flatMap(([dir, { dependencies }]) => {
-    const dep = dependencies?.[operations];
-    return dep ? [{ dir, ...dep }] : [];
+  return zodOf(schemaModel, schemaModelOf("@miragon/context-maps-renderer", schemaModel));
+};
+
+for (const [operations, renderer, schemaModel] of [
+  ["@miragon/context-maps-operations", "@miragon/context-maps-renderer", "@miragon/context-maps-schema-model"],
+  ["@miragon/board-operations", "@miragon/board-renderer", "@miragon/board-schema-model"],
+] as const) {
+  test(`${operations}, an engine with its findings and reading, resolves the ${schemaModel} that apps/web's renderer draws with, and the workspace's zod`, () => {
+    const version = schemaModelOf(renderer, schemaModel);
+    const zod = workspaceZod();
+    const pinned = Object.entries(lock.importers).flatMap(([dir, { dependencies }]) => {
+      const dep = dependencies?.[operations];
+      return dep ? [{ dir, ...dep }] : [];
+    });
+    for (const user of ["packages/model-engines", "packages/notations", "packages/validator"])
+      assert.ok(
+        pinned.some(({ dir }) => dir === user),
+        `${user} depends on ${operations}`,
+      );
+    for (const { dir, version: resolved } of pinned) {
+      const snapshot = lock.snapshots[`${operations}@${resolved}`]?.dependencies;
+      assert.equal(bare(snapshot?.[schemaModel]), version, `${dir}: ${schemaModel}`);
+      assert.equal(bare(snapshot?.zod), zod, `${dir}: zod`);
+    }
+    for (const [name, { dependencies }] of Object.entries({ validator, engines, notations }))
+      assert.equal(dependencies.zod, zod, `${name} provides that zod`);
+    // Context Map's is a devDependency of both; the Board's a dependency of notations, whose codec needs it
+    for (const [name, manifest] of Object.entries({ engines, notations }))
+      assert.equal(
+        manifest.dependencies[schemaModel] ?? manifest.devDependencies[schemaModel],
+        version,
+        `${name} uses that schema model itself, in its tests or its code`,
+      );
   });
-  for (const user of ["packages/model-engines", "packages/notations", "packages/validator"])
-    assert.ok(
-      pinned.some(({ dir }) => dir === user),
-      `${user} depends on ${operations}`,
-    );
-  for (const { dir, version: resolved } of pinned) {
-    const snapshot = lock.snapshots[`${operations}@${resolved}`]?.dependencies;
-    assert.equal(bare(snapshot?.[schemaModel]), version, `${dir}: ${schemaModel}`);
-    assert.equal(bare(snapshot?.zod), zodOf(schemaModel, version), `${dir}: zod`);
-  }
-  for (const [name, { dependencies }] of Object.entries({ validator, engines, notations }))
-    assert.equal(dependencies.zod, zodOf(schemaModel, version), `${name} provides that zod`);
-  for (const [name, { devDependencies }] of Object.entries({ engines, notations }))
-    assert.equal(devDependencies[schemaModel], version, `the tests of ${name} build maps with that schema model`);
-});
+}
 
 test("@designiq/model-engines pins the dmn-moddle that apps/web's dmn-js reads a decision with (through dmn-js-shared)", () => {
   const dmnJs = lock.importers["apps/web"]?.dependencies?.["dmn-js"]?.version;

@@ -7,10 +7,11 @@
  * round trip, whose own tests read the original. These tests hold every copy
  * equal to its original for as long as both exist, so the engines keep being
  * tested on the very models the renderers draw: whoever changes an original
- * copies it again with DESIGNIQ_ENGINE_IN=write. Context Map's copies went with its
- * engine (@miragon/context-maps-operations). This file is designIQ's own, not
- * an engine-level test (ENGINE_LEVEL_TESTS in .dependency-cruiser.mjs), so the
- * originals' paths never reach the suite.
+ * copies it again with DESIGNIQ_ENGINE_IN=write. Context Map's copies and the
+ * Board's went with their engines (@miragon/context-maps-operations,
+ * @miragon/board-operations). This file is designIQ's own, not an engine-level
+ * test (ENGINE_LEVEL_TESTS in .dependency-cruiser.mjs), so the originals' paths
+ * never reach the suite.
  */
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
@@ -18,7 +19,6 @@ import { dirname, join, relative, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { INPUTS as BOARD } from "./engine-board-inputs.ts";
 import { INPUTS as TEAM_TOPOLOGY } from "./engine-team-topology-inputs.ts";
 import { INPUTS as VALUE_CHAIN } from "./engine-value-chain-inputs.ts";
 import { INPUTS as KIT } from "./kit-inputs.ts";
@@ -35,7 +35,6 @@ const ENGINE_IN_PATH = "packages/model-engines/test/fixtures/engine-in";
  * share, porter.vc.json, keeps the notations package's file's name; the web client's is porter.web.vc.json
  */
 const ORIGINS: Readonly<Record<string, string>> = {
-  "board/overview.board": "packages/notations/test/fixtures/overview.board",
   "value-chain/porter.vc.json": "packages/notations/test/fixtures/porter.vc.json",
   "value-chain/porter.web.vc.json": "apps/web/test/browser/fixtures/value-chain/porter.vc.json",
   "value-chain/value-chain.vc.json": "packages/validator/test/fixtures/content-repo/landscape/value-chain.vc.json",
@@ -91,7 +90,6 @@ test("every copy in engine-in is its original, byte for byte", () => {
 
 test("each declared list of inputs names the files of its folder, no more and no fewer", () => {
   const lists: [folder: string, inputs: readonly string[]][] = [
-    ["engine-in/board", BOARD],
     ["engine-in/value-chain", VALUE_CHAIN],
     ["engine-in/team-topology", TEAM_TOPOLOGY],
     // the map designIQ runs the kit's toy engine on: it has no original, so ORIGINS leaves it out

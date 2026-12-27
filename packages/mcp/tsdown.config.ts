@@ -16,12 +16,19 @@ export default defineConfig({
   // @designiq/notations, @designiq/contracts, @designiq/http-kit and @designiq/mcp-kit are
   // workspace-only (never published) — inline them into the bundle; every
   // other dependency stays external and installs from npm (fast-xml-parser,
-  // @miragon/wardley-dsl, @miragon/board-schema-model, Context Map's reading
-  // (@miragon/context-maps-operations/reading) and the reading kit's
+  // @miragon/wardley-dsl, Context Map's reading
+  // (@miragon/context-maps-operations/reading), the Board's
+  // (@miragon/board-operations/reading) and the reading kit's
   // @miragon/modeler-operations are declared as dependencies here because
   // the inlined notations imports them at runtime;
   // @modelcontextprotocol/node because the inlined mcp-kit/mount does). Only a
-  // DECLARED dependency stays external: tsdown copies an undeclared one into
-  // dist/ without a word.
-  deps: { alwaysBundle: [/^@designiq\/(notations|contracts|http-kit|mcp-kit|github-app)/] },
+  // DECLARED dependency stays external. onlyBundle names every npm package the
+  // bundle may carry, none, so the build fails instead of copying in one whose
+  // declaration was forgotten: @miragon/board-schema-model, say, which this
+  // package does not declare, since it imports none of the notations modules
+  // that need it (codecs.ts, templates.ts, retarget.ts).
+  deps: {
+    alwaysBundle: [/^@designiq\/(notations|contracts|http-kit|mcp-kit|github-app)/],
+    onlyBundle: [],
+  },
 });

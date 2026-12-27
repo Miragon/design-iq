@@ -10,6 +10,7 @@
 import { encodeBoard } from "@miragon/board-schema-model";
 
 import { ENGINES } from "../src/engines.ts";
+import { KIT_MAX_DOC_BYTES, type KitSubject, type Ops } from "./engine-kit.ts";
 import {
   type Attrs,
   board,
@@ -36,8 +37,7 @@ import {
   TWINS,
   UNREADABLES,
   WALLED,
-} from "./engine-board-fixtures.ts";
-import { KIT_MAX_DOC_BYTES, type KitSubject, type Ops } from "./engine-kit.ts";
+} from "./engine-kit-board-fixtures.ts";
 
 /** the Board engine as designIQ registers it: made with designIQ's rule for a model's file (src/engines.ts) */
 export const boardEngine = ENGINES["board"]!;
