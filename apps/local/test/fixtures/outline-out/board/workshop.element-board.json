@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/workshop.board · Board · 5 models, 2 notes, 1 image, 3 groups, 3 arrows\nmodel n_retro \"processes/retro.board\" board retro in g_zone\nin group g_zone \"Sales\"",
+  "truncated": false,
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "boards/overview.board · Board · 4 models, 1 note, 1 image, 1 group, 2 arrows\ntitle \"Order to cash overview\"\ngroups (1):\n  group n_group_order \"Order\"\nmodels (4):\n  model n_credit_limit_check_dmn \"processes/credit-limit-check.dmn\" dmn credit-limit-check in n_group_order\n  model n_invoice_handling_bpmn \"processes/subprocesses/invoice-handling.bpmn\" bpmn invoice-handling\n  model n_order_to_cash_bpmn \"processes/order-to-cash.bpmn\" bpmn order-to-cash in n_group_order\n  model n_order_to_cash_event_storming \"processes/order-to-cash.storm\" event-storming order-to-cash\nnotes (1):\n  note n_note_ask_finance_about_the · Ask finance about the limit The credit limit changes every quarter.\nimages (1):\n  image n_3f9c1a7b2d4e5 \"images/landscape.png\"\narrows (2):\n  e_8a1b2c3d4e5f6: n_order_to_cash_bpmn -> n_invoice_handling_bpmn (calls)\n  e_order_to_cash_bpmn_credit_limit_check_dmn: n_order_to_cash_bpmn -> n_credit_limit_check_dmn (decides)",
+  "truncated": false,
+  "counts": {
+    "models": 4,
+    "notes": 1,
+    "images": 1,
+    "groups": 1,
+    "arrows": 2
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "text": "boards/workshop.board · Board · 5 models, 2 notes, 1 image, 3 groups, 3 arrows\n2 matches for \"note\" (id, name or type):\n  note n_long · Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask finance about the limit. Ask…\n  note n_note in g_zone · ## Open questions - one - two\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "models": 5,
+    "notes": 2,
+    "images": 1,
+    "groups": 3,
+    "arrows": 3,
+    "matches": 2
+  }
+}
