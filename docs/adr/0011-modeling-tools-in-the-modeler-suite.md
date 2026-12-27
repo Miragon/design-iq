@@ -496,9 +496,9 @@ and 35 fixtures, which the recipe takes with no edit by hand. From then until th
 [Miragon/modeler-suite#800][ms800] keeps every operations package out of the board's aliases and the
 suite's app jobs, since otherwise each new one would release the board's VS Code extension too.
 
-Swapped with `@miragon/context-maps-operations` 0.1.0, on npm since 2026-12-26, pinned exactly in
-model-engines, notations, the validator, the MCP server and `apps/local`. The package has two
-entries. `./reading` holds the graph, the derived view and the outline on the kit's root entry
+Swapped in [#646][pr646] with `@miragon/context-maps-operations` 0.1.0, on npm since 2026-12-26,
+pinned exactly in model-engines, notations, the validator, the MCP server and `apps/local`. The
+package has two entries. `./reading` holds the graph, the derived view and the outline on the kit's root entry
 alone: `extract.ts` and `derive.ts`, which the web client and the MCP server load, and designIQ
 local's outline take it. The root entry holds the engine and the findings, on the schema model and
 zod: the engine registry (`src/engines.ts`) and the validator's Context Map module take it, and
@@ -887,6 +887,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr623]: https://github.com/Miragon/design-iq/pull/623
 [pr631]: https://github.com/Miragon/design-iq/pull/631
 [pr637]: https://github.com/Miragon/design-iq/pull/637
+[pr646]: https://github.com/Miragon/design-iq/pull/646
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
