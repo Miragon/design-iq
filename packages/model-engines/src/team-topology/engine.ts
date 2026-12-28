@@ -8,101 +8,110 @@
  *
  * The text it answers is the serializer's canonical form, read back before it
  * is answered; a file that was not in it is normalized with a note, a file of
- * an older version is written as version 3 with a note.
+ * an older version is written as version 3 with a note. An element whose numbers
+ * the write rounds is named in a line (rounding.ts).
  */
 import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "@miragon/modeler-operations";
-import { canonicalNote, cut, EngineRefusal, isCanonical, parseOps, WORD_CAP } from "@miragon/modeler-operations";
+import { cut, EngineRefusal, parseOps, WORD_CAP } from "@miragon/modeler-operations";
 
 import { TopologyBatch } from "./apply.ts";
 import { OutOfBounds } from "./bounds.ts";
 import type { TtDocument } from "./draft.ts";
 import type { LayoutResult } from "./layout.ts";
 import { CATALOG, FORMATS, HINTS, SPECS } from "./ops.ts";
-import { readTopology, versionNote, writeChanged, writeTopology } from "./read.ts";
+import { TopologyText } from "./read.ts";
 import { Redraw } from "./redraw.ts";
 import { Repair } from "./repair.ts";
 import { Rounding } from "./rounding.ts";
 import { Tidy } from "./tidy.ts";
 
-const LABEL = "Team Topology";
+const LAYOUT_MODES: readonly ModelLayoutMode[] = ["tidy", "redraw", "repair"];
 
-const MODES: readonly ModelLayoutMode[] = ["tidy", "redraw", "repair"];
+/** a call of the engine on a text */
+class EngineCall {
+  readonly #text: string;
+  readonly #ctx: EngineContext;
 
-/** a topology read, with the note its first write owes the file (a version, or the canonical form) */
-function read(text: string, ctx: EngineContext): { doc: TtDocument; notes: string[] } {
-  const { doc, version } = readTopology(text, ctx.words);
-  const note = versionNote(version) ?? (isCanonical(text, writeTopology(doc)) ? undefined : canonicalNote(LABEL));
-  return { doc, notes: note === undefined ? [] : [note] };
-}
-
-/** a changed topology's text, after a net: nothing the engine changed lies outside its bounds */
-function written(text: string, doc: TtDocument, what: string): string {
-  const far = OutOfBounds.first(doc);
-  if (far !== undefined) throw far.after(what);
-  return writeChanged(doc, text);
-}
-
-/** one batch on a text */
-function run(text: string, raw: readonly unknown[], ctx: EngineContext): EngineOutput {
-  const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, ctx.words.operations);
-  const { doc, notes } = read(text, ctx);
-  const batch = new TopologyBatch(doc);
-  batch.apply(ops);
-  batch.place();
-  const r = batch.out;
-  r.format.push(...new Rounding(doc).lines());
-  const out = written(text, doc, "the change");
-  return {
-    text: out,
-    unchanged: out === text,
-    report: {
-      created: r.created,
-      ...(Object.keys(r.aliases).length > 0 ? { aliases: r.aliases } : {}),
-      changed: r.changed,
-      removed: r.removed,
-      notes: [...notes, ...r.notes],
-      ...(r.format.length > 0 ? { format: r.format } : {}),
-    },
-    ids: r.ids,
-  };
-}
-
-function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): EngineOutput {
-  if (!MODES.includes(mode)) {
-    throw new EngineRefusal(
-      "usage",
-      `the Team Topology has no layout mode ${cut(String(mode), WORD_CAP)}; its modes: ${MODES.join(", ")}`,
-      "usage",
-    );
+  constructor(text: string, ctx: EngineContext) {
+    this.#text = text;
+    this.#ctx = ctx;
   }
-  const { doc, notes } = read(text, ctx);
-  const done: LayoutResult =
-    mode === "tidy"
-      ? new Tidy(doc, ctx.words).run()
-      : mode === "redraw"
-        ? new Redraw(doc, ctx.words).run()
-        : new Repair(doc).run();
-  // a net: each mode stops short of the bounds (a note that follows what it is on included)
-  const out = written(text, doc, mode);
-  const format = [...done.format, ...new Rounding(doc).lines()];
-  return {
-    text: out,
-    unchanged: out === text,
-    report: {
-      created: [],
-      changed: [],
-      removed: [],
-      notes: [...notes, ...done.notes],
-      ...(format.length > 0 ? { format } : {}),
-    },
-    ids: { created: [], changed: [], removed: [] },
-  };
+
+  /** one batch on the text */
+  apply(raw: readonly unknown[]): EngineOutput {
+    const { words } = this.#ctx;
+    const ops = parseOps(raw, { specs: SPECS, placement: HINTS, formats: FORMATS }, words.operations);
+    const read = new TopologyText(this.#text).read(words);
+    const batch = new TopologyBatch(read.doc);
+    const placed = batch.run(ops);
+    const { created, aliases, changed, removed, notes, ids } = batch.report;
+    const format = [...placed, ...new Rounding(batch.doc).lines()];
+    const text = this.#written(batch.doc, "the change");
+    return {
+      text,
+      unchanged: text === this.#text,
+      report: {
+        created: [...created],
+        ...(Object.keys(aliases).length > 0 ? { aliases: { ...aliases } } : {}),
+        changed: [...changed],
+        removed: [...removed],
+        notes: [...read.notes, ...notes],
+        ...(format.length > 0 ? { format } : {}),
+      },
+      ids: { created: [...ids.created], changed: [...ids.changed], removed: [...ids.removed] },
+    };
+  }
+
+  /** a layout pass on the text */
+  layout(mode: ModelLayoutMode): EngineOutput {
+    if (!LAYOUT_MODES.includes(mode)) {
+      throw new EngineRefusal(
+        "usage",
+        `the Team Topology has no layout mode ${cut(String(mode), WORD_CAP)}; its modes: ${LAYOUT_MODES.join(", ")}`,
+        "usage",
+      );
+    }
+    const { doc, notes } = new TopologyText(this.#text).read(this.#ctx.words);
+    const done = this.#layOut(doc, mode);
+    const text = this.#written(doc, mode);
+    const format = [...done.format, ...new Rounding(doc).lines()];
+    return {
+      text,
+      unchanged: text === this.#text,
+      report: {
+        created: [],
+        changed: [],
+        removed: [],
+        notes: [...notes, ...done.notes],
+        ...(format.length > 0 ? { format } : {}),
+      },
+      ids: { created: [], changed: [], removed: [] },
+    };
+  }
+
+  #layOut(doc: TtDocument, mode: ModelLayoutMode): LayoutResult {
+    switch (mode) {
+      case "tidy":
+        return new Tidy(doc, this.#ctx.words).run();
+      case "redraw":
+        return new Redraw(doc, this.#ctx.words).run();
+      case "repair":
+        return new Repair(doc).run();
+    }
+  }
+
+  /** the text of a topology `what` changed, after a net: nothing the engine changed lies outside its bounds */
+  #written(doc: TtDocument, what: string): string {
+    const far = OutOfBounds.first(doc);
+    if (far !== undefined) throw far.after(what);
+    return new TopologyText(this.#text).rewritten(doc);
+  }
 }
 
 export const teamTopologyEngine: ModelEngine = {
-  notation: "team-topology",
+  notation: "team-topologies",
   catalog: CATALOG,
-  layoutModes: MODES,
-  apply: async (text, ops, ctx) => run(text, ops, ctx),
-  layout: async (text, mode, ctx) => layout(text, mode, ctx),
+  layoutModes: LAYOUT_MODES,
+  apply: async (text, ops, ctx) => new EngineCall(text, ctx).apply(ops),
+  layout: async (text, mode, ctx) => new EngineCall(text, ctx).layout(mode),
 };

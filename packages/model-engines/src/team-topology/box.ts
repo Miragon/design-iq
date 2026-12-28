@@ -47,4 +47,13 @@ export class Box implements Rect {
   get position(): Point {
     return { x: this.x, y: this.y };
   }
+
+  get size(): Size {
+    return { width: this.width, height: this.height };
+  }
+
+  /** the box moved by a distance, which is added to its corner: a corner given anew can differ from the sum in its last bit */
+  shifted(dx: number, dy: number): Box {
+    return new Box({ x: this.x + dx, y: this.y + dy, width: this.width, height: this.height });
+  }
 }

@@ -1185,6 +1185,346 @@ test("one batch: a remove of a neighbour an earlier op names, a fresh team remov
   );
 });
 
+test("an id a remove freed, given to another element in the same batch: what the ends before the batch still say of it", async () => {
+  // the retype reads the ends while int_x still connects the two
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_p", type: "platform", x: 240, y: 350 },
+      { id: "team_z", type: "stream-aligned", x: 2000, y: 200 },
+    ],
+    [{ id: "int_x", mode: "collaboration", x: 360, y: 284 }],
+  );
+  const freed = [
+    { op: "retype", id: "team_z", kind: "platform" },
+    { op: "remove", ids: ["int_x"] },
+    { op: "add", kind: "enabling", name: "X", id: "int_x" },
+  ];
+  // the pair counts as taken, and the set offered for it names what is a team by then
+  const taken = await refusal(text, [...freed, { op: "connect", mode: "facilitating", between: ["team_a", "team_p"] }]);
+  assert.equal(taken.code, "pair-exists");
+  assert.equal(
+    taken.message,
+    "op 3 (connect): int_x already connects team_a and team_p; send instead " +
+      '{"op":"set","id":"int_x","set":{"mode":"facilitating"}}',
+  );
+  // with ifAbsent the connect adds none, and its alias names the new team
+  const { report } = await apply(text, [
+    ...freed,
+    { op: "connect", mode: "facilitating", between: ["team_a", "team_p"], ifAbsent: true, as: "$there" },
+  ]);
+  assert.deepEqual(report.aliases, { $there: "int_x" });
+  assert.equal(report.notes.at(-1), "int_x already connects team_a and team_p; connect added none (ifAbsent)");
+  // removing a team of that pair would take the new team along as its interaction: the batch fails instead
+  await assert.rejects(apply(text, [...freed, { op: "remove", ids: ["team_a"] }]), TypeError);
+  // a move of the interaction that went is one of the new interaction, which has no place yet; the details name no op
+  const moved = await refusal(text, [
+    { op: "move", ids: ["int_x"], below: "team_p" },
+    { op: "remove", ids: ["int_x"] },
+    { op: "connect", mode: "x-as-a-service", provider: "team_p", consumer: "team_a", id: "int_x" },
+  ]);
+  assert.equal(moved.code, "unexpected-change");
+  assert.equal(
+    moved.message,
+    "op 0 (add): int_x is an interaction the batch did not connect; nothing was written",
+    "said as an add",
+  );
+  assert.deepEqual(moved.details, {});
+});
+
+test("an interaction connected with the id of one the batch removed: a set of its mode asks nothing of the old pair, the placement does", async () => {
+  const side = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 0, y: 0 },
+      { id: "team_b", type: "complicated-subsystem", x: 320, y: 0 },
+      { id: "team_p", type: "platform", x: 0, y: 150 },
+    ],
+    [{ id: "int_ab", mode: "collaboration", x: 224, y: 12 }],
+  );
+  const ends: Ops[number] = { op: "connect", mode: "collaboration", between: ["team_a", "team_b"], ifAbsent: true };
+  const asService: Ops[number] = { op: "set", id: "int_ab", set: { mode: "x-as-a-service" } };
+  assert.equal((await refusal(side, [ends, asService])).code, "not-facing", "the old one sits side by side");
+  const taken = await refusal(side, [
+    ends,
+    { op: "remove", ids: ["int_ab"] },
+    { op: "connect", mode: "collaboration", between: ["team_p", "team_a"], id: "int_ab" },
+    asService,
+  ]);
+  assert.equal(taken.code, "pair-broken");
+  assert.equal(
+    taken.message,
+    "op 2 (connect): the placement would part int_ab from team_a and team_p; " +
+      "move team_a and team_p together, or remove int_ab first",
+  );
+});
+
+test("a connect whose team the batch removed is refused on its own op, where a later connect took its id", async () => {
+  const text = topology([
+    { id: "team_a", type: "stream-aligned", x: 0, y: 0 },
+    { id: "team_b", type: "stream-aligned", x: 320, y: 0 },
+    { id: "team_p", type: "platform", x: 0, y: 150 },
+  ]);
+  const e = await refusal(text, [
+    { op: "connect", mode: "collaboration", between: ["team_a", "team_b"], id: "int_x" },
+    { op: "remove", ids: ["team_b"] },
+    { op: "connect", mode: "x-as-a-service", provider: "team_p", consumer: "team_a", id: "int_x" },
+  ]);
+  assert.equal(e.code, "not-facing");
+  assert.equal(e.category, "model");
+  assert.equal(e.message, "op 0 (connect): an interaction sits between two teams; team_a and team_b are not two teams");
+  assert.deepEqual(e.details, { op: 0, ids: ["team_a", "team_b"] });
+});
+
+test("a remove that breaks a pair names the team that held it, not the last one that went", async () => {
+  // int_ap lies in the gap and on neither team; its id goes on to a new team, so the ends of the file name it still
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 0, y: 0 },
+      { id: "team_p", type: "platform", x: 0, y: 300 },
+      { id: "team_z", type: "stream-aligned", x: 2000, y: 0 },
+    ],
+    [{ id: "int_ap", mode: "x-as-a-service", x: 76, y: 150 }],
+  );
+  const e = await refusal(text, [
+    { op: "remove", ids: ["team_a", "team_z"] },
+    { op: "add", kind: "enabling", name: "X", id: "int_ap" },
+  ]);
+  assert.equal(e.code, "pair-broken");
+  assert.equal(
+    e.message,
+    "op 0 (remove): without team_a, int_ap would connect no pair of teams, not team_a and team_p; " +
+      "remove int_ap too, or a person places it in the Team Topology modeler",
+  );
+  assert.deepEqual(e.details, { op: 0, ids: ["int_ap", "team_a"] });
+});
+
+test("a flow added below a note that is then put on the flow: the flow goes by its kind, the note next to it", async () => {
+  const { report } = await apply(SAMPLE, [
+    { op: "add", kind: "annotation", text: "What changes", on: "team_checkout", id: "ann_new" },
+    { op: "add", kind: "flow", name: "Change", id: "flow_new", below: "ann_new" },
+    { op: "set", id: "ann_new", set: { on: "flow_new" } },
+  ]);
+  assert.deepEqual(report.format, ["placed flow_new above the teams", "placed ann_new right of flow_new"]);
+});
+
+test("ifAbsent names the interaction the file had on the pair, not one the batch put there before it", async () => {
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 0, y: 0 },
+      { id: "team_b", type: "complicated-subsystem", x: 320, y: 0 },
+    ],
+    [{ id: "int_ab", mode: "collaboration", x: 224, y: 12 }],
+  );
+  const { report } = await apply(text, [
+    { op: "connect", mode: "facilitating", between: ["team_a", "team_b"], as: "$new" },
+    { op: "connect", mode: "collaboration", between: ["team_b", "team_a"], as: "$old", ifAbsent: true },
+    { op: "remove", ids: ["$old"] },
+  ]);
+  assert.deepEqual(report.aliases, { $new: "int_a_b", $old: "int_ab" });
+  assert.deepEqual(report.removed, ["collaboration interaction int_ab"]);
+});
+
+test("a note whose id a new note took is gone: removing the team it was on detaches nothing", async () => {
+  const note = { id: "ann_x", text: "Old", position: { x: 240, y: 400 }, size: { width: 200, height: 64 } };
+  const text = JSON.stringify({
+    ...parsed(
+      topology([
+        { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+        { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
+      ]),
+    ),
+    annotations: [{ ...note, attachedTo: "team_a" }],
+  });
+  const { report } = await apply(text, [
+    { op: "remove", ids: ["ann_x"] },
+    { op: "add", kind: "annotation", text: "New", on: "team_b", id: "ann_x" },
+    { op: "remove", ids: ["team_a"] },
+  ]);
+  assert.deepEqual(report.changed, []);
+  assert.deepEqual(report.removed, ['annotation ann_x "Old"', 'stream-aligned team team_a "team_a"']);
+});
+
+test("a push lays what it moves on whole numbers, where the shape before it has none", async () => {
+  const note = (id: string, x: number, width: number) => ({
+    id,
+    text: "Note",
+    position: { x, y: 10 },
+    size: { width, height: 64 },
+  });
+  const text = JSON.stringify({
+    ...parsed(topology([{ id: "team_a", type: "stream-aligned", x: 0, y: 0 }])),
+    annotations: [note("ann_1", 330, 200.6), note("ann_2", 660, 200)],
+  });
+  const out = await apply(text, [{ op: "add", kind: "stream-aligned", name: "B" }]);
+  assert.deepEqual(out.report.format, [
+    "placed team_b as the next column",
+    "pushed ann_1 right of team_b",
+    "pushed ann_2 right of ann_1",
+  ]);
+  assert.deepEqual(
+    parsed(out.text).annotations.map((a) => a.position.x),
+    [600, 841],
+    "841 is 600 + 200.6 + 40, rounded",
+  );
+});
+
+test("a move next to an element it moves itself is refused for that, before a pair it would part", async () => {
+  const e = await refusal(SAMPLE, [
+    { op: "move", ids: ["int_checkout_fraud", "team_checkout"], below: "team_checkout" },
+  ]);
+  assert.equal(e.code, "usage");
+  assert.equal(e.message, "op 0 (move): team_checkout cannot move below itself; name a neighbour that stays");
+});
+
+test("a remove asks only about its own team: a note beside an interaction the batch connected elsewhere stays", async () => {
+  const text = topology([
+    { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+    { id: "team_p", type: "platform", x: 240, y: 350 },
+    { id: "team_z", type: "stream-aligned", x: 2000, y: 200 },
+  ]);
+  const out = await apply(text, [
+    { op: "connect", mode: "x-as-a-service", provider: "team_p", consumer: "team_a", as: "$service" },
+    { op: "add", kind: "annotation", text: "On it", on: "$service", rightOf: "$service" },
+    { op: "remove", ids: ["team_z"] },
+  ]);
+  assert.deepEqual(out.report.removed, ['stream-aligned team team_z "team_z"']);
+});
+
+test("a value set again is no change: the second line leaves it out", async () => {
+  const { report } = await apply(SAMPLE, [
+    { op: "set", id: "int_checkout_fraud", set: { fill: "#123456" } },
+    { op: "set", id: "int_checkout_fraud", set: { fill: "#123456", mode: "facilitating" } },
+  ]);
+  assert.deepEqual(report.changed, [
+    "collaboration interaction int_checkout_fraud: set fill",
+    "facilitating interaction int_checkout_fraud: mode collaboration -> facilitating",
+  ]);
+});
+
+test("connect: a flow the batch added is no team; two long ids side by side are both cut", async () => {
+  const flow = await refusal(SAMPLE, [
+    { op: "add", kind: "flow", name: "Change", as: "$flow" },
+    { op: "connect", mode: "collaboration", between: ["$flow", "team_checkout"] },
+  ]);
+  assert.equal(flow.message, "op 1 (connect): flow_change is a flow; an interaction connects two teams");
+  const [provider, consumer] = [`team_${"p".repeat(150)}`, `team_${"c".repeat(150)}`];
+  const beside = await refusal(
+    topology([
+      { id: consumer, type: "stream-aligned", x: 240, y: 200 },
+      { id: provider, type: "platform", x: 560, y: 200 },
+    ]),
+    [{ op: "connect", mode: "x-as-a-service", provider, consumer }],
+  );
+  assert.equal(
+    beside.message,
+    `op 0 (connect): an x-as-a-service needs its provider below the team it serves, and ${cut(provider)} and ` +
+      `${cut(consumer)} sit side by side; a person resizes or moves one of them in the Team Topology modeler`,
+  );
+});
+
+test("long ids are cut where a widening is refused for a team inside, and where a batch gave on the id of what an op names", async () => {
+  const [outer, column, freed] = [`team_${"o".repeat(150)}`, `team_${"c".repeat(150)}`, `int_${"x".repeat(150)}`];
+  const text = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 0, y: 0 },
+      { id: column, type: "stream-aligned", x: 700, y: 0 },
+      { id: outer, type: "platform", x: 0, y: 150 },
+      { id: "team_i", type: "platform", x: 200, y: 180, width: 100, height: 60 },
+    ],
+    [{ id: freed, mode: "x-as-a-service", x: 76, y: 84 }],
+  );
+  const wide = await refusal(text, [{ op: "connect", mode: "x-as-a-service", provider: outer, consumer: column }]);
+  assert.equal(wide.code, "grouping");
+  assert.ok(wide.message.startsWith(`op 0 (connect): ${cut(outer)} is drawn around team_i, `), wide.message);
+  const again: Ops[number] = { op: "connect", mode: "collaboration", between: ["team_a", "team_i"], id: freed };
+  const moved = await refusal(text, [
+    { op: "move", ids: [freed], below: column },
+    { op: "remove", ids: [freed] },
+    again,
+  ]);
+  assert.equal(moved.code, "unexpected-change");
+  assert.ok(moved.message.startsWith(`op 0 (add): ${cut(freed)} is an interaction `), moved.message);
+  const seated = await refusal(text, [
+    { op: "connect", mode: "collaboration", between: [outer, column], id: "int_n" },
+    { op: "remove", ids: [column] },
+    { ...again, id: "int_n" },
+  ]);
+  assert.equal(seated.code, "not-facing");
+  assert.ok(seated.message.endsWith(`; ${cut(outer)} and ${cut(column)} are not two teams`), seated.message);
+});
+
+test("a widening that would push a team onto an interaction on no pair is refused for that interaction", async () => {
+  const text = topology(
+    [
+      { id: "team_c", type: "stream-aligned", x: 700, y: 0 },
+      { id: "team_p", type: "platform", x: 0, y: 150 },
+      { id: "team_q", type: "complicated-subsystem", x: 500, y: 160 },
+    ],
+    [{ id: "int_free", mode: "collaboration", x: 540, y: 330 }],
+  );
+  const e = await refusal(text, [{ op: "connect", mode: "x-as-a-service", provider: "team_p", consumer: "team_c" }]);
+  assert.equal(e.code, "pair-broken");
+  assert.equal(
+    e.message,
+    "op 0 (connect): widening team_p to reach team_c would change the teams int_free sits on, and it connects no pair; " +
+      "a person places it in the Team Topology modeler, or remove it first",
+  );
+});
+
+test("a platform that would widen over its own interaction in a wide gap is refused on the connect that widens it", async () => {
+  const text = topology(
+    [
+      { id: "team_c", type: "stream-aligned", x: 500, y: 0 },
+      { id: "team_p", type: "platform", x: 0, y: 150 },
+      { id: "team_s", type: "complicated-subsystem", x: 1000, y: 150 },
+    ],
+    [{ id: "int_ps", mode: "collaboration", x: 420, y: 180 }],
+  );
+  const e = await refusal(text, [{ op: "connect", mode: "x-as-a-service", provider: "team_p", consumer: "team_c" }]);
+  assert.equal(e.code, "pair-broken");
+  assert.equal(
+    e.message,
+    "op 0 (connect): the placement would part int_ps from team_p and team_s; " +
+      "move team_p and team_s together, or remove int_ps first",
+  );
+  assert.deepEqual(e.details, { op: 0, ids: ["int_ps", "team_p", "team_s"] });
+});
+
+test("a platform widens where that covers an interaction on two teams or 2,000 notes, not one on no pair or a note more", async () => {
+  const teams = [
+    { id: "team_a", type: "stream-aligned", x: 600, y: 0 },
+    { id: "team_p", type: "platform", x: 0, y: 150 },
+  ] as const;
+  const connect: Ops = [{ op: "connect", mode: "x-as-a-service", provider: "team_p", consumer: "team_a" }];
+  const loose = await refusal(topology([...teams], [{ id: "int_x", mode: "collaboration", x: 460, y: 220 }]), connect);
+  assert.equal(loose.code, "pair-broken");
+  assert.equal(
+    loose.message,
+    "op 0 (connect): widening team_p to reach team_a would change the teams int_x sits on, and it connects no pair; " +
+      "a person places it in the Team Topology modeler, or remove it first",
+  );
+  // slim notes side by side, so that none covers another where it lands
+  const noted = (n: number): string =>
+    JSON.stringify({
+      ...parsed(topology([...teams])),
+      annotations: Array.from({ length: n }, (_, i) => ({
+        id: `ann_${i}`,
+        text: "Note",
+        position: { x: 400 + i / 10, y: 200 },
+        size: { width: 0.05, height: 10 },
+      })),
+    });
+  const widened = await apply(noted(2_000), connect);
+  assert.equal(widened.report.format?.filter((line) => line.startsWith("pushed ")).length, 2_000);
+  const over = await refusal(noted(2_001), connect);
+  assert.equal(over.code, "no-room");
+  assert.equal(
+    over.message,
+    "op 0 (connect): widening team_p to reach team_a would push more than 2000 elements below it; a person resizes " +
+      "it in the Team Topology modeler",
+  );
+});
+
 test("the net before a write: repair would seat an interaction past the engine's bounds, so it is no-room", async () => {
   // the two teams overlap in a strip 20 wide at the bound: the seat's centre puts the interaction past it
   const edge = topology(

@@ -677,8 +677,61 @@ passes once a person has made the room it asks for. In the widget test the edit 
 is open. Whether the drawing reads as Team Topologies is a person's to say: the user looked at it on
 2026-12-28 and accepted the arrangement. That the arrow of the flow of change ends before the new
 team is fixed after the move. The same tests hold a team drawn around others (decision 6): two teams
-inside it are connected, and `tidy` refuses the drawing and says why. What only Claude shows of N4
-and N7 is still to be run in a headless session, before the swap.
+inside it are connected, and `tidy` refuses the drawing and says why. What only Claude shows ran in
+a headless Claude Code session on 2026-12-28, with the plugin built from [#660][pr660]: Claude made
+the edit, and the file had the bytes the engine from before the rework writes. It explained why Test
+Automation and Checkout cannot be connected, and asked for coordinates and the JSON it had neither.
+
+It is readied for its copy in three pull requests, an extraction that changes no answer, as the three
+notations before it: [#658][pr658] its interaction ends and its reading, [#659][pr659] the engine's
+geometry and its layout modes, [#660][pr660] the placement, the batch and the entry. On a trial
+copy the suite's Oxlint found 102 functions without an owner in the ends and the engine, two open
+mutable fields, five functions over complexity 25, five over 100 lines, seven over four parameters,
+and three files over 500 lines, `place.ts` the longest (1,274, one closure of 962 lines among them).
+
+- **The ends** (`packages/notations/team-topology.ts`) are classes behind the functions they were and
+  import nothing. They go first, as the entry `./interactions` of
+  `@miragon/team-topologies-schema-model` (decision 6), and are the one import of designIQ the engine
+  and the reading keep until then.
+- **The reading** has left `extract.ts`, `derive.ts`, the validator and designIQ local's outline for
+  `packages/notations/reading/team-topology/`: `TeamTopologySource`, `TeamTopologyView`,
+  `TeamTopologyFindings` and `TeamTopologyOutline`.
+- **The engine** is `EngineCall`, `TopologyText`, `TopologyDraft` and `TopologyBatch`, with a file
+  for each part they are made of. `Placement` makes a `Scene` of the topology, and `PlacementPass`
+  runs the batch's requests in it: `Adds`, `Moves` and `Connects`, with `Pushes` where a new column
+  or a wider platform needs room, then `PairCheck`, which holds that every interaction still
+  connects its two teams. A refusal's way out is tried in a copy of the scene (`OtherSides`,
+  `FirstMoves`). The layout modes are `Tidy`, `Redraw` and `Repair`.
+- **The findings** are `document-unreadable`, the schema model's refusal, and four on where the
+  interactions sit, whose names the review of the suite's package settles: `interaction-misplaced`,
+  `interaction-teams-unreadable`, `interaction-duplicate` and `provider-misplaced`. The validator words
+  them as before, `team-topology/schema`, `interaction-ends` (for a misplaced interaction and for
+  unreadable teams), `interaction-duplicate` and `interaction-direction`.
+- **The notation id** is the suite's, `team-topologies`, in the engine and the reading; designIQ's
+  registry and dispatch put `team-topology` back (decision 7). The refusals keep designIQ's prefix,
+  `team-topology-edit`: with it the catalog renders in 2,998 characters, and with the suite's id in
+  its place in 3,022, over the 3,000 the kit's K14 allows. The conformance tests of the suite's
+  packages build the prefix from the engine's id, so K14 fails there until the catalog is 22
+  characters shorter.
+- **How it was checked:** the tests of [#657][pr657], written against the old code, hold its answers
+  (the graph and the view of 36 texts, the findings of 40, 90 outlines, 545 batches, layouts and
+  refusals). The old and the new code answered the same on about 410,000 random texts and in more than
+  eleven million calls of the engine on random topologies. Of 2,531 single changes planted in the
+  placement, the batch and the entry, the tests catch all but 85: one only the comparison catches,
+  and 84 change no answer that was seen (guards nothing reaches, numbers nothing reads, exits taken
+  early to save time).
+- **A trial copy** into the suite (85 TypeScript files, 190 fixtures) passes its tests, types, Oxlint,
+  dependency-cruiser and the encapsulation test with no edit by hand to a copied file, and knip with a
+  stand-in for the conformance test the package will write, which takes designIQ's prefix. What is new
+  against Value Chain's: `./reading` loads the schema model's `./interactions`, so the rule that keeps
+  that entry on the kit alone lets it through.
+- **A weak point of the old engine** came to light and stays as it is, since this step changes no
+  answer. When a batch removes an interaction and gives its id to another element, the teams the old
+  one sat on can still count for the id. Then a batch can be refused for a pair it does not part, a
+  `connect` can offer a `set` on what is a team by now, and a `remove` of one of those teams can fail
+  with an internal error where a refusal belongs. Nothing is written in these three cases. In a fourth
+  the batch is written: a `connect` with `ifAbsent` takes the two teams for connected, adds no
+  interaction and gives its alias to the new element.
 
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
@@ -852,10 +905,11 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   `.prettierrc.json:2`). The suite caps a function at 100 lines and a file at 500 code lines
   (`sourceLimits` in `suite:tooling/oxlint.mjs`), and what is over a limit is split here before the
   copy, without a ceiling of its own (the answer of 2026-12-19, S1). Of the files that move whole in
-  S1 and S4, over the file cap on 2026-12-28, counted with ESLint: `place.ts` (1,115 code lines),
-  `apply.ts` (635) and `layout.ts` (539) of `team-topology/` in S1; `apply.ts` (1,869) and `cells.ts`
-  (547) of `dmn/` and five files of `packages/decisions`, `analyze.ts` (1,100) the largest, in S4.
-  `value-chain/apply.ts` (1,017) is split since [#653][pr653].
+  S4, over the file cap on 2026-12-28, counted with ESLint: `apply.ts` (1,869 code lines) and
+  `cells.ts` (547) of `dmn/` and five files of `packages/decisions`, `analyze.ts` (1,100) the largest.
+  S1's are split: `value-chain/apply.ts` (1,017) since [#653][pr653], and of `team-topology/`
+  `layout.ts` (539) since [#659][pr659], `place.ts` (1,115) and `apply.ts` (635) since
+  [#660][pr660].
 - **Windows:** the suite has no Windows CI; designIQ local has `local-windows`
   (`.github/workflows/validate.yml:430`), which also runs the tests of the packages that leave in
   S1, S2 and S4 (`:506-513`). Hence the Windows gates above.
@@ -1051,6 +1105,10 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr652]: https://github.com/Miragon/design-iq/pull/652
 [pr653]: https://github.com/Miragon/design-iq/pull/653
 [pr655]: https://github.com/Miragon/design-iq/pull/655
+[pr657]: https://github.com/Miragon/design-iq/pull/657
+[pr658]: https://github.com/Miragon/design-iq/pull/658
+[pr659]: https://github.com/Miragon/design-iq/pull/659
+[pr660]: https://github.com/Miragon/design-iq/pull/660
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758

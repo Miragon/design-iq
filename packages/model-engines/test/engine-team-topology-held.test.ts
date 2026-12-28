@@ -1300,7 +1300,7 @@ const CONNECTS: readonly Case[] = [
 const LONG = `team_${"l".repeat(140)}`;
 
 const OFFERS: readonly Case[] = [
-  // sendSide: the op alone, on another side
+  // OtherSides: the op alone, on another side
   on(
     "a move whose place is taken: the first other side that takes it, the ids before the side",
     drawing(enabling("team_a", 300, 180), flow("flow_a", 100, 0), flow("flow_b", 0, 200)),
@@ -1418,7 +1418,7 @@ const OFFERS: readonly Case[] = [
   ]),
   on("a flow above the bounds", drawing(stream("team_a", 0, -999_950)), [{ op: "add", kind: "flow", name: "New" }]),
   on("a note right of the bounds", AT_THE_BOUND, [{ op: "add", kind: "annotation", text: "New", on: "team_edge" }]),
-  // sendBatch: the whole batch, run again from its start
+  // OtherSidesInBatch: the whole batch, run again from its start
   on(
     "the whole batch is tried from where it started, not from where it stands",
     drawing(stream("team_a", 100, 100), collaboration("int_a", 0, 0)),
@@ -1462,7 +1462,7 @@ const OFFERS: readonly Case[] = [
       { op: "add", kind: "enabling", name: "Z", below: "team_c" },
     ],
   ),
-  // sendFirst: a move, then the connect again
+  // FirstMoves: a move, then the connect again
   // The trial places what later ops add and has no place for an interaction, so a later connect costs the offer.
   on("no offer where a later op connects too", drawing(platform("team_a", 1400, 0), stream("team_b", 0, 0)), [
     { op: "connect", mode: "x-as-a-service", provider: "team_a", consumer: "team_b" },
@@ -3441,9 +3441,10 @@ for (const [group, cases] of Object.entries(GROUPS)) {
 }
 
 /** what the engine says of itself, a schema as JSON Schema: the catalog text a host shows is made of it */
-const { notation, layoutModes, catalog } = teamTopologyEngine;
+const { layoutModes, catalog } = teamTopologyEngine;
 const SAYS = {
-  notation,
+  // the golden is of the engine under designIQ's id; its own is the next test's
+  notation: "team-topology",
   layoutModes,
   catalog: {
     ...catalog,
@@ -3458,6 +3459,10 @@ test("the engine's catalog is in engine-held, current", () => {
   const held = goldenOf(file);
   assert.deepEqual(JSON.parse(text), JSON.parse(held));
   assert.equal(text, held, "catalog.json: the same values, in another order of their keys");
+});
+
+test("the engine says the suite's notation id", () => {
+  assert.equal(teamTopologyEngine.notation, "team-topologies");
 });
 
 test("engine-held holds one golden per group and the catalog, no other", () => {

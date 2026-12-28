@@ -34,7 +34,7 @@ export const ENGINES: EngineRegistry = {
   // context-map/semantics is the schema model's rules (ContextMap.validate), which the engine reports itself
   "context-map": { ...contextMapEngine, notation: "context-map", ownRules: ["context-map/semantics"] },
   board: boardEngine(MODEL_FILES),
-  "team-topology": teamTopologyEngine,
+  "team-topology": { ...teamTopologyEngine, notation: "team-topology" },
   "value-chain": valueChainEngine,
   dmn: dmnEngine,
 };
