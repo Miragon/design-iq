@@ -61,7 +61,7 @@
     "@miragon/wardley-schema-model": "0.7.0",
     "bpmn-moddle": "10.4.0",
     "dmn-moddle": "12.3.0",
-    "fast-xml-parser": "5.12.1",
+    "fast-xml-parser": "5.12.2",
     "feelin": "8.2.2",
     "moddle-xml": "13.0.0",
     "yaml": "2.9.1",
@@ -70,7 +70,7 @@
   "devDependencies": {
     "@designiq/decisions": "workspace:*",
     "@designiq/notations": "workspace:*",
-    "tsdown": "0.23.10",
+    "tsdown": "0.23.12",
     "typescript": "6.0.3"
   }
 }
