@@ -50,14 +50,11 @@ function suiteRules(files) {
 }
 
 // what S1 of ADR 0011 moves to Miragon/modeler-suite, is still here and is readied for the suite's lint: its sources,
-// which hold the suite's limits, and the tests that go with them, which hold its rules as the sources do. Right now
-// Value Chain's engine and reading: the engine kit, its conformance, its toy engine and the reading kit went first
-// (@miragon/modeler-operations), then Context Map's engine and reading (@miragon/context-maps-operations) and the
-// Board's (@miragon/board-operations).
-const READIED = {
-  sources: ["packages/model-engines/src/value-chain/**/*.ts", "packages/notations/reading/**/*.ts"],
-  tests: ["packages/model-engines/test/engine-value-chain*.ts", "packages/notations/test/reading-*.ts"],
-};
+// which hold the suite's limits, and the tests that go with them, which hold its rules as the sources do. Nothing right
+// now: the engine kit, its conformance, its toy engine and the reading kit went first (@miragon/modeler-operations),
+// then Context Map's engine and reading (@miragon/context-maps-operations), the Board's (@miragon/board-operations)
+// and Value Chain's (@miragon/value-chain-operations).
+const READIED = { sources: [], tests: [] };
 
 export default tseslint.config(
   {
@@ -191,7 +188,6 @@ export default tseslint.config(
       "packages/mcp-kit/widgets.ts",
       "packages/notations/graph.ts",
       "packages/notations/paths.ts",
-      "packages/notations/reading/**/*.ts",
     ],
     rules: { "no-console": "error" },
   },

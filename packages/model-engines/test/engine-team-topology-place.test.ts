@@ -30,7 +30,7 @@
  *
  * It imports nothing of designIQ but the interaction ends of
  * @designiq/notations/team-topology, as the engine does (pnpm arch:
- * engine-level-tests-import-nothing-of-designiq, engine-level-tests-team-topology-ends-only).
+ * engine-level-tests-import-nothing-of-designiq).
  * What designIQ's host adds, the gate (the validator's findings, lint, the
  * dropped-fields note), the AppError `team-topology-edit/<code>` a refusal
  * becomes and K13's gated attempts near 8 MB, is

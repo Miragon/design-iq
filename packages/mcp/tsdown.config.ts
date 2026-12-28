@@ -18,7 +18,8 @@ export default defineConfig({
   // other dependency stays external and installs from npm (fast-xml-parser,
   // @miragon/wardley-dsl, Context Map's reading
   // (@miragon/context-maps-operations/reading), the Board's
-  // (@miragon/board-operations/reading) and the reading kit's
+  // (@miragon/board-operations/reading), Value Chain's
+  // (@miragon/value-chain-operations/reading) and the reading kit's
   // @miragon/modeler-operations are declared as dependencies here because
   // the inlined notations imports them at runtime;
   // @modelcontextprotocol/node because the inlined mcp-kit/mount does). Only a

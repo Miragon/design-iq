@@ -27,8 +27,8 @@
  *
  * What an engine answers run directly, without the gate, is each engine's
  * engine-level tests' (test/engine-<notation>*.test.ts, ADR 0011, S0; Context
- * Map's and the Board's are with their packages in Miragon/modeler-suite), which
- * import nothing of designIQ; what they share (the kit's ./conformance: the tool
+ * Map's, the Board's and Value Chain's are with their packages in
+ * Miragon/modeler-suite), which import nothing of designIQ; what they share (the kit's ./conformance: the tool
  * words, the size cap, the timing of K13) is re-exported here, as is what the
  * engine checks share. Two helpers hold the gate to what the engine answers
  * there: kitRefusalMapped, the AppError

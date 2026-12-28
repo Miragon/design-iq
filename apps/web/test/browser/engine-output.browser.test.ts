@@ -26,12 +26,12 @@
  * it hangs on the corner of a chip, on a slanted line over the letter behind it (example-1's C).
  *
  * The layouter check (PR 7a, PR 7b): every Value Chain the engine lays out or edits
- * (packages/model-engines/test/fixtures/engine-out/value-chain/: its layout test holds the
- * layout modes' files current, redraw's included, its engine-level test every catalog example's) is
- * imported into the Value Chain renderer, and the renderer's own layouter
- * (VcLayouter.layoutConnection) routes every connection as the engine wrote it, at the format's
- * three decimals (as the canvas's own save writes a route); a failure lists every connection
- * that differs. The engine routes with a port of that layouter (E21 (c)); this check is the
+ * (@miragon/value-chain-operations; packages/model-engines/test/fixtures/engine-out/value-chain/,
+ * which engine-out-value-chain.test.ts there holds current: the layout modes' files, redraw's
+ * included, and every catalog example's) is imported into the Value Chain renderer, and the
+ * renderer's own layouter (VcLayouter.layoutConnection) routes every connection as the engine
+ * wrote it, at the format's three decimals (as the canvas's own save writes a route); a failure
+ * lists every connection that differs. The engine routes with a port of that layouter (E21 (c)); this check is the
  * port's drift guard on every renderer bump.
  *
  * The DRD check (PR 11): every decision the DMN engine draws (engine-out/dmn/: the catalog's DRD

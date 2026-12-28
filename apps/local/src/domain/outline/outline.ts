@@ -11,8 +11,8 @@
 import { byId } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
 import { extractModelGraph, type ModelGraph, parseXml, XMLValidator } from "@designiq/notations/extract";
-import { ValueChainOutline } from "@designiq/notations/reading/value-chain/outline";
 import { ContextMapOutline } from "@miragon/context-maps-operations/reading";
+import { ValueChainOutline } from "@miragon/value-chain-operations/reading";
 
 import { withArticle } from "../article.ts";
 import { cut } from "./budget.ts";

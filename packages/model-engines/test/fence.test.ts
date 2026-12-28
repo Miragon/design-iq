@@ -257,7 +257,7 @@ test("no relative path of a fenced file leads out of its package", () => {
 });
 
 test("both checks find what they look for", () => {
-  const file = "packages/model-engines/test/engine-value-chain-fixtures.ts";
+  const file = "packages/model-engines/test/engine-team-topology-fixtures.ts";
   const json = [
     'import data from "./data.json";',
     'export { default as data } from "./fixtures/data.json";',

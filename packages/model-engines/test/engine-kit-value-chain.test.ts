@@ -1,22 +1,24 @@
 /**
  * designIQ's engine kit (engine-kit.ts) on the Value Chain engine
- * (src/value-chain/, docs/local-designiq-phase-2.md 4.3, 7 and PR 7b): K1 to K18
- * over the template, porter.vc.json, the four Value Chain fixtures of apps/web's
- * browser tests, the validator's value chain, the outline-leak test's chain with
- * its canaries and a chain whose ids are longer than the outline shows
- * (engine-value-chain-fixtures.ts); the kit adds a CRLF copy of the first
- * canonical one. The engine runs as a host runs it: through the gate, the change
- * loop and the worker. The subject is engine-kit-value-chain-subject.ts's.
+ * (@miragon/value-chain-operations, ADR 0011, S1; docs/local-designiq-phase-2.md
+ * 4.3, 7 and PR 7b): K1 to K18 over the template, porter.vc.json, the four Value
+ * Chain fixtures of apps/web's browser tests, the validator's value chain, the
+ * outline-leak test's chain with its canaries and a chain whose ids are longer than
+ * the outline shows (engine-kit-value-chain-fixtures.ts); the kit adds a CRLF copy
+ * of the first canonical one. The engine runs as designIQ registers it
+ * (src/engines.ts) and as a host runs it: through the gate, the change loop and the
+ * worker. The subject is engine-kit-value-chain-subject.ts's.
  *
  * Beside the kit, what designIQ's host adds to the engine: the AppError
  * `value-chain-edit/<code>` each refusal becomes (ADR 0010, E13), whatever lint
- * says; the gate's answer to the batches and layouts whose report the
- * engine-level tests read, with no line added; the gate taking every redraw of
- * their seeded random value chains; the template the engine-level tests write
- * as a literal, equal to templateFor's; and K13's gated attempts by what an
- * attempt runs, the move budget and the bridge cap near the size cap.
- * What the engine answers itself, run directly, and the browser layouter check's
- * inputs are engine-value-chain.test.ts's and engine-value-chain-layout.test.ts's.
+ * says; the gate's answer to the batches and layouts whose report the package's
+ * own tests read, with no line added; the gate taking every redraw of the seeded
+ * random value chains; the template those tests write as a literal, said again in the
+ * fixtures, equal to templateFor's; and K13's gated attempts by what an attempt
+ * runs, the move budget and the bridge cap near the size cap.
+ * What the engine answers itself, run directly, is the package's to test (its
+ * test/engine.test.ts and test/layout.test.ts in Miragon/modeler-suite); the browser
+ * layouter check's inputs are engine-out-value-chain.test.ts's.
  *
  * A failing assertion names the fixture, the op or the id, never a canary.
  */
@@ -40,26 +42,21 @@ import {
   kitTook,
   type Ops,
 } from "./engine-kit.ts";
-import { LARGE_OPS, largeChain, SUBJECT } from "./engine-kit-value-chain-subject.ts";
 import {
   bowtie,
   chain,
   conn,
+  FOREIGN,
   largeId,
+  LOOSE,
   org,
   PORTER,
   seededChains,
   step,
   TEMPLATE,
-} from "./engine-value-chain-fixtures.ts";
-import {
-  detached,
-  FOREIGN,
-  LOOSE,
-  OVERLAPPING,
-  pile,
-  PORTER as LAYOUT_PORTER,
-} from "./engine-value-chain-layout-fixtures.ts";
+} from "./engine-kit-value-chain-fixtures.ts";
+import { detached, OVERLAPPING, pile } from "./engine-kit-value-chain-layout-fixtures.ts";
+import { LARGE_OPS, largeChain, SUBJECT } from "./engine-kit-value-chain-subject.ts";
 
 // ── a value chain near the size cap ─────────────────────────────────────────
 
@@ -128,7 +125,7 @@ async function refusal(text: string, ops: Ops, lint: "block" | "warn" = "block")
 
 // ── what the host adds ──────────────────────────────────────────────────────
 
-test("the template the engine-level tests write is designIQ's templateFor, byte for byte", () => {
+test("the template the engine's own tests write is designIQ's templateFor, byte for byte", () => {
   assert.equal(templateFor("value-chain", "kit", "Kit"), TEMPLATE);
   assert.equal(
     serializeDocument({ schemaVersion: 1, meta: { name: "Kit" }, elements: [], connections: [] }),
@@ -165,7 +162,7 @@ test("E13: the gate answers each refusal of the engine as value-chain-edit/<code
   ]);
 });
 
-test("the gate adds no line where the engine-level tests read a report: no finding, no dropped-fields note", async () => {
+test("the gate adds no line where the engine's own tests read a report: no finding, no dropped-fields note", async () => {
   const cases: [string, GateTask][] = [
     [PORTER, { kind: "apply", ops: [{ op: "remove", ids: ["step-outbound"], bridge: true }] }],
     [
@@ -189,15 +186,15 @@ test("the gate adds no line where the engine-level tests read a report: no findi
     ],
     [FOREIGN, { kind: "layout", mode: "repair" }],
     [LOOSE, { kind: "layout", mode: "repair" }],
-    [detached(LAYOUT_PORTER), { kind: "layout", mode: "repair" }],
+    [detached(PORTER), { kind: "layout", mode: "repair" }],
     [OVERLAPPING, { kind: "layout", mode: "tidy" }],
-    [LAYOUT_PORTER, { kind: "layout", mode: "redraw" }],
+    [PORTER, { kind: "layout", mode: "redraw" }],
   ];
   for (const [text, task] of cases) await kitGateAddsNothing(SUBJECT, text, task);
 });
 
 test("the seeded random value chains through the gate: it takes each redraw and the redraw of it under lint block", async () => {
-  // engine-value-chain.test.ts holds the redraws to no overlap and a fixed point; the gate refuses one that adds an
+  // the package's own tests hold such redraws to no overlap and a fixed point; the gate refuses one that adds an
   // error or changes what no id declares
   const problems: string[] = [];
   for (const [round, text] of seededChains().entries()) {

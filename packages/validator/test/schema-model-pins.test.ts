@@ -4,15 +4,13 @@
  * with pins its schema model exactly, so a renderer bump without the
  * validator's pin would let the save gate pass files the new canvas refuses
  * (#266): both move in one PR.
- * A Context Map and a board it checks with the findings of their operations packages
- * (@miragon/context-maps-operations, @miragon/board-operations: ADR 0011, S1), each of
- * which pins its schema model itself, so the validator pins the package and what is
- * held to the renderer is what the package resolves, for every package that takes its
- * engine, its findings or its reading. The board's schema model the validator pins
- * besides: the board's codec, which it inlines, reads and writes a board with it.
- * A Value Chain it checks with the findings of its reading in @designiq/notations
- * (reading/value-chain/findings.ts, ADR 0011, S1), which find what is wrong with a chain with that
- * schema model and zod: notations pins them too.
+ * A Context Map, a board and a Value Chain it checks with the findings of their
+ * operations packages (@miragon/context-maps-operations, @miragon/board-operations,
+ * @miragon/value-chain-operations: ADR 0011, S1), each of which pins its schema model
+ * itself, so the validator pins the package and what is held to the renderer is what
+ * the package resolves, for every package that takes its engine, its findings or its
+ * reading. The board's schema model the validator pins besides: the board's codec,
+ * which it inlines, reads and writes a board with it.
  * The CML serializer apps/web exports a Context Map with (#284) moves with
  * them: on a schema model of its own it would write a map by other patterns
  * and roles than the canvas draws. Read from the lockfile, whatever apps/web
@@ -21,8 +19,8 @@
  * (@designiq/model-engines/engines) read and write them with the same schema models,
  * on the zod that schema model resolves: an engine on another one would write a
  * file the canvas reads differently (docs/local-designiq-phase-2.md, "Exact pins").
- * Context Map's engine and the Board's are the operations packages', so their schema models
- * are those packages' too, and the tests that build their models with a schema model itself
+ * Context Map's engine, the Board's and Value Chain's are the operations packages', so their
+ * schema models are those packages' too, and the tests that build their models with a schema model itself
  * pin the same one.
  * The model engines (@designiq/model-engines) read and write a decision with
  * dmn-moddle, so they pin the one dmn-js reads it with (through dmn-js-shared),
@@ -66,7 +64,6 @@ function schemaModelOf(pkg: string, schemaModel: string): string {
 
 for (const [renderer, schemaModel] of [
   ["@miragon/team-topologies-renderer", "@miragon/team-topologies-schema-model"],
-  ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model"],
   // the board's codec (@designiq/notations/codecs, inlined here) checks a board with it
   ["@miragon/board-renderer", "@miragon/board-schema-model"],
 ] as const) {
@@ -85,12 +82,10 @@ test("apps/web's @miragon/context-maps-cml writes CML from the schema model its 
 
 /**
  * the schema models an engine of @designiq/model-engines reads and writes its notation with, and their renderers.
- * Context Map's engine and the Board's are packages, which bring their own: the tests after these hold them
+ * Context Map's engine, the Board's and Value Chain's are packages, which bring their own: the tests after these
+ * hold them
  */
-const ENGINE_SCHEMA_MODELS = [
-  ["@miragon/value-chain-renderer", "@miragon/value-chain-schema-model"],
-  ["@miragon/team-topologies-renderer", "@miragon/team-topologies-schema-model"],
-] as const;
+const ENGINE_SCHEMA_MODELS = [["@miragon/team-topologies-renderer", "@miragon/team-topologies-schema-model"]] as const;
 
 /** the zod a schema model's snapshot resolves, as the lockfile has it */
 function zodOf(schemaModel: string, version: string): string {
@@ -118,6 +113,7 @@ const workspaceZod = (): string => {
 for (const [operations, renderer, schemaModel] of [
   ["@miragon/context-maps-operations", "@miragon/context-maps-renderer", "@miragon/context-maps-schema-model"],
   ["@miragon/board-operations", "@miragon/board-renderer", "@miragon/board-schema-model"],
+  ["@miragon/value-chain-operations", "@miragon/value-chain-renderer", "@miragon/value-chain-schema-model"],
 ] as const) {
   test(`${operations}, an engine with its findings and reading, resolves the ${schemaModel} that apps/web's renderer draws with, and the workspace's zod`, () => {
     const version = schemaModelOf(renderer, schemaModel);
@@ -138,7 +134,7 @@ for (const [operations, renderer, schemaModel] of [
     }
     for (const [name, { dependencies }] of Object.entries({ validator, engines, notations }))
       assert.equal(dependencies.zod, zod, `${name} provides that zod`);
-    // Context Map's is a devDependency of both; the Board's a dependency of notations, whose codec needs it
+    // Context Map's and Value Chain's are devDependencies of both; the Board's a dependency of notations, whose codec needs it
     for (const [name, manifest] of Object.entries({ engines, notations }))
       assert.equal(
         manifest.dependencies[schemaModel] ?? manifest.devDependencies[schemaModel],
@@ -147,13 +143,6 @@ for (const [operations, renderer, schemaModel] of [
       );
   });
 }
-
-test("Value Chain's reading in @designiq/notations pins the @miragon/value-chain-schema-model that apps/web's renderer draws with, and its zod", () => {
-  const schemaModel = "@miragon/value-chain-schema-model";
-  const version = schemaModelOf("@miragon/value-chain-renderer", schemaModel);
-  assert.equal(notations.dependencies[schemaModel], version, `@designiq/notations pins ${schemaModel} exactly`);
-  assert.equal(notations.dependencies.zod, zodOf(schemaModel, version), "@designiq/notations pins its zod");
-});
 
 test("@designiq/model-engines pins the dmn-moddle that apps/web's dmn-js reads a decision with (through dmn-js-shared)", () => {
   const dmnJs = lock.importers["apps/web"]?.dependencies?.["dmn-js"]?.version;

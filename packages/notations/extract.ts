@@ -11,11 +11,12 @@
  * Context Map's reading (@miragon/context-maps-operations/reading, which
  * loads no schema model), the Board's (@miragon/board-operations/reading,
  * which decodes a board with @miragon/board-schema-model) and Value Chain's
- * (./reading/value-chain, no schema model either) only, no DOM, no editor
- * libraries.
+ * (@miragon/value-chain-operations/reading, no schema model either) only, no
+ * DOM, no editor libraries.
  */
 import { BoardSource } from "@miragon/board-operations/reading";
 import { ContextMapSource } from "@miragon/context-maps-operations/reading";
+import { ValueChainSource } from "@miragon/value-chain-operations/reading";
 import { parseDSL as parseWardleyDsl } from "@miragon/wardley-dsl";
 import { DEFAULT_MAP_TITLE, evolutionStage } from "@miragon/wardley-schema-model";
 import { XMLParser } from "fast-xml-parser";
@@ -30,7 +31,6 @@ import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operatio
 import { BPMN_DI_ARTIFACT_TAGS, BPMN_FLOW_NODE_TAGS, BPMN_SUB_CONTAINER_TAGS } from "./bpmn-kinds.ts";
 import { byExtension, byId, type NotationDescriptor } from "./index.ts";
 import { MODEL_FILES } from "./model-files.ts";
-import { ValueChainSource } from "./reading/value-chain/index.ts";
 import { interactionEnds } from "./team-topology.ts";
 
 // the graph is the reading kit's (ADR 0011, S1); every importer keeps taking it from here

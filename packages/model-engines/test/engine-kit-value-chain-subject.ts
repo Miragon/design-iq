@@ -9,7 +9,7 @@
  */
 import { type ChainConnection, type DiagramElement, serializeDocument } from "@miragon/value-chain-schema-model";
 
-import { valueChainEngine } from "../src/value-chain/engine.ts";
+import { ENGINES } from "../src/engines.ts";
 import { KIT_MAX_DOC_BYTES, KIT_WORDS, type KitSubject, type Ops } from "./engine-kit.ts";
 import {
   AT_THE_BOUND,
@@ -38,7 +38,10 @@ import {
   TAIL,
   TWINS,
   UNREADABLES,
-} from "./engine-value-chain-fixtures.ts";
+} from "./engine-kit-value-chain-fixtures.ts";
+
+/** the Value Chain engine as designIQ registers it (src/engines.ts) */
+const valueChainEngine = ENGINES["value-chain"]!;
 
 /** the first step of a text, by id */
 const firstStep = (text: string): DiagramElement | undefined =>
