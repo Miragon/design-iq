@@ -32,7 +32,28 @@ type Frozen = {
   roots: readonly string[];
 };
 
-const FROZEN: readonly Frozen[] = [];
+const FROZEN: readonly Frozen[] = [
+  {
+    // @miragon/value-chain-operations, Value Chain's engine and reading (ADR 0011, S1)
+    upstream: "Miragon/modeler-suite#816",
+    from: "83e1a2a4b7ffe9e78376013692b48ea30f6d6587",
+    roots: [
+      "packages/model-engines/src/value-chain",
+      "packages/model-engines/test/engine-value-chain-fixtures.ts",
+      "packages/model-engines/test/engine-value-chain-inputs.ts",
+      "packages/model-engines/test/engine-value-chain-layout-fixtures.ts",
+      "packages/model-engines/test/engine-value-chain-layout.test.ts",
+      "packages/model-engines/test/engine-value-chain.test.ts",
+      "packages/model-engines/test/fixtures/engine-in/value-chain",
+      "packages/model-engines/test/fixtures/engine-out/value-chain",
+      "packages/notations/reading/value-chain",
+      "packages/notations/test/fixtures/porter.vc.json",
+      "packages/notations/test/fixtures/reading-out/value-chain",
+      "packages/notations/test/reading-value-chain-inputs.ts",
+      "packages/notations/test/reading-value-chain.test.ts",
+    ],
+  },
+];
 
 /** the repository's root */
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
