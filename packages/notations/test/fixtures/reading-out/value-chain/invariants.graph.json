@@ -1,0 +1,53 @@
+{
+  "notation": "value-chain",
+  "meta": {
+    "name": "Rules"
+  },
+  "nodes": [
+    {
+      "id": "vc-root",
+      "type": "step",
+      "name": "The diagram's own id"
+    },
+    {
+      "id": "__implicitroot_1",
+      "type": "step",
+      "name": "The editor's own id"
+    },
+    {
+      "id": "toString",
+      "type": "step",
+      "name": "An id every object has"
+    },
+    {
+      "id": "s_order",
+      "type": "step",
+      "name": "Order"
+    },
+    {
+      "id": "o_sales",
+      "type": "orgUnit",
+      "name": "Sales"
+    }
+  ],
+  "edges": [
+    {
+      "id": "c_sequence",
+      "from": "s_order",
+      "to": "o_sales",
+      "kind": "sequence"
+    },
+    {
+      "id": "c_assignment",
+      "from": "s_order",
+      "to": "vc-root",
+      "kind": "assignment"
+    },
+    {
+      "id": "c_self",
+      "from": "s_order",
+      "to": "s_order",
+      "kind": "sequence"
+    }
+  ]
+}

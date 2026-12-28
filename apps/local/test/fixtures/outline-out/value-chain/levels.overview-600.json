@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/levels.vc.json · Value Chain · 9 elements, 5 steps, 1 org unit, 7 connections\ntitle \"Levels\"\nsteps (5):\n  step s_sell \"Sell\"\norg units (1):\n  orgUnit o_sales \"Sales\"\nother elements (3):\n  supplier x_supplier \"Supplier\"\nconnections (7):\n  h_offer: s_sell -> s_offer hierarchy\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.\n+4 more steps (use view find or element); +2 more other elements (use view find or element); +6 more connections (use view around or element on an id)",
+  "truncated": true,
+  "counts": {
+    "elements": 9,
+    "steps": 5,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

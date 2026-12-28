@@ -1,0 +1,34 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected number, received null",
+    "path": [
+      "schemaVersion"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected object, received null",
+    "path": [
+      "meta"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected array, received null",
+    "path": [
+      "elements"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Invalid input: expected array, received null",
+    "path": [
+      "connections"
+    ]
+  }
+]

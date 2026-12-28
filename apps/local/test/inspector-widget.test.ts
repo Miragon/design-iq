@@ -17,10 +17,13 @@
  *   position changes in the file;
  * - a change another server process makes to the open map (as Claude does) shows in the modeler
  *   by itself, and the modeler writes nothing for it;
+ * - a step and its org unit another server process adds to the open value chain are drawn in their
+ *   places, their arrows ending on the outlines the canvas draws;
  * - no page throws or reports an error, a refusal of the CSP included, but for the two that are
  *   expected (isExpectedRefusal).
  *
- * That is N1, steps 3 to 5, and N0, steps 1 and 2, of docs/local-designiq-phase-2.md without a person.
+ * That is N1, steps 3 to 5, N0, steps 1 and 2, and what N3, step 2, expects to see, of
+ * docs/local-designiq-phase-2.md without a person.
  * It is not Claude Desktop, and no model takes part.
  *
  * It waits on what the Inspector promises drivers (data-testid, data-status, data-app-status: its
@@ -86,6 +89,7 @@ const labels = (entries: readonly { label?: string; name?: string }[]): string[]
   entries.flatMap((e) => e.label ?? e.name ?? []);
 
 const MAP = "processes/conference.cm.json";
+const CHAIN = "processes/porter.vc.json";
 interface ContextMap {
   contexts: { id: string; label: string; position: { x: number; y: number } }[];
   relationships: { id: string }[];
@@ -135,7 +139,7 @@ const MODELS: readonly Model[] = [
   },
   {
     notation: "value-chain",
-    path: "processes/porter.vc.json",
+    path: CHAIN,
     ids: (t) => {
       const { elements, connections } = JSON.parse(t) as Record<"elements" | "connections", { id: string }[]>;
       return [...elements, ...connections].map((e) => e.id);
@@ -288,11 +292,30 @@ interface Box {
   width: number;
   height: number;
 }
-/** where a Context Map's context stands on the page */
+/** where a shape stands on the page: a context's rectangle, the outline of a step or an org unit */
 async function boxOf(widget: Frame, id: string): Promise<Box> {
-  const box = await widget.locator(`.djs-shape[data-element-id="${id}"] .djs-visual > rect`).first().boundingBox();
+  const drawnAs = `.djs-shape[data-element-id="${id}"] .djs-visual > :is(rect, path)`;
+  const box = await widget.locator(drawnAs).first().boundingBox();
   return box ?? assert.fail(`${id} is not on the canvas`);
 }
+
+/** whether the connection `id` starts and ends on the outlines the Value Chain canvas draws `source` and `target` with */
+const endsOnOutlines = (widget: Frame, id: string, source: string, target: string): Promise<boolean[]> =>
+  widget.evaluate(
+    ([id, source, target]) => {
+      const drawnAs = (id: string): SVGPathElement =>
+        document.querySelector<SVGPathElement>(`[data-element-id="${id}"] .djs-visual > path`)!;
+      const route = drawnAs(id);
+      return [
+        { outline: drawnAs(source), at: 0 },
+        { outline: drawnAs(target), at: route.getTotalLength() },
+      ].map(({ outline, at }) => {
+        const end = route.getPointAtLength(at).matrixTransform(route.getScreenCTM()!);
+        return outline.isPointInStroke(end.matrixTransform(outline.getScreenCTM()!.inverse()));
+      });
+    },
+    [id, source, target] as const,
+  );
 
 // ── the run ─────────────────────────────────────────────────────────────────
 
@@ -372,12 +395,22 @@ test("the seven modelers open in the Inspector and draw their files", { skip }, 
   });
 });
 
-/** the Context Map modeler the first test opened; one it could not open is that test's failure, with its picture */
-const contextMap = (): Opened =>
-  opened.get("context-map") ?? assert.fail("the Context Map modeler did not open as it should: see its test above");
+/** the modeler of `notation` the first test opened; one it could not open is that test's failure, with its picture */
+const modelerOf = (notation: string): Opened =>
+  opened.get(notation) ?? assert.fail(`the ${notation} modeler did not open as it should: see its test above`);
+
+/** has another server process change the model at `path` with one edit_model, as Claude sends it; the file it left */
+async function editBeside(path: string, ops: readonly Record<string, unknown>[]): Promise<string> {
+  const edit = await claude(
+    ...["--method", "tools/call", "--tool-name", "edit_model"],
+    ...["--tool-args-json", JSON.stringify({ path, ops })],
+  );
+  assert.equal(edit.status, 0, edit.stderr.slice(-1000));
+  return readFileSync(inFolder(path), "utf8");
+}
 
 test("a context dragged in the Context Map modeler: one autosave, and only its position changes", { skip }, () => {
-  const { page, widget, sent, errors } = contextMap();
+  const { page, widget, sent, errors } = modelerOf("context-map");
   return onPage("context-map", async () => {
     const before = files();
     const old = readFileSync(inFolder(MAP), "utf8");
@@ -418,21 +451,15 @@ test(
     skip,
   },
   () => {
-    const { page, widget, sent, errors } = contextMap();
+    const { page, widget, sent, errors } = modelerOf("context-map");
     return onPage("context-map", async () => {
       const saved = saves(await sent()).length;
-      // N0's rename and N1's new context, in one edit_model of another server process, as Claude sends it
-      const ops = [
+      // N0's rename and N1's new context
+      const text = await editBeside(MAP, [
         { op: "set", id: "ctx_notification", set: { name: "Notifications" } },
         { op: "add", kind: "generic", name: "Payments", as: "$payments" },
         { op: "connect", pattern: "customer-supplier", upstream: "ctx_submission", downstream: "$payments" },
-      ];
-      const edit = await claude(
-        ...["--method", "tools/call", "--tool-name", "edit_model"],
-        ...["--tool-args-json", JSON.stringify({ path: MAP, ops })],
-      );
-      assert.equal(edit.status, 0, edit.stderr.slice(-1000));
-      const text = readFileSync(inFolder(MAP), "utf8");
+      ]);
       const { contexts, relationships } = JSON.parse(text) as ContextMap;
       const names = labels(contexts);
       assert.ok(names.includes("Notifications") && names.includes("Payments"), "the edit is in the file");
@@ -457,6 +484,40 @@ test(
       await page.screenshot({ path: join(SHOTS, "context-map-edited-beside.png") });
       assert.equal(saves(await sent()).length, saved, "the modeler only read");
       assert.equal(readFileSync(inFolder(MAP), "utf8"), text, "the file is the edit's");
+      assert.deepEqual(errors, [], "the page's errors");
+    });
+  },
+);
+
+test(
+  "a step and its org unit added beside the open value chain: in their places, the arrows on the outlines",
+  { skip },
+  () => {
+    const { page, widget, sent, errors } = modelerOf("value-chain");
+    return onPage("value-chain", async () => {
+      // N3's change; what the file says of it is inspector.test.ts's
+      const text = await editBeside(CHAIN, [
+        { op: "add", kind: "step", name: "Returns", after: "step-service", as: "$returns" },
+        { op: "add", kind: "orgUnit", name: "Kundendienst", for: "$returns" },
+      ]);
+      const model = MODELS.find((m) => m.notation === "value-chain")!;
+      await drawn(widget, model.ids(text), model.names(text));
+      const service = await boxOf(widget, "step-service");
+      const returns = await boxOf(widget, "step-returns");
+      const unit = await boxOf(widget, "org-kundendienst");
+      const middle = (b: Box): number => b.y + b.height / 2;
+      assert.ok(returns.x > service.x + service.width, "Returns right of Service");
+      assert.ok(Math.abs(middle(returns) - middle(service)) < 1, "on its centre line");
+      assert.ok(unit.y > returns.y + returns.height, "Kundendienst below Returns");
+      for (const [id, source, target] of [
+        ["seq-service-returns", "step-service", "step-returns"],
+        ["assign-returns-kundendienst", "step-returns", "org-kundendienst"],
+      ] as const)
+        assert.deepEqual(await endsOnOutlines(widget, id, source, target), [true, true], `${id} ends on both outlines`);
+      await pause(AUTOSAVE_DONE);
+      await page.screenshot({ path: join(SHOTS, "value-chain-edited-beside.png") });
+      assert.deepEqual(saves(await sent()), [], "the modeler only read");
+      assert.equal(readFileSync(inFolder(CHAIN), "utf8"), text, "the file is the edit's");
       assert.deepEqual(errors, [], "the page's errors");
     });
   },

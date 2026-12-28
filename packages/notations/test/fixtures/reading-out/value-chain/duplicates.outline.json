@@ -1,0 +1,102 @@
+{
+  "counts": {
+    "elements": 4,
+    "steps": 4,
+    "orgUnits": 0,
+    "connections": 6
+  },
+  "model": {
+    "title": "Twice",
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "s_order",
+        "type": "step",
+        "block": "steps",
+        "name": "Order"
+      },
+      {
+        "id": "s_order",
+        "type": "step",
+        "block": "steps",
+        "name": "Order again"
+      },
+      {
+        "id": "s_pack",
+        "type": "step",
+        "block": "steps",
+        "name": "Order"
+      },
+      {
+        "id": "c_one",
+        "type": "step",
+        "block": "steps",
+        "name": "An element with a connection's id"
+      }
+    ],
+    "links": [
+      {
+        "id": "c_one",
+        "from": "s_order",
+        "to": "s_pack",
+        "detail": "sequence"
+      },
+      {
+        "id": "c_one",
+        "from": "s_order",
+        "to": "s_pack",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "conn-2",
+        "from": "s_order",
+        "to": "s_pack",
+        "detail": "sequence"
+      },
+      {
+        "id": "conn-2",
+        "from": "s_pack",
+        "to": "s_order",
+        "detail": "sequence"
+      },
+      {
+        "id": "conn-4",
+        "from": "s_order",
+        "to": "s_pack",
+        "detail": "hierarchy"
+      },
+      {
+        "id": "s_pack",
+        "from": "s_order",
+        "to": "s_pack",
+        "detail": "sequence"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": [
+      [
+        "s_order",
+        [
+          "s_pack",
+          "s_pack"
+        ]
+      ]
+    ]
+  }
+}

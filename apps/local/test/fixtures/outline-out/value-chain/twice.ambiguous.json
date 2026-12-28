@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/ambiguous",
+  "message": "\"Pack\" names 2 elements in chains/twice.vc.json: s_pack, s_wrap. Pass one id."
+}

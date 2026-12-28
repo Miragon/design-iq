@@ -1,14 +1,14 @@
 /**
- * The graph outlines of Team Topology and Value Chain, from their ModelGraph
+ * The graph outline of Team Topology, from its ModelGraph
  * (@designiq/notations/extract), and the Board's with designIQ's note on a
  * text its strict reader refuses. The Board's outline itself is its reading's
  * (@miragon/board-operations/reading, ADR 0011, S1), as Context Map's is
- * (@miragon/context-maps-operations/reading). A document
+ * (@miragon/context-maps-operations/reading) and Value Chain's
+ * (@designiq/notations/reading/value-chain/outline). A document
  * that misses its schema can hold any JSON where an id, a name or a type
  * belongs: only strings and numbers are shown, never an object, each cut at
- * ITEM_TEXT_CAP (an id, a name, a team's or an element's type where the line
- * is built, itemLine and linkLine; a connection's type here, where the detail
- * is built), and never what the graph carries for the canvas
+ * ITEM_TEXT_CAP (an id, a name, a team's type where the line is built,
+ * itemLine and linkLine), and never what the graph carries for the canvas
  * (positions, sizes, colours). A Team Topology
  * interaction names the two teams it sits on or between in words, read from
  * the canvas by the extract (`extra.between`), never the geometry itself, and
@@ -21,8 +21,7 @@ import { BoardOutline } from "@miragon/board-operations/reading";
 import { idOf, type NotationOutline, str, titleOf } from "@miragon/modeler-operations";
 
 import { cut } from "./budget.ts";
-import type { Item, Link } from "./graph.ts";
-import { ITEM_TEXT_CAP } from "./types.ts";
+import type { Item } from "./graph.ts";
 
 /** an interaction's two teams (`extra.between`), `a` the provider when `provides` */
 interface Ends {
@@ -120,50 +119,6 @@ export function teamTopologyModel(graph: ModelGraph): NotationOutline {
       linkNoun: ["link", "links"],
       ties,
       neighbours,
-    },
-  };
-}
-
-const VC_BLOCKS: Readonly<Record<string, string>> = { step: "steps", orgUnit: "org units" };
-
-export function valueChainModel(graph: ModelGraph): NotationOutline {
-  const items: Item[] = graph.nodes.map((n) => {
-    const type = str(n.type) ?? "element";
-    const name = str(n.name);
-    // an own key only: a type named after an object's prototype ("constructor", "toString") is another element
-    const block = Object.hasOwn(VC_BLOCKS, type) ? VC_BLOCKS[type]! : "other elements";
-    return { id: idOf(n), type, block, ...(name ? { name } : {}) };
-  });
-  const links: Link[] = graph.edges.map((e) => ({
-    id: idOf(e),
-    from: str(e.from) ?? "",
-    to: str(e.to) ?? "",
-    detail: cut(str(e.kind) ?? "connection", ITEM_TEXT_CAP),
-  }));
-  // a hierarchy connection puts a step under another: view scope lists them
-  const holds = new Map<string, string[]>();
-  for (const link of links) {
-    if (link.detail !== "hierarchy") continue;
-    holds.set(link.from, [...(holds.get(link.from) ?? []), link.to]);
-  }
-  return {
-    counts: {
-      elements: items.length,
-      steps: items.filter((i) => i.type === "step").length,
-      orgUnits: items.filter((i) => i.type === "orgUnit").length,
-      connections: links.length,
-    },
-    model: {
-      title: titleOf(graph, "name"),
-      blocks: [
-        { key: "steps", title: "steps" },
-        { key: "org units", title: "org units" },
-        { key: "other elements", title: "other elements" },
-      ],
-      items,
-      links,
-      linkNoun: ["connection", "connections"],
-      holds,
     },
   };
 }

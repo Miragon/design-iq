@@ -13,18 +13,20 @@
  * - read, try (dryRun) and change a Context Map, and get a refusal as isError with the words that
  *   say what to do instead;
  * - make a board from nothing, with two models in a group, an arrow and a note, find it valid and
- *   read it back.
+ *   read it back;
+ * - add a step and its org unit to a value chain, find it valid and in order (repair changes
+ *   nothing), and have a crowded one tidied.
  *
  * The change to the map is that of check N1 of docs/local-designiq-phase-2.md, the board is that of
- * check N2, and check N7 is held here on both: no answer carries a coordinate, a size or a piece of
- * the file's JSON. The map and a second board, there before, are drawn with numbers that occur
- * nowhere else, so one that reaches an answer is seen whatever is written around it. The engine
- * picks the numbers of N2's own board, a 0 among them, which "0 errors" says too: that board is
- * checked for its numbers from 10 on.
+ * check N2, the change to the value chain that of check N3. Check N7 is held here on all three: no
+ * answer carries a coordinate, a size, a waypoint or a piece of the file's JSON. The map, a second
+ * board and a second value chain, there before, are drawn with numbers that occur nowhere else, so
+ * one that reaches an answer is seen whatever is written around it. The numbers of N2's own board
+ * and of N3's are small, a 0 among them, which "0 errors" says too: they are checked from 10 on.
  *
  * A run costs a process of the Inspector and one of the server, about 1.5 s: all but those that
  * need a change before them start before the first test, a few at once, and the tests read their
- * answers. Not in test:portable: on Windows it would add eighteen starts of a client on the SDK
+ * answers. Not in test:portable: on Windows it would add twenty-six starts of a client on the SDK
  * transport test/mcp-session.ts already runs there, and no line of the server that behaves another
  * way.
  */
@@ -51,16 +53,22 @@ const MAP = "processes/conference.cm.json";
 const BOARD = "processes/ueberblick.board";
 /** a board that is there before */
 const OVERVIEW = "processes/overview.board";
+/** N3's value chain */
+const CHAIN = "processes/porter.vc.json";
+/** the same one drawn elsewhere, larger, and with Outbound Logistics pushed onto Operations */
+const CROWDED = "processes/crowded.vc.json";
 const [PROCESS, DECISION] = ["processes/order-to-cash.bpmn", "processes/credit-limit-check.dmn"];
 
-interface Rect {
+interface Point {
   x: number;
   y: number;
+}
+interface Rect extends Point {
   width: number;
   height: number;
 }
 interface Box {
-  position: { x: number; y: number };
+  position: Point;
   size: { width: number; height: number };
 }
 interface ContextMap {
@@ -88,6 +96,23 @@ interface BoardArrow {
   targetHandle: Side;
 }
 type BoardElement = BoardNode | BoardArrow;
+interface ChainElement {
+  id: string;
+  elementType: "step" | "orgUnit";
+  name: string;
+  bounds: Rect;
+}
+interface ChainConnection {
+  id: string;
+  connectionType: "sequence" | "hierarchy" | "assignment";
+  source: string;
+  target: string;
+  waypoints: Point[];
+}
+interface ValueChain {
+  elements: ChainElement[];
+  connections: ChainConnection[];
+}
 
 const read = (content: string, path: string): string => readFileSync(join(content, path), "utf8");
 const mapOf = (content: string): string => read(content, MAP);
@@ -99,9 +124,12 @@ const linesOf = (file: string): unknown[] =>
     .map((line) => JSON.parse(line) as unknown);
 const elementsOf = (file: string): BoardElement[] => linesOf(file).slice(1) as BoardElement[];
 
+/** a point of a drawing that is three times as large and off its origin */
+const farOff = ({ x, y }: Point): Point => ({ x: 3 * x + 1007, y: 3 * y + 2003 });
+
 /**
- * a content folder whose Context Map and whose board have coordinates and sizes that occur nowhere else: the map's are
- * 3 xxx, 7 xxx, 2x7 and 1x3, the board is drawn three times as large and off its origin, none of its numbers below 96
+ * a content folder whose Context Map, whose board and whose second value chain have coordinates and sizes that occur
+ * nowhere else: the map's are 3 xxx, 7 xxx, 2x7 and 1x3, the other two are drawn farOff, none of their numbers below 96
  */
 function folder(): string {
   const content = exampleWithFixtures();
@@ -114,11 +142,18 @@ function folder(): string {
   const board = read(content, OVERVIEW);
   const drawn = elementsOf(board).map((e) => {
     if (e.kind !== "node") return e;
-    const off = e.parent === undefined ? { x: 1007, y: 2003 } : { x: 0, y: 0 };
-    return { ...e, x: 3 * e.x + off.x, y: 3 * e.y + off.y, width: 3 * e.width, height: 3 * e.height };
+    const corner = e.parent === undefined ? farOff(e) : { x: 3 * e.x, y: 3 * e.y };
+    return { ...e, ...corner, width: 3 * e.width, height: 3 * e.height };
   });
   const lines = [linesOf(board)[0], ...drawn].map((line) => `${JSON.stringify(line)}\n`);
   writeFileSync(join(content, OVERVIEW), lines.join(""));
+  const chain = JSON.parse(read(content, CHAIN)) as ValueChain;
+  for (const { id, bounds } of chain.elements) {
+    Object.assign(bounds, farOff(bounds), { width: 3 * bounds.width, height: 3 * bounds.height });
+    if (id === "step-outbound") bounds.x -= 303;
+  }
+  for (const c of chain.connections) c.waypoints = c.waypoints.map(farOff);
+  writeFileSync(join(content, CROWDED), `${JSON.stringify(chain, null, 2)}\n`);
   return content;
 }
 
@@ -180,12 +215,23 @@ const THIRD = [{ op: "add", kind: "model", file: "processes/tea.owm", in: "n_gro
 /** right of the storm lies the invoice process */
 const TAKEN = [{ op: "move", ids: ["n_note_ask_finance_about_the"], rightOf: "n_order_to_cash_event_storming" }];
 
+/** N3's change: Returns after Service, done by Kundendienst */
+const RETURNS = [
+  { op: "add", kind: "step", name: "Returns", after: "step-service", as: "$returns" },
+  { op: "add", kind: "orgUnit", name: "Kundendienst", for: "$returns" },
+];
+/** a step inside the other value chain, which pushes Service on */
+const QUALITY = [{ op: "add", kind: "step", name: "Quality", after: "step-marketing" }];
+/** Operations has two sub-steps */
+const PARENT = [{ op: "remove", ids: ["step-operations"] }];
+
 /** read and refused, never changed */
 const kept = folder();
 /** changed by the real edits */
 const changed = folder();
 const original = mapOf(kept);
 const overview = read(kept, OVERVIEW);
+const [porter, crowded] = [read(kept, CHAIN), read(kept, CROWDED)];
 const [onKept, onChanged] = [clientOf(kept), clientOf(changed)];
 
 const runs = {
@@ -201,6 +247,11 @@ const runs = {
   create: tool(onChanged, "create_model", { path: BOARD, title: "Überblick" }),
   third: tool(onChanged, "edit_model", { path: OVERVIEW, ops: THIRD }),
   taken: tool(onKept, "edit_model", { path: OVERVIEW, ops: TAKEN }),
+  returns: tool(onChanged, "edit_model", { path: CHAIN, ops: RETURNS }),
+  operations: tool(onKept, "get_outline", { path: CROWDED, view: { kind: "element", id: "step-operations" } }),
+  quality: tool(onKept, "edit_model", { path: CROWDED, ops: QUALITY, dryRun: true }),
+  parent: tool(onKept, "edit_model", { path: CROWDED, ops: PARENT }),
+  tidy: tool(onChanged, "layout_model", { path: CROWDED, mode: "tidy" }),
 };
 const payments = runs.edit.then(() =>
   tool(onChanged, "get_outline", { path: MAP, view: { kind: "element", id: "ctx_payments" } }),
@@ -216,6 +267,13 @@ const onMade = {
 const group = runs.third.then(() =>
   tool(onChanged, "get_outline", { path: OVERVIEW, view: { kind: "element", id: "n_group_order" } }),
 );
+/** N3's value chain as the edit left it */
+const extended = runs.returns.then(() => read(changed, CHAIN));
+const onExtended = {
+  outline: extended.then(() => tool(onChanged, "get_outline", { path: CHAIN })),
+  validate: extended.then(() => tool(onChanged, "validate", { path: CHAIN })),
+  repair: extended.then(() => tool(onChanged, "layout_model", { path: CHAIN, mode: "repair" })),
+};
 
 // ── what an answer says ─────────────────────────────────────────────────────
 
@@ -254,10 +312,13 @@ const said = (n: number): RegExp => new RegExp(`(?<![\\w.])(?:\\d+x)?${n}(?:x\\d
 function leaksOf(result: ToolResult, models: readonly unknown[]): string[] {
   const wire = JSON.stringify(result);
   const texts = [wire, textOf(result)];
-  const flat = squeezed(wire);
+  // each by itself: on the wire a line break in a text block is an escape, a backslash and an n
+  const flat = texts.map(squeezed).join("\n");
   const found = new Set<string>();
-  const keys = ["x", "y", "z", "width", "height", "size", "sourceHandle", "targetHandle"].map((key) => `"${key}"`);
-  for (const needle of [...FILE_SYNTAX, ...keys, '"contexts":[', '"structured-model"']) {
+  const drawing = ["x", "y", "z", "width", "height", "size", "sourceHandle", "targetHandle"];
+  const keys = [...drawing, "elementType", "connectionType", "schemaVersion"].map((key) => `"${key}"`);
+  const lists = ["contexts", "elements", "connections"].map((key) => `"${key}":[`);
+  for (const needle of [...FILE_SYNTAX, ...keys, ...lists, '"structured-model"']) {
     const holds = (t: string): boolean => (typeof needle === "string" ? t.includes(needle) : needle.test(t));
     if ([...texts, flat].some(holds)) found.add(`file syntax ${String(needle)}`);
   }
@@ -290,6 +351,46 @@ const past = (box: Rect, side: Side, other: Rect): boolean =>
     bottom: other.y >= box.y + box.height,
     left: other.x + other.width <= box.x,
   })[side];
+
+/** the size of a point as a box */
+const DOT = { width: 0, height: 0 };
+const middleOf = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+/** how far `p` lies from the line between `a` and `b` */
+function offLine(p: Point, a: Point, b: Point): number {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const along = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(p.x - a.x - along * dx, p.y - a.y - along * dy);
+}
+
+/** how far `p` lies from the outline the modeler draws `element` with: a step's chevron, an org unit's ellipse */
+function offOutline(p: Point, { elementType, bounds }: ChainElement): number {
+  const { x, y, width, height } = bounds;
+  const middle = middleOf(bounds);
+  if (elementType === "orgUnit") {
+    const [rx, ry] = [width / 2, height / 2];
+    return Math.abs(Math.hypot((p.x - middle.x) / rx, (p.y - middle.y) / ry) - 1) * Math.min(rx, ry);
+  }
+  const notch = Math.min(height / 2, 0.4 * width);
+  const [tip, bottom] = [x + width, y + height];
+  const corners = [
+    { x, y },
+    { x: tip - notch, y },
+    { x: tip, y: middle.y },
+    { x: tip - notch, y: bottom },
+    { x, y: bottom },
+    { x: x + notch, y: middle.y },
+  ];
+  return Math.min(...corners.map((corner, i) => offLine(p, corner, corners[(i + 1) % corners.length]!)));
+}
+
+/** what `run`, a validate of one model, says when there is nothing to say */
+function assertValid(run: CliAnswer): void {
+  const validated = resultOf(run);
+  assert.match(textOf(validated), /^Validated 1 model in .+: 0 errors, 0 warnings\.$/m);
+  const { checked, errors, warnings, diagnostics } = validated.structuredContent ?? {};
+  assert.deepEqual({ checked, errors, warnings, diagnostics }, { checked: 1, errors: 0, warnings: 0, diagnostics: [] });
+}
 
 // ── the tests ───────────────────────────────────────────────────────────────
 
@@ -454,10 +555,7 @@ test("N2: a board made from nothing: two models in a group, an arrow between the
   assert.ok(past(process, arrow.sourceHandle, decision), `the arrow leaves on the ${arrow.sourceHandle}`);
   assert.ok(past(decision, arrow.targetHandle, process), `the arrow arrives on the ${arrow.targetHandle}`);
 
-  const validated = resultOf(await onMade.validate);
-  assert.match(textOf(validated), /^Validated 1 model in .+: 0 errors, 0 warnings\.$/m);
-  const { checked, errors, warnings, diagnostics } = validated.structuredContent ?? {};
-  assert.deepEqual({ checked, errors, warnings, diagnostics }, { checked: 1, errors: 0, warnings: 0, diagnostics: [] });
+  assertValid(await onMade.validate);
 
   const outline = textOf(resultOf(await onMade.outline))
     .split("\n")
@@ -478,6 +576,69 @@ test("N2: a board on itself is refused, in words, and the file is as it was", as
   assert.equal(itself.structuredContent?.code, "board-edit/nested-board");
   assert.ok(textOf(itself).includes(`"${BOARD}" is a board, and a board cannot be shown on a board`), textOf(itself));
   assert.equal(read(changed, BOARD), await made);
+});
+
+test("N3: a step after Service and its org unit: in their places, joined at their outlines, the rest as it was", async () => {
+  assert.equal(resultOf(await runs.returns).structuredContent?.written, true);
+  const [before, after] = [JSON.parse(porter) as ValueChain, JSON.parse(await extended) as ValueChain];
+  const named = (name: string): ChainElement =>
+    after.elements.find((e) => e.name === name) ?? assert.fail(`${name} is in the file`);
+  const [service, returns, unit] = [named("Service"), named("Returns"), named("Kundendienst")];
+  assert.deepEqual([returns.elementType, unit.elementType], ["step", "orgUnit"]);
+  assert.ok(past(service.bounds, "right", returns.bounds), "Returns lies right of Service");
+  assert.equal(middleOf(returns.bounds).y, middleOf(service.bounds).y, "on its centre line");
+  assert.ok(past(returns.bounds, "bottom", unit.bounds), "Kundendienst lies below Returns");
+  for (const [i, a] of after.elements.entries())
+    for (const b of after.elements.slice(i + 1)) assert.ok(apart(a.bounds, b.bounds), `${a.id} overlaps ${b.id}`);
+
+  const added = after.connections.filter((c) => !before.connections.some(({ id }) => id === c.id));
+  assert.deepEqual(added.map((c) => [c.connectionType, c.source, c.target]).sort(), [
+    ["assignment", returns.id, unit.id],
+    ["sequence", service.id, returns.id],
+  ]);
+  const byId = new Map(after.elements.map((e) => [e.id, e]));
+  // the connections the file had before too: they hold this test's outlines to what the modeler drew
+  for (const { id, source, target, waypoints } of after.connections)
+    for (const [end, at] of [
+      [source, waypoints[0]!],
+      [target, waypoints.at(-1)!],
+    ] as const) {
+      const off = offOutline(at, byId.get(end)!);
+      // the file keeps three decimals
+      assert.ok(off < 0.01, `${id} ends ${off} off the outline of ${end}`);
+    }
+  for (const { id, connectionType, source, waypoints } of added)
+    assert.ok(
+      past(byId.get(source)!.bounds, connectionType === "sequence" ? "right" : "bottom", { ...waypoints[0]!, ...DOT }),
+      `${id} leaves ${source} where its target lies`,
+    );
+
+  const others = {
+    ...after,
+    elements: after.elements.filter((e) => e !== returns && e !== unit),
+    connections: after.connections.filter((c) => !added.includes(c)),
+  };
+  assert.deepEqual(others, before, "every other element and connection as it was");
+});
+
+test("N3: the value chain is valid, repair finds nothing to do, and the outline names what is new", async () => {
+  assertValid(await onExtended.validate);
+  const repaired = resultOf(await onExtended.repair).structuredContent;
+  assert.deepEqual([repaired?.unchanged, repaired?.written], [true, false]);
+  const outline = textOf(resultOf(await onExtended.outline));
+  for (const line of ['step step-returns "Returns"', 'orgUnit org-kundendienst "Kundendienst"'])
+    assert.ok(outline.includes(line), `the outline's ${line} in:\n${outline}`);
+  assert.equal(read(changed, CHAIN), await extended, "the file as the edit left it, byte for byte");
+});
+
+test("N3: a step with sub-steps is not removed without them: a refusal in words, and the file is as it was", async () => {
+  const parent = resultOf(await runs.parent, 5);
+  assert.equal(parent.isError, true);
+  assert.equal(parent.structuredContent?.code, "value-chain-edit/has-sub-steps");
+  const words = "step-operations has sub-steps (step-assembly, step-testing); remove them with it; send instead ";
+  assert.ok(textOf(parent).includes(words), textOf(parent));
+  assert.equal(resultOf(await runs.quality).structuredContent?.written, false);
+  assert.equal(read(kept, CROWDED), crowded, "neither the refusal nor the dry run wrote to the file");
 });
 
 test("N7: no answer on a Context Map carries a coordinate, a size, a waypoint or the file's JSON", async () => {
@@ -516,4 +677,32 @@ test("N7: no answer on a board carries a coordinate, a size or the file's JSON",
   assert.equal(taken.structuredContent?.code, "board-edit/no-room");
   assert.match(textOf(taken), /n_invoice_handling_bpmn lies right of n_order_to_cash_event_storming/);
   assert.equal(read(kept, OVERVIEW), overview, "the refusal wrote nothing");
+});
+
+test("N7: no answer on a value chain carries a coordinate, a size, a waypoint or the file's JSON", async () => {
+  const answers = {
+    returns: resultOf(await runs.returns),
+    outline: resultOf(await onExtended.outline),
+    validate: resultOf(await onExtended.validate),
+    repair: resultOf(await onExtended.repair),
+    operations: resultOf(await runs.operations),
+    quality: resultOf(await runs.quality),
+    parent: resultOf(await runs.parent, 5),
+    tidy: resultOf(await runs.tidy),
+  };
+  const chains = [porter, await extended, crowded, read(changed, CROWDED)].map((file) => JSON.parse(file) as unknown);
+  for (const [name, result] of Object.entries(answers)) assert.deepEqual(leaksOf(result, chains), [], name);
+  // and some of them speak of places: what a new step pushed, what lay on what, which routes went with it
+  const { operations, quality, tidy } = answers;
+  assert.match(textOf(operations), /step-operations "Operations"\nholds \(2\):/);
+  // the dry run's drawing is in no file, so leaksOf knows none of its numbers: its lines are held whole
+  const drawing = [
+    "placed step-quality after step-marketing",
+    "moved step-service right to make room for step-quality",
+  ];
+  assert.deepEqual(quality.structuredContent?.drawing, drawing);
+  const block = ["drawing:", ...drawing.map((line) => `- ${line}`), "save gate: "].join("\n");
+  assert.ok(textOf(quality).includes(block), textOf(quality));
+  assert.match(textOf(tidy), /moved step-outbound down, off its overlap with step-operations/);
+  assert.match(textOf(tidy), /re-routed seq-2: step-outbound moved/);
 });

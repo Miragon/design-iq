@@ -1,0 +1,82 @@
+{
+  "counts": {
+    "elements": 5,
+    "steps": 4,
+    "orgUnits": 1,
+    "connections": 3
+  },
+  "model": {
+    "title": "Rules",
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "vc-root",
+        "type": "step",
+        "block": "steps",
+        "name": "The diagram's own id"
+      },
+      {
+        "id": "__implicitroot_1",
+        "type": "step",
+        "block": "steps",
+        "name": "The editor's own id"
+      },
+      {
+        "id": "toString",
+        "type": "step",
+        "block": "steps",
+        "name": "An id every object has"
+      },
+      {
+        "id": "s_order",
+        "type": "step",
+        "block": "steps",
+        "name": "Order"
+      },
+      {
+        "id": "o_sales",
+        "type": "orgUnit",
+        "block": "org units",
+        "name": "Sales"
+      }
+    ],
+    "links": [
+      {
+        "id": "c_sequence",
+        "from": "s_order",
+        "to": "o_sales",
+        "detail": "sequence"
+      },
+      {
+        "id": "c_assignment",
+        "from": "s_order",
+        "to": "vc-root",
+        "detail": "assignment"
+      },
+      {
+        "id": "c_self",
+        "from": "s_order",
+        "to": "s_order",
+        "detail": "sequence"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": []
+  }
+}

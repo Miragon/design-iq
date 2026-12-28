@@ -1,0 +1,99 @@
+{
+  "notation": "value-chain",
+  "name": "Levels",
+  "summary": "Value Chain with 6 elements, 9 connections",
+  "stats": {
+    "elements": 6,
+    "connections": 9
+  },
+  "detail": {
+    "elements": [
+      {
+        "id": "s_sell",
+        "type": "step",
+        "name": "Sell"
+      },
+      {
+        "id": "s_offer",
+        "type": "step",
+        "name": "Offer"
+      },
+      {
+        "id": "s_price",
+        "type": "step",
+        "name": "Price"
+      },
+      {
+        "id": "s_discount",
+        "type": "step",
+        "name": "Discount"
+      },
+      {
+        "id": "s_deliver",
+        "type": "step",
+        "name": "Deliver"
+      },
+      {
+        "id": "o_sales",
+        "type": "orgUnit",
+        "name": "Sales"
+      }
+    ],
+    "connections": [
+      {
+        "id": "h_offer",
+        "from": "s_sell",
+        "to": "s_offer",
+        "type": "hierarchy"
+      },
+      {
+        "id": "h_price",
+        "from": "s_offer",
+        "to": "s_price",
+        "type": "hierarchy"
+      },
+      {
+        "id": "h_discount",
+        "from": "s_price",
+        "to": "s_discount",
+        "type": "hierarchy"
+      },
+      {
+        "id": "h_price_again",
+        "from": "s_offer",
+        "to": "s_price",
+        "type": "hierarchy"
+      },
+      {
+        "id": "h_price_two",
+        "from": "s_deliver",
+        "to": "s_price",
+        "type": "hierarchy"
+      },
+      {
+        "id": "h_circle",
+        "from": "s_discount",
+        "to": "s_sell",
+        "type": "hierarchy"
+      },
+      {
+        "id": "h_org",
+        "from": "s_sell",
+        "to": "o_sales",
+        "type": "hierarchy"
+      },
+      {
+        "id": "q_deliver",
+        "from": "s_sell",
+        "to": "s_deliver",
+        "type": "sequence"
+      },
+      {
+        "id": "a_sales",
+        "from": "o_sales",
+        "to": "s_sell",
+        "type": "assignment"
+      }
+    ]
+  }
+}

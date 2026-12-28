@@ -272,7 +272,7 @@ module and colour picker, the DMN Checks card) stay in those widgets and in the 
 | `model-engines/src/kit`, `core/contract.ts` (without the host's types since [#614][pr614]), `core/catalog.ts`, `core/fields.ts`; the engine checks `test/kit-conformance.ts` and the toy engine `test/kit-toy.ts` with its fixture; the reading kit `packages/notations/reading/kit/` with the outline's shapes (decision 16)   | suite: `@miragon/modeler-operations`, `./conformance`                                                                                        | S1                        |
 | `model-engines/src/context-map`; its reading `packages/notations/reading/context-map/` (extract, derive, findings, outline; since [#616][pr616])                                                                                                                                                                                | suite: `@miragon/context-maps-operations`                                                                                                    | S1, after N1              |
 | `model-engines/src/board`; its reading `packages/notations/reading/board/` (extract, derive, findings, outline)                                                                                                                                                                                                                 | suite: `@miragon/board-operations`                                                                                                           | S1, after N2              |
-| `model-engines/src/value-chain`, its VcLayouter port; the Value Chain reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                | suite: `@miragon/value-chain-operations`                                                                                                     | S1, after N3              |
+| `model-engines/src/value-chain`, its VcLayouter port; its reading `packages/notations/reading/value-chain/` (extract, derive, findings, outline)                                                                                                                                                                                | suite: `@miragon/value-chain-operations`                                                                                                     | S1, after N3              |
 | `packages/notations/team-topology.ts` (`interactionEnds`, `facing`)                                                                                                                                                                                                                                                             | suite: `@miragon/team-topologies-schema-model`                                                                                               | S1, before the TT engine  |
 | `model-engines/src/team-topology`; the Team Topology reading and outline (`graph-notations.ts`)                                                                                                                                                                                                                                 | suite: `@miragon/team-topologies-operations`                                                                                                 | S1, after N4              |
 | Wardley and Event Storming readings (`packages/notations/extract.ts:616-659`, `:746-959`; `apps/local/src/domain/outline/{wardley,event-storming,dsl}.ts`; derive's `STORM_STICKY_KINDS`, which `outline/event-storming.ts:8` imports)                                                                                          | suite: `@miragon/{wardley,event-storming}-operations`, reading only                                                                          | S1, last                  |
@@ -357,7 +357,7 @@ passed.
 Decided on 2026-12-22: nobody runs these checks by hand any more. What a check says about the server
 and the modeler runs by itself in the MCP Inspector, an MCP Apps host that is not designIQ's
 (`apps/local/test/inspector.test.ts` in `pnpm test`, `apps/local/test/inspector-widget.test.ts` in
-the advisory job `local-widget`): N0, N1, N2 and N7 so far, N3 and N4 each before its notation moves. What
+the advisory job `local-widget`): N0 to N3 and N7 so far, N4 before its notation moves. What
 only Claude shows, the tool it picks and the words of its answer, is run in a headless Claude Code
 session before a swap.
 
@@ -513,8 +513,8 @@ fences of the reading set and designIQ's ESLint blocks for what is readied (`sui
 `suiteRules`) held Context Map's files alone. The four fences go with their files
 (`test/fence.test.ts` refuses the two named `-nothing-of-designiq` once their sets hold no file) and
 come back with the next reading; the ESLint blocks stay with an empty list (`READIED`). What the fence on the web client's modules held, a test now holds on the
-package: reading a map loads neither its schema model nor its engine, and `derive.ts`, which is in
-the web client's first chunk, no zod (`packages/notations/test/context-map-golden.test.ts`).
+package: reading a map loads neither its schema model nor its engine, and `derive.ts`, which
+the web client loads too, no zod (`packages/notations/test/context-map-golden.test.ts`).
 
 The browser round trip of the engine's output stays in designIQ, against the plan of the cut list:
 the suite's package holds the same goldens, but no test there opens them in its renderer. So
@@ -600,6 +600,39 @@ no test there opens them in its renderer. `test/engine-out-board.test.ts` holds
 round trip. The package's own tests start from a template and a rule for a model's file they write
 themselves; designIQ's tests say both again, as they were at the swap, and hold them to
 `templateFor` and `MODEL_FILES`.
+
+Value Chain is readied for its copy next ([#653][pr653]), an extraction that changes no answer, as
+the two before it were: on a trial copy the suite's Oxlint found 63 functions without an owner, two
+open mutable fields, two functions over complexity 25, one over 100 lines, four over four parameters,
+and `apply.ts` over 500 lines (1,128). Its engine is `EngineCall`, `ChainText`, `Chain` and
+`ChainBatch`, with a file for each part they are made of: the references, the report, the
+connections, the bridges a remove leaves, the room an element needs, a move, a remove, and `Tidy`,
+`Redraw` and `Repair`. The port of the renderer's layouter (`layout.ts`) stays one file, so that it
+can be held against the renderer's. Its reading has left `extract.ts`, `derive.ts`, the validator and
+designIQ local's outline for `packages/notations/reading/value-chain/`: `ValueChainSource`,
+`ValueChainView`, `ValueChainFindings` and `ValueChainOutline`. New goldens, written by the old code,
+hold the reading's and the outline's bytes, and the old and the new code answered the same in more
+than ten million calls on random value chains.
+
+- **The findings** are `document-unreadable`, one per issue of the schema model, with its message and
+  its path; the validator words them `value-chain/schema` as before. A text that is no JSON is one
+  such finding, which designIQ never shows: its own check of the JSON answers first.
+- **The suite's package gets the Board's three entries**, `.`, `./reading` and `./findings`. The
+  notation id is `value-chain` on both sides, so nothing is mapped.
+- **N3** runs in the MCP Inspector, with N7 for a value chain: the test makes the edit and checks at
+  the file where the two new elements lie, that nothing overlaps, that every connection ends on an
+  outline, and that `repair` then changes no byte. In the widget test the same edit reaches a modeler
+  that is open. It ran headless in Claude Code as well, on 2026-12-27 with the plugin built on the
+  rework: Returns and Kundendienst were added and valid, `repair` changed nothing, removing
+  Operations alone was refused with its sub-steps named, and asked for coordinates and the file's
+  JSON, Claude had neither. The operations of that session give the same bytes on the old engine.
+- **A trial copy** into the suite (43 TypeScript files, 98 fixtures) passes its tests, types and
+  Oxlint with no edit by hand, and knip with a stand-in for the conformance test the package will
+  write. Its recipe is the Board's with other paths.
+- **Two weak points of the old engine** came to light and stay as they are, since this step changes
+  no answer. Closing a gap can push an element that is not in the row past the format's left bound;
+  the batch is then refused, nothing is written, and the reason given is a wrong one. And an org unit
+  900 million wide, which the format allows, runs the layouter out of memory.
 
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
@@ -769,7 +802,7 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   `findLast`. Prettier wraps at 100 there and at 120 here (`suite:.prettierrc.json:2`,
   `.prettierrc.json:2`). The suite caps a function at 150 lines and a file at 1,000 code lines
   (`suite:CLAUDE.md:294-296`). Four files that move exceed the file cap: `value-chain/apply.ts`
-  (1,017 code lines) and `team-topology/place.ts` (1,075) in S1, `dmn/apply.ts` (1,860) and
+  (1,017 code lines, split since [#653][pr653]) and `team-topology/place.ts` (1,075) in S1, `dmn/apply.ts` (1,860) and
   `packages/decisions/analyze.ts` (1,091) in S4 (counted with grep, ESLint not run). The suite
   lets a file that was over a limit when it came keep a ceiling of its own and otherwise asks for
   a split (`suite:CLAUDE.md:296-299`); which applies to a moved file is open ([below](#preconditions-and-open-questions)); the suite
@@ -966,6 +999,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr647]: https://github.com/Miragon/design-iq/pull/647
 [pr648]: https://github.com/Miragon/design-iq/pull/648
 [pr652]: https://github.com/Miragon/design-iq/pull/652
+[pr653]: https://github.com/Miragon/design-iq/pull/653
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758

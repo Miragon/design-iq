@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/porter.vc.json · Value Chain · 8 elements, 7 steps, 1 org unit, 7 connections\norgUnit org-development \"Entwicklung\"\nconnections in (1):\n  assign-1: step-testing -> org-development assignment",
+  "truncated": false,
+  "counts": {
+    "elements": 8,
+    "steps": 7,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

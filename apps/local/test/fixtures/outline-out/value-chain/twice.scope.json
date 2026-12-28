@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/twice.vc.json · Value Chain · 6 elements, 5 steps, 4 connections\nstep s_order \"Order\"\nholds (1):\n  step s_wrap \"Pack\"",
+  "truncated": false,
+  "counts": {
+    "elements": 6,
+    "steps": 5,
+    "orgUnits": 0,
+    "connections": 4
+  }
+}

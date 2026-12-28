@@ -1,0 +1,10 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Unsupported schemaVersion 2 (current: 1). Please update the tool.",
+    "path": [
+      "schemaVersion"
+    ]
+  }
+]

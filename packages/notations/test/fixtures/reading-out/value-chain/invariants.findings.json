@@ -1,0 +1,62 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Id \"vc-root\" is reserved for the diagram itself.",
+    "path": [
+      "elements",
+      0,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Id \"__implicitroot_1\" is reserved for the diagram itself.",
+    "path": [
+      "elements",
+      1,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Id \"toString\" is reserved: it names a built-in property of JavaScript objects.",
+    "path": [
+      "elements",
+      2,
+      "id"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Connection \"c_sequence\" (sequence) must not connect step to orgUnit.",
+    "path": [
+      "connections",
+      0,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Connection \"c_assignment\" (assignment) must not connect step to step.",
+    "path": [
+      "connections",
+      1,
+      "connectionType"
+    ]
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Connection \"c_self\" must not connect an element to itself.",
+    "path": [
+      "connections",
+      2,
+      "target"
+    ]
+  }
+]

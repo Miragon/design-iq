@@ -1,0 +1,108 @@
+{
+  "notation": "value-chain",
+  "meta": {
+    "name": "Types"
+  },
+  "nodes": [
+    {
+      "id": "t_step",
+      "type": "step",
+      "name": "A step"
+    },
+    {
+      "id": "t_org",
+      "type": "orgUnit",
+      "name": "An org unit"
+    },
+    {
+      "id": "t_supplier",
+      "type": "supplier",
+      "name": "A supplier"
+    },
+    {
+      "id": "t_upper",
+      "type": "STEP",
+      "name": "A step in capitals"
+    },
+    {
+      "id": "t_spaced",
+      "type": "step ",
+      "name": "A step with a space"
+    },
+    {
+      "id": "t_constructor",
+      "type": "constructor",
+      "name": "Constructor"
+    },
+    {
+      "id": "t_to_string",
+      "type": "toString",
+      "name": "To string"
+    },
+    {
+      "id": "t_proto",
+      "type": "__proto__",
+      "name": "Proto"
+    },
+    {
+      "id": "constructor",
+      "type": "step",
+      "name": "An id an object has"
+    },
+    {
+      "id": "__proto__",
+      "type": "step",
+      "name": "An id of an object's own"
+    }
+  ],
+  "edges": [
+    {
+      "id": "k_sequence",
+      "from": "t_step",
+      "to": "t_spaced",
+      "kind": "sequence"
+    },
+    {
+      "id": "k_assignment",
+      "from": "t_org",
+      "to": "t_step",
+      "kind": "assignment"
+    },
+    {
+      "id": "k_supply",
+      "from": "t_supplier",
+      "to": "t_step",
+      "kind": "supply"
+    },
+    {
+      "id": "k_constructor",
+      "from": "constructor",
+      "to": "__proto__",
+      "kind": "constructor"
+    },
+    {
+      "id": "k_upper",
+      "from": "t_step",
+      "to": "t_upper",
+      "kind": "Hierarchy"
+    },
+    {
+      "id": "k_spaced",
+      "from": "t_step",
+      "to": "t_spaced",
+      "kind": " hierarchy\n"
+    },
+    {
+      "id": "k_proto",
+      "from": "__proto__",
+      "to": "constructor",
+      "kind": "hierarchy "
+    },
+    {
+      "id": "__proto__",
+      "from": "t_step",
+      "to": "t_proto",
+      "kind": "__proto__"
+    }
+  ]
+}

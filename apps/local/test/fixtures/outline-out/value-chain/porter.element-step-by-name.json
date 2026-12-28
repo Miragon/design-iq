@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "chains/porter.vc.json · Value Chain · 8 elements, 7 steps, 1 org unit, 7 connections\nstep step-marketing \"Marketing & Sales\"\nconnections in (1):\n  seq-3: step-outbound -> step-marketing sequence\nconnections out (1):\n  seq-4: step-marketing -> step-service sequence",
+  "truncated": false,
+  "counts": {
+    "elements": 8,
+    "steps": 7,
+    "orgUnits": 1,
+    "connections": 7
+  }
+}

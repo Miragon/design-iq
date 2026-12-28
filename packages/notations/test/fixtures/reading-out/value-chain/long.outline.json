@@ -1,0 +1,89 @@
+{
+  "counts": {
+    "elements": 5,
+    "steps": 4,
+    "orgUnits": 0,
+    "connections": 3
+  },
+  "model": {
+    "title": "The chain of a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "s_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "type": "step",
+        "block": "steps",
+        "name": "Order\na very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text "
+      },
+      {
+        "id": "s_emoji",
+        "type": "step",
+        "block": "steps",
+        "name": "📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦"
+      },
+      {
+        "id": "s_type",
+        "type": "a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "block": "other elements",
+        "name": "Its type is long"
+      },
+      {
+        "id": "s_at_the_cut",
+        "type": "step",
+        "block": "steps",
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      {
+        "id": "s_past_the_cut",
+        "type": "step",
+        "block": "steps",
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ],
+    "links": [
+      {
+        "id": "c_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "from": "s_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "to": "s_emoji",
+        "detail": "a very long text a very long text a very long text a very long text a very long text a very long text a very long text …"
+      },
+      {
+        "id": "c_starts_as_one",
+        "from": "s_emoji",
+        "to": "s_type",
+        "detail": "hierarchy a very long text a very long text a very long text a very long text a very long text a very long text a very …"
+      },
+      {
+        "id": "c_holds",
+        "from": "s_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "to": "s_type",
+        "detail": "hierarchy"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": [
+      [
+        "s_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        [
+          "s_type"
+        ]
+      ]
+    ]
+  }
+}

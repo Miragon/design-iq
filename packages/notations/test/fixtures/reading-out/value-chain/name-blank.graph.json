@@ -1,0 +1,14 @@
+{
+  "notation": "value-chain",
+  "meta": {
+    "name": null
+  },
+  "nodes": [
+    {
+      "id": "a",
+      "type": "step",
+      "name": "Order"
+    }
+  ],
+  "edges": []
+}

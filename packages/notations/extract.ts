@@ -9,9 +9,10 @@
  * Node-safe: fast-xml-parser, JSON, regex, the DOM-free Wardley DSL parser
  * and schema model (@miragon/wardley-dsl, @miragon/wardley-schema-model),
  * Context Map's reading (@miragon/context-maps-operations/reading, which
- * loads no schema model) and the Board's (@miragon/board-operations/reading,
- * which decodes a board with @miragon/board-schema-model) only, no DOM, no
- * editor libraries.
+ * loads no schema model), the Board's (@miragon/board-operations/reading,
+ * which decodes a board with @miragon/board-schema-model) and Value Chain's
+ * (./reading/value-chain, no schema model either) only, no DOM, no editor
+ * libraries.
  */
 import { BoardSource } from "@miragon/board-operations/reading";
 import { ContextMapSource } from "@miragon/context-maps-operations/reading";
@@ -29,6 +30,7 @@ import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operatio
 import { BPMN_DI_ARTIFACT_TAGS, BPMN_FLOW_NODE_TAGS, BPMN_SUB_CONTAINER_TAGS } from "./bpmn-kinds.ts";
 import { byExtension, byId, type NotationDescriptor } from "./index.ts";
 import { MODEL_FILES } from "./model-files.ts";
+import { ValueChainSource } from "./reading/value-chain/index.ts";
 import { interactionEnds } from "./team-topology.ts";
 
 // the graph is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
@@ -962,34 +964,6 @@ function extractEventStorming(raw: string): ModelGraph {
   return { notation: "event-storming", nodes, edges, meta: { title, level } };
 }
 
-// ── the .vc.json document (Miragon/modeler-suite, modelers/value-chain) ──────
-// `{ schemaVersion, meta, elements, connections }`
-// (@miragon/value-chain-schema-model ValueChainDocument): a `step` or
-// `orgUnit` element is labelled by its `name`, the schema has no other label.
-// A connection without an id gets `conn-<index>`, marked as made up
-// (`extra.placeId`): the canvas refuses such a file, so nothing there has it.
-
-function extractValueChain(raw: string): ModelGraph {
-  const data = JSON.parse(raw) as { meta?: { name?: unknown }; elements?: any[]; connections?: any[] };
-  const name = data.meta?.name;
-  return {
-    notation: "value-chain",
-    meta: { name: typeof name === "string" && name.trim() !== "" ? name : null },
-    nodes: (data.elements ?? []).map((el) => ({
-      id: el.id,
-      type: el.elementType ?? "element",
-      name: el.name,
-    })),
-    edges: (data.connections ?? []).map((c, i) => ({
-      id: c.id ?? `conn-${i}`,
-      from: c.source,
-      to: c.target,
-      kind: c.connectionType ?? "connection",
-      ...(c.id === undefined || c.id === null ? { extra: { placeId: true } } : {}),
-    })),
-  };
-}
-
 const EXTRACTORS: Record<string, (raw: string) => ModelGraph> = {
   bpmn: extractBpmn,
   dmn: extractDmn,
@@ -998,7 +972,7 @@ const EXTRACTORS: Record<string, (raw: string) => ModelGraph> = {
   "event-storming": extractEventStorming,
   // the reading speaks the suite's notation id (ADR 0011, decision 7)
   "context-map": (raw) => ({ ...new ContextMapSource(raw).graph(), notation: "context-map" }),
-  "value-chain": extractValueChain,
+  "value-chain": (raw) => new ValueChainSource(raw).graph(),
   board: (raw) => new BoardSource(raw, MODEL_FILES).graph(),
 };
 

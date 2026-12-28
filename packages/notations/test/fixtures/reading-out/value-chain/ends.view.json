@@ -1,0 +1,64 @@
+{
+  "notation": "value-chain",
+  "name": "Ends",
+  "summary": "Value Chain with 2 elements, 7 connections",
+  "stats": {
+    "elements": 2,
+    "connections": 7
+  },
+  "detail": {
+    "elements": [
+      {
+        "id": "s_order",
+        "type": "step",
+        "name": "Order"
+      },
+      {
+        "id": "s_pack",
+        "type": "step",
+        "name": "Pack"
+      }
+    ],
+    "connections": [
+      {
+        "id": "c_target_gone",
+        "from": "s_order",
+        "to": "s_gone",
+        "type": "sequence"
+      },
+      {
+        "id": "c_source_gone",
+        "from": "s_gone",
+        "to": "s_order",
+        "type": "hierarchy"
+      },
+      {
+        "id": "c_both_gone",
+        "from": "s_gone",
+        "to": "s_lost",
+        "type": "assignment"
+      },
+      {
+        "id": "c_self",
+        "from": "s_order",
+        "to": "s_order",
+        "type": "hierarchy"
+      },
+      {
+        "id": "c_of_connection",
+        "from": "c_self",
+        "to": "s_pack",
+        "type": "sequence"
+      },
+      {
+        "id": "c_no_ends",
+        "type": "hierarchy"
+      },
+      {
+        "id": "c_no_target",
+        "from": "s_order",
+        "type": "sequence"
+      }
+    ]
+  }
+}

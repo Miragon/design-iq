@@ -9,8 +9,8 @@
 import type { OpCatalog, OpSpec } from "@miragon/modeler-operations";
 import { z } from "zod";
 
-export const ELEMENT_KINDS = ["step", "orgUnit"] as const;
-export const CONNECTION_TYPES = ["sequence", "hierarchy", "assignment"] as const;
+const ELEMENT_KINDS = ["step", "orgUnit"] as const;
+const CONNECTION_TYPES = ["sequence", "hierarchy", "assignment"] as const;
 
 /** the hints that place a step: in its sequence after or before a step, or under one as a sub-step */
 export const STEP_HINTS = ["after", "before", "under"] as const;

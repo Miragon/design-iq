@@ -1,0 +1,208 @@
+{
+  "counts": {
+    "elements": 20,
+    "steps": 8,
+    "orgUnits": 0,
+    "connections": 11
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "steps",
+        "title": "steps"
+      },
+      {
+        "key": "org units",
+        "title": "org units"
+      },
+      {
+        "key": "other elements",
+        "title": "other elements"
+      }
+    ],
+    "items": [
+      {
+        "id": "s_ok",
+        "type": "step",
+        "block": "steps",
+        "name": "Order"
+      },
+      {
+        "id": "(no id)",
+        "type": "step",
+        "block": "steps",
+        "name": "No id"
+      },
+      {
+        "id": "(no id)",
+        "type": "step",
+        "block": "steps",
+        "name": "The id null"
+      },
+      {
+        "id": "(no id)",
+        "type": "step",
+        "block": "steps"
+      },
+      {
+        "id": "7",
+        "type": "step",
+        "block": "steps",
+        "name": "12"
+      },
+      {
+        "id": "(no id)",
+        "type": "step",
+        "block": "steps"
+      },
+      {
+        "id": "(no id)",
+        "type": "step",
+        "block": "steps"
+      },
+      {
+        "id": "(no id)",
+        "type": "step",
+        "block": "steps"
+      },
+      {
+        "id": "s_type_null",
+        "type": "element",
+        "block": "other elements"
+      },
+      {
+        "id": "s_type_empty",
+        "type": "element",
+        "block": "other elements",
+        "name": "Its type is empty"
+      },
+      {
+        "id": "s_type_number",
+        "type": "5",
+        "block": "other elements",
+        "name": "Its type is a number"
+      },
+      {
+        "id": "s_type_object",
+        "type": "element",
+        "block": "other elements",
+        "name": "Its type is an object"
+      },
+      {
+        "id": "s_type_list",
+        "type": "element",
+        "block": "other elements",
+        "name": "Its type is a list"
+      },
+      {
+        "id": "s_label",
+        "type": "element",
+        "block": "other elements"
+      },
+      {
+        "id": "s_bare",
+        "type": "element",
+        "block": "other elements"
+      },
+      {
+        "id": "(no id)",
+        "type": "element",
+        "block": "other elements"
+      },
+      {
+        "id": "(no id)",
+        "type": "element",
+        "block": "other elements"
+      },
+      {
+        "id": "(no id)",
+        "type": "element",
+        "block": "other elements"
+      },
+      {
+        "id": "(no id)",
+        "type": "element",
+        "block": "other elements"
+      },
+      {
+        "id": "(no id)",
+        "type": "element",
+        "block": "other elements"
+      }
+    ],
+    "links": [
+      {
+        "id": "conn-0",
+        "from": "s_ok",
+        "to": "s_ok",
+        "detail": "connection"
+      },
+      {
+        "id": "conn-1",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      },
+      {
+        "id": "(no id)",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      },
+      {
+        "id": "3",
+        "from": "5",
+        "to": "6",
+        "detail": "4"
+      },
+      {
+        "id": "(no id)",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      },
+      {
+        "id": "(no id)",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      },
+      {
+        "id": "(no id)",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      },
+      {
+        "id": "conn-7",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      },
+      {
+        "id": "conn-8",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      },
+      {
+        "id": "conn-9",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      },
+      {
+        "id": "conn-10",
+        "from": "",
+        "to": "",
+        "detail": "connection"
+      }
+    ],
+    "linkNoun": [
+      "connection",
+      "connections"
+    ],
+    "holds": []
+  }
+}

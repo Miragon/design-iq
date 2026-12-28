@@ -239,8 +239,9 @@ packages/model-engines/src/
                      cut), canonical.ts (LF compare, the canonical-form note)
   context-map/ board/ value-chain/ team-topology/ dmn/
     ops.ts read.ts apply.ts place.ts ids.ts engine.ts (context-map/ also draft.ts, slots.ts, lines.ts,
-                     room.ts, tidy.ts, redraw.ts, elements.ts, rules.ts and rule-words.ts; board/ also a
-                     file per part of its document, its batch and its drawing: doc.ts, refs.ts, ...)
+                     room.ts, tidy.ts, redraw.ts, elements.ts, rules.ts and rule-words.ts; board/ and
+                     value-chain/ also a file per part of their document, their batch and their drawing:
+                     board/ doc.ts, refs.ts, ..., value-chain/ chain.ts, refs.ts, layout.ts, ...)
   bpmn/              unchanged, except that edit.ts runs on core/change.ts
 packages/model-engines/test/
   engine-kit.ts                  the harness (K1 to K15), not a test file itself
@@ -1994,25 +1995,31 @@ Kurze Schritte, auf Deutsch für den späteren Testleitfaden. "Prompt" heißt: g
 eingeben. "Terminal" heißt: selbst ausführen, nie in Claude. Nur Tools von "designIQ local"
 erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin oder `.mcpb`).
 
-**Was davon von selbst läuft:** N0 Schritt 1 und 2, N1 Schritt 3 bis 5, N2 und die Protokollhälfte
-von N7 prüft die CI im MCP Inspector, einem MCP-Apps-Host, der nicht von designIQ ist
+**Was davon von selbst läuft:** N0 Schritt 1 und 2, N1 Schritt 3 bis 5, N2, N3 und die
+Protokollhälfte von N7 prüft die CI im MCP Inspector, einem MCP-Apps-Host, der nicht von designIQ ist
 ([README](../apps/local/README.md#in-the-mcp-inspector)):
 
 - `apps/local/test/inspector-widget.test.ts` (Job `local-widget`) öffnet mit dem gebauten `.mcpb`
   alle sieben Modeler in Chromium, prüft, dass Schrift und Icon-Fonts geladen sind, verschiebt in
   der Context Map einen Kontext mit der Maus, vergleicht die Datei und lässt einen zweiten Prozess
-  umbenennen und Payments anlegen, während der Modeler offen ist.
+  umbenennen und Payments anlegen, während der Modeler offen ist. Genauso kommt die Änderung aus
+  N3 Schritt 1 in die offene Value Chain, und der Test prüft, was Schritt 2 erwartet: Returns rechts
+  von Service, die Ellipse darunter, die Pfeile enden an den gezeichneten Konturen.
 - `apps/local/test/inspector.test.ts` (Teil von `pnpm test`) stellt die Fragen an den Server ohne
-  Browser: Die Antworten zu Outline, Änderung und Ablehnung einer Context Map und eines Boards, bei
-  der Map auch zum Probelauf, enthalten keine Koordinate, keine Größe und kein JSON der Datei. Auch
-  die Warnung aus N1 Schritt 2 und die Ablehnung aus Schritt 6 sind dort geprüft. Von N2 legt der
-  Test das Board aus Schritt 1 an, verlangt 0 Fehler, 0 Warnungen und die Ablehnung aus Schritt 3
-  und beantwortet die Fragen aus Schritt 4 an der Datei: beide Modelle in der Gruppe, nichts
-  überlappt, der Pfeil an den zugewandten Seiten.
+  Browser: Die Antworten zu Outline, Änderung und Ablehnung einer Context Map, eines Boards und
+  einer Value Chain, bei Map und Value Chain auch zum Probelauf, bei der Value Chain auch zu
+  `layout_model`, enthalten keine Koordinate, keine Größe und kein JSON der Datei. Auch die Warnung
+  aus N1 Schritt 2 und die Ablehnung aus Schritt 6 sind dort geprüft. Von N2 legt der Test das
+  Board aus Schritt 1 an, verlangt 0 Fehler, 0 Warnungen und die Ablehnung aus Schritt 3 und
+  beantwortet die Fragen aus Schritt 4 an der Datei: beide Modelle in der Gruppe, nichts
+  überlappt, der Pfeil an den zugewandten Seiten. Von N3 macht der Test die Änderung aus Schritt 1
+  und prüft an der Datei, was Schritt 2 im Modeler zeigt: Returns rechts von Service, Kundendienst
+  darunter, nichts überlappt, die Verbindungen enden an den Konturen. Alles andere ist wie vorher,
+  `validate` meldet 0 Fehler und 0 Warnungen, und `repair` aus Schritt 3 ändert kein Byte.
 
 Offen bleibt, was Claude und Claude Desktop braucht: welches Tool Claude wählt, was es daraus
-sagt (N1 Schritt 1, 2 und 6, N2 Schritt 1 bis 3, N7 im Wortlaut), wie Desktop den Modeler zeigt, und
-N0 Schritt 3.
+sagt (N1 Schritt 1, 2 und 6, N2 Schritt 1 bis 3, N3 Schritt 1 und 3, N7 im Wortlaut), wie Desktop den
+Modeler zeigt, und N0 Schritt 3.
 
 **Vorbereitung (einmal)**
 

@@ -1,0 +1,72 @@
+{
+  "notation": "value-chain",
+  "meta": {
+    "name": "Twice"
+  },
+  "nodes": [
+    {
+      "id": "s_order",
+      "type": "step",
+      "name": "Order"
+    },
+    {
+      "id": "s_order",
+      "type": "step",
+      "name": "Order again"
+    },
+    {
+      "id": "s_pack",
+      "type": "step",
+      "name": "Order"
+    },
+    {
+      "id": "c_one",
+      "type": "step",
+      "name": "An element with a connection's id"
+    }
+  ],
+  "edges": [
+    {
+      "id": "c_one",
+      "from": "s_order",
+      "to": "s_pack",
+      "kind": "sequence"
+    },
+    {
+      "id": "c_one",
+      "from": "s_order",
+      "to": "s_pack",
+      "kind": "hierarchy"
+    },
+    {
+      "id": "conn-2",
+      "from": "s_order",
+      "to": "s_pack",
+      "kind": "sequence",
+      "extra": {
+        "placeId": true
+      }
+    },
+    {
+      "id": "conn-2",
+      "from": "s_pack",
+      "to": "s_order",
+      "kind": "sequence"
+    },
+    {
+      "id": "conn-4",
+      "from": "s_order",
+      "to": "s_pack",
+      "kind": "hierarchy",
+      "extra": {
+        "placeId": true
+      }
+    },
+    {
+      "id": "s_pack",
+      "from": "s_order",
+      "to": "s_pack",
+      "kind": "sequence"
+    }
+  ]
+}

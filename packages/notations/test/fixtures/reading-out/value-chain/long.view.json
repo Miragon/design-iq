@@ -1,0 +1,58 @@
+{
+  "notation": "value-chain",
+  "name": "The chain of a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+  "summary": "Value Chain with 5 elements, 3 connections",
+  "stats": {
+    "elements": 5,
+    "connections": 3
+  },
+  "detail": {
+    "elements": [
+      {
+        "id": "s_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "type": "step",
+        "name": "Order\na very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text "
+      },
+      {
+        "id": "s_emoji",
+        "type": "step",
+        "name": "📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦"
+      },
+      {
+        "id": "s_type",
+        "type": "a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "name": "Its type is long"
+      },
+      {
+        "id": "s_at_the_cut",
+        "type": "step",
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      {
+        "id": "s_past_the_cut",
+        "type": "step",
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ],
+    "connections": [
+      {
+        "id": "c_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "from": "s_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "to": "s_emoji",
+        "type": "a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text "
+      },
+      {
+        "id": "c_starts_as_one",
+        "from": "s_emoji",
+        "to": "s_type",
+        "type": "hierarchy a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text "
+      },
+      {
+        "id": "c_holds",
+        "from": "s_a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "to": "s_type",
+        "type": "hierarchy"
+      }
+    ]
+  }
+}
