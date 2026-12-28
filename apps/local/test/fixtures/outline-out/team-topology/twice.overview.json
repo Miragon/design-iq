@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/twice.tt · Team Topology · 7 teams, 6 interactions, 1 flow, 4 annotations\nteams (7):\n  stream-aligned a \"Orders\"\n  platform a \"Orders again\" · The same id\n  stream-aligned b \"Billing\"\n  enabling c \"Billing\"\n  stream-aligned d \"billing\"\n  platform (no id) \"No id\"\n  platform (no id) \"No id either\"\ninteractions (6):\n  interaction i_itself x-as-a-service: a provides to a\n  interaction b collaboration between a and b\n  interaction i_two facilitating between a and c\n  interaction i_two facilitating between b and d\n  interaction i_again collaboration between b and d\n  interaction (no id) collaboration between b and c\nflows (1):\n  flow a \"Billing\"\nannotations (4):\n  annotation a on a · On its own id\n  annotation n on b · One\n  annotation n on b · Another\n  annotation n_two on i_two · On the interaction",
+  "truncated": false,
+  "counts": {
+    "teams": 7,
+    "interactions": 6,
+    "flows": 1,
+    "annotations": 4
+  }
+}

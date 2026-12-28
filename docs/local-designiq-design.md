@@ -2725,7 +2725,8 @@ the size cap, whose timing (K13) holds through `kitBoundOn`. Two DMN fixtures th
 by design are its refusals instead: the DMN 1.2 file is K15's provocation of
 `dmn-edit/unsupported`, and the decisions package's inline fixture `VERSAND` (a rule id twice,
 which `dmn-moddle` drops) its provocation of `dmn-edit/lossy`. Its last gate, the checks N0 to N8
-of the plan's section 9, which only the user can run against a build, is still the user's to do;
+of the plan's section 9 against a build, is still open: what of N0 to N4 and N7 needs no Claude runs
+by itself in the MCP Inspector, and the plan names what is left;
 the [session check](#session-check) runs the tasks of N1 to N6 through the server without a host.
 
 **Later:** the engines upstream; the Live Host gets the generic tools in a PR of its own once they
@@ -2817,8 +2818,8 @@ E20 and E23 ("the user's" below); every other one holds as the plan recommended.
   message still applies there; its generic edit tools are a PR of its own (E5).
 - K13's timing bounds of other engines fail now and then while the shared development VM is
   loaded (a load of 8 to 15 on 12 cores) and pass when their test file runs alone.
-- The checks N0 to N8 of the plan's section 9 are still to be run by the user, with the plugin or
-  the `.mcpb` built from `main`.
+- Of the checks N0 to N8 of the plan's section 9, what needs Claude or its Desktop app is still to be
+  run, with the plugin or the `.mcpb` built from `main`.
 - PR 13 (`record_decision_tests`) waits for ADR 0010's open question, and PR 14 (`move_model` and
   `delete_model`) is not built, as E23 chose (a).
 

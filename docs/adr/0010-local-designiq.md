@@ -279,7 +279,8 @@ What the design called a conformance kit is the engine kit (K1 to K18), which ev
 over its notation's template, the fixtures the plan names, a CRLF copy and a text near the size
 cap; two DMN fixtures the engine refuses by design, the DMN 1.2 file and the decisions package's
 `VERSAND`, are its refusals `dmn-edit/unsupported` and `dmn-edit/lossy`. Its last gate, the
-checks N0 to N8 only the user can run against a build, is still the user's to do. The design's
+checks N0 to N8 against a build, is still open: what of N0 to N4 and N7 needs no Claude runs by
+itself in the MCP Inspector ([ADR 0011](0011-modeling-tools-in-the-modeler-suite.md)). The design's
 [phases][d-phases] carry its pull requests with what each implements, the decisions in full and a
 [session check][d-session] of 41 tasks through the server. It shipped in these pull requests:
 
@@ -346,7 +347,7 @@ What phase 2 leaves for later:
   still applies there.
 - K13's timing bounds hold the time the work's thread ran, the fastest of up to three runs
   (`kitTimed`), since the clock failed them now and then on a loaded development VM or CI runner.
-- The user's checks N0 to N8, and the open question on `record_decision_tests` below, on which its
+- What is left of the checks N0 to N8, and the open question on `record_decision_tests` below, on which its
   PR 13 waits.
 
 Later: engines upstream; the generic tools on the Live Host in their own PR (2026-12-03), deciding

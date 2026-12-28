@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "teams/odd.tt · Team Topology · 11 teams, 10 interactions, 4 flows, 7 annotations\n1 match for \"another type\" (id, name or type):\n  another type another type another type another type another type another type another type another type another type an… x_long \"A type past the cut\"\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "teams": 11,
+    "interactions": 10,
+    "flows": 4,
+    "annotations": 7,
+    "matches": 1
+  }
+}

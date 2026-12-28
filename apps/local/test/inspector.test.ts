@@ -15,18 +15,24 @@
  * - make a board from nothing, with two models in a group, an arrow and a note, find it valid and
  *   read it back;
  * - add a step and its org unit to a value chain, find it valid and in order (repair changes
- *   nothing), and have a crowded one tidied.
+ *   nothing), and have a crowded one tidied;
+ * - add a team that uses the platform to a team topology, find it valid and in order, and be told
+ *   why two teams cannot be connected and what a person has to do first, which then works;
+ * - connect two teams inside a platform drawn around them, and be told why tidy leaves such a
+ *   drawing to a person.
  *
  * The change to the map is that of check N1 of docs/local-designiq-phase-2.md, the board is that of
- * check N2, the change to the value chain that of check N3. Check N7 is held here on all three: no
- * answer carries a coordinate, a size, a waypoint or a piece of the file's JSON. The map, a second
- * board and a second value chain, there before, are drawn with numbers that occur nowhere else, so
- * one that reaches an answer is seen whatever is written around it. The numbers of N2's own board
- * and of N3's are small, a 0 among them, which "0 errors" says too: they are checked from 10 on.
+ * check N2, the change to the value chain that of check N3, the one to the team topology that of
+ * check N4. Check N7 is held here on all four: no answer carries a coordinate, a size, a waypoint or
+ * a piece of the file's JSON. The map, a second board, a second value chain and two more team
+ * topologies, there before, are drawn with numbers that occur nowhere else (the topologies with
+ * coordinates that do), so one that reaches an answer is seen whatever is written around it. The
+ * numbers of N2's own board and of N3's and N4's are small, a 0 among them, which "0 errors" says
+ * too: they are checked from 10 on.
  *
  * A run costs a process of the Inspector and one of the server, about 1.5 s: all but those that
  * need a change before them start before the first test, a few at once, and the tests read their
- * answers. Not in test:portable: on Windows it would add twenty-six starts of a client on the SDK
+ * answers. Not in test:portable: on Windows it would add forty starts of a client on the SDK
  * transport test/mcp-session.ts already runs there, and no line of the server that behaves another
  * way.
  */
@@ -57,6 +63,14 @@ const OVERVIEW = "processes/overview.board";
 const CHAIN = "processes/porter.vc.json";
 /** the same one drawn elsewhere, larger, and with Outbound Logistics pushed onto Operations */
 const CROWDED = "processes/crowded.vc.json";
+/** N4's team topology */
+const TEAMS = "processes/sample.tt";
+/** the same one drawn elsewhere; not larger, as the glyph of a new interaction has one size and has to span the gap */
+const SHIFTED = "processes/shifted.tt";
+/** N4's, after a person made the room its refusal asks for */
+const ROOM = "processes/room.tt";
+/** the one drawn elsewhere, its platform taller and drawn around two teams of its own, Runtime and Delivery */
+const GROUPED = "processes/grouped.tt";
 const [PROCESS, DECISION] = ["processes/order-to-cash.bpmn", "processes/credit-limit-check.dmn"];
 
 interface Point {
@@ -114,6 +128,15 @@ interface ValueChain {
   connections: ChainConnection[];
 }
 
+type Placed = Box & { id: string };
+type Team = Placed & { type: string; label: string };
+interface TeamTopology {
+  nodes: Team[];
+  interactions: (Placed & { mode: string })[];
+  flows: Placed[];
+  annotations: (Placed & { attachedTo?: string })[];
+}
+
 const read = (content: string, path: string): string => readFileSync(join(content, path), "utf8");
 const mapOf = (content: string): string => read(content, MAP);
 /** a board's file: an object a line, the header first */
@@ -124,12 +147,15 @@ const linesOf = (file: string): unknown[] =>
     .map((line) => JSON.parse(line) as unknown);
 const elementsOf = (file: string): BoardElement[] => linesOf(file).slice(1) as BoardElement[];
 
+const topologyOf = (content: string, path: string): TeamTopology => JSON.parse(read(content, path)) as TeamTopology;
+
 /** a point of a drawing that is three times as large and off its origin */
 const farOff = ({ x, y }: Point): Point => ({ x: 3 * x + 1007, y: 3 * y + 2003 });
 
 /**
- * a content folder whose Context Map, whose board and whose second value chain have coordinates and sizes that occur
- * nowhere else: the map's are 3 xxx, 7 xxx, 2x7 and 1x3, the other two are drawn farOff, none of their numbers below 96
+ * a content folder whose Context Map, whose board, whose second value chain and whose second and third team topology
+ * have coordinates that occur nowhere else, the first three sizes too: the map's are 3 xxx, 7 xxx, 2x7 and 1x3, the
+ * topologies' 3 xxx and 7 xxx, the other two are drawn farOff, none of their numbers below 96
  */
 function folder(): string {
   const content = exampleWithFixtures();
@@ -154,6 +180,20 @@ function folder(): string {
   }
   for (const c of chain.connections) c.waypoints = c.waypoints.map(farOff);
   writeFileSync(join(content, CROWDED), `${JSON.stringify(chain, null, 2)}\n`);
+  const teams = topologyOf(content, TEAMS);
+  for (const e of [...teams.nodes, ...teams.interactions, ...teams.flows, ...teams.annotations])
+    e.position = { x: e.position.x + 3007, y: e.position.y + 7003 };
+  writeFileSync(join(content, SHIFTED), `${JSON.stringify(teams, null, 2)}\n`);
+  const platform = teams.nodes.find((t) => t.id === "team_platform")!;
+  const { x, y } = platform.position;
+  platform.size.height = 263;
+  const inside = { type: "platform", size: { width: 217, height: 94 } };
+  teams.nodes.push(
+    { ...inside, id: "team_runtime", label: "Runtime", position: { x: x + 33, y: y + 143 } },
+    { ...inside, id: "team_delivery", label: "Delivery", position: { x: x + 312, y: y + 143 } },
+  );
+  teams.nodes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  writeFileSync(join(content, GROUPED), `${JSON.stringify(teams, null, 2)}\n`);
   return content;
 }
 
@@ -225,6 +265,25 @@ const QUALITY = [{ op: "add", kind: "step", name: "Quality", after: "step-market
 /** Operations has two sub-steps */
 const PARENT = [{ op: "remove", ids: ["step-operations"] }];
 
+/** N4's change: Payments, a stream-aligned team that uses the platform as a service */
+const USES = [
+  { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+  { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+];
+/** what the engine drew for it, wherever the topology lies */
+const USES_DRAWN = [
+  "placed team_payments as the next column, right of team_fraud, the first slot that parts no seated pair",
+  "widened team_platform to reach team_payments",
+  "pushed ann_fraud_handover below team_platform",
+  "seated int_platform_payments on team_payments and team_platform",
+];
+/** N4's refusal: Product Discovery stands between Test Automation and Checkout */
+const COACHES = [{ op: "connect", mode: "facilitating", between: ["team_test_automation", "team_checkout"] }];
+/** Checkout works with Fraud Detection */
+const PARTS = [{ op: "move", ids: ["team_fraud"], leftOf: "team_test_automation" }];
+/** the two teams inside the platform work together */
+const TOGETHER = [{ op: "connect", mode: "collaboration", between: ["team_runtime", "team_delivery"] }];
+
 /** read and refused, never changed */
 const kept = folder();
 /** changed by the real edits */
@@ -232,6 +291,7 @@ const changed = folder();
 const original = mapOf(kept);
 const overview = read(kept, OVERVIEW);
 const [porter, crowded] = [read(kept, CHAIN), read(kept, CROWDED)];
+const [shop, shifted, grouped] = [read(kept, TEAMS), read(kept, SHIFTED), read(kept, GROUPED)];
 const [onKept, onChanged] = [clientOf(kept), clientOf(changed)];
 
 const runs = {
@@ -252,6 +312,11 @@ const runs = {
   quality: tool(onKept, "edit_model", { path: CROWDED, ops: QUALITY, dryRun: true }),
   parent: tool(onKept, "edit_model", { path: CROWDED, ops: PARENT }),
   tidy: tool(onChanged, "layout_model", { path: CROWDED, mode: "tidy" }),
+  uses: tool(onChanged, "edit_model", { path: TEAMS, ops: USES }),
+  fraud: tool(onKept, "get_outline", { path: SHIFTED, view: { kind: "element", id: "team_fraud" } }),
+  shiftedUses: tool(onKept, "edit_model", { path: SHIFTED, ops: USES, dryRun: true }),
+  parts: tool(onKept, "edit_model", { path: SHIFTED, ops: PARTS }),
+  together: tool(onChanged, "edit_model", { path: GROUPED, ops: TOGETHER }),
 };
 const payments = runs.edit.then(() =>
   tool(onChanged, "get_outline", { path: MAP, view: { kind: "element", id: "ctx_payments" } }),
@@ -275,6 +340,41 @@ const onExtended = {
   repair: extended.then(() => tool(onChanged, "layout_model", { path: CHAIN, mode: "repair" })),
 };
 
+/** N4's team topology as the edit left it */
+const served = runs.uses.then(() => read(changed, TEAMS));
+const onServed = {
+  outline: served.then(() => tool(onChanged, "get_outline", { path: TEAMS })),
+  validate: served.then(() => tool(onChanged, "validate", { path: TEAMS })),
+  repair: served.then(() => tool(onChanged, "layout_model", { path: TEAMS, mode: "repair" })),
+  coaches: served.then(() => tool(onChanged, "edit_model", { path: TEAMS, ops: COACHES })),
+};
+/**
+ * the room a person makes for it: Test Automation above both columns, its glyph on the gap to Discovery again and the
+ * flow further up, off Test Automation
+ */
+const roomMade = served.then((file) => {
+  const teams = JSON.parse(file) as TeamTopology;
+  const put = (id: string, { x, y, width, height }: Rect): void => {
+    const e = [...teams.nodes, ...teams.interactions, ...teams.flows].find((e) => e.id === id)!;
+    Object.assign(e, { position: { x, y }, size: { width, height } });
+  };
+  put("flow_main", { x: 60, y: -80, width: 980, height: 56 });
+  put("team_test_automation", { x: 240, y: 22, width: 560, height: 120 });
+  put("int_testing_discovery", { x: 318, y: 130, width: 84, height: 84 });
+  writeFileSync(join(changed, ROOM), `${JSON.stringify(teams, null, 2)}\n`);
+  return teams;
+});
+const coached = roomMade.then(() => tool(onChanged, "edit_model", { path: ROOM, ops: COACHES }));
+const redrawn = runs.uses.then(() => tool(onChanged, "layout_model", { path: SHIFTED, mode: "redraw" }));
+
+/** the platform with teams inside, as the edit left it */
+const joined = runs.together.then(() => read(changed, GROUPED));
+const onJoined = {
+  outline: joined.then(() => tool(onChanged, "get_outline", { path: GROUPED })),
+  validate: joined.then(() => tool(onChanged, "validate", { path: GROUPED })),
+  tidy: joined.then(() => tool(onChanged, "layout_model", { path: GROUPED, mode: "tidy" })),
+};
+
 // ── what an answer says ─────────────────────────────────────────────────────
 
 interface ToolResult {
@@ -290,6 +390,14 @@ function answered<T>(run: CliAnswer, status = 0): T {
 }
 const resultOf = (run: CliAnswer, status = 0): ToolResult => answered<{ result: ToolResult }>(run, status).result;
 const textOf = (result: ToolResult): string => result.content.map((c) => c.text ?? "").join("\n");
+/** all a refusal says, but for the line that names the folder */
+const refusalOf = (result: ToolResult): string => textOf(result).replace(/\nFolder: .+$/, "");
+/** what an edit says it did, and what it has to say besides */
+const reportOf = ({ structuredContent }: ToolResult): unknown => {
+  const { created, changed, renamed, removed, warnings, notes, drawing } = structuredContent ?? {};
+  return { created, changed, renamed, removed, warnings, notes, drawing };
+};
+const NOTHING_ELSE = { changed: [], renamed: [], removed: [], warnings: [], notes: [] };
 
 /** without white space and escapes: JSON inside a text block, compact or indented, reads as in the file */
 const squeezed = (text: string): string => text.replace(/[\s\\]+/g, "");
@@ -317,7 +425,9 @@ function leaksOf(result: ToolResult, models: readonly unknown[]): string[] {
   const found = new Set<string>();
   const drawing = ["x", "y", "z", "width", "height", "size", "sourceHandle", "targetHandle"];
   const keys = [...drawing, "elementType", "connectionType", "schemaVersion"].map((key) => `"${key}"`);
-  const lists = ["contexts", "elements", "connections"].map((key) => `"${key}":[`);
+  const lists = ["contexts", "elements", "connections", "nodes", "interactions", "flows", "annotations"].map(
+    (key) => `"${key}":[`,
+  );
   for (const needle of [...FILE_SYNTAX, ...keys, ...lists, '"structured-model"']) {
     const holds = (t: string): boolean => (typeof needle === "string" ? t.includes(needle) : needle.test(t));
     if ([...texts, flat].some(holds)) found.add(`file syntax ${String(needle)}`);
@@ -354,6 +464,10 @@ const past = (box: Rect, side: Side, other: Rect): boolean =>
 
 /** the size of a point as a box */
 const DOT = { width: 0, height: 0 };
+const rectOf = ({ position, size }: Box): Rect => ({ ...position, ...size });
+/** the teams an interaction lies on, which is all a team topology says of the two it connects */
+const under = ({ nodes }: TeamTopology, interaction: Box): string[] =>
+  nodes.filter((t) => !apart(rectOf(t), rectOf(interaction))).map((t) => t.id);
 const middleOf = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
 /** how far `p` lies from the line between `a` and `b` */
@@ -641,6 +755,200 @@ test("N3: a step with sub-steps is not removed without them: a refusal in words,
   assert.equal(read(kept, CROWDED), crowded, "neither the refusal nor the dry run wrote to the file");
 });
 
+test("N4: a team that uses the platform: in the row, the platform under it, the triangle between them, the rest as it was", async () => {
+  const uses = resultOf(await runs.uses);
+  assert.equal(uses.structuredContent?.written, true);
+  assert.deepEqual(reportOf(uses), {
+    ...NOTHING_ELSE,
+    created: [
+      'stream-aligned team team_payments "Payments"',
+      "x-as-a-service interaction int_platform_payments: team_platform provides to team_payments",
+    ],
+    drawing: USES_DRAWN,
+  });
+  const [before, after] = [JSON.parse(shop) as TeamTopology, JSON.parse(await served) as TeamTopology];
+  const team = (id: string): Team => after.nodes.find((t) => t.id === id) ?? assert.fail(`${id} is in the file`);
+  const [payments, fraud, platform] = [team("team_payments"), team("team_fraud"), team("team_platform")];
+  assert.ok(past(rectOf(fraud), "right", rectOf(payments)), "Payments lies right of Fraud Detection");
+  assert.equal(payments.position.y, team("team_checkout").position.y, "in the row of the stream-aligned teams");
+
+  const wasWide = before.nodes.find((t) => t.id === "team_platform")!;
+  assert.ok(past(rectOf(payments), "bottom", rectOf(platform)), "the platform lies below Payments");
+  assert.deepEqual(
+    [platform.position, platform.size.height, platform.position.x + platform.size.width],
+    [wasWide.position, wasWide.size.height, payments.position.x + payments.size.width],
+    "the platform grew to the right only, up to the end of Payments",
+  );
+  const [note, wasNote] = [after, before].map((t) => t.annotations.find((a) => a.id === "ann_fraud_handover")!);
+  assert.ok(past(rectOf(platform), "bottom", rectOf(note!)), "the note on the fraud handover lies below the platform");
+
+  const added = after.interactions.filter((i) => !before.interactions.some(({ id }) => id === i.id));
+  assert.deepEqual(
+    added.map((i) => [i.mode, under(after, i)]),
+    [["x-as-a-service", ["team_payments", "team_platform"]]],
+    "one new interaction, on Payments and the platform and on no other team",
+  );
+  // the renderer draws the triangle with its tip up, whatever the file says: the consumer has to be the upper one
+  const gap = [payments.position.y + payments.size.height, platform.position.y] as const;
+  assert.deepEqual(
+    middleOf(rectOf(added[0]!)),
+    { x: middleOf(rectOf(payments)).x, y: (gap[0] + gap[1]) / 2 },
+    "under the middle of Payments, in the middle of the gap",
+  );
+  // and to the unit: a drawing a little off keeps all of the above. What is new, with every field it has in the file
+  assert.deepEqual(
+    [payments, added[0]],
+    [
+      {
+        id: "team_payments",
+        type: "stream-aligned",
+        label: "Payments",
+        position: { x: 1120, y: 202 },
+        size: { width: 240, height: 96 },
+      },
+      {
+        id: "int_platform_payments",
+        mode: "x-as-a-service",
+        position: { x: 1196, y: 286 },
+        size: { width: 88, height: 78 },
+      },
+    ],
+  );
+  assert.deepEqual([platform, note!].map(rectOf), [
+    { x: 240, y: 352, width: 1120, height: 110 },
+    { x: 830, y: 502, width: 200, height: 64 },
+  ]);
+  for (const i of before.interactions) assert.deepEqual(under(after, i), under(before, i), `${i.id} on its two teams`);
+  for (const [i, a] of [...after.nodes, ...after.flows, ...after.annotations].entries())
+    for (const b of [...after.nodes, ...after.flows, ...after.annotations].slice(i + 1))
+      assert.ok(apart(rectOf(a), rectOf(b)), `${a.id} overlaps ${b.id}`);
+
+  const others = {
+    ...after,
+    nodes: after.nodes.filter((t) => t !== payments).map((t) => (t === platform ? { ...t, size: wasWide.size } : t)),
+    interactions: after.interactions.filter((i) => !added.includes(i)),
+    annotations: after.annotations.map((a) => (a === note ? { ...a, position: wasNote!.position } : a)),
+  };
+  assert.deepEqual(others, before, "every other team, interaction, flow and note as it was");
+});
+
+test("N4: the team topology is valid, repair finds nothing to do, and the outline names who provides to whom", async () => {
+  assertValid(await onServed.validate);
+  const repaired = resultOf(await onServed.repair).structuredContent;
+  assert.deepEqual([repaired?.unchanged, repaired?.written], [true, false]);
+  const outline = textOf(resultOf(await onServed.outline));
+  assert.ok(outline.includes('\n  stream-aligned team_payments "Payments"\n'), outline);
+  const interactions = [
+    "interactions (5):",
+    '  interaction int_checkout_fraud "fraud rules" collaboration between team_checkout and team_fraud',
+    "  interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout",
+    "  interaction int_platform_discovery x-as-a-service: team_platform provides to team_discovery",
+    "  interaction int_platform_payments x-as-a-service: team_platform provides to team_payments",
+    "  interaction int_testing_discovery facilitating between team_test_automation and team_discovery",
+    "flows (1):",
+  ];
+  assert.ok(outline.includes(interactions.join("\n")), outline);
+});
+
+test("N4: teams with another between them are not connected: why, what a person does first, and that it then works", async () => {
+  const coaches = resultOf(await onServed.coaches, 5);
+  assert.equal(coaches.isError, true);
+  assert.equal(coaches.structuredContent?.code, "team-topology-edit/not-facing");
+  // no operation to send instead: no move of one of them next to the other would pass
+  const words =
+    "op 0 (connect): team_test_automation and team_checkout do not face each other: team_discovery lies between them; " +
+    "a person resizes or moves one of them in the Team Topology modeler";
+  assert.equal(refusalOf(coaches), words);
+  await onServed.repair;
+  assert.equal(read(changed, TEAMS), await served, "the file as N4's edit left it, byte for byte");
+
+  const taken = resultOf(await coached);
+  assert.equal(taken.structuredContent?.written, true, "with the room made, the same operation is taken");
+  assert.deepEqual(reportOf(taken), {
+    ...NOTHING_ELSE,
+    created: ["facilitating interaction int_test_automation_checkout: between team_test_automation and team_checkout"],
+    drawing: ["seated int_test_automation_checkout on team_test_automation and team_checkout"],
+  });
+  const [before, after] = [await roomMade, topologyOf(changed, ROOM)];
+  const facilitated = after.interactions.filter((i) => i.mode === "facilitating").map((i) => under(after, i).sort());
+  assert.deepEqual(facilitated.sort(), [
+    ["team_checkout", "team_test_automation"],
+    ["team_discovery", "team_test_automation"],
+  ]);
+  const [added, others] = [true, false].map((is) =>
+    after.interactions.filter((i) => (i.id === "int_test_automation_checkout") === is),
+  );
+  assert.deepEqual(added, [
+    {
+      id: "int_test_automation_checkout",
+      mode: "facilitating",
+      position: { x: 638, y: 130 },
+      size: { width: 84, height: 84 },
+    },
+  ]);
+  assert.deepEqual({ ...after, interactions: others }, before, "every team and every other interaction as it was");
+});
+
+test("a team drawn around others: two teams inside it are connected, the rest as it was, and tidy says why it leaves the drawing alone", async () => {
+  const together = resultOf(await runs.together);
+  assert.equal(together.structuredContent?.written, true);
+  assert.deepEqual(reportOf(together), {
+    ...NOTHING_ELSE,
+    created: ["collaboration interaction int_runtime_delivery: between team_runtime and team_delivery"],
+    // the test writes the two inner teams with their fields in another order than the format's
+    notes: ["the file was not in the Team Topology format's canonical form; this write normalizes it"],
+    drawing: ["seated int_runtime_delivery on team_runtime and team_delivery"],
+  });
+  const [before, after] = [JSON.parse(grouped) as TeamTopology, JSON.parse(await joined) as TeamTopology];
+  const added = after.interactions.filter((i) => !before.interactions.some(({ id }) => id === i.id));
+  assert.deepEqual(
+    added.map((i) => [i.mode, under(after, i)]),
+    [["collaboration", ["team_delivery", "team_platform", "team_runtime"]]],
+    "one new interaction, on the two teams and the platform around them",
+  );
+  const [runtime, delivery] = ["team_runtime", "team_delivery"].map((id) => after.nodes.find((t) => t.id === id)!);
+  const gap = [runtime!.position.x + runtime!.size.width, delivery!.position.x] as const;
+  assert.deepEqual(
+    middleOf(rectOf(added[0]!)),
+    { x: (gap[0] + gap[1]) / 2, y: middleOf(rectOf(runtime!)).y },
+    "in the middle between the two",
+  );
+  assert.deepEqual(added, [
+    {
+      id: "int_runtime_delivery",
+      mode: "collaboration",
+      position: { x: 3472, y: 7509 },
+      size: { width: 112, height: 72 },
+    },
+  ]);
+  const others = { ...after, interactions: after.interactions.filter((i) => !added.includes(i)) };
+  assert.deepEqual(others, before, "every team and every other interaction as it was");
+
+  // three teams lie under it: the validator and the outline have to leave out the one around the other two
+  assertValid(await onJoined.validate);
+  const outline = textOf(resultOf(await onJoined.outline));
+  const interactions = [
+    "interactions (5):",
+    '  interaction int_checkout_fraud "fraud rules" collaboration between team_checkout and team_fraud',
+    "  interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout",
+    "  interaction int_platform_discovery x-as-a-service: team_platform provides to team_discovery",
+    "  interaction int_runtime_delivery collaboration between team_runtime and team_delivery",
+    "  interaction int_testing_discovery facilitating between team_test_automation and team_discovery",
+    "flows (1):",
+  ];
+  assert.ok(outline.includes(interactions.join("\n")), outline);
+
+  const tidy = resultOf(await onJoined.tidy, 5);
+  assert.equal(tidy.isError, true);
+  assert.equal(tidy.structuredContent?.code, "team-topology-edit/grouping");
+  const words =
+    "tidy: team_platform is drawn around team_delivery and team_runtime, and laying the teams out would take them out " +
+    "of it; a person arranges the drawing in the Team Topology modeler, or, where they lie there by mistake, move them " +
+    "out with edit_model first, then tidy again";
+  assert.equal(refusalOf(tidy), words);
+  assert.equal(read(changed, GROUPED), await joined, "the file as the edit left it, byte for byte");
+});
+
 test("N7: no answer on a Context Map carries a coordinate, a size, a waypoint or the file's JSON", async () => {
   const answers = {
     overview: resultOf(await runs.overview),
@@ -705,4 +1013,48 @@ test("N7: no answer on a value chain carries a coordinate, a size, a waypoint or
   assert.ok(textOf(quality).includes(block), textOf(quality));
   assert.match(textOf(tidy), /moved step-outbound down, off its overlap with step-operations/);
   assert.match(textOf(tidy), /re-routed seq-2: step-outbound moved/);
+});
+
+test("N7: no answer on a team topology carries a coordinate, a size or the file's JSON", async () => {
+  const answers = {
+    uses: resultOf(await runs.uses),
+    outline: resultOf(await onServed.outline),
+    validate: resultOf(await onServed.validate),
+    repair: resultOf(await onServed.repair),
+    coaches: resultOf(await onServed.coaches, 5),
+    coached: resultOf(await coached),
+    fraud: resultOf(await runs.fraud),
+    shiftedUses: resultOf(await runs.shiftedUses),
+    parts: resultOf(await runs.parts, 5),
+    redrawn: resultOf(await redrawn),
+    together: resultOf(await runs.together),
+    joinedOutline: resultOf(await onJoined.outline),
+    joinedValidate: resultOf(await onJoined.validate),
+    tidy: resultOf(await onJoined.tidy, 5),
+  };
+  const topologies = [shop, await served, read(changed, ROOM), shifted, read(changed, SHIFTED), await joined];
+  const files = topologies.map((file) => JSON.parse(file) as unknown);
+  for (const [name, result] of Object.entries(answers)) assert.deepEqual(leaksOf(result, files), [], name);
+  // and some of them speak of places: what grew, what made room for it, what would come apart
+  const { fraud, shiftedUses, parts, redrawn: laid } = answers;
+  assert.ok(
+    textOf(fraud).endsWith("\nneighbours (1):\n  collaboration with team_checkout (int_checkout_fraud)"),
+    textOf(fraud),
+  );
+  // the dry run's drawing is in no file, so leaksOf knows none of its numbers: its lines are held whole
+  assert.deepEqual(shiftedUses.structuredContent?.drawing, USES_DRAWN);
+  const block = ["drawing:", ...USES_DRAWN.map((line) => `- ${line}`), "save gate: "].join("\n");
+  assert.ok(textOf(shiftedUses).includes(block), textOf(shiftedUses));
+  assert.equal(parts.structuredContent?.code, "team-topology-edit/pair-broken");
+  const apartIfMoved =
+    "op 0 (move): the move would part int_checkout_fraud from team_checkout and team_fraud; move team_checkout and " +
+    "team_fraud together, or remove int_checkout_fraud first";
+  assert.equal(refusalOf(parts), apartIfMoved);
+  assert.deepEqual(laid.structuredContent?.drawing, [
+    "redrew team_fraud right of the stream-aligned teams",
+    "redrew flow_main above the teams",
+    "re-seated int_checkout_fraud on team_checkout and team_fraud",
+    "moved ann_fraud_handover with int_checkout_fraud",
+  ]);
+  assert.equal(read(kept, SHIFTED), shifted, "neither the refusal nor the dry run wrote to the file");
 });

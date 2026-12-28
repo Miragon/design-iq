@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\ncomplicated-subsystem c_fraud \"Fraud\"\nneighbours (2):\n  x-as-a-service with s_search (i_beside)\n  uses x-as-a-service from c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_ri… (i_gap_long)\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8
+  }
+}

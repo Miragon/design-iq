@@ -1,0 +1,901 @@
+[
+  {
+    "name": "moved lines in the order the op names",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_b",
+          "team_a"
+        ],
+        "above": "team_c"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 640,\n        \"y\": -254\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"enabling\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": -360,\n        \"y\": -254\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"enabling\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 200,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b above team_c",
+          "moved team_a above team_c"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "an element named twice moves once",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_b",
+          "team_b"
+        ],
+        "below": "team_p"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 70,\n        \"y\": 334\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b below team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the interactions of teams moved together follow by id",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_c",
+          "team_b",
+          "team_a"
+        ],
+        "above": "int_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 630,\n        \"y\": -134\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"enabling\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 130,\n        \"y\": -234\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 330,\n        \"y\": -134\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 530,\n        \"y\": -214\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 100\n      }\n    },\n    {\n      \"id\": \"int_b\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 280,\n        \"y\": -134\n      },\n      \"size\": {\n        \"width\": 50,\n        \"height\": 100\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_c above int_a",
+          "moved team_b above int_a",
+          "moved team_a above int_a",
+          "moved int_a with team_c and team_a",
+          "moved int_b with team_b and team_c"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the interactions that follow are said by id, not in the order of their teams",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "team_b",
+          "team_c"
+        ],
+        "above": "team_p"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 850\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 850\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 640,\n        \"y\": 850\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 1000\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_1\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 544,\n        \"y\": 862\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    },\n    {\n      \"id\": \"int_2\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 224,\n        \"y\": 862\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_a above team_p",
+          "moved team_b above team_p",
+          "moved team_c above team_p",
+          "moved int_1 with team_b and team_c",
+          "moved int_2 with team_a and team_b"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the interactions re-seated are said by id, not in the order of their teams",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "team_b"
+        ],
+        "above": "team_p"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 560,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_1\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 396,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_2\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 76,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_a above team_p",
+          "moved team_b above team_p",
+          "re-seated int_1 on team_b and team_p",
+          "re-seated int_2 on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "an interaction loose in a gap is seated where a move makes the gap narrow enough",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "below": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": -70,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 90,\n        \"y\": 93\n      },\n      \"size\": {\n        \"width\": 60,\n        \"height\": 60\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_p below team_a",
+          "re-seated int_x on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the middle one of three columns one apart moved to the end, one from the last",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_b"
+        ],
+        "rightOf": "team_c"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 723,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 482,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b right of team_c"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "two columns named with the interaction between them keep the arrangement's gap",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "int_ab",
+          "team_b"
+        ],
+        "leftOf": "team_c"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 560,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 880,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 1200,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_ab\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 784,\n        \"y\": 12\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_a left of team_c",
+          "moved team_b left of team_c",
+          "moved int_ab with team_a and team_b"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "of two interactions named without all their teams, the first the op names",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "int_b",
+          "int_a"
+        ],
+        "below": "team_c"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (move): the move would part int_b from team_b and team_a; move team_b and team_a together, or remove int_b first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_b",
+            "team_b",
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "the teams, then the interaction between them, then the ones re-seated; a note on a team stays",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "team_b"
+        ],
+        "above": "team_p"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 560,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_ab\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 224,\n        \"y\": 12\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    },\n    {\n      \"id\": \"int_pa\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 76,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_pb\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 396,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 600,\n        \"y\": -20\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_b\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_a above team_p",
+          "moved team_b above team_p",
+          "moved int_ab with team_a and team_b",
+          "re-seated int_pa on team_a and team_p",
+          "re-seated int_pb on team_b and team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move into the place it has already changes nothing and says nothing",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_b"
+        ],
+        "rightOf": "team_a"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "ann_a"
+        ],
+        "rightOf": "team_b"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 600,\n        \"y\": 16\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_b\"\n    }\n  ]\n}\n",
+      "unchanged": true,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a place reached by the way there, not set: what is left over of the sum is rounded and said so",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_e"
+        ],
+        "leftOf": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": -48,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": -228,\n        \"y\": -52\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_e left of team_a",
+          "rounded team_e's position to two decimals, as the format writes it"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the same left over downward",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ],
+        "below": "flow_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"enabling\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 200,\n        \"y\": -132\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [\n    {\n      \"id\": \"flow_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": -250\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"flow_a\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_a below flow_a",
+          "rounded team_a's position to two decimals, as the format writes it"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move of what a later op removes is none",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "int_a"
+        ],
+        "below": "team_a"
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "int_a"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 400,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "collaboration interaction int_a"
+        ],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "int_a"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a move of two, one removed later, moves the other",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "team_b"
+        ],
+        "below": "team_p"
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 70,\n        \"y\": 334\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "stream-aligned team team_a \"team_a\""
+        ],
+        "notes": [],
+        "format": [
+          "moved team_b below team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "team_a"
+        ]
+      }
+    }
+  },
+  {
+    "name": "an interaction on no pair does not move",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "int_x",
+          "team_a"
+        ],
+        "rightOf": "team_p"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (move): int_x sits on no pair of teams, so the engine does not move it; a person places it in the Team Topology modeler, or remove it first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_x"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a move into the place a platform has already leaves its interaction off its middle",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "below": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": -70,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 10,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": true,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "an interaction moves with both its teams",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "Far",
+        "id": "team_far",
+        "rightOf": "team_p"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "int_p_a",
+          "team_a",
+          "team_p"
+        ],
+        "rightOf": "team_far"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 880,\n        \"y\": 75\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_far\",\n      \"type\": \"platform\",\n      \"label\": \"Far\",\n      \"position\": {\n        \"x\": 440,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 880,\n        \"y\": 225\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 956,\n        \"y\": 159\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "platform team team_far \"Far\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_far right of team_p",
+          "moved team_a right of team_far",
+          "moved team_p right of team_far",
+          "moved int_p_a with team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_far"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "an interaction does not move with one of its teams",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "Far",
+        "id": "team_far",
+        "rightOf": "team_p"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "int_p_a",
+          "team_a"
+        ],
+        "rightOf": "team_far"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 1 (move): the move would part int_p_a from team_a and team_p; move team_a and team_p together, or remove int_p_a first",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "int_p_a",
+            "team_a",
+            "team_p"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a neighbour that moves itself",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "team_b"
+        ],
+        "rightOf": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (move): team_b cannot move right of itself; name a neighbour that stays",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a move that parts a pair",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ],
+        "below": "team_p"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (move): the move would part int_p_a from team_a and team_p; move team_a and team_p together, or remove int_p_a first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_p_a",
+            "team_a",
+            "team_p"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "two notes move as one, at a note's gap beside and a stack's below, then a flow and a note",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "ann_b",
+          "ann_a"
+        ],
+        "rightOf": "team_p"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "ann_b",
+          "ann_a"
+        ],
+        "below": "team_p"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "flow_a",
+          "ann_a"
+        ],
+        "rightOf": "team_p"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [\n    {\n      \"id\": \"flow_a\",\n      \"position\": {\n        \"x\": 440,\n        \"y\": -43\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"flow_a\"\n    }\n  ],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 530,\n        \"y\": 409\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_a\"\n    },\n    {\n      \"id\": \"ann_b\",\n      \"text\": \"ann_b\",\n      \"position\": {\n        \"x\": 90,\n        \"y\": 438\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved ann_b right of team_p",
+          "moved ann_a right of team_p",
+          "moved ann_b below team_p",
+          "moved ann_a below team_p",
+          "moved flow_a right of team_p",
+          "moved ann_a right of team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a platform moved where its interaction keeps its place",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "below": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": -70,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 76,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_p below team_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a lane moved below the lanes, in line with them to a whole number",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_c"
+        ],
+        "below": "team_b"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0.4,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0.4,\n        \"y\": 126\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 252\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "the file was not in the Team Topology format's canonical form; this write normalizes it"
+        ],
+        "format": [
+          "moved team_c below team_b"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "two teams next to one at the bounds",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_b",
+          "team_a"
+        ],
+        "below": "team_p"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): no room for team_b and team_a below team_p inside the area the engine works in; send instead {\"op\":\"move\",\"ids\":[\"team_b\",\"team_a\"],\"rightOf\":\"team_p\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_b",
+            "team_a",
+            "team_p"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b",
+              "team_a"
+            ],
+            "rightOf": "team_p"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a move from 169.78 to the left of a team at 1000",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_e"
+        ],
+        "leftOf": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 1000,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 820,\n        \"y\": -52\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_e left of team_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move from 169.78 to the left of a team at 100",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_e"
+        ],
+        "leftOf": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 100,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": -80,\n        \"y\": -52\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_e left of team_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  }
+]

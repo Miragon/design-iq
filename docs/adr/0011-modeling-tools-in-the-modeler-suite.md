@@ -359,15 +359,15 @@ passed.
 Decided on 2026-12-22: nobody runs these checks by hand any more. What a check says about the server
 and the modeler runs by itself in the MCP Inspector, an MCP Apps host that is not designIQ's
 (`apps/local/test/inspector.test.ts` in `pnpm test`, `apps/local/test/inspector-widget.test.ts` in
-the advisory job `local-widget`): N0 to N3 and N7 so far, N4 before its notation moves. What
-only Claude shows, the tool it picks and the words of its answer, is run in a headless Claude Code
-session before a swap.
+the advisory job `local-widget`): N0 to N4 and N7. What only Claude shows, the tool it picks and the
+words of its answer, is run in a headless Claude Code session before a swap.
 
 Answered on 2026-12-19 in [#755][ms755] ([the comment][ms755c]):
 
-- A file or function over the suite's ratchet (complexity 40, depth 6, 150 lines per function,
-  1,000 per file, `suite:CLAUDE.md:294-299`) is split in designIQ before the copy, in the seam
-  pull request of its notation, where the goldens and the engine tests check the split. The copy
+- A file or function over the suite's limits (`sourceLimits` in `suite:tooling/oxlint.mjs`:
+  complexity 25, depth 6, 100 lines per function, 500 code lines per file, four parameters; on the
+  day of the answer complexity 40, 150 lines and 1,000) is split in designIQ before the copy, in the
+  seam pull request of its notation, where the goldens and the engine tests check the split. The copy
   then needs no ceiling of its own.
 - The copy is a fresh one that names its designIQ commit; designIQ's history stays in designIQ.
 - The board's suite id is `board`.
@@ -668,6 +668,18 @@ to tell apart and went too. The engine kit's tests, the goldens of designIQ's di
 browser round trip stay; `test/engine-out-value-chain.test.ts` holds
 `test/fixtures/engine-out/value-chain/` to what the package's engine writes.
 
+Team Topology comes next. **N4** runs in the MCP Inspector, with N7 for a team topology: the test
+makes the edit on `sample.tt` and checks at the file that Payments stands right of Fraud Detection,
+that the platform reaches under it, that the triangle sits between the two and every other
+interaction on the two teams it had, that no team, flow or note overlaps another, and that `repair`
+then changes no byte. The refusal of N4's third step is held in its words, and the same operation
+passes once a person has made the room it asks for. In the widget test the edit reaches a modeler that
+is open. Whether the drawing reads as Team Topologies is a person's to say: the user looked at it on
+2026-12-28 and accepted the arrangement. That the arrow of the flow of change ends before the new
+team is fixed after the move. The same tests hold a team drawn around others (decision 6): two teams
+inside it are connected, and `tidy` refuses the drawing and says why. What only Claude shows of N4
+and N7 is still to be run in a headless session, before the swap.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -826,21 +838,24 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
   f9cedf2, 26be14b, 5116b3e, 7cbd9c0, 206288f, ecd258b, 146639a). The suite's `node-workspace`
   plugin releases every dependent of a released package (`suite:docs/ci-and-releases.md:186-188`),
   so a kit fix releases every operations package. Every new npm name needs a first publish by hand.
-- **Team Topologies lockstep:** its operations package joins the component
-  `modelers/team-topologies` (`suite:release-please-config.json:832`), so an engine fix releases
-  its extension and web app, and a shell-only release produces a new operations version.
+- **Team Topologies releases:** `@miragon/team-topologies-operations` is a release component of its
+  own, outside the modeler's lockstep (decided on 2026-12-19, [S1](#s1-engines-and-readings-one-notation-at-a-time)),
+  so an engine fix does not release the extension, the web app and the Orca plugin. A release of the
+  modeler has to carry it along all the same, since it pins the schema model exactly, and
+  release-please, which knows the modeler by its workspace's name, does not see that pin (tried with
+  17.12.0): so the package gets a devDependency on `@miragon/team-topologies-modeler-workspace`.
 - **Tests to rewrite:** about 12,000 lines of engine tests, 9,464 of decisions and about 6,100 of
   the DMN engine, from `node:test` to Vitest.
 - **Tooling conversion:** `.ts` to `.js` specifiers. The suite compiles against `lib: ES2022`
   (`suite:packages/api/tsconfig.json:6`), while `packages/model-engines/src/kit/ops.ts:113` uses
   `findLast`. Prettier wraps at 100 there and at 120 here (`suite:.prettierrc.json:2`,
-  `.prettierrc.json:2`). The suite caps a function at 150 lines and a file at 1,000 code lines
-  (`suite:CLAUDE.md:294-296`). Four files that move exceed the file cap: `value-chain/apply.ts`
-  (1,017 code lines, split since [#653][pr653]) and `team-topology/place.ts` (1,075) in S1, `dmn/apply.ts` (1,860) and
-  `packages/decisions/analyze.ts` (1,091) in S4 (counted with grep, ESLint not run). The suite
-  lets a file that was over a limit when it came keep a ceiling of its own and otherwise asks for
-  a split (`suite:CLAUDE.md:296-299`); which applies to a moved file is open ([below](#preconditions-and-open-questions)); the suite
-  issue proposes a ceiling at the moved size.
+  `.prettierrc.json:2`). The suite caps a function at 100 lines and a file at 500 code lines
+  (`sourceLimits` in `suite:tooling/oxlint.mjs`), and what is over a limit is split here before the
+  copy, without a ceiling of its own (the answer of 2026-12-19, S1). Of the files that move whole in
+  S1 and S4, over the file cap on 2026-12-28, counted with ESLint: `place.ts` (1,115 code lines),
+  `apply.ts` (635) and `layout.ts` (539) of `team-topology/` in S1; `apply.ts` (1,869) and `cells.ts`
+  (547) of `dmn/` and five files of `packages/decisions`, `analyze.ts` (1,100) the largest, in S4.
+  `value-chain/apply.ts` (1,017) is split since [#653][pr653].
 - **Windows:** the suite has no Windows CI; designIQ local has `local-windows`
   (`.github/workflows/validate.yml:430`), which also runs the tests of the packages that leave in
   S1, S2 and S4 (`:506-513`). Hence the Windows gates above.
@@ -976,7 +991,8 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
   (bpmn-modeler#2008 Stage B), the DMN asks, and where decisions lands (bpmn-modeler#1567).
 - **The checks of [section 9][plan9]:** N7 before the first swap and after every engine pull
   request; N1 to N4 per notation in S1; N0
-  and N8 in S3; N5 and N6 in S4. They are open today (`apps/local/README.md:19-21`).
+  and N8 in S3; N5 and N6 in S4. What of N0 to N4 and N7 needs no Claude runs by itself
+  ([S1](#s1-engines-and-readings-one-notation-at-a-time)); N5, N6 and N8 are open.
 - **bpmn-modeler#2957 and bpmn-modeler#3100 closed** before S5; the latter waits on
   bpmn-modeler#2008 Stage A.
 

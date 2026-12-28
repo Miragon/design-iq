@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\n8 matches for \"annotation\" (id, name or type):\n  annotation n_team on s_checkout · Splits next quarter\n  annotation n_team_too on s_checkout · Two people short\n  annotation n_interaction on i_service · Until the API is stable\n  annotation n_flow on f_change · From left to right\n  annotation n_long on c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_ri… · Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of …\n  annotation n_loose · Draft\n  annotation n_note · On a note\n  annotation n_gone · On a team that is gone\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8,
+    "matches": 8
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation\ntitle \"Online shop — team topology\"\nteams (5):\ninteractions (4):\nflows (1):\n  flow flow_main \"Flow of change\"\nannotations (1):\n+5 more teams (use view find or element); +4 more interactions (use view find or element); +1 more annotations (use view find or element)",
+  "truncated": true,
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1
+  }
+}

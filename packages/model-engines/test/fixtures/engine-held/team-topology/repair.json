@@ -1,0 +1,112 @@
+[
+  {
+    "name": "a seat's half goes up",
+    "does": "repair",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"platform\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 253,\n        \"height\": 100\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"platform\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 325,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 99,\n        \"height\": 100\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "re-seated int_a on team_a and team_b"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the notes of what cannot sit by id, whatever the file's order",
+    "does": "repair",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"enabling\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"platform\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 1000,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 700,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_b\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 800,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 84,\n        \"height\": 84\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "the file was not in the Team Topology format's canonical form; this write normalizes it",
+          "left int_a between team_a and team_b: they do not face each other, so it cannot sit on both; a person moves one of them in the Team Topology modeler",
+          "left int_b between team_a and team_b: they do not face each other, so it cannot sit on both; a person moves one of them in the Team Topology modeler"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the third team where it would sit is the file's first, not the first by id",
+    "does": "repair",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 500,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"enabling\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 200,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_d\",\n      \"position\": {\n        \"x\": 800,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 500,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 84,\n        \"height\": 84\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "the file was not in the Team Topology format's canonical form; this write normalizes it",
+          "left int_a between team_b and team_d: team_c lies where it would sit; a person moves one of the three in the Team Topology modeler"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "an interaction loose in a gap wider than it stays there, with a note",
+    "does": "repair",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 90,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": true,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "left int_a between team_a and team_p: their gap is wider than it, so it cannot sit on both; a person moves them closer in the Team Topology modeler"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a seated one off its middle, one on teams that do not face, one on no pair",
+    "does": "repair",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 1000,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 1250,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_1\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 76,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_2\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 1200,\n        \"y\": 60\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    },\n    {\n      \"id\": \"int_3\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 2000,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 84,\n        \"height\": 84\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "re-seated int_1 on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  }
+]

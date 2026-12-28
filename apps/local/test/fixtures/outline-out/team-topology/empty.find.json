@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "teams/empty.tt · Team Topology · 0 teams\n0 matches for \"team\" (id, name or type):",
+  "truncated": false,
+  "counts": {
+    "teams": 0,
+    "interactions": 0,
+    "flows": 0,
+    "annotations": 0,
+    "matches": 0
+  }
+}

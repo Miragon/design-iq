@@ -1,0 +1,1163 @@
+[
+  {
+    "name": "a move whose place is taken: the first other side that takes it, the ids before the side",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "flow_a"
+        ],
+        "leftOf": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): flow_b lies left of team_a, where flow_a would go; send instead {\"op\":\"move\",\"ids\":[\"flow_a\"],\"below\":\"team_a\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "flow_a",
+            "team_a",
+            "flow_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "flow_a"
+            ],
+            "below": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "the sides in their order: right of comes before above",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "flow_a"
+        ],
+        "leftOf": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): flow_b lies left of team_a, where flow_a would go; send instead {\"op\":\"move\",\"ids\":[\"flow_a\"],\"rightOf\":\"team_a\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "flow_a",
+            "team_a",
+            "flow_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "flow_a"
+            ],
+            "rightOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a side where the team stands already is no offer",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_b"
+        ],
+        "above": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): flow_a lies above team_a, where team_b would go; send instead {\"op\":\"move\",\"ids\":[\"team_b\"],\"below\":\"team_a\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_b",
+            "team_a",
+            "flow_a"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b"
+            ],
+            "below": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a side is tried without the ops that follow",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ],
+        "below": "team_c"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_b",
+        "consumer": "team_d"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): team_d lies below team_c, where team_a would go; send instead {\"op\":\"move\",\"ids\":[\"team_a\"],\"rightOf\":\"team_c\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_c",
+            "team_d"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_a"
+            ],
+            "rightOf": "team_c"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a side is tried without the teams that later ops add",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ],
+        "below": "team_b"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): ann_a lies below team_b, where team_a would go; send instead {\"op\":\"move\",\"ids\":[\"team_a\"],\"above\":\"team_b\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b",
+            "ann_a"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_a"
+            ],
+            "above": "team_b"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a side is tried with the pairs the batch connected before: no side is left",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b",
+        "as": "$i"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ],
+        "rightOf": "$i"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 1 (move): team_b lies right of int_a_b, where team_a would go; name another neighbour, or a person makes room in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "team_a",
+            "int_a_b",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "no side takes it: name another neighbour",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_e"
+        ],
+        "below": "team_n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): team_1 lies below team_n, where team_e would go; name another neighbour, or a person makes room in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_e",
+            "team_n",
+            "team_1"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "three teams and a note lie there: two teams named in the words, the note before an interaction",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "below": "team_n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): ann_a, team_1, team_2 and 1 more lie below team_n, where team_p would go; name another neighbour, or a person makes room in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_n",
+            "ann_a",
+            "team_1",
+            "team_2"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an interaction alone lies there",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "below": "team_n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): int_x lies below team_n, where team_p would go; send instead {\"op\":\"move\",\"ids\":[\"team_p\"],\"rightOf\":\"team_n\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_n",
+            "int_x"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_p"
+            ],
+            "rightOf": "team_n"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a long id is cut and not offered",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_<140 l>"
+        ],
+        "above": "team_n"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "below": "team_<140 l>"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 1 (move): team_n lies below team_<114 l>…, where team_p would go; name another neighbour, or a person makes room in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "team_p",
+            "team_<114 l>…",
+            "team_n"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a move of a long id whose place is taken: no offer",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_<140 l>"
+        ],
+        "below": "team_n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): team_p lies below team_n, where team_<114 l>… would go; name another neighbour, or a person makes room in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_<114 l>…",
+            "team_n",
+            "team_p"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an add next to a team at the bounds: below, with what the op sets",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New",
+        "as": "$n",
+        "rightOf": "team_edge",
+        "set": {
+          "description": "d",
+          "fill": "#fff"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (add): no room for team_new right of team_edge within 50 slots; send instead {\"op\":\"add\",\"kind\":\"stream-aligned\",\"name\":\"New\",\"as\":\"$n\",\"set\":{\"description\":\"d\",\"fill\":\"#fff\"},\"below\":\"team_edge\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_new"
+          ],
+          "send": {
+            "op": "add",
+            "kind": "stream-aligned",
+            "name": "New",
+            "as": "$n",
+            "set": {
+              "description": "d",
+              "fill": "#fff"
+            },
+            "below": "team_edge"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a move next to a team at the bounds",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_e"
+        ],
+        "rightOf": "team_edge"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (move): no room for team_e right of team_edge inside the area the engine works in; send instead {\"op\":\"move\",\"ids\":[\"team_e\"],\"below\":\"team_edge\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_e",
+            "team_edge"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_e"
+            ],
+            "below": "team_edge"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an add with no hint at the bounds: no offer",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Newer"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (add): no room for team_new as the next column within 50 slots; name another neighbour",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_new"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a platform below a team at the bounds",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (add): no room for team_new below the stream-aligned teams within 50 slots; name another neighbour",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_new"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an enabling team beside a team at the bounds, then a complicated-subsystem team",
+    "does": [
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "E"
+      },
+      {
+        "op": "add",
+        "kind": "complicated-subsystem",
+        "name": "C"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 1 (add): no room for team_c right of the stream-aligned teams within 50 slots; name another neighbour",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "team_c"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a flow above the bounds",
+    "does": [
+      {
+        "op": "add",
+        "kind": "flow",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (add): no room for flow_new above the teams within 50 slots; name another neighbour",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "flow_new"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a note right of the bounds",
+    "does": [
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "New",
+        "on": "team_edge"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (add): no room for ann_edge right of team_edge within 50 slots; name another neighbour",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "ann_edge"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "the whole batch is tried from where it started, not from where it stands",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New",
+        "above": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (add): with team_new where the placement puts it, int_a would connect team_new and team_a, which it did not connect; send instead {\"op\":\"add\",\"kind\":\"stream-aligned\",\"name\":\"New\",\"rightOf\":\"team_a\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_a",
+            "team_new",
+            "team_a",
+            "team_new"
+          ],
+          "send": {
+            "op": "add",
+            "kind": "stream-aligned",
+            "name": "New",
+            "rightOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a team that would come between two: the first other side the batch passes on",
+    "does": [
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "Z",
+        "below": "team_a"
+      },
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "A",
+        "above": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 1 (add): team_a_2 would come between team_a and team_b and part int_ab from them; send instead {\"op\":\"add\",\"kind\":\"platform\",\"name\":\"A\",\"rightOf\":\"team_b\"}",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "int_ab",
+            "team_a",
+            "team_b",
+            "team_a_2"
+          ],
+          "send": {
+            "op": "add",
+            "kind": "platform",
+            "name": "A",
+            "rightOf": "team_b"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a moved team that would come between two: the side the whole batch passes on, past one a later op takes",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "Before",
+        "rightOf": "team_b"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "team_e"
+        ],
+        "below": "team_a"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "team_f"
+        ],
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 1 (move): team_e would come between team_a and team_b and part int_ab from them; send instead {\"op\":\"move\",\"ids\":[\"team_e\"],\"leftOf\":\"team_a\"}",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "int_ab",
+            "team_a",
+            "team_b",
+            "team_e"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_e"
+            ],
+            "leftOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a batch no other side saves: no offer",
+    "does": [
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "Y",
+        "below": "team_a"
+      },
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "Z",
+        "below": "team_c"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (add): team_y would come between team_a and team_b and part int_ab from them; name another neighbour for team_y; it would part int_cd as well",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_ab",
+            "team_a",
+            "team_b",
+            "team_y"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "no offer where a later op connects too",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): an x-as-a-service needs its provider below the team it serves, and team_a and team_b sit side by side; a person resizes or moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "nor where the later one connects two others",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_d",
+        "consumer": "team_c"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): an x-as-a-service needs its provider below the team it serves, and team_a and team_b sit side by side; a person resizes or moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "two teams that do not face: the first move that passes, then the connect again",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): an x-as-a-service needs its provider below the team it serves, and team_a and team_b sit side by side; send instead {\"op\":\"move\",\"ids\":[\"team_a\"],\"below\":\"team_b\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_a"
+            ],
+            "below": "team_b"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a move is tried with the elements of later ops placed by their kinds",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_b"
+        ]
+      },
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_b do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_b\"],\"rightOf\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b"
+            ],
+            "rightOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "the elements of later ops are placed by id, not in the batch's order",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "team_b"
+        ]
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Z"
+      },
+      {
+        "op": "add",
+        "kind": "complicated-subsystem",
+        "name": "Y"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_b do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_b\"],\"leftOf\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b"
+            ],
+            "leftOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "what a later op notes is placed before its note",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_b",
+          "team_a"
+        ]
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New",
+        "as": "$n"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "Note",
+        "on": "$n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_b and team_a do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_a\"],\"rightOf\":\"team_b\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_b",
+            "team_a"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_a"
+            ],
+            "rightOf": "team_b"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "the second team below where right of is taken",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_b"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_b do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_b\"],\"below\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b"
+            ],
+            "below": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "the second team left of, where right of and below are taken",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_b"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_b do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_b\"],\"leftOf\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b"
+            ],
+            "leftOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "the second team above, where only that is free",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_b"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_b do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_b\"],\"above\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b"
+            ],
+            "above": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "the first team, where the second is held by a pair",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_b"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_b do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_a\"],\"rightOf\":\"team_b\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_a"
+            ],
+            "rightOf": "team_b"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "both held by pairs: a person moves them",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_b"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_b do not face each other; a person resizes or moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "the consumer above, where the provider is held by a pair",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_e"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): an x-as-a-service needs its provider below the team it serves, and team_p and team_e sit side by side; send instead {\"op\":\"move\",\"ids\":[\"team_e\"],\"above\":\"team_p\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_e"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_e"
+            ],
+            "above": "team_p"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a long id among the two: no offer",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_<140 l>",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): an x-as-a-service needs its provider below the team it serves, and team_<114 l>… and team_b sit side by side; a person resizes or moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_<114 l>…",
+            "team_b"
+          ]
+        }
+      }
+    }
+  }
+]

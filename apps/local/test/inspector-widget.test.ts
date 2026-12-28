@@ -19,10 +19,13 @@
  *   by itself, and the modeler writes nothing for it;
  * - a step and its org unit another server process adds to the open value chain are drawn in their
  *   places, their arrows ending on the outlines the canvas draws;
+ * - a team that uses the platform, added beside the open team topology, is drawn over the platform,
+ *   which grew under it, the triangle between them with its tip in the team, and every interaction
+ *   that was there still on its two teams;
  * - no page throws or reports an error, a refusal of the CSP included, but for the two that are
  *   expected (isExpectedRefusal).
  *
- * That is N1, steps 3 to 5, N0, steps 1 and 2, and what N3, step 2, expects to see, of
+ * That is N1, steps 3 to 5, N0, steps 1 and 2, and what N3, step 2, and N4, step 2, expect to see, of
  * docs/local-designiq-phase-2.md without a person.
  * It is not Claude Desktop, and no model takes part.
  *
@@ -90,6 +93,13 @@ const labels = (entries: readonly { label?: string; name?: string }[]): string[]
 
 const MAP = "processes/conference.cm.json";
 const CHAIN = "processes/porter.vc.json";
+const TEAMS = "processes/sample.tt";
+interface TeamTopology {
+  nodes: { id: string; label?: string }[];
+  interactions: { id: string }[];
+  flows: { id: string }[];
+  annotations: { id: string }[];
+}
 interface ContextMap {
   contexts: { id: string; label: string; position: { x: number; y: number } }[];
   relationships: { id: string }[];
@@ -118,9 +128,12 @@ const MODELS: readonly Model[] = [
   },
   {
     notation: "team-topology",
-    path: "processes/sample.tt",
-    ids: (t) => (JSON.parse(t) as { nodes: { id: string }[] }).nodes.map((n) => n.id),
-    names: (t) => labels((JSON.parse(t) as { nodes: { label?: string }[] }).nodes),
+    path: TEAMS,
+    ids: (t) => {
+      const { nodes, interactions, flows, annotations } = JSON.parse(t) as TeamTopology;
+      return [...nodes, ...interactions, ...flows, ...annotations].map((e) => e.id);
+    },
+    names: (t) => labels((JSON.parse(t) as TeamTopology).nodes),
   },
   {
     notation: "event-storming",
@@ -292,9 +305,9 @@ interface Box {
   width: number;
   height: number;
 }
-/** where a shape stands on the page: a context's rectangle, the outline of a step or an org unit */
+/** where a shape stands on the page: a context's or a team's rectangle, the outline of any other shape */
 async function boxOf(widget: Frame, id: string): Promise<Box> {
-  const drawnAs = `.djs-shape[data-element-id="${id}"] .djs-visual > :is(rect, path)`;
+  const drawnAs = `.djs-shape[data-element-id="${id}"] .djs-visual > :is(rect, path, polygon, ellipse)`;
   const box = await widget.locator(drawnAs).first().boundingBox();
   return box ?? assert.fail(`${id} is not on the canvas`);
 }
@@ -316,6 +329,33 @@ const endsOnOutlines = (widget: Frame, id: string, source: string, target: strin
     },
     [id, source, target] as const,
   );
+
+/** whether two boxes share no ground */
+const apart = (a: Box, b: Box): boolean =>
+  a.x >= b.x + b.width || b.x >= a.x + a.width || a.y >= b.y + b.height || b.y >= a.y + a.height;
+
+/** the corners of the shape `id` as the canvas draws them, on the page of the widget */
+const cornersOf = (widget: Frame, id: string): Promise<{ x: number; y: number }[]> =>
+  widget.evaluate((id) => {
+    const shape = document.querySelector<SVGPolygonElement>(`[data-element-id="${id}"] .djs-visual > polygon`)!;
+    return [...shape.points].map((p) => {
+      const { x, y } = p.matrixTransform(shape.getScreenCTM()!);
+      return { x, y };
+    });
+  }, id);
+
+/** the teams each interaction of the open team topology lies on, as both are drawn */
+async function drawnPairs(widget: Frame, text: string): Promise<Record<string, string[]>> {
+  const { nodes, interactions } = JSON.parse(text) as TeamTopology;
+  const teams: [string, Box][] = [];
+  for (const { id } of nodes) teams.push([id, await boxOf(widget, id)]);
+  const pairs: Record<string, string[]> = {};
+  for (const { id } of interactions) {
+    const box = await boxOf(widget, id);
+    pairs[id] = teams.filter(([, team]) => !apart(team, box)).map(([team]) => team);
+  }
+  return pairs;
+}
 
 // ── the run ─────────────────────────────────────────────────────────────────
 
@@ -471,15 +511,7 @@ test(
       const boxes = new Map<string, Box>();
       for (const { id } of contexts) boxes.set(id, await boxOf(widget, id));
       for (const [a, one] of boxes)
-        for (const [b, other] of boxes)
-          assert.ok(
-            a >= b ||
-              one.x + one.width <= other.x ||
-              other.x + other.width <= one.x ||
-              one.y + one.height <= other.y ||
-              other.y + other.height <= one.y,
-            `${a} and ${b} overlap`,
-          );
+        for (const [b, other] of boxes) assert.ok(a >= b || apart(one, other), `${a} and ${b} overlap`);
       await pause(AUTOSAVE_DONE);
       await page.screenshot({ path: join(SHOTS, "context-map-edited-beside.png") });
       assert.equal(saves(await sent()).length, saved, "the modeler only read");
@@ -518,6 +550,66 @@ test(
       await page.screenshot({ path: join(SHOTS, "value-chain-edited-beside.png") });
       assert.deepEqual(saves(await sent()), [], "the modeler only read");
       assert.equal(readFileSync(inFolder(CHAIN), "utf8"), text, "the file is the edit's");
+      assert.deepEqual(errors, [], "the page's errors");
+    });
+  },
+);
+
+test(
+  "a team that uses the platform, added beside the open team topology: the platform under it, the triangle between them",
+  { skip },
+  () => {
+    const { page, widget, sent, errors } = modelerOf("team-topology");
+    return onPage("team-topology", async () => {
+      const pairs = await drawnPairs(widget, readFileSync(inFolder(TEAMS), "utf8"));
+      for (const [id, teams] of Object.entries(pairs)) assert.equal(teams.length, 2, `${id} on two teams`);
+      // N4's change; what the file says of it is inspector.test.ts's
+      const text = await editBeside(TEAMS, [
+        { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
+        { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+      ]);
+      const model = MODELS.find((m) => m.notation === "team-topology")!;
+      await drawn(widget, model.ids(text), model.names(text));
+      const payments = await boxOf(widget, "team_payments");
+      const fraud = await boxOf(widget, "team_fraud");
+      const platform = await boxOf(widget, "team_platform");
+      const note = await boxOf(widget, "ann_fraud_handover");
+      const right = (b: Box): number => b.x + b.width;
+      const bottom = (b: Box): number => b.y + b.height;
+      assert.ok(payments.x > right(fraud), "Payments right of Fraud Detection");
+      assert.ok(platform.y > bottom(payments), "the platform below Payments");
+      assert.ok(platform.x < payments.x && Math.abs(right(platform) - right(payments)) < 1, "and under all of it");
+      assert.ok(note.y > bottom(platform), "the note on the fraud handover below the platform");
+
+      const [tip, ...base] = (await cornersOf(widget, "int_platform_payments")).sort((a, b) => a.y - b.y);
+      const on = (p: { x: number; y: number }, b: Box): boolean =>
+        p.x > b.x && p.x < right(b) && p.y > b.y && p.y < bottom(b);
+      assert.equal(base.length, 2, "a triangle");
+      // boxOf counts from the page's corner, cornersOf from the widget's: these two boxes as cornersOf does
+      const [team, provider] = await widget.evaluate(
+        (ids) =>
+          ids.map((id) => {
+            const { x, y, width, height } = document
+              .querySelector(`[data-element-id="${id}"] .djs-visual > rect`)!
+              .getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        ["team_payments", "team_platform"],
+      );
+      assert.ok(on(tip!, team!), "its tip in Payments, the team that uses the service");
+      assert.ok(
+        base.every((p) => on(p, provider!)),
+        "its base in the platform, which provides it",
+      );
+      assert.deepEqual(
+        await drawnPairs(widget, text),
+        { ...pairs, int_platform_payments: ["team_payments", "team_platform"] },
+        "every interaction lies on the two teams it lay on",
+      );
+      await pause(AUTOSAVE_DONE);
+      await page.screenshot({ path: join(SHOTS, "team-topology-edited-beside.png") });
+      assert.deepEqual(saves(await sent()), [], "the modeler only read");
+      assert.equal(readFileSync(inFolder(TEAMS), "utf8"), text, "the file is the edit's");
       assert.deepEqual(errors, [], "the page's errors");
     });
   },

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation\nplatform team_platform \"Cloud Platform\"\ntext: Self-service CI/CD, runtime and observability for all teams.\nneighbours (2):\n  provides x-as-a-service to team_checkout (int_platform_checkout)\n  provides x-as-a-service to team_discovery (int_platform_discovery)",
+  "truncated": false,
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1
+  }
+}

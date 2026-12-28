@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\naround p_cloud, depth 1: 3 neighbours, 0 links\nplatform p_cloud \"Cloud Platform\" · Runtime for all teams.\n1 hop (3):\n  interaction i_service x-as-a-service: p_cloud provides to s_checkout\n  interaction i_platform_uses x-as-a-service: s_pay provides to p_cloud\n  interaction i_gap \"search index\" x-as-a-service: p_cloud provides to s_search",
+  "truncated": false,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8
+  }
+}

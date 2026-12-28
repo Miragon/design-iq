@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/version-1.tt · Team Topology · 2 teams, 1 interaction, 1 annotation\ntitle \"Version 1\"\nteams (2):\n  stream-aligned a \"A\"\n  platform b \"B\"\ninteractions (1):\n  interaction i_placed x-as-a-service: b provides to a\nannotations (1):\n  annotation n_edge · On the edge",
+  "truncated": false,
+  "counts": {
+    "teams": 2,
+    "interactions": 1,
+    "flows": 0,
+    "annotations": 1
+  }
+}

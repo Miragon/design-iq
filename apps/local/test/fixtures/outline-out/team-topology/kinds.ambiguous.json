@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/ambiguous",
+  "message": "\"Payments\" names 2 elements in teams/kinds.tt: s_pay, s_pay_old. Pass one id."
+}

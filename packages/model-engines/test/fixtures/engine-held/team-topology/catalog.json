@@ -1,0 +1,513 @@
+{
+  "notation": "team-topology",
+  "layoutModes": [
+    "tidy",
+    "redraw",
+    "repair"
+  ],
+  "catalog": {
+    "ops": [
+      {
+        "op": "add",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "add"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "stream-aligned",
+                "enabling",
+                "complicated-subsystem",
+                "platform",
+                "flow",
+                "annotation"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            },
+            "on": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "as": {
+              "type": "string",
+              "format": "starts_with",
+              "pattern": "^\\$.*"
+            },
+            "below": {
+              "type": "string",
+              "minLength": 1
+            },
+            "above": {
+              "type": "string",
+              "minLength": 1
+            },
+            "leftOf": {
+              "type": "string",
+              "minLength": 1
+            },
+            "rightOf": {
+              "type": "string",
+              "minLength": 1
+            },
+            "set": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "fill": {
+                  "type": "string",
+                  "pattern": "^(#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}))?$"
+                },
+                "stroke": {
+                  "type": "string",
+                  "pattern": "^(#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}))?$"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "op",
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        "doc": "kind*(stream-aligned|enabling|complicated-subsystem|platform|flow|annotation) name text on id as below above leftOf rightOf set{description fill stroke}  a team or a flow takes name, an annotation text and on (what it notes); set is a team's. Without a hint by kind: the next column or lane, enabling left, complicated-subsystem right, platform below, flow above, an annotation beside its target"
+      },
+      {
+        "op": "connect",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "connect"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "collaboration",
+                "x-as-a-service",
+                "facilitating"
+              ]
+            },
+            "between": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "provider": {
+              "type": "string",
+              "minLength": 1
+            },
+            "consumer": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "as": {
+              "type": "string",
+              "format": "starts_with",
+              "pattern": "^\\$.*"
+            },
+            "ifAbsent": {
+              "type": "boolean"
+            },
+            "set": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "op",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "doc": "mode*(collaboration|x-as-a-service|facilitating) between[a,b] provider consumer id as ifAbsent set{label}  seated on two teams that face each other: collaboration and facilitating name them in between (facilitator first), x-as-a-service its provider (below) and consumer; a platform widens to reach a stream-aligned consumer"
+      },
+      {
+        "op": "set",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "set"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "set": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "collaboration",
+                    "x-as-a-service",
+                    "facilitating"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "fill": {
+                  "type": "string",
+                  "pattern": "^(#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}))?$"
+                },
+                "stroke": {
+                  "type": "string",
+                  "pattern": "^(#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}))?$"
+                }
+              },
+              "additionalProperties": false
+            },
+            "unset": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "description",
+                  "label",
+                  "on",
+                  "fill",
+                  "stroke"
+                ]
+              }
+            }
+          },
+          "required": [
+            "op",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "doc": "id* set{name description fill stroke (team) | mode label fill stroke (interaction) | name (flow) | text on (annotation)} unset[keys]  (\"\" clears one); a new mode keeps the connect rules"
+      },
+      {
+        "op": "retype",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "retype"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "stream-aligned",
+                "enabling",
+                "complicated-subsystem",
+                "platform"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        "doc": "id* kind*(stream-aligned|enabling|complicated-subsystem|platform)  a team's type; its size stays"
+      },
+      {
+        "op": "move",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "move"
+            },
+            "ids": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "below": {
+              "type": "string",
+              "minLength": 1
+            },
+            "above": {
+              "type": "string",
+              "minLength": 1
+            },
+            "leftOf": {
+              "type": "string",
+              "minLength": 1
+            },
+            "rightOf": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "op",
+            "ids"
+          ],
+          "additionalProperties": false
+        },
+        "doc": "ids* below above leftOf rightOf  next to a neighbour (one hint), refused where something lies; interactions follow; name a team with those inside it"
+      },
+      {
+        "op": "remove",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "remove"
+            },
+            "ids": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "ifExists": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "ids"
+          ],
+          "additionalProperties": false
+        },
+        "doc": "ids* ifExists  a team goes with its interactions; an annotation on what goes is detached"
+      },
+      {
+        "op": "title",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "title"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "op",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "doc": "name*  the title"
+      }
+    ],
+    "kinds": {
+      "team": [
+        "stream-aligned",
+        "enabling",
+        "complicated-subsystem",
+        "platform"
+      ],
+      "interaction": [
+        "collaboration",
+        "x-as-a-service",
+        "facilitating"
+      ]
+    },
+    "placement": [
+      "below",
+      "above",
+      "leftOf",
+      "rightOf"
+    ],
+    "ids": [
+      "team_<slug>",
+      "int_<a>_<b>",
+      "flow_<slug>",
+      "ann_<target suffix>"
+    ],
+    "examples": [
+      {
+        "on": "template",
+        "ops": [
+          {
+            "op": "add",
+            "kind": "stream-aligned",
+            "name": "Checkout",
+            "as": "$checkout"
+          },
+          {
+            "op": "add",
+            "kind": "platform",
+            "name": "Cloud Platform",
+            "as": "$platform"
+          },
+          {
+            "op": "connect",
+            "mode": "x-as-a-service",
+            "provider": "$platform",
+            "consumer": "$checkout"
+          }
+        ]
+      },
+      {
+        "on": "sample.tt",
+        "ops": [
+          {
+            "op": "add",
+            "kind": "stream-aligned",
+            "name": "Payments",
+            "as": "$payments"
+          },
+          {
+            "op": "connect",
+            "mode": "x-as-a-service",
+            "provider": "team_platform",
+            "consumer": "$payments"
+          }
+        ]
+      },
+      {
+        "on": "ride-hailing.tt",
+        "ops": [
+          {
+            "op": "set",
+            "id": "Payments",
+            "set": {
+              "name": "Payments & Payouts"
+            }
+          },
+          {
+            "op": "set",
+            "id": "int_booking_pricing",
+            "set": {
+              "mode": "facilitating",
+              "label": "pricing rules"
+            }
+          },
+          {
+            "op": "retype",
+            "id": "team_security",
+            "kind": "complicated-subsystem"
+          },
+          {
+            "op": "title",
+            "name": "Ride-hailing teams"
+          }
+        ]
+      },
+      {
+        "on": "online-shop.tt",
+        "ops": [
+          {
+            "op": "remove",
+            "ids": [
+              "int_testing_checkout"
+            ]
+          },
+          {
+            "op": "add",
+            "kind": "annotation",
+            "text": "Owns the fraud rules",
+            "on": "team_fraud"
+          },
+          {
+            "op": "move",
+            "ids": [
+              "ann_fraud_handover"
+            ],
+            "below": "team_fraud"
+          },
+          {
+            "op": "add",
+            "kind": "enabling",
+            "name": "Security Enablement",
+            "set": {
+              "description": "Coaches threat modelling"
+            }
+          },
+          {
+            "op": "add",
+            "kind": "flow",
+            "name": "Returns"
+          }
+        ]
+      }
+    ],
+    "refusals": [
+      "usage",
+      "not-found",
+      "ambiguous",
+      "exists",
+      "not-facing",
+      "pair-exists",
+      "direction",
+      "pair-broken",
+      "grouping",
+      "no-room",
+      "would-drop",
+      "parse"
+    ]
+  }
+}

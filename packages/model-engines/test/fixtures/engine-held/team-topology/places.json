@@ -1,0 +1,874 @@
+[
+  {
+    "name": "a platform in the fiftieth slot",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_01\",\n      \"type\": \"platform\",\n      \"label\": \"team_01\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_02\",\n      \"type\": \"platform\",\n      \"label\": \"team_02\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 334\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_03\",\n      \"type\": \"platform\",\n      \"label\": \"team_03\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 518\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_04\",\n      \"type\": \"platform\",\n      \"label\": \"team_04\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 702\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_05\",\n      \"type\": \"platform\",\n      \"label\": \"team_05\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 886\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_06\",\n      \"type\": \"platform\",\n      \"label\": \"team_06\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 1070\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_07\",\n      \"type\": \"platform\",\n      \"label\": \"team_07\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 1254\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_08\",\n      \"type\": \"platform\",\n      \"label\": \"team_08\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 1438\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_09\",\n      \"type\": \"platform\",\n      \"label\": \"team_09\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 1622\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_10\",\n      \"type\": \"platform\",\n      \"label\": \"team_10\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 1806\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_11\",\n      \"type\": \"platform\",\n      \"label\": \"team_11\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 1990\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_12\",\n      \"type\": \"platform\",\n      \"label\": \"team_12\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 2174\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_13\",\n      \"type\": \"platform\",\n      \"label\": \"team_13\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 2358\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_14\",\n      \"type\": \"platform\",\n      \"label\": \"team_14\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 2542\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_15\",\n      \"type\": \"platform\",\n      \"label\": \"team_15\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 2726\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_16\",\n      \"type\": \"platform\",\n      \"label\": \"team_16\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 2910\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_17\",\n      \"type\": \"platform\",\n      \"label\": \"team_17\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 3094\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_18\",\n      \"type\": \"platform\",\n      \"label\": \"team_18\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 3278\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_19\",\n      \"type\": \"platform\",\n      \"label\": \"team_19\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 3462\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_20\",\n      \"type\": \"platform\",\n      \"label\": \"team_20\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 3646\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_21\",\n      \"type\": \"platform\",\n      \"label\": \"team_21\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 3830\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_22\",\n      \"type\": \"platform\",\n      \"label\": \"team_22\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 4014\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_23\",\n      \"type\": \"platform\",\n      \"label\": \"team_23\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 4198\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_24\",\n      \"type\": \"platform\",\n      \"label\": \"team_24\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 4382\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_25\",\n      \"type\": \"platform\",\n      \"label\": \"team_25\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 4566\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_26\",\n      \"type\": \"platform\",\n      \"label\": \"team_26\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 4750\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_27\",\n      \"type\": \"platform\",\n      \"label\": \"team_27\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 4934\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_28\",\n      \"type\": \"platform\",\n      \"label\": \"team_28\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 5118\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_29\",\n      \"type\": \"platform\",\n      \"label\": \"team_29\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 5302\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_30\",\n      \"type\": \"platform\",\n      \"label\": \"team_30\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 5486\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_31\",\n      \"type\": \"platform\",\n      \"label\": \"team_31\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 5670\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_32\",\n      \"type\": \"platform\",\n      \"label\": \"team_32\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 5854\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_33\",\n      \"type\": \"platform\",\n      \"label\": \"team_33\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 6038\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_34\",\n      \"type\": \"platform\",\n      \"label\": \"team_34\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 6222\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_35\",\n      \"type\": \"platform\",\n      \"label\": \"team_35\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 6406\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_36\",\n      \"type\": \"platform\",\n      \"label\": \"team_36\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 6590\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_37\",\n      \"type\": \"platform\",\n      \"label\": \"team_37\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 6774\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_38\",\n      \"type\": \"platform\",\n      \"label\": \"team_38\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 6958\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_39\",\n      \"type\": \"platform\",\n      \"label\": \"team_39\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 7142\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_40\",\n      \"type\": \"platform\",\n      \"label\": \"team_40\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 7326\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_41\",\n      \"type\": \"platform\",\n      \"label\": \"team_41\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 7510\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_42\",\n      \"type\": \"platform\",\n      \"label\": \"team_42\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 7694\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_43\",\n      \"type\": \"platform\",\n      \"label\": \"team_43\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 7878\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_44\",\n      \"type\": \"platform\",\n      \"label\": \"team_44\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 8062\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_45\",\n      \"type\": \"platform\",\n      \"label\": \"team_45\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 8246\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_46\",\n      \"type\": \"platform\",\n      \"label\": \"team_46\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 8430\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_47\",\n      \"type\": \"platform\",\n      \"label\": \"team_47\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 8614\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_48\",\n      \"type\": \"platform\",\n      \"label\": \"team_48\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 8798\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_49\",\n      \"type\": \"platform\",\n      \"label\": \"team_49\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 8982\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"platform\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 9166\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "platform team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new below the stream-aligned teams, further down where it was free"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "no fifty-first slot for a platform",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (add): no room for team_new below the stream-aligned teams within 50 slots; name another neighbour",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_new"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a column in the fiftieth slot, where it gives the interactions before it a pair",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (add): with team_new where the placement puts it, int_01 would connect team_a and team_new, which it did not connect; name another neighbour for team_new, or a person places int_01 in the Team Topology modeler; it would part int_02, int_03, int_04 and 45 more as well",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_01",
+            "team_a",
+            "team_new",
+            "team_new"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "no fifty-first slot for a column",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (add): no room for team_new as the next column within 50 slots; name another neighbour",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_new"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "every kind into a new topology, without a hint",
+    "does": [
+      {
+        "op": "add",
+        "kind": "flow",
+        "name": "Change"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "On the flow",
+        "on": "Change"
+      },
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "Cloud"
+      },
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "Data"
+      },
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "Testing"
+      },
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "Security"
+      },
+      {
+        "op": "add",
+        "kind": "complicated-subsystem",
+        "name": "Pricing"
+      },
+      {
+        "op": "add",
+        "kind": "complicated-subsystem",
+        "name": "Routing"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Checkout"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Search"
+      },
+      {
+        "op": "add",
+        "kind": "flow",
+        "name": "Returns"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "On Checkout",
+        "on": "Checkout"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "On Checkout too",
+        "on": "Checkout"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Kit\",\n  \"nodes\": [\n    {\n      \"id\": \"team_checkout\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Checkout\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_cloud\",\n      \"type\": \"platform\",\n      \"label\": \"Cloud\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 350\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_data\",\n      \"type\": \"platform\",\n      \"label\": \"Data\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 534\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_pricing\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"Pricing\",\n      \"position\": {\n        \"x\": 1050,\n        \"y\": 173\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_routing\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"Routing\",\n      \"position\": {\n        \"x\": 1260,\n        \"y\": 173\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_search\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Search\",\n      \"position\": {\n        \"x\": 560,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_security\",\n      \"type\": \"enabling\",\n      \"label\": \"Security\",\n      \"position\": {\n        \"x\": -120,\n        \"y\": 148\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_testing\",\n      \"type\": \"enabling\",\n      \"label\": \"Testing\",\n      \"position\": {\n        \"x\": 60,\n        \"y\": 148\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [\n    {\n      \"id\": \"flow_change\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 82\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"Change\"\n    },\n    {\n      \"id\": \"flow_returns\",\n      \"position\": {\n        \"x\": -120,\n        \"y\": -36\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"Returns\"\n    }\n  ],\n  \"annotations\": [\n    {\n      \"id\": \"ann_change\",\n      \"text\": \"On the flow\",\n      \"position\": {\n        \"x\": 800,\n        \"y\": 82\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"flow_change\"\n    },\n    {\n      \"id\": \"ann_checkout\",\n      \"text\": \"On Checkout\",\n      \"position\": {\n        \"x\": 520,\n        \"y\": 704\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_checkout\"\n    },\n    {\n      \"id\": \"ann_checkout_2\",\n      \"text\": \"On Checkout too\",\n      \"position\": {\n        \"x\": 520,\n        \"y\": 808\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_checkout\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "flow flow_change \"Change\"",
+          "annotation ann_change \"On the flow\" on flow_change",
+          "platform team team_cloud \"Cloud\"",
+          "platform team team_data \"Data\"",
+          "enabling team team_testing \"Testing\"",
+          "enabling team team_security \"Security\"",
+          "complicated-subsystem team team_pricing \"Pricing\"",
+          "complicated-subsystem team team_routing \"Routing\"",
+          "stream-aligned team team_checkout \"Checkout\"",
+          "stream-aligned team team_search \"Search\"",
+          "flow flow_returns \"Returns\"",
+          "annotation ann_checkout \"On Checkout\" on team_checkout",
+          "annotation ann_checkout_2 \"On Checkout too\" on team_checkout"
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "\"Change\" resolved to flow_change",
+          "\"Checkout\" resolved to team_checkout",
+          "\"Checkout\" resolved to team_checkout"
+        ],
+        "format": [
+          "placed flow_change above the teams",
+          "placed ann_change right of flow_change",
+          "placed team_cloud below the stream-aligned teams",
+          "placed team_data below the stream-aligned teams, further down where it was free",
+          "placed team_testing left of the stream-aligned teams",
+          "placed team_security left of the stream-aligned teams, further left where it was free",
+          "placed team_pricing right of the stream-aligned teams",
+          "placed team_routing right of the stream-aligned teams, further right where it was free",
+          "placed team_checkout as the first stream-aligned team, above team_cloud",
+          "placed team_search as the next column",
+          "pushed team_pricing right of team_routing",
+          "pushed team_routing right of team_pricing",
+          "placed flow_returns above the teams",
+          "placed ann_checkout right of team_checkout, further down where it was free",
+          "placed ann_checkout_2 right of team_checkout, further down where it was free"
+        ]
+      },
+      "ids": {
+        "created": [
+          "flow_change",
+          "ann_change",
+          "team_cloud",
+          "team_data",
+          "team_testing",
+          "team_security",
+          "team_pricing",
+          "team_routing",
+          "team_checkout",
+          "team_search",
+          "flow_returns",
+          "ann_checkout",
+          "ann_checkout_2"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "every kind into lanes, without a hint",
+    "does": [
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "Testing"
+      },
+      {
+        "op": "add",
+        "kind": "complicated-subsystem",
+        "name": "Routing"
+      },
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "Data"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Loyalty"
+      },
+      {
+        "op": "add",
+        "kind": "flow",
+        "name": "Change"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Ride-hailing team topology\",\n  \"nodes\": [\n    {\n      \"id\": \"team_booking\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Booking & Dispatch\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 276\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      },\n      \"description\": \"Owns booking a ride and matching it to a driver.\"\n    },\n    {\n      \"id\": \"team_data\",\n      \"type\": \"platform\",\n      \"label\": \"Data\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 828\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_loyalty\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Loyalty\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 692\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_onboarding\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Driver Onboarding\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      },\n      \"description\": \"Owns the journey from driver sign-up to first ride.\"\n    },\n    {\n      \"id\": \"team_payments\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Payments\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 402\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      },\n      \"description\": \"Owns fares, payouts and invoices.\"\n    },\n    {\n      \"id\": \"team_platform\",\n      \"type\": \"platform\",\n      \"label\": \"Mobility Platform\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 552\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 110\n      },\n      \"description\": \"Self-service runtime, CI/CD, maps and observability.\"\n    },\n    {\n      \"id\": \"team_pricing\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"Pricing Engine\",\n      \"position\": {\n        \"x\": 880,\n        \"y\": 249\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      },\n      \"description\": \"Specialists for the dynamic pricing model.\"\n    },\n    {\n      \"id\": \"team_routing\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"Routing\",\n      \"position\": {\n        \"x\": 1110,\n        \"y\": 249\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_security\",\n      \"type\": \"enabling\",\n      \"label\": \"Security Enablement\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 222\n      },\n      \"description\": \"Coaches teams on threat modelling and KYC compliance, then steps back.\"\n    },\n    {\n      \"id\": \"team_testing\",\n      \"type\": \"enabling\",\n      \"label\": \"Testing\",\n      \"position\": {\n        \"x\": -140,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_booking_pricing\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 794,\n        \"y\": 288\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      },\n      \"label\": \"surge pricing\"\n    },\n    {\n      \"id\": \"int_platform_payments\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 476,\n        \"y\": 486\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_security_booking\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 148,\n        \"y\": 282\n      },\n      \"size\": {\n        \"width\": 84,\n        \"height\": 84\n      }\n    },\n    {\n      \"id\": \"int_security_onboarding\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 148,\n        \"y\": 156\n      },\n      \"size\": {\n        \"width\": 84,\n        \"height\": 84\n      }\n    }\n  ],\n  \"flows\": [\n    {\n      \"id\": \"flow_change\",\n      \"position\": {\n        \"x\": -140,\n        \"y\": -78\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"Change\"\n    },\n    {\n      \"id\": \"flow_main\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 40\n      },\n      \"size\": {\n        \"width\": 1010,\n        \"height\": 56\n      },\n      \"label\": \"Flow of change\"\n    }\n  ],\n  \"annotations\": [\n    {\n      \"id\": \"ann_pricing_handover\",\n      \"text\": \"Collaboration until surge pricing ships (Q2), then X-as-a-Service\",\n      \"position\": {\n        \"x\": 880,\n        \"y\": 423\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"int_booking_pricing\"\n    },\n    {\n      \"id\": \"ann_security_timebox\",\n      \"text\": \"Facilitating until both teams model their own threats (Q3), then it ends\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 396\n      },\n      \"size\": {\n        \"width\": 156,\n        \"height\": 72\n      },\n      \"attachedTo\": \"team_security\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "enabling team team_testing \"Testing\"",
+          "complicated-subsystem team team_routing \"Routing\"",
+          "platform team team_data \"Data\"",
+          "stream-aligned team team_loyalty \"Loyalty\"",
+          "flow flow_change \"Change\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_testing left of the stream-aligned teams, further left where it was free",
+          "placed team_routing right of the stream-aligned teams, further right where it was free",
+          "placed team_data below the stream-aligned teams, further down where it was free",
+          "placed team_loyalty as the next lane, below team_platform, the first slot that parts no seated pair",
+          "pushed team_data below team_loyalty",
+          "placed flow_change above the teams"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_testing",
+          "team_routing",
+          "team_data",
+          "team_loyalty",
+          "flow_change"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "beside and below every stream-aligned team, one out of the row among them",
+    "does": [
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "Testing"
+      },
+      {
+        "op": "add",
+        "kind": "complicated-subsystem",
+        "name": "Pricing"
+      },
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "Cloud"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": -500,\n        \"y\": 400\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_cloud\",\n      \"type\": \"platform\",\n      \"label\": \"Cloud\",\n      \"position\": {\n        \"x\": -500,\n        \"y\": 550\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_d\",\n      \"position\": {\n        \"x\": 900,\n        \"y\": -300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_pricing\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"Pricing\",\n      \"position\": {\n        \"x\": 1200,\n        \"y\": 23\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_testing\",\n      \"type\": \"enabling\",\n      \"label\": \"Testing\",\n      \"position\": {\n        \"x\": -680,\n        \"y\": -2\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "enabling team team_testing \"Testing\"",
+          "complicated-subsystem team team_pricing \"Pricing\"",
+          "platform team team_cloud \"Cloud\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_testing left of the stream-aligned teams",
+          "placed team_pricing right of the stream-aligned teams",
+          "placed team_cloud below the stream-aligned teams"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_testing",
+          "team_pricing",
+          "team_cloud"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the first stream-aligned team above the first platform from the left",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 420\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 450\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 500,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 0.5,\n        \"y\": 600.4\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the first stream-aligned team, above team_q, further right where it was free"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "on each side of a team, past what lies there",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Right",
+        "rightOf": "team_discovery"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Left",
+        "leftOf": "team_discovery"
+      },
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "Above",
+        "above": "team_discovery"
+      },
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "Below",
+        "below": "team_discovery"
+      },
+      {
+        "op": "add",
+        "kind": "flow",
+        "name": "Flow",
+        "above": "team_checkout"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "Left note",
+        "on": "team_checkout",
+        "leftOf": "team_checkout"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Online shop — team topology\",\n  \"nodes\": [\n    {\n      \"id\": \"team_above\",\n      \"type\": \"enabling\",\n      \"label\": \"Above\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": -194\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_below\",\n      \"type\": \"platform\",\n      \"label\": \"Below\",\n      \"position\": {\n        \"x\": 170,\n        \"y\": 516\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_checkout\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Checkout & Payments\",\n      \"position\": {\n        \"x\": 560,\n        \"y\": 202\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      },\n      \"description\": \"Owns the checkout and payment journey end-to-end.\"\n    },\n    {\n      \"id\": \"team_discovery\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Product Discovery\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 202\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      },\n      \"description\": \"Owns search, browsing and product pages end-to-end.\"\n    },\n    {\n      \"id\": \"team_fraud\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"Fraud Detection\",\n      \"position\": {\n        \"x\": 870,\n        \"y\": 175\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      },\n      \"description\": \"Specialists for the real-time fraud scoring model.\"\n    },\n    {\n      \"id\": \"team_left\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Left\",\n      \"position\": {\n        \"x\": -320,\n        \"y\": 202\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_platform\",\n      \"type\": \"platform\",\n      \"label\": \"Cloud Platform\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 352\n      },\n      \"size\": {\n        \"width\": 560,\n        \"height\": 110\n      },\n      \"description\": \"Self-service CI/CD, runtime and observability for all teams.\"\n    },\n    {\n      \"id\": \"team_right\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Right\",\n      \"position\": {\n        \"x\": 1120,\n        \"y\": 202\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_test_automation\",\n      \"type\": \"enabling\",\n      \"label\": \"Test Automation\",\n      \"position\": {\n        \"x\": 60,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      },\n      \"description\": \"Coaches stream-aligned teams in test automation, then steps back.\"\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_checkout_fraud\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 779,\n        \"y\": 214\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      },\n      \"label\": \"fraud rules\"\n    },\n    {\n      \"id\": \"int_platform_checkout\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 636,\n        \"y\": 286\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_platform_discovery\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 316,\n        \"y\": 286\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_testing_discovery\",\n      \"mode\": \"facilitating\",\n      \"position\": {\n        \"x\": 168,\n        \"y\": 208\n      },\n      \"size\": {\n        \"width\": 84,\n        \"height\": 84\n      }\n    }\n  ],\n  \"flows\": [\n    {\n      \"id\": \"flow_flow\",\n      \"position\": {\n        \"x\": 420,\n        \"y\": -58\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"Flow\"\n    },\n    {\n      \"id\": \"flow_main\",\n      \"position\": {\n        \"x\": 60,\n        \"y\": 60\n      },\n      \"size\": {\n        \"width\": 980,\n        \"height\": 56\n      },\n      \"label\": \"Flow of change\"\n    }\n  ],\n  \"annotations\": [\n    {\n      \"id\": \"ann_checkout\",\n      \"text\": \"Left note\",\n      \"position\": {\n        \"x\": -560,\n        \"y\": 218\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_checkout\"\n    },\n    {\n      \"id\": \"ann_fraud_handover\",\n      \"text\": \"Collaboration until the fraud rules are stable (Q3), then X-as-a-Service\",\n      \"position\": {\n        \"x\": 830,\n        \"y\": 350\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"int_checkout_fraud\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_right \"Right\"",
+          "stream-aligned team team_left \"Left\"",
+          "enabling team team_above \"Above\"",
+          "platform team team_below \"Below\"",
+          "flow flow_flow \"Flow\"",
+          "annotation ann_checkout \"Left note\" on team_checkout"
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_right right of team_discovery, further along where it was free",
+          "placed team_left left of team_discovery",
+          "placed team_above above team_discovery, further along where it was free",
+          "placed team_below below team_discovery, further along where it was free",
+          "placed flow_flow above team_checkout, further along where it was free",
+          "placed ann_checkout left of team_checkout, further along where it was free"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_right",
+          "team_left",
+          "team_above",
+          "team_below",
+          "flow_flow",
+          "ann_checkout"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a gap along the arrangement: the one the last two columns keep",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "D",
+        "rightOf": "team_c"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "E",
+        "rightOf": "team_e"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 550,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"D\",\n      \"position\": {\n        \"x\": 1030,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 900,\n        \"y\": -40\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_e_2\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"E\",\n      \"position\": {\n        \"x\": 1330,\n        \"y\": 12\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_d \"D\"",
+          "stream-aligned team team_e_2 \"E\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_d right of team_c, further along where it was free",
+          "placed team_e_2 right of team_e, further along where it was free"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_d",
+          "team_e_2"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move along the arrangement, where the moved team changes which gap counts",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_d"
+        ],
+        "rightOf": "team_c"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 550,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_d\",\n      \"position\": {\n        \"x\": 800,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_d right of team_c"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move of the middle one of three columns to the end",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_b"
+        ],
+        "rightOf": "team_c"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 800,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 550,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b right of team_c"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move of one of two columns, the other alone left",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ],
+        "rightOf": "team_b"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Kit\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Orders\",\n      \"position\": {\n        \"x\": 880,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Billing\",\n      \"position\": {\n        \"x\": 560,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_a right of team_b"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the only stream-aligned team above a platform, left-aligned with it",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ],
+        "above": "team_p"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0.4,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_a above team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a lane left-aligned below, in line with the last where it still faces the neighbour",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Under",
+        "below": "team_p"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Over",
+        "above": "team_a"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Beside",
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 126\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_beside\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Beside\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_over\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Over\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": -310\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 60,\n        \"y\": 276\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_under\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Under\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 436\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_under \"Under\"",
+          "stream-aligned team team_over \"Over\"",
+          "stream-aligned team team_beside \"Beside\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_under below team_p",
+          "placed team_over above team_a",
+          "placed team_beside right of team_a"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_under",
+          "team_over",
+          "team_beside"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the first stream-aligned team above the upper of two platforms at one left edge",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 50\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 600\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "the file was not in the Team Topology format's canonical form; this write normalizes it"
+        ],
+        "format": [
+          "placed team_new as the first stream-aligned team, above team_q"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the first stream-aligned team above a platform at the bounds",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (add): no room for team_new as the first stream-aligned team within 50 slots; name another neighbour",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_new"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a column next to a team that ends where the columns begin is centred on it",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Past E",
+        "rightOf": "team_e"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Past F",
+        "rightOf": "team_f"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 700,\n        \"y\": -200\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_f\",\n      \"type\": \"enabling\",\n      \"label\": \"team_f\",\n      \"position\": {\n        \"x\": 1200,\n        \"y\": 96\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_past_e\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Past E\",\n      \"position\": {\n        \"x\": 900,\n        \"y\": -148\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_past_f\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Past F\",\n      \"position\": {\n        \"x\": 1400,\n        \"y\": 148\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_past_e \"Past E\"",
+          "stream-aligned team team_past_f \"Past F\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_past_e right of team_e",
+          "placed team_past_f right of team_f"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_past_e",
+          "team_past_f"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a lane next to a team that ends where the lanes begin is centred on it",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Past E",
+        "below": "team_e"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Past F",
+        "below": "team_f"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 126\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": -120,\n        \"y\": 400\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_f\",\n      \"type\": \"enabling\",\n      \"label\": \"team_f\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 900\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_past_e\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Past E\",\n      \"position\": {\n        \"x\": -180,\n        \"y\": 630\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_past_f\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Past F\",\n      \"position\": {\n        \"x\": 180,\n        \"y\": 1130\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_past_e \"Past E\"",
+          "stream-aligned team team_past_f \"Past F\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_past_e below team_e",
+          "placed team_past_f below team_f"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_past_e",
+          "team_past_f"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "ids given for a flow, a note on it and a lane that pushes",
+    "does": [
+      {
+        "op": "add",
+        "kind": "flow",
+        "name": "Change",
+        "id": "flow_x"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "On it",
+        "on": "flow_x",
+        "id": "ann_x"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Lane",
+        "id": "team_x"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 126\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 60,\n        \"y\": 388\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_x\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Lane\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 252\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [\n    {\n      \"id\": \"flow_x\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": -118\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"Change\"\n    }\n  ],\n  \"annotations\": [\n    {\n      \"id\": \"ann_x\",\n      \"text\": \"On it\",\n      \"position\": {\n        \"x\": 560,\n        \"y\": -118\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"flow_x\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "flow flow_x \"Change\"",
+          "annotation ann_x \"On it\" on flow_x",
+          "stream-aligned team team_x \"Lane\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed flow_x above the teams",
+          "placed ann_x right of flow_x",
+          "placed team_x as the next lane",
+          "pushed team_e below team_x"
+        ]
+      },
+      "ids": {
+        "created": [
+          "flow_x",
+          "ann_x",
+          "team_x"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  }
+]

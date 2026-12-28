@@ -1,0 +1,275 @@
+[
+  {
+    "name": "the first by id of two interactions, the other counted, whatever the file's order, and no op named",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ],
+        "above": "team_c"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "the placement would connect int_a to team_b and team_d, which it did not connect; a person places it in the Team Topology modeler, or remove it first; it would part int_b as well",
+        "category": "model",
+        "details": {
+          "ids": [
+            "int_a",
+            "team_b",
+            "team_d"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "of two moved teams an interaction comes to sit on, the upper one is named, not the file's first",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_x",
+          "team_y"
+        ],
+        "leftOf": "team_u"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "team_b"
+        ],
+        "rightOf": "team_t"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (move): team_y would come between team_a and team_b and part int_ab from them; name another neighbour for the move",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_ab",
+            "team_a",
+            "team_b",
+            "team_y"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a moved interaction that comes to sit on a third team beside its own two",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_x"
+        ],
+        "leftOf": "team_u"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "team_a",
+          "team_b"
+        ],
+        "rightOf": "team_t"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (move): team_x would come between team_a and team_b and part int_ab from them; send instead {\"op\":\"move\",\"ids\":[\"team_x\"],\"rightOf\":\"team_u\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_ab",
+            "team_a",
+            "team_b",
+            "team_x"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_x"
+            ],
+            "rightOf": "team_u"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a pair a third op parts is put on the last that moved the interaction, not on that op",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_u",
+          "team_v"
+        ],
+        "rightOf": "team_t"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_u",
+        "consumer": "team_s"
+      },
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "W",
+        "rightOf": "team_v"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (move): the placement would part int_uv from team_u and team_v; move team_u and team_v together, or remove int_uv first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_uv",
+            "team_u",
+            "team_v"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an interaction on no pair that a new team would give one",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New",
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (add): with team_new where the placement puts it, int_x would connect team_a and team_new, which it did not connect; send instead {\"op\":\"add\",\"kind\":\"stream-aligned\",\"name\":\"New\",\"below\":\"team_a\"}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_x",
+            "team_a",
+            "team_new",
+            "team_new"
+          ],
+          "send": {
+            "op": "add",
+            "kind": "stream-aligned",
+            "name": "New",
+            "below": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an interaction on no pair that a new column would give one",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (add): with team_new where the placement puts it, int_x would connect team_b and team_new, which it did not connect; name another neighbour for team_new, or a person places int_x in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_x",
+            "team_b",
+            "team_new",
+            "team_new"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a new team a later one pushes to where an interaction on no pair gets one: put on the later add",
+    "does": [
+      {
+        "op": "add",
+        "kind": "complicated-subsystem",
+        "name": "D"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 1 (add): with team_d where the placement puts it, int_a would connect team_b and team_d, which it did not connect; name another neighbour for team_new, or a person places int_a in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "int_a",
+            "team_b",
+            "team_d",
+            "team_d"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "five parted at once: three of the others named, the rest counted",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "New",
+        "id": "team_n",
+        "below": "team_a",
+        "as": "$n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (add): team_n would come between team_a and team_p and part int_1 from them; send instead {\"op\":\"add\",\"kind\":\"platform\",\"name\":\"New\",\"id\":\"team_n\",\"as\":\"$n\",\"rightOf\":\"team_a\"}; it would part int_2, int_3, int_4 and 1 more as well",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_1",
+            "team_a",
+            "team_p",
+            "team_n"
+          ],
+          "send": {
+            "op": "add",
+            "kind": "platform",
+            "name": "New",
+            "id": "team_n",
+            "as": "$n",
+            "rightOf": "team_a"
+          }
+        }
+      }
+    }
+  }
+]

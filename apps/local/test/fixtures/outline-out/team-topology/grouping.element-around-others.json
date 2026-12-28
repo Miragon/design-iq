@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/grouping.tt · Team Topology · 4 teams, 5 interactions, 1 annotation\nplatform grp \"Platform\"\ntext: Runtime and maps.\nneighbours (1):\n  provides x-as-a-service to lane (edge)\nholds (1):\n  annotation n_grp on grp",
+  "truncated": false,
+  "counts": {
+    "teams": 4,
+    "interactions": 5,
+    "flows": 0,
+    "annotations": 1
+  }
+}

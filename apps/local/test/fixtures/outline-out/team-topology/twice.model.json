@@ -1,0 +1,233 @@
+{
+  "counts": {
+    "teams": 7,
+    "interactions": 6,
+    "flows": 1,
+    "annotations": 4
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Orders"
+      },
+      {
+        "id": "a",
+        "type": "platform",
+        "block": "teams",
+        "name": "Orders again",
+        "text": "The same id"
+      },
+      {
+        "id": "b",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Billing"
+      },
+      {
+        "id": "c",
+        "type": "enabling",
+        "block": "teams",
+        "name": "Billing"
+      },
+      {
+        "id": "d",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "billing"
+      },
+      {
+        "id": "(no id)",
+        "type": "platform",
+        "block": "teams",
+        "name": "No id"
+      },
+      {
+        "id": "(no id)",
+        "type": "platform",
+        "block": "teams",
+        "name": "No id either"
+      },
+      {
+        "id": "i_itself",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: a provides to a"
+      },
+      {
+        "id": "b",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "i_two",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "facilitating between a and c"
+      },
+      {
+        "id": "i_two",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "facilitating between b and d"
+      },
+      {
+        "id": "i_again",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between b and d"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between b and c"
+      },
+      {
+        "id": "a",
+        "type": "flow",
+        "block": "flows",
+        "name": "Billing"
+      },
+      {
+        "id": "a",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "On its own id",
+        "on": "a"
+      },
+      {
+        "id": "n",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "One",
+        "on": "b"
+      },
+      {
+        "id": "n",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Another",
+        "on": "b"
+      },
+      {
+        "id": "n_two",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "On the interaction",
+        "on": "i_two"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "i_itself",
+        "a"
+      ],
+      [
+        "i_itself",
+        "a"
+      ],
+      [
+        "b",
+        "a"
+      ],
+      [
+        "b",
+        "b"
+      ],
+      [
+        "i_two",
+        "a"
+      ],
+      [
+        "i_two",
+        "c"
+      ],
+      [
+        "i_two",
+        "b"
+      ],
+      [
+        "i_two",
+        "d"
+      ],
+      [
+        "i_again",
+        "b"
+      ],
+      [
+        "i_again",
+        "d"
+      ],
+      [
+        "(no id)",
+        "b"
+      ],
+      [
+        "(no id)",
+        "c"
+      ]
+    ],
+    "neighbours": [
+      [
+        "a",
+        [
+          "provides x-as-a-service to a (i_itself)",
+          "provides x-as-a-service to a (i_itself)",
+          "collaboration with b (b)",
+          "facilitating with c (i_two)"
+        ]
+      ],
+      [
+        "b",
+        [
+          "collaboration with a (b)",
+          "facilitating with d (i_two)",
+          "collaboration with d (i_again)",
+          "collaboration with c ((no id))"
+        ]
+      ],
+      [
+        "c",
+        [
+          "facilitating with a (i_two)",
+          "collaboration with b ((no id))"
+        ]
+      ],
+      [
+        "d",
+        [
+          "facilitating with b (i_two)",
+          "collaboration with b (i_again)"
+        ]
+      ]
+    ]
+  }
+}

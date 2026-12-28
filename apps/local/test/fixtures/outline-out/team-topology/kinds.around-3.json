@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\naround e_quality, depth 3: 6 neighbours, 0 links\nenabling e_quality \"Quality\"\n1 hop (1):\n  interaction i_coach \"coaching\" facilitating between e_quality and s_checkout\n2 hops (1):\n  stream-aligned s_checkout \"Checkout\" · Owns the checkout. From the cart to the receipt.\n3 hops (4):\n  interaction i_seated \"shared cart\" collaboration between s_checkout and s_search\n  interaction i_service x-as-a-service: p_cloud provides to s_checkout\n  annotation n_team on s_checkout · Splits next quarter\n  annotation n_team_too on s_checkout · Two people short",
+  "truncated": false,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8
+  }
+}

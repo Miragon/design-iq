@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/odd.tt · Team Topology · 11 teams, 10 interactions, 4 flows, 7 annotations\nsquad x_squad \"Squad\"\nneighbours (3):\n  interaction with constructor (i_mode)\n  interaction with constructor (i_mode_long)\n  uses x-as-a-service from x_long (i_down)",
+  "truncated": false,
+  "counts": {
+    "teams": 11,
+    "interactions": 10,
+    "flows": 4,
+    "annotations": 7
+  }
+}

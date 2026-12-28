@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\nstream-aligned s_checkout \"Checkout\"\ntext: Owns the checkout. From the cart to the receipt.\nneighbours (3):\n  collaboration with s_search (i_seated)\nholds (2):\n  annotation n_team on s_checkout\n+2 more neighbours (use view around s_checkout); +1 more held (use view scope s_checkout)",
+  "truncated": true,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8
+  }
+}
