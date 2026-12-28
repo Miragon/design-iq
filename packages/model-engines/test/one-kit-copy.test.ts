@@ -10,9 +10,9 @@
  * job installs designIQ local and what it depends on) links the kit for its importers alone: the last test
  * resolves it from those and names the others, which a full install (Checks) resolves too.
  *
- * An operations package on the kit (OPERATIONS: Context Map's and the Board's) is held the same way, for the same
- * reasons, and it pins the kit exactly itself: a kit bump without the operations packages', or theirs without the
- * kit's, would bring the second copy, so its kit is the workspace's, in the lockfile and on disk.
+ * An operations package on the kit (OPERATIONS: Context Map's, the Board's and Value Chain's) is held the same way,
+ * for the same reasons, and it pins the kit exactly itself: a kit bump without the operations packages', or theirs
+ * without the kit's, would bring the second copy, so its kit is the workspace's, in the lockfile and on disk.
  */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -26,7 +26,11 @@ import { parse } from "yaml";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const KIT = "@miragon/modeler-operations";
 /** the operations packages of Miragon/modeler-suite that designIQ takes, each an engine and a reading on the kit */
-const OPERATIONS = ["@miragon/board-operations", "@miragon/context-maps-operations"] as const;
+const OPERATIONS = [
+  "@miragon/board-operations",
+  "@miragon/context-maps-operations",
+  "@miragon/value-chain-operations",
+] as const;
 
 type Deps = Record<string, { specifier: string; version: string }>;
 const lock = parse(readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8")) as {

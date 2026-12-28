@@ -29,11 +29,10 @@ process-documentation/dist/
 # (packages/validator/test/cli-report.test.ts): their bytes are the test
 packages/validator/test/fixtures/report-repos/
 packages/validator/test/fixtures/cli-report/
-# the dispatch's, the Value Chain reading's and the outlines' whole output as JSON
-# (packages/notations/test/context-map-golden.test.ts, board-golden.test.ts and reading-value-chain.test.ts,
+# the dispatch's and the outlines' whole output as JSON
+# (packages/notations/test/context-map-golden.test.ts, board-golden.test.ts and value-chain-golden.test.ts,
 # apps/local/test/outline-*.test.ts): their bytes are the test too
 packages/notations/test/fixtures/dispatch-out/
-packages/notations/test/fixtures/reading-out/
 apps/local/test/fixtures/outline-out/
 
 # the canonical schemas — MUST stay byte-identical to the content-repo copy above

@@ -44,6 +44,7 @@ export const WITHOUT_LICENCE_FILE: ReadonlyMap<string, string> = new Map([
   ["@miragon/event-storming-dsl", "MIT; Miragon's, from Miragon/modeler-suite"],
   ["@miragon/event-storming-schema-model", "MIT; Miragon's, from Miragon/modeler-suite"],
   ["@miragon/team-topologies-schema-model", "MIT; Miragon's, from Miragon/modeler-suite"],
+  ["@miragon/value-chain-operations", "MIT; Miragon's, from Miragon/modeler-suite"],
   ["@miragon/value-chain-schema-model", "MIT; Miragon's, from Miragon/modeler-suite"],
   ["@miragon/wardley-dsl", "MIT; Miragon's, from Miragon/modeler-suite"],
   ["@miragon/wardley-schema-model", "MIT; Miragon's, from Miragon/modeler-suite"],

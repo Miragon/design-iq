@@ -1,15 +1,18 @@
 /**
- * The Value Chain engine's fixtures and the engine itself, run directly: what
- * its engine-level tests (engine-value-chain.test.ts) and designIQ's engine kit
- * on it (engine-kit-value-chain.test.ts) share. Not a test file itself, and like
- * the engine-level tests it imports nothing of designIQ (pnpm arch:
- * engine-level-tests-import-nothing-of-designiq): the template is a literal, the
- * bytes of designIQ's templateFor("value-chain", "kit", "Kit"), which
- * engine-kit-value-chain.test.ts holds equal.
+ * The fixtures designIQ's tests run the Value Chain engine on: its engine kit
+ * (engine-kit-value-chain.test.ts, by its subject engine-kit-value-chain-subject.ts,
+ * and engine-kit-direct.test.ts), the layouts' own (engine-kit-value-chain-layout.test.ts,
+ * with engine-kit-value-chain-layout-fixtures.ts) and the browser layouter check's
+ * inputs (engine-out-value-chain.test.ts). The engine is the suite's package
+ * (@miragon/value-chain-operations, ADR 0011, S1), whose own tests have fixtures of
+ * their own; these are designIQ's, not a test file themselves. The chains they take
+ * from the notations package, the validator's content repository and the web client's
+ * browser round trip are read there, by their paths. The template says again what the
+ * package's tests start from, for engine-kit-value-chain.test.ts to hold to designIQ's.
  */
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
-import { DirectEngineRun, KIT_WORDS } from "@miragon/modeler-operations/conformance";
 import {
   type ChainConnection,
   COORDINATE_LIMIT,
@@ -19,15 +22,9 @@ import {
   type ValueChainDocument,
 } from "@miragon/value-chain-schema-model";
 
-import { valueChainEngine } from "../src/value-chain/engine.ts";
-import { input } from "./engine-value-chain-inputs.ts";
-
 export const PATH = "kit/chain.vc.json";
 
-/** the Value Chain engine, run directly on texts under PATH with designIQ local's tool words */
-export const CHAIN = new DirectEngineRun(valueChainEngine, { path: PATH, words: KIT_WORDS });
-
-/** a new value chain titled "Kit": designIQ's template, byte for byte */
+/** a new value chain titled "Kit": designIQ's template, byte for byte, which the package's own tests start from too */
 export const TEMPLATE = `{
   "connections": [],
   "elements": [],
@@ -42,7 +39,7 @@ const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
 export const doc = (text: string): ValueChainDocument => parseDocumentJSON(text.replaceAll("\r\n", "\n"));
 
-export type Point = ChainConnection["waypoints"][number];
+type Point = ChainConnection["waypoints"][number];
 
 export const step = (id: string, x: number, y: number, extra: Record<string, unknown> = {}): DiagramElement =>
   ({ id, elementType: "step", name: id, bounds: { x, y, width: 160, height: 60 }, ...extra }) as DiagramElement;
@@ -69,16 +66,21 @@ export const chain = (elements: DiagramElement[], connections: ChainConnection[]
 
 // ── the fixtures ────────────────────────────────────────────────────────────
 
+/** a file of the repository's, by its path from the root */
+const read = (path: string): string => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+/** a chain apps/web's browser round trip opens in the renderer */
+const web = (name: string): string => read(`apps/web/test/browser/fixtures/value-chain/${name}`);
+
 /** made in the modeler: every route as its layouter draws it */
-export const PORTER = input("porter.vc.json");
-const PORTER_WEB = input("porter.web.vc.json");
+export const PORTER = read("packages/notations/test/fixtures/porter.vc.json");
+const PORTER_WEB = web("porter.vc.json");
 /** made in an older modeler: its sequences end short of the notch the layouter crops at today */
-const ORDER_TO_CASH = input("order-to-cash.vc.json");
+export const ORDER_TO_CASH = web("order-to-cash.vc.json");
 /** keys unsorted and foreign keys: not in canonical form */
-const FOREIGN = input("order-to-cash.foreign.vc.json");
+export const FOREIGN = web("order-to-cash.foreign.vc.json");
 /** coordinates past the format's three decimals */
-const LOOSE = input("order-to-cash.loose.vc.json");
-const VALIDATOR = input("value-chain.vc.json");
+export const LOOSE = web("order-to-cash.loose.vc.json");
+const VALIDATOR = read("packages/validator/test/fixtures/content-repo/landscape/value-chain.vc.json");
 
 /** the outline-leak test's chain (apps/local/test/outline-leak.test.ts), canaries where no result shows them */
 export const LEAK = Array.from({ length: 6 }, canary);
@@ -225,8 +227,8 @@ export function bowtie(preds: number, succs: number, hubs: readonly string[] = [
  * `rounds` seeded random value chains, the same on every run (a linear
  * congruential generator from 7): 1 to 12 steps and up to 6 org units, each in a
  * random box, and sequences, hierarchies and assignments between random ends, no
- * pair twice. engine-value-chain.test.ts redraws each; designIQ's engine kit
- * redraws them through the gate (engine-kit-value-chain.test.ts).
+ * pair twice. designIQ's engine kit redraws them through the gate
+ * (engine-kit-value-chain.test.ts); the package's own tests redraw such chains directly.
  */
 export function seededChains(rounds = 200): string[] {
   let seed = 7;

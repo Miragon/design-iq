@@ -1,12 +1,11 @@
 /**
- * The Value Chain layouter's fixtures (engine-value-chain-layout.test.ts) and the
- * engine run directly: what its engine-level tests and designIQ's host on the
- * layouter (engine-kit-value-chain-layout.test.ts) share. Not a test file
- * itself, and like the engine-level tests it imports nothing of designIQ (pnpm
- * arch: engine-level-tests-import-nothing-of-designiq).
+ * The fixtures designIQ's tests run the Value Chain engine's layout modes on: its
+ * host on them (engine-kit-value-chain-layout.test.ts, engine-kit-value-chain.test.ts)
+ * and the layouts among the browser layouter check's inputs
+ * (engine-out-value-chain.test.ts). The engine is the suite's package
+ * (@miragon/value-chain-operations, ADR 0011, S1), whose own tests have fixtures of
+ * their own; these are designIQ's, not a test file themselves.
  */
-
-import { DirectEngineRun, KIT_WORDS } from "@miragon/modeler-operations/conformance";
 import {
   type ChainConnection,
   type DiagramElement,
@@ -15,30 +14,13 @@ import {
   type ValueChainDocument,
 } from "@miragon/value-chain-schema-model";
 
-import { valueChainEngine } from "../src/value-chain/engine.ts";
-import { input } from "./engine-value-chain-inputs.ts";
+import { PORTER } from "./engine-kit-value-chain-fixtures.ts";
 
-const PATH = "kit/chain.vc.json";
+const doc = (text: string): ValueChainDocument => parseDocumentJSON(text.replaceAll("\r\n", "\n"));
+const text = (d: ValueChainDocument): string => serializeDocument(d);
 
-// ── the fixtures ────────────────────────────────────────────────────────────
-
-/** made in the modeler: every route as its layouter draws it */
-export const PORTER = input("porter.vc.json");
-export const PORTER_WEB = input("porter.web.vc.json");
-/** made in an older modeler: its sequences end short of the notch the layouter crops at today */
-export const ORDER_TO_CASH = input("order-to-cash.vc.json");
-/** keys unsorted and foreign keys: not in canonical form */
-export const FOREIGN = input("order-to-cash.foreign.vc.json");
-/** coordinates past the format's three decimals */
-export const LOOSE = input("order-to-cash.loose.vc.json");
-/** written by hand: its sequences end at a step's box, not at its notch */
-export const VALIDATOR = input("value-chain.vc.json");
-
-export const doc = (text: string): ValueChainDocument => parseDocumentJSON(text.replaceAll("\r\n", "\n"));
-export const text = (d: ValueChainDocument): string => serializeDocument(d);
-
-export type Bounds = DiagramElement["bounds"];
-export type Point = ChainConnection["waypoints"][number];
+type Bounds = DiagramElement["bounds"];
+type Point = ChainConnection["waypoints"][number];
 
 export const step = (id: string, x: number, y: number, width = 160, height = 60): DiagramElement => ({
   id,
@@ -75,7 +57,7 @@ export const detached = (t: string): string => {
 };
 
 /** `t` with the bounds of `id` changed */
-export const moved = (t: string, changes: Record<string, Partial<Bounds>>): string => {
+const moved = (t: string, changes: Record<string, Partial<Bounds>>): string => {
   const d = doc(t);
   return text({
     ...d,
@@ -171,146 +153,6 @@ export const SHAPES = chain(
   "Shapes",
 );
 
-/** the renderer's VcLayouter on SHAPES, connection by connection */
-export const SHAPES_ROUTES: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
-  "seq-a-b": [
-    [200, 70],
-    [290, 70],
-  ],
-  "seq-b-c": [
-    [392, 98],
-    [505, 160],
-  ],
-  "assign-a-a": [
-    [120, 100],
-    [120, 160],
-  ],
-  "assign-c-c": [
-    [729, 305],
-    [604, 220],
-  ],
-  "hier-p-p1": [
-    [130, 460],
-    [130, 490],
-    [120, 490],
-    [120, 520],
-  ],
-  "hier-p-p2": [
-    [130, 460],
-    [130, 490],
-    [340, 490],
-    [340, 520],
-  ],
-  "hier-q-q1": [
-    [580, 460],
-    [580, 490],
-    [560, 490],
-    [560, 520],
-  ],
-  "hier-s-s1": [
-    [880, 460],
-    [880, 480],
-    [815, 480],
-    [815, 530],
-    [870, 530],
-  ],
-  "hier-s-s2": [
-    [880, 460],
-    [880, 480],
-    [815, 480],
-    [815, 620],
-    [870, 620],
-  ],
-  "hier-t-t1": [
-    [1260, 430],
-    [1280, 430],
-    [1280, 450],
-    [1300, 450],
-  ],
-  "hier-u-u1": [
-    [1180, 700],
-    [1180, 670],
-  ],
-  "hier-w-w1": [
-    [1580, 700],
-    [1580, 680],
-    [1640, 680],
-    [1640, 720],
-  ],
-  // the bar at the least drop, 10 below the parent; it turns down 25 left of the child
-  "hier-d-d1": [
-    [220, 960],
-    [220, 970],
-    [15, 970],
-    [15, 1000],
-    [70, 1000],
-  ],
-  // the parent's middle 10 left of the child: straight down under it, no bar
-  "hier-e-e1": [
-    [480, 960],
-    [480, 1030],
-    [520, 1030],
-  ],
-  "hier-f-f1": [
-    [780, 960],
-    [780, 1030],
-    [830, 1030],
-  ],
-  "hier-f-f2": [
-    [780, 960],
-    [780, 1120],
-    [830, 1120],
-  ],
-  // on the body's edge: a row
-  "hier-g-g1": [
-    [1080, 960],
-    [1080, 980],
-    [1010, 980],
-    [1010, 1000],
-  ],
-  // 1 past the body's edge: a rake
-  "hier-h-h1": [
-    [1380, 960],
-    [1380, 980],
-    [1316, 980],
-    [1316, 1030],
-    [1371, 1030],
-  ],
-  // tops 10 apart: a row
-  "hier-m-m1": [
-    [1680, 960],
-    [1680, 980],
-    [1640, 980],
-    [1640, 1000],
-  ],
-  "hier-m-m2": [
-    [1680, 960],
-    [1680, 985],
-    [1860, 985],
-    [1860, 1010],
-  ],
-  // tops 11 apart: stacked
-  "hier-n-n1": [
-    [2080, 960],
-    [2080, 980],
-    [1935, 980],
-    [1935, 1030],
-    [1990, 1030],
-  ],
-  "hier-n-n2": [
-    [2080, 960],
-    [2080, 980],
-    [1935, 980],
-    [1935, 1041],
-    [2210, 1041],
-  ],
-  // its bendpoint dropped: tip to notch
-  "seq-x-y": [
-    [2560, 930],
-    [2730, 930],
-  ],
-};
-
 /** porter with Outbound Logistics over Operations, Assembly over Operations and Entwicklung over Testing */
 export const OVERLAPPING = moved(PORTER, {
   "step-outbound": { x: 430 },
@@ -396,6 +238,3 @@ export const unreadable = (hidden: string): string[] => [
   chain([step(hidden, 0, 0), step(hidden, 200, 0)], []),
   chain([step("step-a", 0, 0)], [conn(hidden, "assignment", "step-a", "step-a")]),
 ];
-
-/** the Value Chain engine, run directly on texts under PATH with designIQ local's tool words */
-export const LAYOUT = new DirectEngineRun(valueChainEngine, { path: PATH, words: KIT_WORDS });

@@ -643,6 +643,29 @@ found that `import { type X }` stays in a build as an import for its side effect
 have loaded the schema model and zod with every check of the suite green. The suite's Oxlint now asks
 for `import type { X }` in every operations package.
 
+Swapped in [#655][pr655] with `@miragon/value-chain-operations` 0.1.0, pinned exactly in the same five
+manifests as the two before it:
+
+- **`./reading`**, the graph, the derived view and the outline, on the kit alone, with no schema
+  model, no zod and no engine (`packages/notations/test/value-chain-golden.test.ts`): `extract.ts`,
+  `derive.ts` and designIQ local's outline take it.
+- **`./findings`**, on the schema model and its zod: the validator's Value Chain module takes it. So
+  the Live Host loads no code of the Value Chain engine
+  (`packages/model-engines/test/entries.test.ts`).
+- **The root entry**, which holds the engine: the engine registry alone takes it, as it is, since the
+  notation's id is the same on both sides.
+
+What went and what stays is as with the Board: designIQ's copy (`packages/model-engines/src/value-chain/`,
+`packages/notations/reading/`), its engine-level and reading-level tests with their inputs and the
+frozen-for-upstream entry are gone, and so are the four fences of the reading set, which come back
+with the next reading. With one engine left in `packages/model-engines/src`, Team Topology's, the two
+rules that kept its one import of designIQ from the other engines
+(`suite-set-team-topology-ends-only`, `engine-level-tests-team-topology-ends-only`) had nothing left
+to tell apart and went too. The engine kit's tests, the goldens of designIQ's dispatch
+(`packages/notations/test/fixtures/dispatch-out/value-chain/`) and of designIQ local's outline and the
+browser round trip stay; `test/engine-out-value-chain.test.ts` holds
+`test/fixtures/engine-out/value-chain/` to what the package's engine writes.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -767,13 +790,13 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
 - **Retargeted fences.** `model-engines-index-loads-no-engine` and `live-host-loads-no-engines`
   match only `packages/model-engines/src` paths and would stop guarding without an error; the swap
   points them at the npm package as well and adds a rule like `one-bpmn-engine` for it. For Context
-  Map and the Board: `operations-engines-in-the-registry` (`one-context-map-engine` until the
+  Map, the Board and Value Chain: `operations-engines-in-the-registry` (`one-context-map-engine` until the
   Board's swap), and `operations-by-their-entries`, which keeps imports off the files of the
   packages' builds.
 - **Dependabot takes the kit with its families.** Every operations package pins the kit exactly, so
   since the first one a bump of the kit alone, which its group in `.github/dependabot.yml`
   (`miragon-operations`) opens, fails the one-copy test, and so does an operations package that
-  comes on another kit with its family's group (`miragon-context-maps`, `miragon-board`). The kit and the operations
+  comes on another kit with its family's group (`miragon-context-maps`, `miragon-board`, `miragon-value-chain`). The kit and the operations
   packages on it are then taken by hand in one pull request with every family that resolves them,
   as the shared contract is today. An operations package on the same kit moves with its family.
 - **Goldens decide:** the engine outputs, the validator's CLI report and designIQ local's tool
@@ -1009,6 +1032,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr648]: https://github.com/Miragon/design-iq/pull/648
 [pr652]: https://github.com/Miragon/design-iq/pull/652
 [pr653]: https://github.com/Miragon/design-iq/pull/653
+[pr655]: https://github.com/Miragon/design-iq/pull/655
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758

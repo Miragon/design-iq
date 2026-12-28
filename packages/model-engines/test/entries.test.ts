@@ -93,16 +93,16 @@ test("'.' and ./node load no DMN engine code: importing them resolves no src/dmn
   assert.deepEqual(reported(run.stderr), []);
 });
 
-test("'.' and ./node load no Board engine code: importing them resolves the Board's package by ./reading and ./findings alone", () => {
-  // the validator takes a board's findings from ./findings; Context Map's package has no such entry, so its engine's
-  // code is in memory with its findings (pnpm arch: operations-engines-in-the-registry)
+test("'.' and ./node load neither the Board's engine code nor Value Chain's: importing them resolves the two packages by ./reading and ./findings alone", () => {
+  // the validator takes both notations' findings from ./findings; Context Map's package has no such entry, so its
+  // engine's code is in memory with its findings (pnpm arch: operations-engines-in-the-registry)
   const run = node(`
     import { registerHooks } from "node:module";
     const seen = new Set();
     registerHooks({
       resolve(specifier, context, next) {
         const resolved = next(specifier, context);
-        if (specifier.startsWith("@miragon/board-operations")) seen.add(specifier);
+        if (/^@miragon\\/(board|value-chain)-operations/.test(specifier)) seen.add(specifier);
         return resolved;
       },
     });
@@ -111,7 +111,12 @@ test("'.' and ./node load no Board engine code: importing them resolves the Boar
     process.stderr.write(JSON.stringify([...seen].sort()) + "\\n");
   `);
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(reported(run.stderr), ["@miragon/board-operations/findings", "@miragon/board-operations/reading"]);
+  assert.deepEqual(reported(run.stderr), [
+    "@miragon/board-operations/findings",
+    "@miragon/board-operations/reading",
+    "@miragon/value-chain-operations/findings",
+    "@miragon/value-chain-operations/reading",
+  ]);
 });
 
 test("./engines resolves by the package's name: the registry and the notations edit_model changes", async () => {

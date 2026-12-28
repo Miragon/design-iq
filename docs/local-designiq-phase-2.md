@@ -248,12 +248,13 @@ packages/model-engines/test/
   engine-kit-<notation>.test.ts  one per engine, at the top level of test/
 ```
 
-Three parts of this layout have since moved to Miragon/modeler-suite and come back as packages
+Four parts of this layout have since moved to Miragon/modeler-suite and come back as packages
 (ADR 0011, S1): `kit/`, `core/contract.ts` and the dropped-fields count are
 `@miragon/modeler-operations`, `context-map/` with its engine-level tests is
-`@miragon/context-maps-operations`, and `board/` with its own is `@miragon/board-operations`. The
-engine kit's tests on Context Map and the Board and the browser round trip of their output (Context
-Map's from PR 3) stay here and run the packages' engines.
+`@miragon/context-maps-operations`, `board/` with its own is `@miragon/board-operations`, and
+`value-chain/` with its own is `@miragon/value-chain-operations`. The engine kit's tests on the three
+notations and the browser round trip of their output (Context Map's from PR 3) stay here and run the
+packages' engines.
 
 The package's test script runs `test/*.test.ts` (`packages/model-engines/package.json:17`), which
 the shell expands to the top level of `test/` only, and the root `pnpm test` calls that script

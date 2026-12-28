@@ -20,10 +20,10 @@
 import { BoardOverview } from "@miragon/board-operations/reading";
 import { ContextMapView } from "@miragon/context-maps-operations/reading";
 import { counted, type DerivedView } from "@miragon/modeler-operations";
+import { ValueChainView } from "@miragon/value-chain-operations/reading";
 
 import { kindOf } from "./bpmn-kinds.ts";
 import type { ModelGraph, ModelNode } from "./extract.ts";
-import { ValueChainView } from "./reading/value-chain/index.ts";
 
 // the view is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
 export type { DerivedView } from "@miragon/modeler-operations";

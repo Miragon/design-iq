@@ -246,6 +246,9 @@ importers:
       '@miragon/modeler-operations':
         specifier: 0.2.0
         version: 0.2.0(zod@4.6.7)
+      '@miragon/value-chain-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/wardley-dsl':
         specifier: 0.12.0
         version: 0.12.0(zod@4.6.7)
@@ -661,6 +664,9 @@ importers:
       '@miragon/modeler-operations':
         specifier: 0.2.0
         version: 0.2.0(zod@4.6.7)
+      '@miragon/value-chain-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/wardley-dsl':
         specifier: 0.12.0
         version: 0.12.0(zod@4.6.7)
@@ -768,9 +774,9 @@ importers:
       '@miragon/team-topologies-schema-model':
         specifier: 0.26.0
         version: 0.26.0(zod@4.6.7)
-      '@miragon/value-chain-schema-model':
-        specifier: 0.9.0
-        version: 0.9.0(zod@4.6.7)
+      '@miragon/value-chain-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       dmn-moddle:
         specifier: 12.3.0
         version: 12.3.0
@@ -787,6 +793,9 @@ importers:
       '@miragon/context-maps-schema-model':
         specifier: 0.7.0
         version: 0.7.0(zod@4.6.7)
+      '@miragon/value-chain-schema-model':
+        specifier: 0.9.0
+        version: 0.9.0(zod@4.6.7)
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -811,9 +820,9 @@ importers:
       '@miragon/modeler-operations':
         specifier: 0.2.0
         version: 0.2.0(zod@4.6.7)
-      '@miragon/value-chain-schema-model':
-        specifier: 0.9.0
-        version: 0.9.0(zod@4.6.7)
+      '@miragon/value-chain-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/wardley-dsl':
         specifier: 0.12.0
         version: 0.12.0(zod@4.6.7)
@@ -839,6 +848,9 @@ importers:
       '@miragon/team-topologies-schema-model':
         specifier: 0.26.0
         version: 0.26.0(zod@4.6.7)
+      '@miragon/value-chain-schema-model':
+        specifier: 0.9.0
+        version: 0.9.0(zod@4.6.7)
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -915,9 +927,9 @@ importers:
       '@miragon/team-topologies-schema-model':
         specifier: 0.26.0
         version: 0.26.0(zod@4.6.7)
-      '@miragon/value-chain-schema-model':
-        specifier: 0.9.0
-        version: 0.9.0(zod@4.6.7)
+      '@miragon/value-chain-operations':
+        specifier: 0.1.0
+        version: 0.1.0(zod@4.6.7)
       '@miragon/wardley-dsl':
         specifier: 0.12.0
         version: 0.12.0(zod@4.6.7)
@@ -2050,6 +2062,12 @@ packages:
 
   '@miragon/team-topologies-schema-model@0.26.0':
     resolution: {integrity: sha512-N12nniXcNAg54EaS5UbH6KZFvkHVfW/YJF4YFjLLVjqg3MHBpcTgURntC/AeRLRiiKG+c8GfjSjc28MxOM9aMA==}
+    peerDependencies:
+      zod: ^4.6.0
+
+  '@miragon/value-chain-operations@0.1.0':
+    resolution: {integrity: sha512-mKbZwHp/KQxc6rxWIogWjhEV1D5mc3A044MS0tC70eMSQpJouf0clpu5vvRf1rhY1z5r6L01I8bujnAOHZ9IAg==}
+    engines: {node: '>=22'}
     peerDependencies:
       zod: ^4.6.0
 
@@ -8519,6 +8537,12 @@ snapshots:
       '@miragon/modeler-api': 2.1.0
       jsonc-parser: 3.3.1
       nanoid: 6.0.2
+      zod: 4.6.7
+
+  '@miragon/value-chain-operations@0.1.0(zod@4.6.7)':
+    dependencies:
+      '@miragon/modeler-operations': 0.2.0(zod@4.6.7)
+      '@miragon/value-chain-schema-model': 0.9.0(zod@4.6.7)
       zod: 4.6.7
 
   '@miragon/value-chain-renderer@0.13.0(diagram-js@15.30.1)(didi@12.0.0)(tiny-svg@4.1.4)(zod@4.6.7)':

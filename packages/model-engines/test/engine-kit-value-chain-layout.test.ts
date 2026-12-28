@@ -1,7 +1,8 @@
 /**
- * designIQ's host on the Value Chain layouter (engine-value-chain-layout.test.ts
- * runs it directly): the layout modes through the gate and the change loop with
- * a registry of their own, as designIQ local runs them. The loop's layout_model
+ * designIQ's host on the Value Chain layouter, which the engine's package
+ * (@miragon/value-chain-operations, ADR 0011, S1) tests directly
+ * (test/layout.test.ts in Miragon/modeler-suite): the layout modes through the gate
+ * and the change loop with a registry of their own, as designIQ local runs them. The loop's layout_model
  * writes a repair, a dry run writes nothing, a CRLF copy that repair leaves is
  * not written, and an unreadable value chain is refused as
  * `value-chain-edit/parse` with nothing written; an empty batch normalizes a
@@ -16,6 +17,7 @@ import { test } from "node:test";
 
 import { baseVersionOf, type PutOutcome, type SaveCheck } from "@designiq/content-core";
 import { AppError } from "@designiq/http-kit";
+import { valueChainEngine } from "@miragon/value-chain-operations";
 import type { ChainConnection, DiagramElement } from "@miragon/value-chain-schema-model";
 
 import { ENGINES } from "../src/engines.ts";
@@ -30,22 +32,19 @@ import {
   type ModelEditIo,
   type ModelLayoutMode,
 } from "../src/index.ts";
-import { valueChainEngine } from "../src/value-chain/engine.ts";
 import { KIT_BOUND_MS, KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
-import { org, PATH } from "./engine-value-chain-fixtures.ts";
+import { FOREIGN, org, PATH, PORTER } from "./engine-kit-value-chain-fixtures.ts";
 import {
   boundsOf,
   chain,
   conn,
   detached,
-  FOREIGN,
   OVERLAPPING,
   pile,
-  PORTER,
   routesOf,
   step,
   unreadable,
-} from "./engine-value-chain-layout-fixtures.ts";
+} from "./engine-kit-value-chain-layout-fixtures.ts";
 
 const REGISTRY = { "value-chain": valueChainEngine };
 
@@ -90,7 +89,7 @@ function memoryIo(content: string): ModelEditIo & { engine: BpmnEngineRunner; do
 // ── the engine in the change loop ───────────────────────────────────────────
 
 test("layout_model's loop runs the engine, which ./engines registers, with redraw among its modes", async () => {
-  assert.equal(ENGINES["value-chain"], valueChainEngine, "registered with its operations (PR 7b)");
+  assert.equal(ENGINES["value-chain"], valueChainEngine, "registered as its package gives it");
   assert.deepEqual(valueChainEngine.layoutModes, ["tidy", "redraw", "repair"]);
 
   const io = memoryIo(detached(PORTER));

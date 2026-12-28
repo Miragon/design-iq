@@ -4,7 +4,7 @@
  * text its strict reader refuses. The Board's outline itself is its reading's
  * (@miragon/board-operations/reading, ADR 0011, S1), as Context Map's is
  * (@miragon/context-maps-operations/reading) and Value Chain's
- * (@designiq/notations/reading/value-chain/outline). A document
+ * (@miragon/value-chain-operations/reading). A document
  * that misses its schema can hold any JSON where an id, a name or a type
  * belongs: only strings and numbers are shown, never an object, each cut at
  * ITEM_TEXT_CAP (an id, a name, a team's type where the line is built,
