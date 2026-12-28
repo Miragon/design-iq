@@ -1,0 +1,37 @@
+{
+  "counts": {
+    "teams": 0,
+    "interactions": 0,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "New team topology",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [],
+    "neighbours": []
+  }
+}

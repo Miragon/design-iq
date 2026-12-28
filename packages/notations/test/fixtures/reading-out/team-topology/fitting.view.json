@@ -1,0 +1,36 @@
+{
+  "notation": "team-topologies",
+  "name": "Fitting",
+  "summary": "Team Topology with 2 teams, 1 interaction",
+  "stats": {
+    "teams": 2,
+    "interactions": 1,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "upper",
+        "label": "Team \"upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "lower",
+        "label": "Team \"lower\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "fills",
+        "label": null,
+        "mode": "x-as-a-service"
+      }
+    ],
+    "flows": [],
+    "annotations": []
+  }
+}

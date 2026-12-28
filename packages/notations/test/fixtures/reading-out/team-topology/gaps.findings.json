@@ -1,0 +1,42 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[3].size.height: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[4].size.width: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[10].id: duplicate id \"to_lower\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[11].id: duplicate id \"to_upper\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[18].id: duplicate id \"pa_right\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[19].id: duplicate id \"pa_left\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[20].id: duplicate id \"pa_lower\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[21].id: duplicate id \"pa_upper\"; ids must be unique across nodes, interactions, flows and annotations"
+  }
+]

@@ -1,0 +1,63 @@
+{
+  "notation": "team-topologies",
+  "name": "Acme Commerce — team topology",
+  "summary": "Team Topology with 4 teams, 3 interactions, 1 flow",
+  "stats": {
+    "teams": 4,
+    "interactions": 3,
+    "flows": 1,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "team-order-management",
+        "label": "Order Management",
+        "type": "stream-aligned",
+        "description": "Owns the end-to-end Order to Cash process: order intake, validation, and fulfillment coordination."
+      },
+      {
+        "id": "team-customer-experience",
+        "label": "Customer Experience",
+        "type": "stream-aligned",
+        "description": "Owns customer onboarding and support journeys."
+      },
+      {
+        "id": "team-payments-platform",
+        "label": "Payments & Billing Platform",
+        "type": "platform",
+        "description": "Provides invoicing and payment processing as a self-service capability for all stream-aligned teams."
+      },
+      {
+        "id": "team-process-excellence",
+        "label": "Process Excellence",
+        "type": "enabling",
+        "description": "BPM center of excellence: coaches teams on process modeling, conventions, and continuous improvement."
+      }
+    ],
+    "interactions": [
+      {
+        "id": "int-payments-om",
+        "label": "invoicing & payments API",
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "int-payments-cx",
+        "label": "billing data",
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "int-pe-om",
+        "label": "modeling conventions",
+        "mode": "facilitating"
+      }
+    ],
+    "flows": [
+      {
+        "id": "flow-order-to-cash",
+        "label": "Flow of change — commerce value stream"
+      }
+    ],
+    "annotations": []
+  }
+}

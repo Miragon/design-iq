@@ -1,0 +1,78 @@
+{
+  "counts": {
+    "teams": 2,
+    "interactions": 1,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Fitting",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"upper\""
+      },
+      {
+        "id": "lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"lower\""
+      },
+      {
+        "id": "fills",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: lower provides to upper"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "fills",
+        "lower"
+      ],
+      [
+        "fills",
+        "upper"
+      ]
+    ],
+    "neighbours": [
+      [
+        "lower",
+        [
+          "provides x-as-a-service to upper (fills)"
+        ]
+      ],
+      [
+        "upper",
+        [
+          "uses x-as-a-service from lower (fills)"
+        ]
+      ]
+    ]
+  }
+}

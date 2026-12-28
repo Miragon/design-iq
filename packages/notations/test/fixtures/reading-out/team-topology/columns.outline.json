@@ -1,0 +1,291 @@
+{
+  "counts": {
+    "teams": 24,
+    "interactions": 7,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Columns",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "platform",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"platform\""
+      },
+      {
+        "id": "c_1",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_1\""
+      },
+      {
+        "id": "c_2",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_2\""
+      },
+      {
+        "id": "c_3",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_3\""
+      },
+      {
+        "id": "c_4",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_4\""
+      },
+      {
+        "id": "c_5",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_5\""
+      },
+      {
+        "id": "c_6",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_6\""
+      },
+      {
+        "id": "c_7",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_7\""
+      },
+      {
+        "id": "c_8",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_8\""
+      },
+      {
+        "id": "c_9",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_9\""
+      },
+      {
+        "id": "c_10",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_10\""
+      },
+      {
+        "id": "c_11",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_11\""
+      },
+      {
+        "id": "c_12",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_12\""
+      },
+      {
+        "id": "c_13",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_13\""
+      },
+      {
+        "id": "c_14",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_14\""
+      },
+      {
+        "id": "c_15",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_15\""
+      },
+      {
+        "id": "c_16",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_16\""
+      },
+      {
+        "id": "c_17",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_17\""
+      },
+      {
+        "id": "c_18",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_18\""
+      },
+      {
+        "id": "c_19",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_19\""
+      },
+      {
+        "id": "c_20",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_20\""
+      },
+      {
+        "id": "c_4_beside",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_4_beside\""
+      },
+      {
+        "id": "c_6_above",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"c_6_above\""
+      },
+      {
+        "id": "in_platform",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"in_platform\""
+      },
+      {
+        "id": "in_1",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: platform provides to c_1"
+      },
+      {
+        "id": "in_4_and_beside",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      },
+      {
+        "id": "in_6",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: platform provides to c_6"
+      },
+      {
+        "id": "in_8_over_two",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      },
+      {
+        "id": "on_10",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: platform provides to c_10"
+      },
+      {
+        "id": "in_20_at_its_edges",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: platform provides to c_20"
+      },
+      {
+        "id": "between_columns",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "in_1",
+        "platform"
+      ],
+      [
+        "in_1",
+        "c_1"
+      ],
+      [
+        "in_6",
+        "platform"
+      ],
+      [
+        "in_6",
+        "c_6"
+      ],
+      [
+        "on_10",
+        "platform"
+      ],
+      [
+        "on_10",
+        "c_10"
+      ],
+      [
+        "in_20_at_its_edges",
+        "platform"
+      ],
+      [
+        "in_20_at_its_edges",
+        "c_20"
+      ]
+    ],
+    "neighbours": [
+      [
+        "platform",
+        [
+          "provides x-as-a-service to c_1 (in_1)",
+          "provides x-as-a-service to c_6 (in_6)",
+          "provides x-as-a-service to c_10 (on_10)",
+          "provides x-as-a-service to c_20 (in_20_at_its_edges)"
+        ]
+      ],
+      [
+        "c_1",
+        [
+          "uses x-as-a-service from platform (in_1)"
+        ]
+      ],
+      [
+        "c_6",
+        [
+          "uses x-as-a-service from platform (in_6)"
+        ]
+      ],
+      [
+        "c_10",
+        [
+          "uses x-as-a-service from platform (on_10)"
+        ]
+      ],
+      [
+        "c_20",
+        [
+          "uses x-as-a-service from platform (in_20_at_its_edges)"
+        ]
+      ]
+    ]
+  }
+}

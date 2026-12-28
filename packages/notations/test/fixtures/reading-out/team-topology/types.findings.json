@@ -1,0 +1,102 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[4].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[5].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[6].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[7].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[8].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[9].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[10].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[11].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[12].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[13].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[14].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[15].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[16].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[17].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[18].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[19].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[3].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[4].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[5].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[6].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  }
+]

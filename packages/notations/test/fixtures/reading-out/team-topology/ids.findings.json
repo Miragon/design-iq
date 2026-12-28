@@ -1,0 +1,37 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[0].id: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[2].id: Invalid input: expected string, received object"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[4].id: Invalid input: expected string, received boolean"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[7].id: Too small: expected string to have >=1 characters"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[1].id: Invalid input: expected string, received array"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[2].id: Invalid input: expected string, received boolean"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[3].id: Too small: expected string to have >=1 characters"
+  }
+]

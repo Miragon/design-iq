@@ -1,0 +1,238 @@
+{
+  "counts": {
+    "teams": 15,
+    "interactions": 8,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Ids",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "7",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team 7"
+      },
+      {
+        "id": "id_below_7",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"id_below_7\""
+      },
+      {
+        "id": "(no id)",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team {\"of\":\"an object\"}"
+      },
+      {
+        "id": "id_below_object",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"id_below_object\""
+      },
+      {
+        "id": "(no id)",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team false"
+      },
+      {
+        "id": "id_below_false",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"id_below_false\""
+      },
+      {
+        "id": "id_above",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"id_above\""
+      },
+      {
+        "id": "(no id)",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"\""
+      },
+      {
+        "id": "id_beside",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"id_beside\""
+      },
+      {
+        "id": "tt-root",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"tt-root\""
+      },
+      {
+        "id": "__implicitroot_1",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"__implicitroot_1\""
+      },
+      {
+        "id": "constructor",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"constructor\""
+      },
+      {
+        "id": "__proto__",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"__proto__\""
+      },
+      {
+        "id": "id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text \""
+      },
+      {
+        "id": "id \"quoted\"\nand below",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"id \\\"quoted\\\"\\nand below\""
+      },
+      {
+        "id": "on_7",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      },
+      {
+        "id": "on_empty",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "assoc_note",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: __implicitroot_1 provides to tt-root"
+      },
+      {
+        "id": "toString",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: __proto__ provides to constructor"
+      },
+      {
+        "id": "talk a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: id \"quoted\" and below provides to id a very long text a very long text a very long text a very long text a very long text a very long text a very long te…"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "assoc_note",
+        "__implicitroot_1"
+      ],
+      [
+        "assoc_note",
+        "tt-root"
+      ],
+      [
+        "toString",
+        "__proto__"
+      ],
+      [
+        "toString",
+        "constructor"
+      ],
+      [
+        "talk a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "id \"quoted\"\nand below"
+      ],
+      [
+        "talk a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text "
+      ]
+    ],
+    "neighbours": [
+      [
+        "__implicitroot_1",
+        [
+          "provides x-as-a-service to tt-root (assoc_note)"
+        ]
+      ],
+      [
+        "tt-root",
+        [
+          "uses x-as-a-service from __implicitroot_1 (assoc_note)"
+        ]
+      ],
+      [
+        "__proto__",
+        [
+          "provides x-as-a-service to constructor (toString)"
+        ]
+      ],
+      [
+        "constructor",
+        [
+          "uses x-as-a-service from __proto__ (toString)"
+        ]
+      ],
+      [
+        "id \"quoted\"\nand below",
+        [
+          "provides x-as-a-service to id a very long text a very long text a very long text a very long text a very long text a very long text a very long te… (talk a very long text a very long text a very long text a very long text a very long text a very long text a very long …)"
+        ]
+      ],
+      [
+        "id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        [
+          "uses x-as-a-service from id \"quoted\" and below (talk a very long text a very long text a very long text a very long text a very long text a very long text a very long …)"
+        ]
+      ]
+    ]
+  }
+}

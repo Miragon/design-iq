@@ -1,0 +1,204 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "t_0",
+      "type": "stream-aligned",
+      "name": "Team \"t_0\""
+    },
+    {
+      "id": "t_1",
+      "type": "enabling",
+      "name": "Team \"t_1\""
+    },
+    {
+      "id": "t_2",
+      "type": "complicated-subsystem",
+      "name": "Team \"t_2\""
+    },
+    {
+      "id": "t_3",
+      "type": "platform",
+      "name": "Team \"t_3\""
+    },
+    {
+      "id": "t_4",
+      "type": "PLATFORM",
+      "name": "Team \"t_4\""
+    },
+    {
+      "id": "t_5",
+      "type": "platform ",
+      "name": "Team \"t_5\""
+    },
+    {
+      "id": "t_6",
+      "type": "team",
+      "name": "Team \"t_6\""
+    },
+    {
+      "id": "t_7",
+      "type": "",
+      "name": "Team \"t_7\""
+    },
+    {
+      "id": "o_0",
+      "type": "squad",
+      "name": "Team \"o_0\""
+    },
+    {
+      "id": "o_1",
+      "type": "constructor",
+      "name": "Team \"o_1\""
+    },
+    {
+      "id": "o_2",
+      "type": "__proto__",
+      "name": "Team \"o_2\""
+    },
+    {
+      "id": "o_3",
+      "type": "toString",
+      "name": "Team \"o_3\""
+    },
+    {
+      "id": "o_4",
+      "type": "team",
+      "name": "Team \"o_4\""
+    },
+    {
+      "id": "o_5",
+      "type": 5,
+      "name": "Team \"o_5\""
+    },
+    {
+      "id": "o_6",
+      "type": false,
+      "name": "Team \"o_6\""
+    },
+    {
+      "id": "o_7",
+      "type": {
+        "of": "an object"
+      },
+      "name": "Team \"o_7\""
+    },
+    {
+      "id": "o_8",
+      "type": [
+        "platform"
+      ],
+      "name": "Team \"o_8\""
+    },
+    {
+      "id": "is_interaction",
+      "type": "interaction",
+      "name": "Team \"is_interaction\""
+    },
+    {
+      "id": "is_flow",
+      "type": "flow",
+      "name": "Team \"is_flow\""
+    },
+    {
+      "id": "is_annotation",
+      "type": "annotation",
+      "name": "Team \"is_annotation\""
+    },
+    {
+      "id": "i_0",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "t_0",
+          "o_0"
+        ],
+        "provider": "o_0"
+      }
+    },
+    {
+      "id": "i_1",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "t_0",
+          "o_0"
+        ]
+      }
+    },
+    {
+      "id": "i_2",
+      "type": "interaction",
+      "extra": {
+        "mode": "facilitating",
+        "between": [
+          "t_0",
+          "o_0"
+        ]
+      }
+    },
+    {
+      "id": "i_3",
+      "type": "interaction",
+      "extra": {
+        "mode": "X-as-a-Service",
+        "between": [
+          "t_0",
+          "o_0"
+        ]
+      }
+    },
+    {
+      "id": "i_4",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service ",
+        "between": [
+          "t_0",
+          "o_0"
+        ]
+      }
+    },
+    {
+      "id": "i_5",
+      "type": "interaction",
+      "extra": {
+        "mode": "xaas",
+        "between": [
+          "t_0",
+          "o_0"
+        ]
+      }
+    },
+    {
+      "id": "i_type",
+      "type": "interaction",
+      "extra": {
+        "mode": "constructor",
+        "between": [
+          "t_0",
+          "o_0"
+        ]
+      }
+    },
+    {
+      "id": "f_type",
+      "type": "flow",
+      "name": "Flow f_type"
+    },
+    {
+      "id": "n_type",
+      "type": "annotation",
+      "name": "Note n_type",
+      "extra": {
+        "attachedTo": "is_flow"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Types"
+  }
+}

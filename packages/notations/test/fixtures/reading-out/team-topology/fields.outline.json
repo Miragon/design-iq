@@ -1,0 +1,104 @@
+{
+  "counts": {
+    "teams": 3,
+    "interactions": 2,
+    "flows": 1,
+    "annotations": 1
+  },
+  "model": {
+    "title": "Fields",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"a\"",
+        "text": "Owns orders"
+      },
+      {
+        "id": "b",
+        "type": "platform",
+        "block": "teams",
+        "name": "B"
+      },
+      {
+        "id": "far",
+        "type": "enabling",
+        "block": "teams",
+        "name": "Far"
+      },
+      {
+        "id": "talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: b provides to a"
+      },
+      {
+        "id": "endless",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "f_one",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow f_one"
+      },
+      {
+        "id": "n_one",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note n_one",
+        "on": "f_one"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "talk",
+        "b"
+      ],
+      [
+        "talk",
+        "a"
+      ]
+    ],
+    "neighbours": [
+      [
+        "b",
+        [
+          "provides x-as-a-service to a (talk)"
+        ]
+      ],
+      [
+        "a",
+        [
+          "uses x-as-a-service from b (talk)"
+        ]
+      ]
+    ]
+  }
+}

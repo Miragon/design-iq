@@ -1,0 +1,17 @@
+[
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"seventeen\" is not seated on two teams (it overlaps 17 teams: \"seventeen_around_0\", \"seventeen_around_1\", \"seventeen_around_2\", \"seventeen_around_3\", \"seventeen_around_4\" and 12 more), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"on_one\" is not seated on two teams (it overlaps only \"one\"), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"on_three\" is not seated on two teams (it overlaps 3 teams: \"t1\", \"t2\", \"t3\"), so the teams it connects are unknown"
+  }
+]

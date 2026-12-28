@@ -1,0 +1,198 @@
+{
+  "notation": "team-topologies",
+  "name": "Columns",
+  "summary": "Team Topology with 24 teams, 7 interactions",
+  "stats": {
+    "teams": 24,
+    "interactions": 7,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "platform",
+        "label": "Team \"platform\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "c_1",
+        "label": "Team \"c_1\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_2",
+        "label": "Team \"c_2\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_3",
+        "label": "Team \"c_3\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_4",
+        "label": "Team \"c_4\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_5",
+        "label": "Team \"c_5\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_6",
+        "label": "Team \"c_6\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_7",
+        "label": "Team \"c_7\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_8",
+        "label": "Team \"c_8\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_9",
+        "label": "Team \"c_9\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_10",
+        "label": "Team \"c_10\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_11",
+        "label": "Team \"c_11\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_12",
+        "label": "Team \"c_12\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_13",
+        "label": "Team \"c_13\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_14",
+        "label": "Team \"c_14\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_15",
+        "label": "Team \"c_15\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_16",
+        "label": "Team \"c_16\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_17",
+        "label": "Team \"c_17\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_18",
+        "label": "Team \"c_18\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_19",
+        "label": "Team \"c_19\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_20",
+        "label": "Team \"c_20\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_4_beside",
+        "label": "Team \"c_4_beside\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c_6_above",
+        "label": "Team \"c_6_above\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "in_platform",
+        "label": "Team \"in_platform\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "in_1",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "in_4_and_beside",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "in_6",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "in_8_over_two",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "on_10",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "in_20_at_its_edges",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "between_columns",
+        "label": null,
+        "mode": "x-as-a-service"
+      }
+    ],
+    "flows": [],
+    "annotations": []
+  }
+}

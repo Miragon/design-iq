@@ -1,0 +1,94 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "wi_platform",
+      "type": "platform",
+      "name": "Team \"wi_platform\""
+    },
+    {
+      "id": "wi_inside",
+      "type": "stream-aligned",
+      "name": "Team \"wi_inside\""
+    },
+    {
+      "id": "wi_outside",
+      "type": "stream-aligned",
+      "name": "Team \"wi_outside\""
+    },
+    {
+      "id": "hi_platform",
+      "type": "platform",
+      "name": "Team \"hi_platform\""
+    },
+    {
+      "id": "hi_inside",
+      "type": "stream-aligned",
+      "name": "Team \"hi_inside\""
+    },
+    {
+      "id": "hi_outside",
+      "type": "stream-aligned",
+      "name": "Team \"hi_outside\""
+    },
+    {
+      "id": "at_lane",
+      "type": "stream-aligned",
+      "name": "Team \"at_lane\""
+    },
+    {
+      "id": "at_platform",
+      "type": "platform",
+      "name": "Team \"at_platform\""
+    },
+    {
+      "id": "at_inside",
+      "type": "stream-aligned",
+      "name": "Team \"at_inside\""
+    },
+    {
+      "id": "wi_talk",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "wi_inside",
+          "wi_outside"
+        ]
+      }
+    },
+    {
+      "id": "hi_talk",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "hi_inside",
+          "hi_outside"
+        ]
+      }
+    },
+    {
+      "id": "at_gap_over_it",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "at_gap_beside_it",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "at_lane",
+          "at_platform"
+        ]
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Drawn around closely"
+  }
+}

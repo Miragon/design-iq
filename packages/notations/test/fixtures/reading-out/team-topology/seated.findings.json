@@ -1,0 +1,52 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[38].size.width: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[38].size.height: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[39].size.width: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[39].size.height: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[19].size.width: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[19].size.height: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[26].id: duplicate id \"ls_large\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[27].id: duplicate id \"ls_small\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[30].id: duplicate id \"lm_small\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[31].id: duplicate id \"lm_large\"; ids must be unique across nodes, interactions, flows and annotations"
+  }
+]

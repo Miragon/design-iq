@@ -1,0 +1,93 @@
+{
+  "notation": "team-topologies",
+  "name": "Drawn around closely",
+  "summary": "Team Topology with 9 teams, 4 interactions",
+  "stats": {
+    "teams": 9,
+    "interactions": 4,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "wi_platform",
+        "label": "Team \"wi_platform\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "wi_inside",
+        "label": "Team \"wi_inside\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "wi_outside",
+        "label": "Team \"wi_outside\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "hi_platform",
+        "label": "Team \"hi_platform\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "hi_inside",
+        "label": "Team \"hi_inside\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "hi_outside",
+        "label": "Team \"hi_outside\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "at_lane",
+        "label": "Team \"at_lane\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "at_platform",
+        "label": "Team \"at_platform\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "at_inside",
+        "label": "Team \"at_inside\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "wi_talk",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "hi_talk",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "at_gap_over_it",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "at_gap_beside_it",
+        "label": null,
+        "mode": "collaboration"
+      }
+    ],
+    "flows": [],
+    "annotations": []
+  }
+}

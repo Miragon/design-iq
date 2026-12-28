@@ -1,0 +1,31 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "upper",
+      "type": "stream-aligned",
+      "name": "Team \"upper\""
+    },
+    {
+      "id": "lower",
+      "type": "stream-aligned",
+      "name": "Team \"lower\""
+    },
+    {
+      "id": "fills",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "upper",
+          "lower"
+        ],
+        "provider": "lower"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Fitting"
+  }
+}

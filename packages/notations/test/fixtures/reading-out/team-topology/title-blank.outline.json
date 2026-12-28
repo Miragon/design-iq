@@ -1,0 +1,44 @@
+{
+  "counts": {
+    "teams": 1,
+    "interactions": 0,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": " \n\t",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"a\""
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [],
+    "neighbours": []
+  }
+}

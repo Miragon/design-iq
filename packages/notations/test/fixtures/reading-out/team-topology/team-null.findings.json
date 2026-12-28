@@ -1,0 +1,7 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[4]: Invalid input: expected object, received null"
+  }
+]

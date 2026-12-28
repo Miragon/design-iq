@@ -1,0 +1,457 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "type": "platform",
+      "name": "No id"
+    },
+    {
+      "id": null,
+      "type": "stream-aligned",
+      "name": "Team null"
+    },
+    {
+      "id": "t_label_null",
+      "type": "stream-aligned"
+    },
+    {
+      "id": "t_label_null_and_name",
+      "type": "stream-aligned",
+      "name": "The name"
+    },
+    {
+      "id": "t_label_empty_and_name",
+      "type": "stream-aligned",
+      "name": ""
+    },
+    {
+      "id": "t_label_and_name",
+      "type": "stream-aligned",
+      "name": "The label"
+    },
+    {
+      "id": "t_label_number",
+      "type": "stream-aligned",
+      "name": 12
+    },
+    {
+      "id": "t_label_false",
+      "type": "stream-aligned",
+      "name": false
+    },
+    {
+      "id": "t_label_object",
+      "type": "stream-aligned",
+      "name": {
+        "text": "an object"
+      }
+    },
+    {
+      "id": "t_label_list",
+      "type": "stream-aligned",
+      "name": [
+        "a list"
+      ]
+    },
+    {
+      "id": "t_description_empty",
+      "type": "stream-aligned",
+      "name": "Team \"t_description_empty\""
+    },
+    {
+      "id": "t_description_null",
+      "type": "stream-aligned",
+      "name": "Team \"t_description_null\""
+    },
+    {
+      "id": "t_description_zero",
+      "type": "stream-aligned",
+      "name": "Team \"t_description_zero\""
+    },
+    {
+      "id": "t_description_blank",
+      "type": "stream-aligned",
+      "name": "Team \"t_description_blank\"",
+      "extra": {
+        "description": " "
+      }
+    },
+    {
+      "id": "t_description_number",
+      "type": "stream-aligned",
+      "name": "Team \"t_description_number\"",
+      "extra": {
+        "description": 5
+      }
+    },
+    {
+      "id": "t_description_object",
+      "type": "stream-aligned",
+      "name": "Team \"t_description_object\"",
+      "extra": {
+        "description": {
+          "text": "an object"
+        }
+      }
+    },
+    {
+      "id": "t_name",
+      "type": "team",
+      "name": "Only a name"
+    },
+    {
+      "id": "t_bare",
+      "type": "team"
+    },
+    {
+      "type": "team"
+    },
+    {
+      "type": "team"
+    },
+    {
+      "type": "team"
+    },
+    {
+      "type": "team"
+    },
+    {
+      "type": "team"
+    },
+    {
+      "id": "a",
+      "type": "stream-aligned",
+      "name": "Team \"a\""
+    },
+    {
+      "id": "b",
+      "type": "platform",
+      "name": "Team \"b\""
+    },
+    {
+      "id": "t_x_text",
+      "type": "stream-aligned",
+      "name": "Team \"t_x_text\""
+    },
+    {
+      "id": "t_width_missing",
+      "type": "stream-aligned",
+      "name": "Team \"t_width_missing\""
+    },
+    {
+      "id": "t_height_negative",
+      "type": "stream-aligned",
+      "name": "Team \"t_height_negative\""
+    },
+    {
+      "id": "t_width_negative",
+      "type": "stream-aligned",
+      "name": "Team \"t_width_negative\""
+    },
+    {
+      "id": "t_position_list",
+      "type": "stream-aligned",
+      "name": "Team \"t_position_list\""
+    },
+    {
+      "id": "t_size_text",
+      "type": "stream-aligned",
+      "name": "Team \"t_size_text\""
+    },
+    {
+      "id": "t_size_null",
+      "type": "stream-aligned",
+      "name": "Team \"t_size_null\""
+    },
+    {
+      "id": "t_flat",
+      "type": "stream-aligned",
+      "name": "Team \"t_flat\""
+    },
+    {
+      "id": "i_ok",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "a",
+          "b"
+        ],
+        "provider": "b"
+      }
+    },
+    {
+      "type": "interaction",
+      "extra": {}
+    },
+    {
+      "type": "interaction",
+      "extra": {}
+    },
+    {
+      "id": "i_label",
+      "type": "interaction",
+      "name": "Its label",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_label_null",
+      "type": "interaction",
+      "name": null,
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_label_empty",
+      "type": "interaction",
+      "name": "",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_label_number",
+      "type": "interaction",
+      "name": 12,
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_label_object",
+      "type": "interaction",
+      "name": {
+        "text": "an object"
+      },
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_mode_missing",
+      "type": "interaction",
+      "extra": {
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_mode_null",
+      "type": "interaction",
+      "extra": {
+        "mode": null,
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_mode_empty",
+      "type": "interaction",
+      "extra": {
+        "mode": "",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_mode_number",
+      "type": "interaction",
+      "extra": {
+        "mode": 3,
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "i_mode_list",
+      "type": "interaction",
+      "extra": {
+        "mode": [
+          "x-as-a-service"
+        ],
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "type": "interaction",
+      "name": "No id",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "a",
+          "b"
+        ],
+        "provider": "b"
+      }
+    },
+    {
+      "id": null,
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "a",
+          "b"
+        ],
+        "provider": "b"
+      }
+    },
+    {
+      "id": "i_x_text",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "i_height_negative",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "i_no_place",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "f_ok",
+      "type": "flow",
+      "name": "Flow f_ok"
+    },
+    {
+      "type": "flow"
+    },
+    {
+      "type": "flow"
+    },
+    {
+      "id": "f_label_null",
+      "type": "flow"
+    },
+    {
+      "id": "f_label_empty",
+      "type": "flow"
+    },
+    {
+      "id": "f_label_blank",
+      "type": "flow",
+      "name": " "
+    },
+    {
+      "id": "f_label_number",
+      "type": "flow"
+    },
+    {
+      "id": "f_label_list",
+      "type": "flow"
+    },
+    {
+      "id": "f_name",
+      "type": "flow"
+    },
+    {
+      "id": 12,
+      "type": "flow",
+      "name": "Flow 12"
+    },
+    {
+      "id": null,
+      "type": "flow",
+      "name": "The id null"
+    },
+    {
+      "id": "n_ok",
+      "type": "annotation",
+      "name": "Note n_ok"
+    },
+    {
+      "type": "annotation"
+    },
+    {
+      "type": "annotation"
+    },
+    {
+      "id": "n_text_null",
+      "type": "annotation"
+    },
+    {
+      "id": "n_text_empty",
+      "type": "annotation"
+    },
+    {
+      "id": "n_text_blank",
+      "type": "annotation",
+      "name": " "
+    },
+    {
+      "id": "n_text_number",
+      "type": "annotation"
+    },
+    {
+      "id": "n_text_object",
+      "type": "annotation"
+    },
+    {
+      "id": "n_label",
+      "type": "annotation"
+    },
+    {
+      "id": 12,
+      "type": "annotation",
+      "name": "Note 12"
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": null
+  }
+}

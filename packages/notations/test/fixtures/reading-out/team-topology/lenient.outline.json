@@ -1,0 +1,608 @@
+{
+  "counts": {
+    "teams": 33,
+    "interactions": 19,
+    "flows": 11,
+    "annotations": 10
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "(no id)",
+        "type": "platform",
+        "block": "teams",
+        "name": "No id"
+      },
+      {
+        "id": "(no id)",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team null"
+      },
+      {
+        "id": "t_label_null",
+        "type": "stream-aligned",
+        "block": "teams"
+      },
+      {
+        "id": "t_label_null_and_name",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "The name"
+      },
+      {
+        "id": "t_label_empty_and_name",
+        "type": "stream-aligned",
+        "block": "teams"
+      },
+      {
+        "id": "t_label_and_name",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "The label"
+      },
+      {
+        "id": "t_label_number",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "12"
+      },
+      {
+        "id": "t_label_false",
+        "type": "stream-aligned",
+        "block": "teams"
+      },
+      {
+        "id": "t_label_object",
+        "type": "stream-aligned",
+        "block": "teams"
+      },
+      {
+        "id": "t_label_list",
+        "type": "stream-aligned",
+        "block": "teams"
+      },
+      {
+        "id": "t_description_empty",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_description_empty\""
+      },
+      {
+        "id": "t_description_null",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_description_null\""
+      },
+      {
+        "id": "t_description_zero",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_description_zero\""
+      },
+      {
+        "id": "t_description_blank",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_description_blank\"",
+        "text": " "
+      },
+      {
+        "id": "t_description_number",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_description_number\"",
+        "text": "5"
+      },
+      {
+        "id": "t_description_object",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_description_object\""
+      },
+      {
+        "id": "t_name",
+        "type": "team",
+        "block": "teams",
+        "name": "Only a name"
+      },
+      {
+        "id": "t_bare",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"a\""
+      },
+      {
+        "id": "b",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"b\""
+      },
+      {
+        "id": "t_x_text",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_x_text\""
+      },
+      {
+        "id": "t_width_missing",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_width_missing\""
+      },
+      {
+        "id": "t_height_negative",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_height_negative\""
+      },
+      {
+        "id": "t_width_negative",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_width_negative\""
+      },
+      {
+        "id": "t_position_list",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_position_list\""
+      },
+      {
+        "id": "t_size_text",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_size_text\""
+      },
+      {
+        "id": "t_size_null",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_size_null\""
+      },
+      {
+        "id": "t_flat",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_flat\""
+      },
+      {
+        "id": "i_ok",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: b provides to a"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "not seated on two teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "not seated on two teams"
+      },
+      {
+        "id": "i_label",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "Its label",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "i_label_null",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "i_label_empty",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "i_label_number",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "12",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "i_label_object",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "i_mode_missing",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between a and b"
+      },
+      {
+        "id": "i_mode_null",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between a and b"
+      },
+      {
+        "id": "i_mode_empty",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between a and b"
+      },
+      {
+        "id": "i_mode_number",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between a and b"
+      },
+      {
+        "id": "i_mode_list",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between a and b"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "No id",
+        "detail": "x-as-a-service: b provides to a"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "12",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: b provides to a"
+      },
+      {
+        "id": "i_x_text",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "i_height_negative",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "i_no_place",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "f_ok",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow f_ok"
+      },
+      {
+        "id": "(no id)",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "(no id)",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "f_label_null",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "f_label_empty",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "f_label_blank",
+        "type": "flow",
+        "block": "flows",
+        "name": " "
+      },
+      {
+        "id": "f_label_number",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "f_label_list",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "f_name",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "12",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow 12"
+      },
+      {
+        "id": "(no id)",
+        "type": "flow",
+        "block": "flows",
+        "name": "The id null"
+      },
+      {
+        "id": "n_ok",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note n_ok"
+      },
+      {
+        "id": "(no id)",
+        "type": "annotation",
+        "block": "annotations"
+      },
+      {
+        "id": "(no id)",
+        "type": "annotation",
+        "block": "annotations"
+      },
+      {
+        "id": "n_text_null",
+        "type": "annotation",
+        "block": "annotations"
+      },
+      {
+        "id": "n_text_empty",
+        "type": "annotation",
+        "block": "annotations"
+      },
+      {
+        "id": "n_text_blank",
+        "type": "annotation",
+        "block": "annotations",
+        "text": " "
+      },
+      {
+        "id": "n_text_number",
+        "type": "annotation",
+        "block": "annotations"
+      },
+      {
+        "id": "n_text_object",
+        "type": "annotation",
+        "block": "annotations"
+      },
+      {
+        "id": "n_label",
+        "type": "annotation",
+        "block": "annotations"
+      },
+      {
+        "id": "12",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note 12"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "i_ok",
+        "b"
+      ],
+      [
+        "i_ok",
+        "a"
+      ],
+      [
+        "i_label",
+        "a"
+      ],
+      [
+        "i_label",
+        "b"
+      ],
+      [
+        "i_label_null",
+        "a"
+      ],
+      [
+        "i_label_null",
+        "b"
+      ],
+      [
+        "i_label_empty",
+        "a"
+      ],
+      [
+        "i_label_empty",
+        "b"
+      ],
+      [
+        "i_label_number",
+        "a"
+      ],
+      [
+        "i_label_number",
+        "b"
+      ],
+      [
+        "i_label_object",
+        "a"
+      ],
+      [
+        "i_label_object",
+        "b"
+      ],
+      [
+        "i_mode_missing",
+        "a"
+      ],
+      [
+        "i_mode_missing",
+        "b"
+      ],
+      [
+        "i_mode_null",
+        "a"
+      ],
+      [
+        "i_mode_null",
+        "b"
+      ],
+      [
+        "i_mode_empty",
+        "a"
+      ],
+      [
+        "i_mode_empty",
+        "b"
+      ],
+      [
+        "i_mode_number",
+        "a"
+      ],
+      [
+        "i_mode_number",
+        "b"
+      ],
+      [
+        "i_mode_list",
+        "a"
+      ],
+      [
+        "i_mode_list",
+        "b"
+      ],
+      [
+        "(no id)",
+        "b"
+      ],
+      [
+        "(no id)",
+        "a"
+      ],
+      [
+        "(no id)",
+        "a"
+      ],
+      [
+        "(no id)",
+        "b"
+      ],
+      [
+        "12",
+        "b"
+      ],
+      [
+        "12",
+        "a"
+      ]
+    ],
+    "neighbours": [
+      [
+        "b",
+        [
+          "provides x-as-a-service to a (i_ok)",
+          "collaboration with a (i_label)",
+          "collaboration with a (i_label_null)",
+          "collaboration with a (i_label_empty)",
+          "collaboration with a (i_label_number)",
+          "collaboration with a (i_label_object)",
+          "interaction with a (i_mode_missing)",
+          "interaction with a (i_mode_null)",
+          "interaction with a (i_mode_empty)",
+          "interaction with a (i_mode_number)",
+          "interaction with a (i_mode_list)",
+          "provides x-as-a-service to a ((no id))",
+          "collaboration with a ((no id))",
+          "provides x-as-a-service to a (12)"
+        ]
+      ],
+      [
+        "a",
+        [
+          "uses x-as-a-service from b (i_ok)",
+          "collaboration with b (i_label)",
+          "collaboration with b (i_label_null)",
+          "collaboration with b (i_label_empty)",
+          "collaboration with b (i_label_number)",
+          "collaboration with b (i_label_object)",
+          "interaction with b (i_mode_missing)",
+          "interaction with b (i_mode_null)",
+          "interaction with b (i_mode_empty)",
+          "interaction with b (i_mode_number)",
+          "interaction with b (i_mode_list)",
+          "uses x-as-a-service from b ((no id))",
+          "collaboration with b ((no id))",
+          "uses x-as-a-service from b (12)"
+        ]
+      ]
+    ]
+  }
+}

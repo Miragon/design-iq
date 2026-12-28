@@ -1,0 +1,58 @@
+{
+  "notation": "team-topologies",
+  "name": "The topology of a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+  "summary": "Team Topology with 3 teams, 2 interactions, 1 flow, 1 annotation",
+  "stats": {
+    "teams": 3,
+    "interactions": 2,
+    "flows": 1,
+    "annotations": 1
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "t_long",
+        "label": "Orders\na very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "type": "stream-aligned",
+        "description": "a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text "
+      },
+      {
+        "id": "t_emoji",
+        "label": "📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦",
+        "type": "stream-aligned",
+        "description": " Lines\r\nof text\t"
+      },
+      {
+        "id": "t_type",
+        "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "type": "a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "i_long",
+        "label": "a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_mode",
+        "label": "📦",
+        "mode": "x-as-a-service a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text "
+      }
+    ],
+    "flows": [
+      {
+        "id": "f_long",
+        "label": "Flow\na very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text "
+      }
+    ],
+    "annotations": [
+      {
+        "id": "n_long",
+        "text": "Note\n\na very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "attachedTo": "t_long"
+      }
+    ]
+  }
+}

@@ -11,6 +11,7 @@
 import { byId } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
 import { extractModelGraph, type ModelGraph, parseXml, XMLValidator } from "@designiq/notations/extract";
+import { TeamTopologyOutline } from "@designiq/notations/reading/team-topology/outline";
 import { ContextMapOutline } from "@miragon/context-maps-operations/reading";
 import { ValueChainOutline } from "@miragon/value-chain-operations/reading";
 
@@ -19,7 +20,7 @@ import { cut } from "./budget.ts";
 import { dmnCounts, dmnModel, dmnView } from "./dmn.ts";
 import { stormModel } from "./event-storming.ts";
 import { graphView, type Refuse, type ViewContext } from "./graph.ts";
-import { boardModel, teamTopologyModel } from "./graph-notations.ts";
+import { boardModel } from "./graph-notations.ts";
 import { jsonErrorLine } from "./json-error.ts";
 import { markdownCounts, markdownModel, markdownView } from "./markdown.ts";
 import {
@@ -175,7 +176,7 @@ export function outline(input: OutlineInput): OutlineResult {
       : descriptor.id === "event-storming"
         ? stormModel(graph, input.text)
         : descriptor.id === "team-topology"
-          ? teamTopologyModel(graph)
+          ? new TeamTopologyOutline(graph).model()
           : descriptor.id === "context-map"
             ? new ContextMapOutline(graph).model()
             : descriptor.id === "value-chain"

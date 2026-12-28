@@ -1,0 +1,28 @@
+{
+  "notation": "team-topologies",
+  "name": null,
+  "summary": "Team Topology with 0 teams, 0 interactions, 1 flow, 1 annotation",
+  "stats": {
+    "teams": 0,
+    "interactions": 0,
+    "flows": 1,
+    "annotations": 1
+  },
+  "detail": {
+    "teams": [],
+    "interactions": [],
+    "flows": [
+      {
+        "id": "one",
+        "label": "Flow one"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "n_one",
+        "text": "Note n_one",
+        "attachedTo": null
+      }
+    ]
+  }
+}

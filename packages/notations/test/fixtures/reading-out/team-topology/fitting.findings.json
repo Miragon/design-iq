@@ -1,0 +1,7 @@
+[
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"fills\" sits in the gap between \"upper\" and \"lower\" without overlapping either: place it over the edges of both"
+  }
+]

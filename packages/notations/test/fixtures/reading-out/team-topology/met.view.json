@@ -1,0 +1,78 @@
+{
+  "notation": "team-topologies",
+  "name": "Met by others",
+  "summary": "Team Topology with 9 teams, 1 interaction",
+  "stats": {
+    "teams": 9,
+    "interactions": 1,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "above",
+        "label": "Team \"above\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "right",
+        "label": "Team \"right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "left",
+        "label": "Team \"left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "below",
+        "label": "Team \"below\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ends_at_it",
+        "label": "Team \"ends_at_it\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "starts_at_it",
+        "label": "Team \"starts_at_it\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "far_1000",
+        "label": "Team \"far_1000\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "far_1200",
+        "label": "Team \"far_1200\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "far_1400",
+        "label": "Team \"far_1400\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "service",
+        "label": null,
+        "mode": "x-as-a-service"
+      }
+    ],
+    "flows": [],
+    "annotations": []
+  }
+}

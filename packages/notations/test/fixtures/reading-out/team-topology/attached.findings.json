@@ -1,0 +1,57 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[1].id: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[2].id: Too small: expected string to have >=1 characters"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[3].id: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[3].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[3].label: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[3].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[3].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[8].attachedTo: Too small: expected string to have >=1 characters"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[9].attachedTo: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[11].attachedTo: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[12].attachedTo: Invalid input: expected string, received array"
+  }
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[0].stroke: expected a hex colour"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[2].position.x: Invalid input: expected number, received Infinity"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[1].size.width: Invalid input: expected number, received Infinity"
+  }
+]

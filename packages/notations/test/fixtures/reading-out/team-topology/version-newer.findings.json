@@ -1,0 +1,12 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[0].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[0].size: Invalid input: expected object, received undefined"
+  }
+]

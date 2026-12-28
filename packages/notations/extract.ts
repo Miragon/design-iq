@@ -10,9 +10,10 @@
  * and schema model (@miragon/wardley-dsl, @miragon/wardley-schema-model),
  * Context Map's reading (@miragon/context-maps-operations/reading, which
  * loads no schema model), the Board's (@miragon/board-operations/reading,
- * which decodes a board with @miragon/board-schema-model) and Value Chain's
- * (@miragon/value-chain-operations/reading, no schema model either) only, no
- * DOM, no editor libraries.
+ * which decodes a board with @miragon/board-schema-model), Value Chain's
+ * (@miragon/value-chain-operations/reading, no schema model either) and Team
+ * Topology's (./reading/team-topology, no schema model either) only, no DOM,
+ * no editor libraries.
  */
 import { BoardSource } from "@miragon/board-operations/reading";
 import { ContextMapSource } from "@miragon/context-maps-operations/reading";
@@ -31,7 +32,7 @@ import type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operatio
 import { BPMN_DI_ARTIFACT_TAGS, BPMN_FLOW_NODE_TAGS, BPMN_SUB_CONTAINER_TAGS } from "./bpmn-kinds.ts";
 import { byExtension, byId, type NotationDescriptor } from "./index.ts";
 import { MODEL_FILES } from "./model-files.ts";
-import { interactionEnds } from "./team-topology.ts";
+import { TeamTopologySource } from "./reading/team-topology/index.ts";
 
 // the graph is the reading kit's (ADR 0011, S1); every importer keeps taking it from here
 export type { ModelEdge, ModelGraph, ModelNode } from "@miragon/modeler-operations";
@@ -664,79 +665,6 @@ function extractWardley(raw: string): ModelGraph {
   return { notation: "wardley", nodes, edges, meta: { title: title && title !== DEFAULT_MAP_TITLE ? title : null } };
 }
 
-// ── the .tt document (Miragon/modeler-suite, modelers/team-topologies) ───────
-// `{ version, title, nodes, interactions, flows, annotations }`
-// (@miragon/team-topologies-schema-model TtDocument). A team is a node; an
-// interaction is a shape of its own, placed between the teams it connects,
-// with a `mode` (collaboration, x-as-a-service, facilitating) and no
-// endpoints: the relation is spatial, so it is a node too, never an edge. A
-// version 1 file's interactions without geometry (its edges) are dropped,
-// like the schema model's migrate() drops them. In any other file, one
-// without a version included, the schema model refuses such an interaction
-// instead, so it stays in the view of the file the validator names it in.
-// The teams an interaction connects are read from where it sits
-// (team-topology.ts): `between` names the two it is seated on, or lies in the
-// gap between, and `provider` the lower one of an x-as-a-service; an
-// interaction that resolves to no pair names neither. Still no edge: todos,
-// refs and the derived views stay as they are.
-// A flow of change and an annotation are placed shapes too: the flow is
-// named by its label, the annotation by its text, like an Event Storming
-// note. An annotation's `attachedTo` survives only when it names a team,
-// interaction or flow of the graph: the renderer's importer drops any other
-// connector, so the canvas shows the note unattached. A label, text or title
-// that is no string, or an empty one, names nothing.
-
-const TT_EDGE_INTERACTIONS_VERSION = 1;
-
-function extractTeamTopology(raw: string): ModelGraph {
-  const data = JSON.parse(raw) as {
-    version?: unknown;
-    title?: unknown;
-    nodes?: unknown;
-    interactions?: unknown;
-    flows?: unknown;
-    annotations?: unknown;
-  };
-  const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
-  const objects = (v: unknown) => list(v).filter((i) => i !== null && typeof i === "object");
-  const text = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
-  const teams: ModelNode[] = list(data.nodes).map((n) => ({
-    id: n.id,
-    type: n.type ?? "team",
-    name: n.label ?? n.name,
-    extra: n.description ? { description: n.description } : undefined,
-  }));
-  const placed = (i: object): boolean => "position" in i && "size" in i;
-  const ends = new Map(interactionEnds(data).map((e) => [e.index, e]));
-  const interactions: ModelNode[] = list(data.interactions).flatMap((i, index) => {
-    if (i === null || typeof i !== "object") return [];
-    if (data.version === TT_EDGE_INTERACTIONS_VERSION && !placed(i)) return [];
-    const { between, provider } = ends.get(index) ?? {};
-    return [
-      {
-        id: i.id,
-        type: "interaction",
-        name: i.label,
-        extra: { mode: i.mode, ...(between ? { between: [...between] } : {}), ...(provider ? { provider } : {}) },
-      },
-    ];
-  });
-  const flows: ModelNode[] = objects(data.flows).map((f) => ({ id: f.id, type: "flow", name: text(f.label) }));
-  const attachable = new Set([...teams, ...interactions, ...flows].map((n) => n.id));
-  const annotations: ModelNode[] = objects(data.annotations).map((a) => ({
-    id: a.id,
-    type: "annotation",
-    name: text(a.text),
-    extra: typeof a.attachedTo === "string" && attachable.has(a.attachedTo) ? { attachedTo: a.attachedTo } : undefined,
-  }));
-  return {
-    notation: "team-topology",
-    nodes: [...teams, ...interactions, ...flows, ...annotations],
-    edges: [],
-    meta: { title: text(data.title) ?? null },
-  };
-}
-
 // ── the .storm DSL (Miragon/modeler-suite, modelers/event-storming) ──────────
 // One statement per line: `title …` / `style …` / `level …` config lines,
 // `<kind> <Label> [x, y] (suffixes)` stickies (kinds: event command actor
@@ -968,7 +896,8 @@ const EXTRACTORS: Record<string, (raw: string) => ModelGraph> = {
   bpmn: extractBpmn,
   dmn: extractDmn,
   wardley: extractWardley,
-  "team-topology": extractTeamTopology,
+  // the reading speaks the suite's notation id (ADR 0011, decision 7)
+  "team-topology": (raw) => ({ ...new TeamTopologySource(raw).graph(), notation: "team-topology" }),
   "event-storming": extractEventStorming,
   // the reading speaks the suite's notation id (ADR 0011, decision 7)
   "context-map": (raw) => ({ ...new ContextMapSource(raw).graph(), notation: "context-map" }),

@@ -1,0 +1,104 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "lane",
+      "type": "stream-aligned",
+      "name": "Team \"lane\""
+    },
+    {
+      "id": "grp",
+      "type": "platform",
+      "name": "Team \"grp\""
+    },
+    {
+      "id": "runtime",
+      "type": "platform",
+      "name": "Team \"runtime\""
+    },
+    {
+      "id": "maps",
+      "type": "platform",
+      "name": "Team \"maps\""
+    },
+    {
+      "id": "inside",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "runtime",
+          "maps"
+        ]
+      }
+    },
+    {
+      "id": "on_its_edge",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "lane",
+          "grp"
+        ],
+        "provider": "grp"
+      }
+    },
+    {
+      "id": "over_its_edge",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "lane",
+          "runtime"
+        ],
+        "provider": "runtime"
+      }
+    },
+    {
+      "id": "on_it_and_one_inside",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "in_its_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "on_the_lane_and_two_inside",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "above_it",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "lane",
+          "grp"
+        ],
+        "provider": "grp"
+      }
+    },
+    {
+      "id": "below_it",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Drawn around two"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "a",
+      "type": "stream-aligned",
+      "name": "Team \"a\""
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": " \n\t"
+  }
+}

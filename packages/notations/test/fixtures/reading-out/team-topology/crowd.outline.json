@@ -1,0 +1,306 @@
+{
+  "counts": {
+    "teams": 37,
+    "interactions": 4,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Crowd",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "sixteen_around_0",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_0\""
+      },
+      {
+        "id": "sixteen_around_1",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_1\""
+      },
+      {
+        "id": "sixteen_around_2",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_2\""
+      },
+      {
+        "id": "sixteen_around_3",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_3\""
+      },
+      {
+        "id": "sixteen_around_4",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_4\""
+      },
+      {
+        "id": "sixteen_around_5",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_5\""
+      },
+      {
+        "id": "sixteen_around_6",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_6\""
+      },
+      {
+        "id": "sixteen_around_7",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_7\""
+      },
+      {
+        "id": "sixteen_around_8",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_8\""
+      },
+      {
+        "id": "sixteen_around_9",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_9\""
+      },
+      {
+        "id": "sixteen_around_10",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_10\""
+      },
+      {
+        "id": "sixteen_around_11",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_11\""
+      },
+      {
+        "id": "sixteen_around_12",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_12\""
+      },
+      {
+        "id": "sixteen_around_13",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sixteen_around_13\""
+      },
+      {
+        "id": "sixteen_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"sixteen_left\""
+      },
+      {
+        "id": "sixteen_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"sixteen_right\""
+      },
+      {
+        "id": "seventeen_around_0",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_0\""
+      },
+      {
+        "id": "seventeen_around_1",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_1\""
+      },
+      {
+        "id": "seventeen_around_2",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_2\""
+      },
+      {
+        "id": "seventeen_around_3",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_3\""
+      },
+      {
+        "id": "seventeen_around_4",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_4\""
+      },
+      {
+        "id": "seventeen_around_5",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_5\""
+      },
+      {
+        "id": "seventeen_around_6",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_6\""
+      },
+      {
+        "id": "seventeen_around_7",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_7\""
+      },
+      {
+        "id": "seventeen_around_8",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_8\""
+      },
+      {
+        "id": "seventeen_around_9",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_9\""
+      },
+      {
+        "id": "seventeen_around_10",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_10\""
+      },
+      {
+        "id": "seventeen_around_11",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_11\""
+      },
+      {
+        "id": "seventeen_around_12",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_12\""
+      },
+      {
+        "id": "seventeen_around_13",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_13\""
+      },
+      {
+        "id": "seventeen_around_14",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"seventeen_around_14\""
+      },
+      {
+        "id": "seventeen_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"seventeen_left\""
+      },
+      {
+        "id": "seventeen_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"seventeen_right\""
+      },
+      {
+        "id": "one",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"one\""
+      },
+      {
+        "id": "t1",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t1\""
+      },
+      {
+        "id": "t2",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t2\""
+      },
+      {
+        "id": "t3",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t3\""
+      },
+      {
+        "id": "sixteen",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between sixteen_left and sixteen_right"
+      },
+      {
+        "id": "seventeen",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "on_one",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "on_three",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "sixteen",
+        "sixteen_left"
+      ],
+      [
+        "sixteen",
+        "sixteen_right"
+      ]
+    ],
+    "neighbours": [
+      [
+        "sixteen_left",
+        [
+          "collaboration with sixteen_right (sixteen)"
+        ]
+      ],
+      [
+        "sixteen_right",
+        [
+          "collaboration with sixteen_left (sixteen)"
+        ]
+      ]
+    ]
+  }
+}

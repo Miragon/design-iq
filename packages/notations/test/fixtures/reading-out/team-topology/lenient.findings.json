@@ -1,0 +1,457 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[0].id: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[1].id: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[2].label: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[3].label: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[6].label: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[7].label: Invalid input: expected string, received boolean"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[8].label: Invalid input: expected string, received object"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[9].label: Invalid input: expected string, received array"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[11].description: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[12].description: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[14].description: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[15].description: Invalid input: expected string, received object"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[16].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[16].label: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[16].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[16].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[17].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[17].label: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[17].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[17].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[18].id: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[18].type: Invalid option: expected one of \"stream-aligned\"|\"enabling\"|\"complicated-subsystem\"|\"platform\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[18].label: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[18].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[18].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[19]: Invalid input: expected object, received string"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[20]: Invalid input: expected object, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[21]: Invalid input: expected object, received boolean"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[22]: Invalid input: expected object, received array"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[25].position.x: Invalid input: expected number, received string"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[26].size.width: Invalid input: expected number, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[27].size.height: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[28].size.width: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[29].position: Invalid input: expected object, received array"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[30].size: Invalid input: expected object, received string"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[31].size: Invalid input: expected object, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[32].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[32].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[0]: Invalid input: expected object, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[1]: Invalid input: expected object, received string"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[3]: Invalid input: expected object, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[4]: Invalid input: expected object, received boolean"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[5]: Invalid input: expected object, received array"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[6].id: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[6].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[6].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[6].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[8].label: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[10].label: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[11].label: Invalid input: expected string, received object"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[12].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[13].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[14].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[15].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[16].mode: Invalid option: expected one of \"collaboration\"|\"x-as-a-service\"|\"facilitating\""
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[17].id: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[18].id: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[19].id: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[20].position.x: Invalid input: expected number, received string"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[21].size.height: Too small: expected number to be >0"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[22].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[22].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[1]: Invalid input: expected object, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[2]: Invalid input: expected object, received string"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[3]: Invalid input: expected object, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[4]: Invalid input: expected object, received array"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[5].id: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[5].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[5].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[6].label: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[9].label: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[10].label: Invalid input: expected string, received array"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[11].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[11].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[12].id: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[13].id: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[1]: Invalid input: expected object, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[2]: Invalid input: expected object, received string"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[3]: Invalid input: expected object, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[4]: Invalid input: expected object, received array"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[5].id: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[5].text: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[5].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[5].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[6].text: Invalid input: expected string, received null"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[9].text: Invalid input: expected string, received number"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[10].text: Invalid input: expected string, received object"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[11].text: Invalid input: expected string, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[11].position: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[11].size: Invalid input: expected object, received undefined"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[12].id: Invalid input: expected string, received number"
+  }
+]

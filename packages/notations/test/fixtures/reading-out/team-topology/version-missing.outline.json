@@ -1,0 +1,130 @@
+{
+  "counts": {
+    "teams": 4,
+    "interactions": 3,
+    "flows": 2,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Placed",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"a\""
+      },
+      {
+        "id": "b",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"b\""
+      },
+      {
+        "id": "c",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"c\""
+      },
+      {
+        "id": "d",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"d\""
+      },
+      {
+        "id": "edge",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "an edge",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "on_a_and_b",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between a and b"
+      },
+      {
+        "id": "on_b_and_d",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: d provides to b"
+      },
+      {
+        "id": "one",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow one"
+      },
+      {
+        "id": "two",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow two"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "on_a_and_b",
+        "a"
+      ],
+      [
+        "on_a_and_b",
+        "b"
+      ],
+      [
+        "on_b_and_d",
+        "d"
+      ],
+      [
+        "on_b_and_d",
+        "b"
+      ]
+    ],
+    "neighbours": [
+      [
+        "a",
+        [
+          "x-as-a-service with b (on_a_and_b)"
+        ]
+      ],
+      [
+        "b",
+        [
+          "x-as-a-service with a (on_a_and_b)",
+          "uses x-as-a-service from d (on_b_and_d)"
+        ]
+      ],
+      [
+        "d",
+        [
+          "provides x-as-a-service to b (on_b_and_d)"
+        ]
+      ]
+    ]
+  }
+}
