@@ -658,8 +658,8 @@ manifests as the two before it:
 What went and what stays is as with the Board: designIQ's copy (`packages/model-engines/src/value-chain/`,
 `packages/notations/reading/`), its engine-level and reading-level tests with their inputs and the
 frozen-for-upstream entry are gone, and so are the four fences of the reading set, which come back
-with the next reading. With one engine left in `packages/model-engines/src`, Team Topology's, the two
-rules that kept its one import of designIQ from the other engines
+with the next reading. With one Miragon engine left in `packages/model-engines/src`, Team Topology's,
+the two rules that kept its one import of designIQ from the others
 (`suite-set-team-topology-ends-only`, `engine-level-tests-team-topology-ends-only`) had nothing left
 to tell apart and went too. The engine kit's tests, the goldens of designIQ's dispatch
 (`packages/notations/test/fixtures/dispatch-out/value-chain/`) and of designIQ local's outline and the
