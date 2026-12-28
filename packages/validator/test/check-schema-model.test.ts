@@ -208,6 +208,39 @@ test("team topology: an interaction not seated on two teams is a WARN that names
   ]);
 });
 
+test("team topology: an interaction between two teams inside a platform is seated on those two, the platform around them no third", () => {
+  const nodes = [
+    typed("lane", "stream-aligned", 0, 0, 600, 100),
+    typed("grp", "platform", 0, 150, 600, 260),
+    typed("runtime", "platform", 40, 300, 240, 90),
+    typed("maps", "platform", 320, 300, 240, 90),
+  ];
+  const inside = teamTopology({
+    nodes,
+    interactions: [
+      talk("together", "collaboration", 260, 320, 80, 40),
+      talk("service", "x-as-a-service", 260, 90, 80, 80),
+    ],
+  });
+  assert.deepEqual(brief(checkSchemaModel(inside, { notation: "team-topology" })), []);
+  const once = teamTopology({
+    nodes,
+    interactions: [talk("edge", "collaboration", 20, 330, 40, 40), talk("all", "collaboration", 100, 90, 300, 220)],
+  });
+  assert.deepEqual(brief(checkSchemaModel(once, { notation: "team-topology" })), [
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "edge" is not seated on two teams (it overlaps only "runtime", not counting "grp" drawn around it), so the teams it connects are unknown',
+    ],
+    [
+      "WARN",
+      "team-topology/interaction-ends",
+      'interaction "all" is not seated on two teams (it overlaps 3 teams: "lane", "runtime", "maps", not counting "grp" drawn around others), so the teams it connects are unknown',
+    ],
+  ]);
+});
+
 test("team topology: an interaction in the gap below a stream-aligned team names that gap, not the wider one across it", () => {
   // sample.tt with int_platform_checkout dragged off its teams into the 54 wide gap between
   // team_checkout and team_platform; team_test_automation and team_fraud face across it 690 apart

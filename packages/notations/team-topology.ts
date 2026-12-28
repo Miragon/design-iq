@@ -7,7 +7,10 @@
  * no source or target). So the ends come from the canvas geometry:
  *
  *  - **seated**: its box overlaps exactly two teams (every interaction the
- *    modeler places, in every modeler-made fixture);
+ *    modeler places, in every modeler-made fixture). A team drawn around
+ *    another one it overlaps is no party to it: a platform drawn around the
+ *    teams that make it up (a platform grouping) lies under every interaction
+ *    between two of them, which connects those two;
  *  - **corridor**: it overlaps no team and lies in the gap between two teams
  *    that face each other across it: the nearest team on each side within the
  *    interaction's OWN extent. The interaction's extent, not the two teams',
@@ -88,8 +91,10 @@ export interface InteractionEnds {
   readonly arrangement?: Arrangement;
   /** the lower team of a stacked x-as-a-service, the one that provides */
   readonly provider?: string;
-  /** the teams its box overlaps, in the file's order */
+  /** the teams its box overlaps, in the file's order, without one drawn around another of them (`surrounds`) */
   readonly overlaps: readonly string[];
+  /** the teams its box overlaps that are drawn around another of them, when there are any: no party to it */
+  readonly around?: readonly string[];
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -107,6 +112,21 @@ function boxOf(shape: Record<string, unknown>): Box | undefined {
 
 const right = (b: Box): number => b.x + b.width;
 const bottom = (b: Box): number => b.y + b.height;
+
+/** an edge in hundredths, the two decimals the format keeps: the sum x + width can be off in its last bit */
+const hundredths = (edge: number): number => Math.round(edge * 100);
+
+/**
+ * Whether `outer` is drawn around `inner`: it holds it whole, edges may meet,
+ * and is larger. Two equal boxes are not drawn around each other.
+ */
+export function surrounds(outer: Box, inner: Box): boolean {
+  const left = hundredths(inner.x) - hundredths(outer.x);
+  const above = hundredths(inner.y) - hundredths(outer.y);
+  const after = hundredths(right(outer)) - hundredths(right(inner));
+  const below = hundredths(bottom(outer)) - hundredths(bottom(inner));
+  return left >= 0 && above >= 0 && after >= 0 && below >= 0 && left + above + after + below > 0;
+}
 
 /** the gap between two boxes on each axis: negative where their extents overlap, 0 where they touch */
 function gaps(a: Box, b: Box): { dx: number; dy: number } {
@@ -334,6 +354,22 @@ function nearestPair(box: Box, axis: Axis, other: Axis): Gap | undefined {
 const byOrder = (p: Team, q: Team): number => p.order - q.order;
 
 /**
+ * Over more teams than this an interaction is read as it lies, whatever is
+ * drawn around what: each of them is compared with each, and a file may lay
+ * thousands under one interaction.
+ */
+const CROWD = 16;
+
+/**
+ * The teams among `overlapped`, those an interaction lies over, that can be a
+ * party to it: all but the ones drawn around another of them (`surrounds`).
+ */
+export function partiesAmong<T extends { readonly box: Box }>(overlapped: readonly T[]): readonly T[] {
+  if (overlapped.length > CROWD) return overlapped;
+  return overlapped.filter((team) => !overlapped.some((other) => surrounds(team.box, other.box)));
+}
+
+/**
  * The ends of every interaction of a Team Topology document (any JSON value;
  * a parsed TtDocument as well as a file's raw JSON), one per interaction that
  * is an object, in the file's order.
@@ -370,11 +406,16 @@ export function interactionEnds(doc: unknown): InteractionEnds[] {
     // (stacked lanes all cross its horizontal extent, columns all cross its vertical one)
     const across = windowOf(xAxis, box.x, right(box));
     const along = windowOf(yAxis, box.y, bottom(box));
-    const overlaps = (
+    const overlapped = (
       across[1] - across[0] <= along[1] - along[0]
         ? crossing(xAxis, across, box.x, right(box), (t) => t.box.y < bottom(box) && bottom(t.box) > box.y)
         : crossing(yAxis, along, box.y, bottom(box), (t) => t.box.x < right(box) && right(t.box) > box.x)
     ).sort(byOrder);
+    const overlaps = partiesAmong(overlapped);
+    const outside =
+      overlaps.length < overlapped.length
+        ? { around: overlapped.filter((t) => !overlaps.includes(t)).map((t) => t.id) }
+        : {};
     const resolved = (seating: Seating, pair: readonly [Team, Team], arrangement: Arrangement): void => {
       const between = [pair[0].id, pair[1].id] as const;
       const xaas = interaction["mode"] === "x-as-a-service" && arrangement === "stacked";
@@ -386,6 +427,7 @@ export function interactionEnds(doc: unknown): InteractionEnds[] {
         arrangement,
         ...(xaas ? { provider: between[1] } : {}),
         overlaps: overlaps.map((t) => t.id),
+        ...outside,
       });
     };
     if (overlaps.length === 2) {
@@ -408,7 +450,7 @@ export function interactionEnds(doc: unknown): InteractionEnds[] {
       if (horizontal && (!vertical || horizontal.width < vertical.width))
         return resolved("corridor", horizontal.pair, "side-by-side");
     }
-    ends.push({ index, id, seating: "unresolved", overlaps: overlaps.map((t) => t.id) });
+    ends.push({ index, id, seating: "unresolved", overlaps: overlaps.map((t) => t.id), ...outside });
   });
   return ends;
 }

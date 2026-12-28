@@ -128,7 +128,7 @@ export const SPECS: readonly OpSpec[] = [
     }),
     doc:
       "id* set{name description fill stroke (team) | mode label fill stroke (interaction) | name (flow) | text on " +
-      '(annotation)} unset[keys]  ("" removes a field); a new mode keeps the connect rules',
+      '(annotation)} unset[keys]  ("" clears one); a new mode keeps the connect rules',
   },
   {
     op: "retype",
@@ -139,8 +139,8 @@ export const SPECS: readonly OpSpec[] = [
     op: "move",
     schema: z.strictObject({ op: z.literal("move"), ids: z.array(ref).min(1), ...hints }),
     doc:
-      "ids* below above leftOf rightOf  next to a neighbour (one hint), refused where another element lies; the " +
-      "interactions on moved teams follow or are re-seated",
+      "ids* below above leftOf rightOf  next to a neighbour (one hint), refused where something lies; " +
+      "interactions follow; name a team with those inside it",
   },
   {
     op: "remove",
@@ -150,7 +150,7 @@ export const SPECS: readonly OpSpec[] = [
   {
     op: "title",
     schema: z.strictObject({ op: z.literal("title"), name: z.string().min(1) }),
-    doc: "name*  the topology's title",
+    doc: "name*  the title",
   },
 ];
 
@@ -204,6 +204,7 @@ export const CATALOG: OpCatalog = {
     "pair-exists",
     "direction",
     "pair-broken",
+    "grouping",
     "no-room",
     "would-drop",
     "parse",

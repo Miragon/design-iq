@@ -9,7 +9,8 @@
  * only touch; the repaired validator fixture seats the same three pairs. The
  * measured seating rule (centred on the middle of the gap between the facing
  * edges and on the middle of the shared extent) holds for every seated
- * interaction of the three canonical fixtures.
+ * interaction of the three canonical fixtures. A team drawn around another one
+ * is no party to an interaction over both.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,6 +27,8 @@ import {
   type InteractionEnds,
   interactionEnds,
   interactionMode,
+  partiesAmong,
+  surrounds,
 } from "../team-topology.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
@@ -226,6 +229,121 @@ test("unresolved: an interaction on one team, on three, or in no single gap name
   );
 });
 
+/** a platform drawn around two of its teams side by side, below a lane, as the suite's tt-format skill draws one */
+const GROUPING = [
+  team("lane", 0, 0, 600, 100),
+  team("grp", 0, 150, 600, 260, "platform"),
+  team("runtime", 40, 300, 240, 90, "platform"),
+  team("maps", 320, 300, 240, 90, "platform"),
+];
+
+test("a team drawn around another is no party: an interaction between two teams of a platform connects those two", () => {
+  const ends = (nodes: readonly unknown[], ...interactions: readonly unknown[]) =>
+    interactionEnds({ nodes, interactions }).map((e) => [e.id, e.seating, e.between ?? null, e.overlaps]);
+  assert.deepEqual(ends(GROUPING, interaction("inside", 260, 320, 80, 40)), [
+    ["inside", "seated", ["runtime", "maps"], ["runtime", "maps"]],
+  ]);
+  // the platform's own edge: the lane and the platform, as before
+  assert.deepEqual(ends(GROUPING, interaction("service", 260, 90, 80, 80, "x-as-a-service")), [
+    ["service", "seated", ["lane", "grp"], ["lane", "grp"]],
+  ]);
+  // from the lane across the platform's edge onto a team inside: the inner team provides
+  assert.deepEqual(
+    brief(
+      interactionEnds({
+        nodes: GROUPING,
+        interactions: [{ ...interaction("in", 100, 90, 80, 220, "x-as-a-service") }],
+      }),
+    ),
+    [["in", "seated", ["lane", "runtime"], "stacked", "runtime"]],
+  );
+  // boxes in boxes: each one around the pair is left out, and one around the lane as well
+  const nested = [team("org", -50, -50, 700, 500), ...GROUPING, team("sub", 20, 280, 560, 120, "platform")];
+  assert.deepEqual(ends(nested, interaction("deep", 260, 320, 80, 40)), [
+    ["deep", "seated", ["runtime", "maps"], ["runtime", "maps"]],
+  ]);
+  assert.deepEqual(ends(nested, interaction("out", 260, 90, 80, 80)), [
+    ["out", "seated", ["lane", "grp"], ["lane", "grp"]],
+  ]);
+});
+
+test("a team drawn around another: on it and one team inside, an interaction sits on the inner team alone", () => {
+  const at = (x: number, y: number, width: number, height: number) =>
+    interactionEnds({ nodes: GROUPING, interactions: [interaction("i", x, y, width, height)] }).map((e) => [
+      e.seating,
+      e.between ?? null,
+      e.overlaps,
+    ])[0];
+  assert.deepEqual(at(20, 330, 40, 40), ["unresolved", null, ["runtime"]]);
+  // between the two inner teams, on neither: only the platform lies under it
+  assert.deepEqual(at(290, 330, 20, 20), ["unresolved", null, ["grp"]]);
+  // on three teams beside each other it stays unresolved, without the one around two of them
+  assert.deepEqual(at(100, 90, 300, 220), ["unresolved", null, ["lane", "runtime", "maps"]]);
+});
+
+test("surrounds: a larger box that holds the other whole, edges may meet; an equal box does not", () => {
+  const outer: Box = { x: 0, y: 0, width: 100, height: 100 };
+  assert.ok(surrounds(outer, { x: 10, y: 10, width: 20, height: 20 }));
+  assert.ok(surrounds(outer, { x: 0, y: 0, width: 100, height: 99 }), "three edges meet");
+  assert.ok(!surrounds(outer, { ...outer }), "an equal box");
+  assert.ok(!surrounds({ x: 10, y: 10, width: 20, height: 20 }, outer), "the inner one");
+  for (const [x, y] of [
+    [-1, 10],
+    [10, -1],
+    [81, 10],
+    [10, 81],
+  ] as const) {
+    assert.ok(!surrounds(outer, { x, y, width: 20, height: 20 }), `out over an edge: ${x}, ${y}`);
+  }
+  // two teams at one place are both parties
+  const twins = [team("a", 0, 0, 100, 100), team("b", 0, 0, 100, 100)];
+  assert.deepEqual(interactionEnds({ nodes: twins, interactions: [interaction("i", 40, 40)] })[0]?.between, ["a", "b"]);
+});
+
+test("surrounds takes edges that meet at two decimals as meeting, though their sums differ in the last bit", () => {
+  // 462.5 + 367.4 is 829.9, 664.1 + 165.8 is 829.9000000000001
+  const nodes = [
+    team("grp", 0, 462.5, 600, 367.4, "platform"),
+    team("runtime", 40, 664.1, 240, 165.8, "platform"),
+    team("maps", 320, 664.1, 240, 165.8, "platform"),
+  ];
+  const [grp, runtime] = nodes.map(boxOf) as [Box, Box, Box];
+  assert.notEqual(grp.y + grp.height, runtime.y + runtime.height);
+  assert.ok(surrounds(grp, runtime));
+  assert.ok(!surrounds(grp, { ...runtime, height: 165.81 }), "a hundredth past the edge is out");
+  assert.deepEqual(interactionEnds({ nodes, interactions: [interaction("i", 260, 700, 80, 40)] })[0]?.between, [
+    "runtime",
+    "maps",
+  ]);
+});
+
+test("ends name the teams left out as drawn around another in `around`, and have no such key where none was", () => {
+  const nested = [team("org", -50, -50, 700, 500), ...GROUPING];
+  const [inside, edge, plain] = interactionEnds({
+    nodes: nested,
+    interactions: [
+      interaction("inside", 260, 320, 80, 40),
+      interaction("edge", 20, 330, 40, 40),
+      interaction("out", 900, 900),
+    ],
+  });
+  assert.deepEqual(inside?.around, ["org", "grp"]);
+  assert.deepEqual([edge?.overlaps, edge?.around], [["runtime"], ["org", "grp"]]);
+  assert.ok(!("around" in plain!));
+});
+
+test("partiesAmong reads up to 16 teams under an interaction, more it takes as they lie", () => {
+  const stack = (count: number) =>
+    Array.from({ length: count }, (_, n) => ({ n, box: { x: n, y: n, width: 100 - 2 * n, height: 100 - 2 * n } }));
+  assert.deepEqual(
+    partiesAmong(stack(16)).map((t) => t.n),
+    [15],
+    "the innermost of 16",
+  );
+  assert.equal(partiesAmong(stack(17)).length, 17);
+  assert.deepEqual(partiesAmong([]), []);
+});
+
 test("in two gaps at once, the one whose facing edges are closer is the corridor; two equal gaps name no ends", () => {
   // sample.tt with both x-as-a-service interactions dragged off their teams, into the gap between the
   // stream-aligned row (bottom 298) and the platform (top 352): the enabling team on the left and the
@@ -336,7 +454,14 @@ function everyTeamEnds(doc: { nodes: any[]; interactions: any[] }) {
   };
   return doc.interactions.map((i) => {
     const box = boxOf(i);
-    const overlaps = teams.filter((t) => crosses("x", t.box, box) && crosses("y", t.box, box));
+    const under = teams.filter((t) => crosses("x", t.box, box) && crosses("y", t.box, box));
+    const around = (o: Box, t: Box): boolean =>
+      o.x <= t.x &&
+      o.y <= t.y &&
+      end.x(o) >= end.x(t) &&
+      end.y(o) >= end.y(t) &&
+      o.width * o.height > t.width * t.height;
+    const overlaps = under.length > 16 ? under : under.filter((o) => !under.some((t) => around(o.box, t.box)));
     const ids = overlaps.map((t) => t.id);
     if (overlaps.length === 2) {
       const [a, b] = overlaps as [(typeof teams)[number], (typeof teams)[number]];

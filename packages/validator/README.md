@@ -125,7 +125,8 @@ A Context Map's strategic-DDD rules (`ContextMap.validate()`, e.g. `protect-or-c
 message: the canvas opens such a map and marks the finding.
 
 A Team Topology's interaction names no teams: it is a shape placed between the two it relates.
-Its ends are read from where it sits: it is seated when it overlaps exactly two teams, and lies
+Its ends are read from where it sits: it is seated when it overlaps exactly two teams (a team
+drawn around another one it overlaps, such as a platform around its own teams, does not count), and lies
 in a gap when it overlaps none and the nearest team on each side, within the interaction's own
 extent, faces it. When it lies in a gap on both axes, the narrower one counts (the pair whose
 facing edges are closer); two gaps of the same width name no pair. The canvas opens the file
@@ -134,7 +135,8 @@ whatever an interaction overlaps, so these are WARNs:
 - `team-topology/interaction-ends`: an interaction not seated on two teams. When it lies in the
   gap between two teams the message names them, e.g.
   `interaction "int-pe-om" sits in the gap between "team-process-excellence" and "team-order-management" without overlapping either`;
-  otherwise it says what the interaction overlaps (one team, three or more, or none);
+  otherwise it says what the interaction overlaps (one team, three or more, or none), and which
+  team drawn around another it does not count;
 - `team-topology/interaction-duplicate`: a second interaction between the same two teams;
 - `team-topology/interaction-direction`: an x-as-a-service whose upper team is a platform. The
   canvas draws the x-as-a-service glyph apex up, so the lower team is the provider; the file

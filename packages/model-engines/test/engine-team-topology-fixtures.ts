@@ -73,6 +73,26 @@ export const RIDE_HAILING = input("ride-hailing.tt");
 export const VALIDATOR = input("team-topology.tt");
 
 /**
+ * Two lanes over a platform drawn around two of its teams (a platform
+ * grouping), at the numbers of the suite's tt-format skill: the platform serves
+ * the lower lane, the two teams inside it work together.
+ */
+export const GROUPING = topology(
+  [
+    { id: "team_onboarding", type: "stream-aligned", x: 220, y: 150, width: 600 },
+    { id: "team_payments", type: "stream-aligned", x: 220, y: 276, width: 600 },
+    { id: "team_pricing", type: "complicated-subsystem", x: 880, y: 249 },
+    { id: "grp_platform", type: "platform", x: 220, y: 426, width: 600, height: 260 },
+    { id: "team_runtime", type: "platform", x: 260, y: 576, width: 240, height: 90 },
+    { id: "team_maps", type: "platform", x: 540, y: 576, width: 240, height: 90 },
+  ],
+  [
+    { id: "int_platform_payments", mode: "x-as-a-service", x: 476, y: 360 },
+    { id: "int_runtime_maps", mode: "collaboration", x: 464, y: 585 },
+  ],
+);
+
+/**
  * The outline-leak test's document (apps/local/test/outline-leak.test.ts), as the
  * engine reads it: canaries in a key inside a position (the serializer drops it),
  * in foreign fields of the document and its elements, and in an annotation's

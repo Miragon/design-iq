@@ -112,7 +112,10 @@ A model file is a file with a registered extension in the models folder that the
   refused, naming the operation to send instead where one fits. A team keeps its size (a platform
   only widens to reach a stream-aligned team it serves); where no place fits next to the neighbour
   an op names, the refusal names a free side to send instead where one fits, else a person moves
-  or resizes it in `open_team_topology_modeler`.
+  or resizes it in `open_team_topology_modeler`. Teams drawn inside another team (a platform around
+  its own teams) stay inside it: `tidy`, `redraw` and an edit that would widen the outer team are
+  refused, and a `move` of the outer team names the inner ones too. Only a `move` that names an
+  inner team without the outer one takes it out, and that is not refused.
 - `layout_model(path, mode)` lays out a model that `edit_model` changes, in the modes
   `describe_operations` names for its notation; only the geometry changes. `tidy` keeps the
   drawing and removes overlaps (in a BPMN process also small gaps); `redraw` draws it anew, so use

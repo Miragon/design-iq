@@ -33,10 +33,13 @@
  *   (another platform lies below it) is `pair-broken`, naming both. A drawing
  *   that parts no pair is not drawn again.
  *
+ * `tidy` and `redraw` refuse a topology in which a team is drawn around others
+ * (`grouping`, grouping.ts): both would take the inner teams out.
+ *
  * No mode puts an element outside the engine's bounds (arrange.ts BOUND): it
  * refuses `no-room` instead.
  */
-import type { Arrangement, InteractionEnds } from "@designiq/notations/team-topology";
+import { type Arrangement, type InteractionEnds, partiesAmong } from "@designiq/notations/team-topology";
 import {
   cut,
   EngineRefusal,
@@ -74,6 +77,7 @@ import {
   teamSize,
 } from "./arrange.ts";
 import type { TeamNode, TtDocument } from "./draft.ts";
+import { Grouping } from "./grouping.ts";
 
 /** the modeler, where a person does what the engine does not */
 const MODELER = "the Team Topology modeler";
@@ -86,11 +90,12 @@ export interface LayoutResult {
 const byIdOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byId = (a: { id: string }, b: { id: string }): number => byIdOrder(a.id, b.id);
 
-/** an index of the teams' boxes as they stand, and the teams it finds where a rect lies */
+/** an index of the teams' boxes as they stand, and the teams it finds where a rect lies that can be a party to it */
 function teamsIndex(teams: readonly TeamNode[]): (rect: Rect) => string[] {
   const index = new RectIndex<string>();
   for (const t of teams) index.add(rectOf(t), t.id);
-  return (rect) => index.all(rect).map((hit) => hit.value);
+  return (rect) =>
+    partiesAmong(index.all(rect).map((hit) => ({ id: hit.value, box: hit.rect }))).map((team) => team.id);
 }
 
 const moveTo = (e: { position: { x: number; y: number } }, rect: Rect): void => {
@@ -256,6 +261,8 @@ const TIDY_WAYS: Readonly<Record<"columns" | "lanes", readonly Direction[]>> = {
  * keeps its pairs (else along the arrangement); their interactions follow
  */
 export function tidy(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, words: ToolWords): LayoutResult {
+  const grouping = Grouping.first(doc.nodes);
+  if (grouping !== undefined) throw grouping.refusal("tidy", words);
   const orientation = arrangementOf(doc.nodes).orientation;
   const columns = orientation === "columns";
   const was = new Map(doc.nodes.map((t) => [t.id, rectOf(t)]));
@@ -433,7 +440,9 @@ function snapshot(doc: TtDocument): () => void {
  * it serves and would not reach at its width (`draw`); a drawing that seats
  * every pair at once is never drawn again, so it stays as it was.
  */
-export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>): LayoutResult {
+export function redraw(doc: TtDocument, before: ReadonlyMap<string, InteractionEnds>, words: ToolWords): LayoutResult {
+  const grouping = Grouping.first(doc.nodes);
+  if (grouping !== undefined) throw grouping.refusal("redraw", words);
   const restore = snapshot(doc);
   try {
     return draw(doc, before, false);

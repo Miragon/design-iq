@@ -60,12 +60,18 @@
  *   between the two, the refusal offers the op with the first other side where
  *   the whole batch, run again from its start, passes (sendBatch).
  *
+ * - **A team drawn around others keeps them** (grouping.ts): a push moves shapes
+ *   one by one, which parts such teams, so one that meets them is no candidate,
+ *   and a platform that is one of them does not widen (`grouping`). Nor does the
+ *   outer team move without the teams inside it. Only a move that names an inner
+ *   team takes it out, and no refusal offers one that does.
+ *
  * Nothing goes outside the engine's bounds (arrange.ts BOUND): a slot past them
  * is no slot, a push past them no candidate.
  *
  * Every line names ids cut as the outline cuts them, never a number of the file.
  */
-import { facing, type InteractionEnds } from "@designiq/notations/team-topology";
+import { facing, type InteractionEnds, partiesAmong, surrounds } from "@designiq/notations/team-topology";
 import {
   cut,
   EngineRefusal,
@@ -303,6 +309,23 @@ class Scene {
     return [...out].sort(byIdOrder);
   }
 
+  /** the placed teams that lie in or around the team `id`, by id, as `which` takes the two boxes */
+  #nested(id: string, which: (other: Rect, box: Rect) => boolean): string[] {
+    if (!this.placed(id) || this.kind(id) !== "team") return [];
+    const box = this.box(id);
+    return this.hits(box, (other, kind) => kind === "team" && other !== id && which(this.box(other), box));
+  }
+
+  /** the placed teams drawn around the team `id`, by id */
+  around(id: string): string[] {
+    return this.#nested(id, surrounds);
+  }
+
+  /** the placed teams inside the team `id`, by id */
+  inside(id: string): string[] {
+    return this.#nested(id, (other, box) => surrounds(box, other));
+  }
+
   /** gives `id` the box `rect` (a place, a move, a platform's new width) */
   set(id: string, rect: Rect): void {
     this.#changed.set(id, { ...rect });
@@ -424,6 +447,8 @@ const opOf = (r: { readonly op: number }): { op?: number } => (r.op >= 0 ? { op:
 
 /** how many ids a line names before it counts the rest ("a, b and c", "a, b, c and 2 more") */
 const FEW = 3;
+/** how many teams left behind a refused move names: enough to send the move again with all of them */
+const NAMED = 12;
 
 /**
  * The placement pass: every request in op order. Answers the format lines;
@@ -504,7 +529,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
    * in a Context Map's `near` order, where `tried` (a copy of the pass with the
    * op on that side of `anchor`, on a fork of `from`) passes and places or moves
    * what the op names (`moving`). None where no side does, where the op names an
-   * id a line cuts, or in a copy of the pass itself.
+   * id a line cuts or takes a team out of the one around it, or in a copy of the
+   * pass itself.
    */
   function firstSide(
     moving: readonly string[],
@@ -515,6 +541,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     tried: (fork: Scene, other: Side) => void,
   ): Record<string, unknown> | undefined {
     if (!hints || from === undefined || skeleton === undefined || !whole(anchor)) return undefined;
+    if (moving.some((id) => from.around(id).some((outer) => !moving.includes(outer)))) return undefined;
     const named = Array.isArray(skeleton.ids) ? (skeleton.ids as unknown[]) : [];
     if (!named.every((id) => typeof id === "string" && whole(id))) return undefined;
     for (const other of NEAR) {
@@ -612,7 +639,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
    * every shape it covers, pushed past it, then whatever those cover in turn; an
    * interaction follows when both its teams move alike. A pair it would part,
    * or an interaction it would cover, answers the interaction and its teams; a
-   * push past the bounds, or one that moves too much, answers why.
+   * team drawn around others, which it would part from them, a push past the
+   * bounds, or one that moves too much, answers why.
    */
   function push(
     room: Rect,
@@ -620,7 +648,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     dir: "right" | "down",
   ):
     | { ok: true; push: Push }
-    | { ok: false; why: "bound" | "count" }
+    | { ok: false; why: "bound" | "count" | "grouping" }
     | { ok: false; why: "pair"; interaction: string; pair: readonly [string, string] | undefined } {
     const moves = new Map<string, Rect>();
     const by = new Map<string, string>();
@@ -642,6 +670,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       const next = queue.shift()!;
       const current = boxNow(next.id);
       if (!new Rectangle(current).overlaps(next.room)) continue;
+      // what meets a team inside another meets that one too
+      if (scene.inside(next.id).length > 0) return { ok: false, why: "grouping" };
       const moved =
         dir === "right"
           ? { ...current, x: Math.round(right(next.room) + NOTE_GAP) }
@@ -816,7 +846,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     format.push(`placed ${cut(team.id)} ${where}${found.swept ? `, ${further} where it was free` : ""}`);
   }
 
-  /** a stream-aligned team: the next column or lane, pushing what lies there, never through a seated pair */
+  /** a stream-aligned team: the next column or lane, pushing what lies there, never through a seated pair or a grouping */
   function placeStream(r: PlaceRequest, team: TeamNode): void {
     const { width: w, height: h } = team.size;
     const arrangement = arrangementOf(scene.teams());
@@ -846,12 +876,10 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       : { x: Math.round(lastBox.x), y: Math.round(bottom(lastBox) + arrangement.gap), width: w, height: h };
     const what = columns ? "the next column" : "the next lane";
     let past: string | undefined;
+    let first = "the first slot that parts no seated pair";
     for (let i = 0; i < SWEEP_TRIES && new Rectangle(slot).within(BOUND); i++) {
       const hits = scene.hits(slot);
-      const tail =
-        past === undefined
-          ? ""
-          : `, ${columns ? "right of" : "below"} ${cut(past)}, the first slot that parts no seated pair`;
+      const tail = past === undefined ? "" : `, ${columns ? "right of" : "below"} ${cut(past)}, ${first}`;
       if (hits.length === 0) {
         scene.set(team.id, slot);
         format.push(`placed ${cut(team.id)} as ${what}${tail}`);
@@ -865,6 +893,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
           commit(tried.push, columns ? "right" : "down", r);
           return;
         }
+        if (tried.why === "grouping")
+          first = "the first slot that parts no seated pair and takes no team out of another";
       }
       // past what is in the way, along the arrangement
       const far = (id: string): number => (columns ? right(scene.box(id)) : bottom(scene.box(id)));
@@ -949,6 +979,10 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       if (!moving.has(pair[0]) || !moving.has(pair[1])) throw parted(r, id, pair, "the move");
     }
     const teams = ids.filter((id) => scene.kind(id) === "team");
+    for (const outer of teams) {
+      const behind = scene.inside(outer).filter((id) => !moving.has(id));
+      if (behind.length > 0) throw leftBehind(r, outer, behind);
+    }
     const follow = new Set<string>();
     const reseat = new Set<string>();
     for (const t of teams) {
@@ -1003,6 +1037,18 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     }
   }
 
+  /** `grouping`: the move names `outer`, which is drawn around `behind`, but not those */
+  function leftBehind(r: PlaceRequest, outer: string, behind: readonly string[]): EngineRefusal {
+    const them = behind.length === 1 ? "it" : "them";
+    return new EngineRefusal(
+      "grouping",
+      `${at(r)}${cut(outer)} is drawn around ${idList(behind, NAMED, "and")}, and the move would leave ${them} behind; ` +
+        `name ${them} in the move too, or a person moves them in ${MODELER}`,
+      "model",
+      { ...opOf(r), ids: [outer, ...behind.slice(0, NAMED)].map((id) => cut(id)) },
+    );
+  }
+
   /**
    * `no-room`: `taken` lies on `side` of `anchor`, where the move would put
    * `ids`; named by its teams, flows and notes, or by its interactions when
@@ -1031,8 +1077,11 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     );
   }
 
-  /** the teams placed where `rect` lies */
-  const teamsAt = (rect: Rect): string[] => scene.hits(rect, (_, kind) => kind === "team");
+  /** the teams placed where `rect` lies that can be a party to an interaction there */
+  const teamsAt = (rect: Rect): string[] =>
+    partiesAmong(scene.hits(rect, (_, kind) => kind === "team").map((id) => ({ id, box: scene.box(id) }))).map(
+      (team) => team.id,
+    );
 
   /** the seat of an interaction of `size` on `pair` (in reading order) as the teams stand, the way they faced */
   const seatOnPair = (pair: readonly [string, string], size: Size, arrangement?: "stacked" | "side-by-side") =>
@@ -1047,7 +1096,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
   /**
    * `pair-broken`: the change would part `interaction` from its teams, or, for
    * one that connected no pair (`pair` undefined), connect it to the teams `now`
-   * names, or change where it sits
+   * names, or change where it sits. Moving the pair together is a way out only
+   * where that takes neither team out of one drawn around it.
    */
   function parted(
     r: { readonly op: number; readonly kind: string } | undefined,
@@ -1057,9 +1107,10 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     now?: readonly [string, string],
   ): EngineRefusal {
     const i = cut(interaction);
+    const teams = pair && `${cut(pair[0])} and ${cut(pair[1])}`;
+    const nested = pair?.some((id) => scene.around(id).some((outer) => !pair.includes(outer)));
     const message = pair
-      ? `${what} would part ${i} from ${cut(pair[0])} and ${cut(pair[1])}; move ${cut(pair[0])} and ` +
-        `${cut(pair[1])} together, or remove ${i} first`
+      ? `${what} would part ${i} from ${teams}; ${nested ? "" : `move ${teams} together, or `}remove ${i} first`
       : `${what} would ${now ? `connect ${i} to ${cut(now[0])} and ${cut(now[1])}, which it did not connect` : `change the teams ${i} sits on, and it connects no pair`}; ` +
         `a person places it in ${MODELER}, or remove it first`;
     return new EngineRefusal("pair-broken", `${r ? at(r) : ""}${message}`, "model", {
@@ -1160,15 +1211,28 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const wide = { x: x0, y: p.y, width: Math.max(right(p), right(t)) - x0, height: p.height };
     const own = new Set(interactionsOf(platform.id));
     const what = `widening ${cut(platform.id)} to reach ${cut(team.id)}`;
+    const [outer] = scene.around(platform.id);
+    const inner = outer === undefined ? scene.inside(platform.id) : [platform.id];
+    if (inner.length > 0) {
+      throw new EngineRefusal(
+        "grouping",
+        `${at(r)}${cut(outer ?? platform.id)} is drawn around ${idList(inner, FEW, "and")}, and ${what} would take ` +
+          `${inner.length === 1 ? "it" : "them"} out; a person resizes it in ${MODELER}`,
+        "model",
+        { ...opOf(r), ids: [outer ?? platform.id, ...inner.slice(0, FEW)].map((id) => cut(id)) },
+      );
+    }
     const covered = scene.hits(wide, (id, kind) => kind === "interaction" && !own.has(id))[0];
     if (covered !== undefined) throw parted(r, covered, pairOf(covered), what);
     const tried = push(wide, platform.id, "down");
     if (!tried.ok && tried.why !== "pair") {
-      const much =
-        tried.why === "bound"
-          ? "would push what it covers outside the area the engine works in"
-          : `would push more than ${MAX_PUSHED} elements below it`;
-      throw new EngineRefusal("no-room", `${at(r)}${what} ${much}; a person resizes it in ${MODELER}`, "model", {
+      const much = {
+        bound: "would push what it covers outside the area the engine works in",
+        count: `would push more than ${MAX_PUSHED} elements below it`,
+        grouping: "would push a team out of the one drawn around it",
+      }[tried.why];
+      const code = tried.why === "grouping" ? "grouping" : "no-room";
+      throw new EngineRefusal(code, `${at(r)}${what} ${much}; a person resizes it in ${MODELER}`, "model", {
         ...opOf(r),
         ids: [cut(platform.id), cut(team.id)],
       });
@@ -1238,7 +1302,11 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     );
   };
 
-  /** the move to send first that would itself pass, and the connect after it: tried in a copy of the pass */
+  /**
+   * The move to send first that would itself pass, and the connect after it:
+   * tried in a copy of the pass. Never one of a team drawn inside another: it
+   * would take the team out.
+   */
   function sendFirst(
     r: PlaceRequest & { kind: "connect" },
     mode: InteractionMode,
@@ -1263,7 +1331,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
           ];
     const ends = new Map([...before, ...endsOfSeated()]);
     for (const [mover, side, anchor] of tries) {
-      if (!whole(mover) || !whole(anchor)) continue;
+      if (!whole(mover) || !whole(anchor) || scene.around(mover).length > 0) continue;
       try {
         pass(
           doc,

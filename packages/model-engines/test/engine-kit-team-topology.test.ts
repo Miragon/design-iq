@@ -119,6 +119,7 @@ test("E13: the gate answers each refusal of the engine as team-topology-edit/<co
     { code: "team-topology-edit/pair-exists", status: 422 },
     { code: "team-topology-edit/direction", status: 422 },
     { code: "team-topology-edit/pair-broken", status: 422 },
+    { code: "team-topology-edit/grouping", status: 422 },
     { code: "team-topology-edit/no-room", status: 422 },
     { code: "team-topology-edit/would-drop", status: 422 },
     { code: "team-topology-edit/parse", status: 422 },
