@@ -16,9 +16,9 @@
       }
     },
     {
-      "id": "team_cloud_platform",
+      "id": "team_cloud",
       "type": "platform",
-      "label": "Cloud Platform",
+      "label": "Cloud",
       "position": {
         "x": 240,
         "y": 350
@@ -31,7 +31,7 @@
   ],
   "interactions": [
     {
-      "id": "int_cloud_platform_checkout",
+      "id": "int_cloud_checkout",
       "mode": "x-as-a-service",
       "position": {
         "x": 316,
