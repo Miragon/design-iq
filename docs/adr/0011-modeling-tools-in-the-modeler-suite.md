@@ -634,6 +634,15 @@ than ten million calls on random value chains.
   the batch is then refused, nothing is written, and the reason given is a wrong one. And an org unit
   900 million wide, which the format allows, runs the layouter out of memory.
 
+The rework merged as [#653][pr653], and
+[Miragon/modeler-suite#816 feat(value-chain): add @miragon/value-chain-operations][ms816] copies from
+its merge commit `83e1a2a`: those 43 TypeScript files and 98 fixtures. From then until the swap,
+`test/frozen-for-upstream.test.ts` holds the 141 files to their bytes. The packed package answered as
+the engine from before the rework in 462,138 calls on random value chains. The review of the package
+found that `import { type X }` stays in a build as an import for its side effects: `./reading` would
+have loaded the schema model and zod with every check of the suite green. The suite's Oxlint now asks
+for `import type { X }` in every operations package.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -1012,6 +1021,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [ms801]: https://github.com/Miragon/modeler-suite/pull/801
 [ms812]: https://github.com/Miragon/modeler-suite/pull/812
 [ms813]: https://github.com/Miragon/modeler-suite/pull/813
+[ms816]: https://github.com/Miragon/modeler-suite/pull/816
 [ms728]: https://github.com/Miragon/modeler-suite/issues/728
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008
