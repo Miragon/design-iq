@@ -19,7 +19,9 @@ import {
 } from "@miragon/modeler-operations";
 import type { TeamNode } from "@miragon/team-topologies-schema-model";
 
-import { rectOf } from "./arrange.ts";
+import { Box } from "./box.ts";
+import { ById } from "./by-id.ts";
+import { MODELER } from "./modeler.ts";
 
 /** the ids a refusal's words name before they count the rest */
 const FEW = 3;
@@ -37,11 +39,11 @@ export class Grouping {
 
   /** the first of `teams`, by id, that is drawn around others; undefined where none is */
   static first(teams: readonly TeamNode[]): Grouping | undefined {
-    const byId = [...teams].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const byId = new ById(teams);
     const index = new RectIndex<string>();
-    for (const team of byId) index.add(rectOf(team), team.id);
+    for (const team of byId) index.add(Box.of(team), team.id);
     for (const team of byId) {
-      const box = rectOf(team);
+      const box = Box.of(team);
       const inner = index.all(box).filter((hit) => surrounds(box, hit.rect));
       if (inner.length > 0)
         return new Grouping(
@@ -59,7 +61,7 @@ export class Grouping {
     return new EngineRefusal(
       "grouping",
       `${mode}: ${cut(this.around)} is drawn around ${idList(this.inner, FEW, "and")}, and laying the teams out would ` +
-        `take ${them} out of it; a person arranges the drawing in the Team Topology modeler, or, where ${they} there ` +
+        `take ${them} out of it; a person arranges the drawing in ${MODELER}, or, where ${they} there ` +
         `by mistake, move ${them} out with ${words.edit} first, then ${mode} again`,
       "model",
       { ids: [this.around, ...this.inner.slice(0, FEW)].map((id) => cut(id)) },

@@ -12,8 +12,11 @@ import { randomBytes } from "node:crypto";
 import { DirectEngineRun, KIT_WORDS, type Ops } from "@miragon/modeler-operations/conformance";
 import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
-import { BOUND, rectOf } from "../src/team-topology/arrange.ts";
+import { TeamArrangement } from "../src/team-topology/arrangement.ts";
+import { BOUND } from "../src/team-topology/bounds.ts";
+import { Box } from "../src/team-topology/box.ts";
 import type { TeamNode, TtDocument } from "../src/team-topology/draft.ts";
+import { PairEnds } from "../src/team-topology/ends.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { TEAM_KINDS } from "../src/team-topology/ops.ts";
 import { input } from "./engine-team-topology-inputs.ts";
@@ -64,6 +67,11 @@ export function topology(
 export const parsed = (text: string): TtDocument => {
   return Topology.parse(text.replaceAll("\r\n", "\n")).document as TtDocument;
 };
+
+/** an element's box, the teams each interaction connects by its id, and how the teams stand, as the engine reads them */
+export const rectOf = (e: Parameters<typeof Box.of>[0]) => ({ ...Box.of(e) });
+export const endsOf = (doc: ConstructorParameters<typeof PairEnds>[0]) => new PairEnds(doc).byId;
+export const arrangementOf = (teams: Parameters<typeof TeamArrangement.of>[0]) => TeamArrangement.of(teams);
 
 // ── the fixtures ────────────────────────────────────────────────────────────
 

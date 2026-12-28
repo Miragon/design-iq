@@ -14,7 +14,6 @@ import { cut } from "@miragon/modeler-operations";
 import { KIT_FILE_SYNTAX, KIT_WORDS } from "@miragon/modeler-operations/conformance";
 import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
-import { endsOf, rectOf } from "../src/team-topology/arrange.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import {
   freshAnnotation,
@@ -25,6 +24,7 @@ import {
   type PlaceRequest,
 } from "../src/team-topology/place.ts";
 import { readTopology } from "../src/team-topology/read.ts";
+import { endsOf, rectOf } from "./engine-team-topology-fixtures.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 
 export const SAMPLE = input("sample.tt");

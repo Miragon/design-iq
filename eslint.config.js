@@ -51,15 +51,46 @@ function suiteRules(files) {
 
 // what S1 of ADR 0011 moves to Miragon/modeler-suite, is still here and is readied for the suite's lint: its sources,
 // which hold the suite's limits, and the tests that go with them, which hold its rules as the sources do. Right now
-// Team Topology's reading with the ends of its interactions: the engine kit, its conformance, its toy engine and the
-// reading kit went first (@miragon/modeler-operations), then Context Map's engine and reading
-// (@miragon/context-maps-operations), the Board's (@miragon/board-operations) and Value Chain's
-// (@miragon/value-chain-operations).
+// Team Topology's reading with the ends of its interactions, and what is ready of its engine, the geometry and the
+// layout modes, by name: the change loop and the placement pass (apply.ts, engine.ts, place.ts, read.ts) are not yet.
+// The engine kit, its conformance, its toy engine and the reading kit went first (@miragon/modeler-operations), then
+// Context Map's engine and reading (@miragon/context-maps-operations), the Board's (@miragon/board-operations) and
+// Value Chain's (@miragon/value-chain-operations).
+const TEAM_TOPOLOGY_READY = [
+  "arrangement",
+  "bounds",
+  "box",
+  "by-id",
+  "draft",
+  "drawing",
+  "ends",
+  "follow",
+  "grouping",
+  "ids",
+  "layout",
+  "modeler",
+  "ops",
+  "parted",
+  "platform-row",
+  "redraw",
+  "repair",
+  "rounding",
+  "seat",
+  "separation",
+  "served-columns",
+  "sheet",
+  "standing-teams",
+  "stream-order",
+  "sweep",
+  "tidy",
+];
 const READIED = {
   sources: [
     // the interaction ends and the reading
     "packages/notations/team-topology.ts",
     "packages/notations/reading/**/*.ts",
+    // the engine, as far as it is ready
+    ...TEAM_TOPOLOGY_READY.map((name) => `packages/model-engines/src/team-topology/${name}.ts`),
   ],
   tests: [
     // the reading's

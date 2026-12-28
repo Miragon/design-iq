@@ -14,11 +14,15 @@ import type { EngineContext, EngineOutput, ModelEngine, ModelLayoutMode } from "
 import { canonicalNote, cut, EngineRefusal, isCanonical, parseOps, WORD_CAP } from "@miragon/modeler-operations";
 
 import { TopologyBatch } from "./apply.ts";
-import { endsOf, outside } from "./arrange.ts";
+import { OutOfBounds } from "./bounds.ts";
 import type { TtDocument } from "./draft.ts";
-import { type LayoutResult, redraw, repair, rounded, tidy } from "./layout.ts";
+import type { LayoutResult } from "./layout.ts";
 import { CATALOG, FORMATS, HINTS, SPECS } from "./ops.ts";
-import { outsideRefusal, readTopology, versionNote, writeChanged, writeTopology } from "./read.ts";
+import { readTopology, versionNote, writeChanged, writeTopology } from "./read.ts";
+import { Redraw } from "./redraw.ts";
+import { Repair } from "./repair.ts";
+import { Rounding } from "./rounding.ts";
+import { Tidy } from "./tidy.ts";
 
 const LABEL = "Team Topology";
 
@@ -33,8 +37,8 @@ function read(text: string, ctx: EngineContext): { doc: TtDocument; notes: strin
 
 /** a changed topology's text, after a net: nothing the engine changed lies outside its bounds */
 function written(text: string, doc: TtDocument, what: string): string {
-  const far = outside(doc);
-  if (far !== undefined) throw outsideRefusal(far, what);
+  const far = OutOfBounds.first(doc);
+  if (far !== undefined) throw far.after(what);
   return writeChanged(doc, text);
 }
 
@@ -46,7 +50,7 @@ function run(text: string, raw: readonly unknown[], ctx: EngineContext): EngineO
   batch.apply(ops);
   batch.place();
   const r = batch.out;
-  r.format.push(...rounded(doc));
+  r.format.push(...new Rounding(doc).lines());
   const out = written(text, doc, "the change");
   return {
     text: out,
@@ -72,16 +76,15 @@ function layout(text: string, mode: ModelLayoutMode, ctx: EngineContext): Engine
     );
   }
   const { doc, notes } = read(text, ctx);
-  const before = endsOf(doc);
   const done: LayoutResult =
     mode === "tidy"
-      ? tidy(doc, before, ctx.words)
+      ? new Tidy(doc, ctx.words).run()
       : mode === "redraw"
-        ? redraw(doc, before, ctx.words)
-        : repair(doc, before);
+        ? new Redraw(doc, ctx.words).run()
+        : new Repair(doc).run();
   // a net: each mode stops short of the bounds (a note that follows what it is on included)
   const out = written(text, doc, mode);
-  const format = [...done.format, ...rounded(doc)];
+  const format = [...done.format, ...new Rounding(doc).lines()];
   return {
     text: out,
     unchanged: out === text,

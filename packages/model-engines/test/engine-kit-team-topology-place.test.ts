@@ -32,12 +32,12 @@ import {
   type ModelEngine,
   type ModelLayoutMode,
 } from "../src/index.ts";
-import { endsOf } from "../src/team-topology/arrange.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { freshInteraction, freshTeam, placeAll, type PlaceRequest } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
 import { KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
+import { endsOf } from "./engine-team-topology-fixtures.ts";
 import {
   assertClean,
   canaryTopology,

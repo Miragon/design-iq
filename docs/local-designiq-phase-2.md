@@ -239,9 +239,10 @@ packages/model-engines/src/
                      cut), canonical.ts (LF compare, the canonical-form note)
   context-map/ board/ value-chain/ team-topology/ dmn/
     ops.ts read.ts apply.ts place.ts ids.ts engine.ts (context-map/ also draft.ts, slots.ts, lines.ts,
-                     room.ts, tidy.ts, redraw.ts, elements.ts, rules.ts and rule-words.ts; board/ and
-                     value-chain/ also a file per part of their document, their batch and their drawing:
-                     board/ doc.ts, refs.ts, ..., value-chain/ chain.ts, refs.ts, layout.ts, ...)
+                     room.ts, tidy.ts, redraw.ts, elements.ts, rules.ts and rule-words.ts; board/,
+                     value-chain/ and team-topology/ also a file per part of their document, their batch
+                     and their drawing: board/ doc.ts, refs.ts, ..., value-chain/ chain.ts, refs.ts,
+                     layout.ts, ..., team-topology/ arrangement.ts, tidy.ts, redraw.ts, drawing.ts, ...)
   bpmn/              unchanged, except that edit.ts runs on core/change.ts
 packages/model-engines/test/
   engine-kit.ts                  the harness (K1 to K15), not a test file itself
@@ -573,7 +574,7 @@ box but off its outline (a child moved by hand a few pixels) is kept as it is; `
 what it moves.
 
 TT `redraw` draws every team at its size first, the columns at the gap the last two columns keep
-(`arrangementOf`). Where that drawing would part a pair, and in columns a platform serves a column
+(`TeamArrangement.of`). Where that drawing would part a pair, and in columns a platform serves a column
 (an x-as-a-service with the column above it; a collaboration or a facilitating interaction widens
 nothing), it draws once more: those platforms come first in their row, in the order of the first
 column each serves, and a platform that does not reach a column it serves at its width, the column

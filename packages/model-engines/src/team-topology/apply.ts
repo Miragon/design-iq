@@ -29,11 +29,17 @@ import {
   quoted,
   resolve,
 } from "@miragon/modeler-operations";
-import { associationId, type InteractionMode, type TeamType } from "@miragon/team-topologies-schema-model";
+import {
+  associationId,
+  INTERACTION_MODE_SPECS,
+  type InteractionMode,
+  type TeamType,
+} from "@miragon/team-topologies-schema-model";
 
-import { endsOf, interactionSize, pairKey, sameEnds } from "./arrange.ts";
 import type { FlowShape, InteractionShape, TeamNode, TextAnnotation, TtDocument } from "./draft.ts";
-import { annotationId, connectorOf, flowId, interactionId, reservedId, teamId } from "./ids.ts";
+import { PairEnds } from "./ends.ts";
+import { NewIds } from "./ids.ts";
+import { MODELER } from "./modeler.ts";
 import { type AddKind, CATALOG, type Hint, HINTS, SET_KEYS, UNSET_KEYS } from "./ops.ts";
 import { freshAnnotation, freshFlow, freshInteraction, freshTeam, placeAll, type PlaceRequest } from "./place.ts";
 
@@ -63,9 +69,6 @@ const WHAT: Readonly<Record<ElementKind, string>> = {
   flow: "a flow",
   annotation: "an annotation",
 };
-
-/** the modeler, where a person does what the engine does not (resize or place a team by hand) */
-const MODELER = "the Team Topology modeler";
 
 /**
  * What one remove op looks up for each element it drops, read once per op, so
@@ -125,6 +128,7 @@ export class TopologyBatch implements AddressSpace<Named> {
   readonly what = "team, interaction, flow or annotation";
   readonly newIds = CATALOG.ids;
   readonly #elements = new Map<string, Element>();
+  readonly #ids = new NewIds((id) => this.#elements.has(id));
   readonly #fresh = new Set<string>();
   readonly #requests: PlaceRequest[] = [];
   /** the interactions the batch connected, by id: their ends as the connect named them */
@@ -132,7 +136,7 @@ export class TopologyBatch implements AddressSpace<Named> {
   /** the teams the batch removed, by id: the op that removed each */
   readonly #removedTeams = new Map<string, number>();
   /** the interactions' ends before the batch removed a team (read once, when first needed) */
-  #before: Map<string, InteractionEnds> | undefined;
+  #before: ReadonlyMap<string, InteractionEnds> | undefined;
   /** the interactions the topology had on each team, by those ends (read once, when a team is first removed) */
   #onTeam: Map<string, string[]> | undefined;
   /** the elements the batch dropped that the document still lists: out of its lists at once (#flush) */
@@ -176,10 +180,10 @@ export class TopologyBatch implements AddressSpace<Named> {
    * added: read when first needed, which is before the batch removes a team
    * (#remove reads them first), so a removal never changes them
    */
-  #ends(): Map<string, InteractionEnds> {
+  #ends(): ReadonlyMap<string, InteractionEnds> {
     if (this.#before === undefined) {
       this.#flush();
-      this.#before = endsOf(this.doc, this.#fresh);
+      this.#before = new PairEnds(this.doc, this.#fresh).byId;
     }
     return this.#before;
   }
@@ -235,8 +239,8 @@ export class TopologyBatch implements AddressSpace<Named> {
   #explicitId(op: ParsedOp, id: string, annotation: boolean): string {
     const problem = explicitIdProblem(id);
     if (problem !== undefined) throw this.#usage(op, problem);
-    if (reservedId(id)) throw this.#usage(op, `the id ${cut(id)} is reserved by the modeler`);
-    const connector = connectorOf(id, (x) => this.#elements.get(x)?.kind === "annotation");
+    if (NewIds.isReserved(id)) throw this.#usage(op, `the id ${cut(id)} is reserved by the modeler`);
+    const connector = NewIds.connectorOf(id, (x) => this.#elements.get(x)?.kind === "annotation");
     if (connector !== undefined) {
       throw this.#usage(op, `the id ${cut(id)} is the modeler's for the connector of ${cut(connector)}`, [connector]);
     }
@@ -320,7 +324,6 @@ export class TopologyBatch implements AddressSpace<Named> {
       if (kind === "flow" && v.set !== undefined) throw this.#usage(op, "set is a team's; a flow takes a name");
     }
     const hint = this.#hint(op);
-    const taken = (x: string): boolean => this.#elements.has(x);
     let created: Element;
     let line: string;
     if (kind === "annotation") {
@@ -332,21 +335,21 @@ export class TopologyBatch implements AddressSpace<Named> {
           [target.id],
         );
       }
-      const id = typeof v.id === "string" ? this.#explicitId(op, v.id, true) : annotationId(target.id, taken);
+      const id = typeof v.id === "string" ? this.#explicitId(op, v.id, true) : this.#ids.annotation(target.id);
       const a = freshAnnotation(id, v.text as string, target.id);
       this.doc.annotations.push(a);
       created = { kind: "annotation", id, a };
       line = `annotation ${cut(id)} ${quoted(a.text)} on ${cut(target.id)}`;
     } else if (kind === "flow") {
       const name = v.name as string;
-      const id = typeof v.id === "string" ? this.#explicitId(op, v.id, false) : flowId(name, taken);
+      const id = typeof v.id === "string" ? this.#explicitId(op, v.id, false) : this.#ids.flow(name);
       const f = freshFlow(id, name);
       this.doc.flows.push(f);
       created = { kind: "flow", id, f };
       line = `flow ${cut(id)} ${quoted(name)}`;
     } else {
       const name = v.name as string;
-      const id = typeof v.id === "string" ? this.#explicitId(op, v.id, false) : teamId(name, taken);
+      const id = typeof v.id === "string" ? this.#explicitId(op, v.id, false) : this.#ids.team(name);
       const t = freshTeam(id, kind as TeamType, name);
       const set = (v.set ?? {}) as Record<string, string | undefined>;
       for (const key of ["description", "fill", "stroke"] as const) setOptional(t, key, set[key]);
@@ -394,10 +397,7 @@ export class TopologyBatch implements AddressSpace<Named> {
         return;
       }
     }
-    const id =
-      typeof v.id === "string"
-        ? this.#explicitId(op, v.id, false)
-        : interactionId(a.id, b.id, (x) => this.#elements.has(x));
+    const id = typeof v.id === "string" ? this.#explicitId(op, v.id, false) : this.#ids.interaction(a.id, b.id);
     const i = freshInteraction(id, mode);
     setOptional(i, "label", (v.set as { label?: string } | undefined)?.label);
     this.doc.interactions.push(i);
@@ -412,14 +412,15 @@ export class TopologyBatch implements AddressSpace<Named> {
 
   /** the interaction on the pair of `a` and `b`, if any: one the topology had (its ends in reading order), or one the batch connected */
   #interactionOn(a: string, b: string): { id: string; pair: readonly [string, string] } | undefined {
-    const key = pairKey(a, b);
+    const key = PairEnds.keyOf(a, b);
     let found: { id: string; pair: readonly [string, string] } | undefined;
     for (const [id, e] of this.#ends()) {
-      if (!this.#elements.has(id) || e.between === undefined || pairKey(...e.between) !== key) continue;
+      if (!this.#elements.has(id) || e.between === undefined || PairEnds.keyOf(...e.between) !== key) continue;
       if (found === undefined || byIdOrder(id, found.id) < 0) found = { id, pair: e.between };
     }
     if (found !== undefined) return found;
-    for (const [id, pair] of this.#made) if (this.#elements.has(id) && pairKey(...pair) === key) return { id, pair };
+    for (const [id, pair] of this.#made)
+      if (this.#elements.has(id) && PairEnds.keyOf(...pair) === key) return { id, pair };
     return undefined;
   }
 
@@ -484,7 +485,7 @@ export class TopologyBatch implements AddressSpace<Named> {
           parts.push(`mode ${e.i.mode} -> ${mode}`);
           e.i.mode = mode;
           // one the batch connected takes the new mode's size, as a connect in it would; one the topology had keeps its own
-          if (this.#fresh.has(e.id)) e.i.size = interactionSize(mode);
+          if (this.#fresh.has(e.id)) e.i.size = { ...INTERACTION_MODE_SPECS[mode].defaultSize };
         }
         named(e.i, "label", set.label);
         for (const key of ["fill", "stroke"]) field(e.i, key, set[key]);
@@ -710,11 +711,11 @@ export class TopologyBatch implements AddressSpace<Named> {
   #checkRemovals(): void {
     if (this.#removedTeams.size === 0) return;
     const before = this.#ends();
-    const now = endsOf(this.doc, this.#fresh);
+    const now = new PairEnds(this.doc, this.#fresh).byId;
     for (const [id, was] of [...before].sort(([a], [b]) => byIdOrder(a, b))) {
       if (!this.#elements.has(id)) continue;
       const is = now.get(id);
-      if (sameEnds(was, is)) continue;
+      if (PairEnds.same(was, is)) continue;
       const team =
         [...was.overlaps, ...(was.between ?? [])].find((t) => this.#removedTeams.has(t)) ??
         [...this.#removedTeams.keys()].at(-1)!;

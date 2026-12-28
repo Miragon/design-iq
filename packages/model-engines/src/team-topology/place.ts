@@ -5,7 +5,7 @@
  * neighbour is placed first where it is new too. Pure.
  *
  * - **A new team** goes by its type: a stream-aligned team continues the
- *   arrangement (arrange.ts: the next column, or the next lane), an enabling
+ *   arrangement (arrangement.ts: the next column, or the next lane), an enabling
  *   team left of the stream-aligned teams, a complicated-subsystem team right of
  *   them, a platform below them at its default size, left-aligned with the first
  *   column; a flow goes above the teams, a note right of its target. A team is
@@ -30,7 +30,7 @@
  *   still face each other, else the move is `pair-broken`.
  * - **The slot next to a neighbour** is one for an add's hint and a move's
  *   (slotBeside): stream-aligned teams along their arrangement keep the
- *   arrangement's gap (arrange.ts arrangementAlong, the one a new column or lane
+ *   arrangement's gap (TeamArrangement.along, the one a new column or lane
  *   keeps) next to another stream-aligned team and next to a neighbour at or
  *   past the arrangement's end, where a new column or lane goes on past what is
  *   in the way, and stay in line with it where they then still face the
@@ -43,7 +43,7 @@
  *   stream-aligned team above the platform, and a note 40 right of the team it
  *   notes.
  * - **A new interaction** is seated on its two teams by the measured rule
- *   (arrange.ts seatOf). It must sit on exactly those two (`not-facing`), on a
+ *   (seat.ts). It must sit on exactly those two (`not-facing`), on a
  *   pair no interaction connects yet (`pair-exists`); an x-as-a-service's
  *   provider sits below the team it serves, and no platform above it
  *   (`direction`). Each refusal offers a move that would itself pass, or says
@@ -66,7 +66,7 @@
  *   outer team move without the teams inside it. Only a move that names an inner
  *   team takes it out, and no refusal offers one that does.
  *
- * Nothing goes outside the engine's bounds (arrange.ts BOUND): a slot past them
+ * Nothing goes outside the engine's bounds (bounds.ts): a slot past them
  * is no slot, a push past them no candidate.
  *
  * Every line names ids cut as the outline cuts them, never a number of the file.
@@ -89,34 +89,23 @@ import {
   SWEEP_TRIES,
   whole,
 } from "@miragon/modeler-operations";
-import { ANNOTATION_SPEC, FLOW_SPEC, type InteractionMode, type TeamType } from "@miragon/team-topologies-schema-model";
-
 import {
-  annotationSize,
-  arrangementAlong,
-  arrangementOf,
-  bottom,
-  BOUND,
-  boundsOf,
-  type Direction,
-  endsOf,
-  flowSize,
-  interactionSize,
-  NOTE_GAP,
-  type Orientation,
-  ORIGIN,
-  pairKey,
-  rectOf,
-  right,
-  sameEnds,
-  seatOn,
-  SIDE_GAP,
-  STACK_GAP,
-  stepPast,
-  teamSize,
-} from "./arrange.ts";
+  ANNOTATION_SPEC,
+  FLOW_SPEC,
+  INTERACTION_MODE_SPECS,
+  type InteractionMode,
+  TEAM_TYPE_SPECS,
+  type TeamType,
+} from "@miragon/team-topologies-schema-model";
+
+import { NOTE_GAP, type Orientation, ORIGIN, SIDE_GAP, STACK_GAP, TeamArrangement } from "./arrangement.ts";
+import { BOUND, OutOfBounds } from "./bounds.ts";
+import { Box } from "./box.ts";
 import type { FlowShape, InteractionShape, TeamNode, TextAnnotation, TtDocument } from "./draft.ts";
-import { outsideRefusal } from "./read.ts";
+import { PairEnds } from "./ends.ts";
+import { MODELER } from "./modeler.ts";
+import { Seats } from "./seat.ts";
+import { type Direction, Sweep } from "./sweep.ts";
 
 /** a neighbour hint: the side, and the element it names */
 export interface Anchor {
@@ -163,9 +152,6 @@ export interface PlaceOptions {
 const MAX_PUSHED = 2_000;
 const MAX_PUSH_STEPS = 4 * MAX_PUSHED;
 
-/** the modeler, where a person does what the engine does not (resize a team) */
-const MODELER = "the Team Topology modeler";
-
 // ── what a batch adds: the schema model's defaults, placed by the pass ──────
 
 /** a new team, at the schema model's default size, not placed yet */
@@ -174,7 +160,7 @@ export const freshTeam = (id: string, type: TeamType, label: string): TeamNode =
   type,
   label,
   position: { x: 0, y: 0 },
-  size: teamSize(type),
+  size: { ...TEAM_TYPE_SPECS[type].defaultSize },
 });
 
 /** a new interaction, at its mode's default size, not seated yet */
@@ -182,7 +168,7 @@ export const freshInteraction = (id: string, mode: InteractionMode): Interaction
   id,
   mode,
   position: { x: 0, y: 0 },
-  size: interactionSize(mode),
+  size: { ...INTERACTION_MODE_SPECS[mode].defaultSize },
 });
 
 /** a new flow of change, not placed yet */
@@ -190,7 +176,7 @@ export const freshFlow = (id: string, label: string = FLOW_SPEC.label): FlowShap
   id,
   label,
   position: { x: 0, y: 0 },
-  size: flowSize(),
+  size: { ...FLOW_SPEC.defaultSize },
 });
 
 /** a new annotation on `on` (a team, an interaction or a flow), not placed yet */
@@ -198,7 +184,7 @@ export const freshAnnotation = (id: string, text: string, on?: string): TextAnno
   id,
   text: text === "" ? ANNOTATION_SPEC.label : text,
   position: { x: 0, y: 0 },
-  size: annotationSize(),
+  size: { ...ANNOTATION_SPEC.defaultSize },
   ...(on !== undefined ? { attachedTo: on } : {}),
 });
 
@@ -226,13 +212,13 @@ interface Entry {
 class Scene {
   readonly #elements: ReadonlyMap<string, Entry>;
   readonly #index: RectIndex<string>;
-  readonly #changed: Map<string, Rect>;
+  readonly #changed: Map<string, Box>;
   readonly unplaced: Set<string>;
 
   constructor(
     elements: ReadonlyMap<string, Entry>,
     index: RectIndex<string>,
-    changed: Map<string, Rect>,
+    changed: Map<string, Box>,
     unplaced: Set<string>,
   ) {
     this.#elements = elements;
@@ -253,7 +239,7 @@ class Scene {
     add("annotation", doc.annotations);
     const unplaced = new Set([...fresh].filter((id) => elements.has(id)));
     const index = new RectIndex<string>();
-    for (const [id, { e }] of elements) if (!unplaced.has(id)) index.add(rectOf(e), id);
+    for (const [id, { e }] of elements) if (!unplaced.has(id)) index.add(Box.of(e), id);
     return new Scene(elements, index, new Map(), unplaced);
   }
 
@@ -288,8 +274,8 @@ class Scene {
       : { ...e, position: { x: box.x, y: box.y }, size: { width: box.width, height: box.height } };
   }
 
-  box(id: string): Rect {
-    return this.#changed.get(id) ?? rectOf(this.#elements.get(id)!.e);
+  box(id: string): Box {
+    return this.#changed.get(id) ?? Box.of(this.#elements.get(id)!.e);
   }
 
   placed(id: string): boolean {
@@ -328,12 +314,12 @@ class Scene {
 
   /** gives `id` the box `rect` (a place, a move, a platform's new width) */
   set(id: string, rect: Rect): void {
-    this.#changed.set(id, { ...rect });
+    this.#changed.set(id, new Box(rect));
     this.unplaced.delete(id);
   }
 
   /** the elements the pass gave a box, with it */
-  changed(): ReadonlyMap<string, Rect> {
+  changed(): ReadonlyMap<string, Box> {
     return this.#changed;
   }
 
@@ -396,16 +382,16 @@ function crossesAny(intervals: (readonly [number, number])[]): (from: number, to
  * two extents alone, so every other interaction keeps the ends it had. Those
  * are read on the teams as the pass leaves them, the others are not read.
  */
-function endsAfter(doc: TtDocument, scene: Scene, ids: ReadonlySet<string>): Map<string, InteractionEnds> {
+function endsAfter(doc: TtDocument, scene: Scene, ids: ReadonlySet<string>): ReadonlyMap<string, InteractionEnds> {
   const changed = scene.changed();
   const xs: (readonly [number, number])[] = [];
   const ys: (readonly [number, number])[] = [];
   for (const t of doc.nodes) {
     const now = changed.get(t.id);
     if (now === undefined) continue;
-    for (const r of [now, rectOf(t)]) {
-      xs.push([r.x, right(r)]);
-      ys.push([r.y, bottom(r)]);
+    for (const r of [now, Box.of(t)]) {
+      xs.push([r.x, r.right]);
+      ys.push([r.y, r.bottom]);
     }
   }
   const across = crossesAny(xs);
@@ -413,17 +399,17 @@ function endsAfter(doc: TtDocument, scene: Scene, ids: ReadonlySet<string>): Map
   const affected = doc.interactions.filter((i) => {
     if (!ids.has(i.id)) return false;
     const box = scene.box(i.id);
-    return changed.has(i.id) || across(box.x, right(box)) || along(box.y, bottom(box));
+    return changed.has(i.id) || across(box.x, box.right) || along(box.y, box.bottom);
   });
   const view = <T extends TeamNode | InteractionShape>(e: T): T => {
     const box = scene.box(e.id);
     return { ...e, position: { x: box.x, y: box.y }, size: { width: box.width, height: box.height } };
   };
-  return endsOf({
+  return new PairEnds({
     ...doc,
     nodes: doc.nodes.filter((t) => scene.placed(t.id)).map(view),
     interactions: affected.map(view),
-  });
+  }).byId;
 }
 
 const sideOf = (side: Side): Direction =>
@@ -465,7 +451,7 @@ export function placeAll(doc: TtDocument, requests: readonly PlaceRequest[], opt
 
 /** the pass on `scene` (the boxes of `doc`'s elements, given or not yet): what placeAll answers, `doc` unchanged */
 function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], options: PlaceOptions): string[] {
-  const before = options.before ?? endsOf(doc, options.fresh);
+  const before = options.before ?? new PairEnds(doc, options.fresh).byId;
   const hints = options.hints ?? true;
   /** the scene as the pass found it, where a refusal may offer an op to send instead: sendBatch tries its sides from here */
   const atStart = hints ? scene.fork() : undefined;
@@ -492,7 +478,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
           if (list) list.push(id);
           else byTeam.set(team, [id]);
         }
-        const key = pairKey(...e.between);
+        const key = PairEnds.keyOf(...e.between);
         const first = byPair.get(key);
         if (first === undefined || byIdOrder(id, first) < 0) byPair.set(key, id);
       }
@@ -511,9 +497,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
 
   /** `start`, or the first slot after it toward `dir` that nothing placed covers but what `skip` names */
   const sweepPast = (start: Rect, dir: Direction, gap: number, skip: ReadonlySet<string> = new Set()) =>
-    stepPast(start, dir, gap, (rect) =>
-      scene.hits(rect, (id) => !skip.has(id)).map((id) => ({ id, box: scene.box(id) })),
-    );
+    new Sweep((rect) => scene.hits(rect, (id) => !skip.has(id)).map((id) => scene.box(id))).from(start, dir, gap);
 
   const noRoom = (r: PlaceRequest, id: string, where: string, send?: Record<string, unknown>): EngineRefusal =>
     new EngineRefusal(
@@ -614,9 +598,11 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
   }
 
   /** the box around the stream-aligned teams placed, or the first one's place when there is none */
-  function band(): Rect {
+  function band(): Box {
     const streams = scene.teams().filter((t) => t.type === "stream-aligned");
-    return boundsOf(streams.map(rectOf)) ?? { ...ORIGIN, ...teamSize("stream-aligned") };
+    return new Box(
+      Box.around(streams.map((t) => Box.of(t))) ?? { ...ORIGIN, ...TEAM_TYPE_SPECS["stream-aligned"].defaultSize },
+    );
   }
 
   /** an element whose request names it, or one the batch added that has none, placed if it is not yet */
@@ -674,8 +660,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       if (scene.inside(next.id).length > 0) return { ok: false, why: "grouping" };
       const moved =
         dir === "right"
-          ? { ...current, x: Math.round(right(next.room) + NOTE_GAP) }
-          : { ...current, y: Math.round(bottom(next.room) + NOTE_GAP) };
+          ? { ...current, x: Math.round(new Box(next.room).right + NOTE_GAP) }
+          : { ...current, y: Math.round(new Box(next.room).bottom + NOTE_GAP) };
       if (!new Rectangle(moved).within(BOUND)) return { ok: false, why: "bound" };
       moves.set(next.id, moved);
       by.set(next.id, next.cause);
@@ -750,7 +736,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
    * The slot `ids` (their box `size`) take on `side` of `anchor`, the neighbour
    * a hint names, an add's and a move's alike, and the gap a sweep past what is
    * in the way keeps. Stream-aligned teams along their arrangement keep the
-   * arrangement's gap (arrangementAlong), the one a new column or lane keeps,
+   * arrangement's gap (TeamArrangement.along), the one a new column or lane keeps,
    * next to another stream-aligned team and next to a neighbour at or past the
    * end of the arrangement, where a new column or lane goes on past what is in
    * the way; and they stay in line with it (the columns' top, the lanes' left
@@ -770,7 +756,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       return centred(side === "rightOf" || side === "leftOf" ? NOTE_GAP : hintGap(side));
     }
     if (!shapes.every((id) => scene.team(id)?.type === "stream-aligned")) return centred(hintGap(side));
-    const arrangement = arrangementAlong(scene.teams(), new Set(ids));
+    const arrangement = TeamArrangement.along(scene.teams(), new Set(ids));
     const { members, orientation, gap } = arrangement;
     const last = members.at(-1);
     if (last === undefined && side === "above" && scene.team(anchor)?.type === "platform") {
@@ -780,18 +766,19 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     if (!along(orientation, side) || last === undefined) return centred(hintGap(side));
     if (scene.team(anchor)?.type !== "stream-aligned") {
       // the arrangement's extent along `side`, and the anchor's far edge that way, as numbers that grow that way
-      const far = (r: Rect): number =>
-        side === "rightOf" ? right(r) : side === "leftOf" ? -r.x : side === "below" ? bottom(r) : -r.y;
-      const end = members.reduce((max, t) => Math.max(max, far(rectOf(t))), Number.NEGATIVE_INFINITY);
+      const far = (r: Box): number =>
+        side === "rightOf" ? r.right : side === "leftOf" ? -r.x : side === "below" ? r.bottom : -r.y;
+      const end = members.reduce((max, t) => Math.max(max, far(Box.of(t))), Number.NEGATIVE_INFINITY);
       if (far(a) < end) return centred(hintGap(side));
     }
     const rect = new Rectangle(a).beside(size, side, gap);
-    const lined =
+    const lined = new Box(
       orientation === "columns"
         ? { ...rect, y: Math.round(last.position.y) }
-        : { ...rect, x: Math.round(last.position.x) };
+        : { ...rect, x: Math.round(last.position.x) },
+    );
     const faces =
-      orientation === "columns" ? lined.y < bottom(a) && a.y < bottom(lined) : lined.x < right(a) && a.x < right(lined);
+      orientation === "columns" ? lined.y < a.bottom && a.y < lined.bottom : lined.x < a.right && a.x < lined.right;
     return { rect: faces ? lined : rect, gap };
   }
 
@@ -814,7 +801,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     if (team.type === "stream-aligned") return placeStream(r, team);
     const b = band();
     const { width: w, height: h } = team.size;
-    const lanes = arrangementOf(scene.teams()).orientation === "lanes";
+    const lanes = TeamArrangement.of(scene.teams()).orientation === "lanes";
     const centred = Math.round(b.y + b.height / 2 - h / 2);
     const [start, dir, gap, where, further] =
       team.type === "enabling"
@@ -827,14 +814,14 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
           ] as const)
         : team.type === "complicated-subsystem"
           ? ([
-              { x: Math.round(right(b) + SIDE_GAP), y: centred },
+              { x: Math.round(b.right + SIDE_GAP), y: centred },
               "right",
               SIDE_GAP,
               "right of the stream-aligned teams",
               "further right",
             ] as const)
           : ([
-              { x: Math.round(b.x), y: Math.round(bottom(b) + STACK_GAP) },
+              { x: Math.round(b.x), y: Math.round(b.bottom + STACK_GAP) },
               "down",
               STACK_GAP,
               "below the stream-aligned teams",
@@ -849,7 +836,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
   /** a stream-aligned team: the next column or lane, pushing what lies there, never through a seated pair or a grouping */
   function placeStream(r: PlaceRequest, team: TeamNode): void {
     const { width: w, height: h } = team.size;
-    const arrangement = arrangementOf(scene.teams());
+    const arrangement = TeamArrangement.of(scene.teams());
     const last = arrangement.members.at(-1);
     if (last === undefined) {
       // the first: above the first platform there is, else at the origin
@@ -870,10 +857,10 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       return;
     }
     const columns = arrangement.orientation === "columns";
-    const lastBox = rectOf(last);
+    const lastBox = Box.of(last);
     let slot: Rect = columns
-      ? { x: Math.round(right(lastBox) + arrangement.gap), y: Math.round(lastBox.y), width: w, height: h }
-      : { x: Math.round(lastBox.x), y: Math.round(bottom(lastBox) + arrangement.gap), width: w, height: h };
+      ? { x: Math.round(lastBox.right + arrangement.gap), y: Math.round(lastBox.y), width: w, height: h }
+      : { x: Math.round(lastBox.x), y: Math.round(lastBox.bottom + arrangement.gap), width: w, height: h };
     const what = columns ? "the next column" : "the next lane";
     let past: string | undefined;
     let first = "the first slot that parts no seated pair";
@@ -897,7 +884,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
           first = "the first slot that parts no seated pair and takes no team out of another";
       }
       // past what is in the way, along the arrangement
-      const far = (id: string): number => (columns ? right(scene.box(id)) : bottom(scene.box(id)));
+      const far = (id: string): number => (columns ? scene.box(id).right : scene.box(id).bottom);
       past = hits.reduce((best, id) => (far(id) > far(best) ? id : best));
       slot = columns
         ? { ...slot, x: Math.round(far(past) + arrangement.gap) }
@@ -909,8 +896,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
   /** a flow of change: above everything, left-aligned with the teams */
   function placeFlow(r: PlaceRequest & { kind: "add" }): void {
     const size = scene.box(r.id);
-    const shapes = boundsOf(scene.shapes());
-    const teams = boundsOf(scene.teams().map(rectOf));
+    const shapes = Box.around(scene.shapes());
+    const teams = Box.around(scene.teams().map((t) => Box.of(t)));
     const start = {
       x: Math.round(teams?.x ?? ORIGIN.x),
       y: Math.round((shapes?.y ?? ORIGIN.y) - STACK_GAP - size.height),
@@ -930,10 +917,10 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
     const target = note.attachedTo;
     if (target !== undefined) ensurePlaced(target);
     const on = target !== undefined && scene.placed(target) ? target : undefined;
-    const all = boundsOf(scene.shapes()) ?? { ...ORIGIN, width: 0, height: 0 };
+    const all = new Box(Box.around(scene.shapes()) ?? { ...ORIGIN, width: 0, height: 0 });
     const start = on
       ? new Rectangle(scene.box(on)).beside(sizeOf(size), "rightOf", NOTE_GAP)
-      : { x: Math.round(right(all) + NOTE_GAP), y: Math.round(all.y), width: size.width, height: size.height };
+      : { x: Math.round(all.right + NOTE_GAP), y: Math.round(all.y), width: size.width, height: size.height };
     const found = sweepPast(start, "down", NOTE_GAP);
     const where = on ? `right of ${cut(on)}` : "right of the teams";
     if (found === undefined) throw noRoom(r, r.id, where);
@@ -992,7 +979,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
         else reseat.add(i);
       }
     }
-    const group = boundsOf(ids.map((id) => scene.box(id)))!;
+    const group = Box.around(ids.map((id) => scene.box(id)))!;
     const skip = new Set([...ids, ...follow, ...reseat]);
     // next to the neighbour or nowhere: past what lies there, it would still lie between the two
     const slot = slotBeside(ids, sizeOf(group), side, anchor).rect;
@@ -1029,8 +1016,8 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       const pair = pairOf(i)!;
       const seat = seatOnPair(pair, scene.box(i), before.get(i)?.arrangement);
       if (!seat.ok) throw parted(r, i, pair, "the move");
-      if (seat.rect.x !== scene.box(i).x || seat.rect.y !== scene.box(i).y) {
-        scene.set(i, seat.rect);
+      if (seat.box.x !== scene.box(i).x || seat.box.y !== scene.box(i).y) {
+        scene.set(i, seat.box);
         touched.set(i, r);
         format.push(`re-seated ${cut(i)} on ${cut(pair[0])} and ${cut(pair[1])}`);
       }
@@ -1083,15 +1070,10 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       (team) => team.id,
     );
 
+  const seats = new Seats(teamsAt);
   /** the seat of an interaction of `size` on `pair` (in reading order) as the teams stand, the way they faced */
   const seatOnPair = (pair: readonly [string, string], size: Size, arrangement?: "stacked" | "side-by-side") =>
-    seatOn(
-      { id: pair[0], box: scene.box(pair[0]) },
-      { id: pair[1], box: scene.box(pair[1]) },
-      size,
-      teamsAt,
-      arrangement,
-    );
+    seats.on({ id: pair[0], box: scene.box(pair[0]) }, { id: pair[1], box: scene.box(pair[1]) }, size, arrangement);
 
   /**
    * `pair-broken`: the change would part `interaction` from its teams, or, for
@@ -1140,10 +1122,11 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
       );
     }
     // a second interaction on a pair
-    const key = pairKey(p, q);
+    const key = PairEnds.keyOf(p, q);
     const existing = indexBefore().byPair.get(key);
     if (existing !== undefined) throw pairExists(r, existing, before.get(existing)!.between!, interaction.mode);
-    for (const [id, pair] of seated) if (pairKey(...pair) === key) throw pairExists(r, id, pair, interaction.mode);
+    for (const [id, pair] of seated)
+      if (PairEnds.keyOf(...pair) === key) throw pairExists(r, id, pair, interaction.mode);
 
     // E19 (a): a platform below a stream-aligned team it does not reach widens toward it
     if (xaas && a.type === "platform" && b.type === "stream-aligned") widen(r, a, b);
@@ -1185,7 +1168,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
             : "";
       throw notFacing(r, p, q, interaction.mode, `do not face each other${why}`);
     }
-    const other = scene.hits(seat.rect, (id, kind) => kind === "interaction" && id !== r.id)[0];
+    const other = scene.hits(seat.box, (id, kind) => kind === "interaction" && id !== r.id)[0];
     if (other !== undefined) {
       throw new EngineRefusal(
         "no-room",
@@ -1195,7 +1178,7 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
         { ...opOf(r), ids: [cut(other), cut(p), cut(q)] },
       );
     }
-    scene.set(r.id, seat.rect);
+    scene.set(r.id, seat.box);
     touched.set(r.id, r);
     seated.set(r.id, [upper.id, lower.id]);
     format.push(`seated ${cut(r.id)} on ${cut(upper.id)} and ${cut(lower.id)}`);
@@ -1203,12 +1186,12 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
 
   /** E19 (a): `platform` grows in width only, to reach `team` above it; what it then covers is pushed below it */
   function widen(r: PlaceRequest, platform: TeamNode, team: TeamNode): void {
-    const p = rectOf(platform);
-    const t = rectOf(team);
-    if (p.y < bottom(t)) return; // not wholly below: no width makes them face
-    if (p.x < right(t) && t.x < right(p)) return; // it reaches already
+    const p = Box.of(platform);
+    const t = Box.of(team);
+    if (p.y < t.bottom) return; // not wholly below: no width makes them face
+    if (p.x < t.right && t.x < p.right) return; // it reaches already
     const x0 = Math.min(p.x, t.x);
-    const wide = { x: x0, y: p.y, width: Math.max(right(p), right(t)) - x0, height: p.height };
+    const wide = { x: x0, y: p.y, width: Math.max(p.right, t.right) - x0, height: p.height };
     const own = new Set(interactionsOf(platform.id));
     const what = `widening ${cut(platform.id)} to reach ${cut(team.id)}`;
     const [outer] = scene.around(platform.id);
@@ -1400,14 +1383,14 @@ function pass(doc: TtDocument, scene: Scene, requests: readonly PlaceRequest[], 
   for (const list of [doc.nodes, doc.interactions, doc.flows, doc.annotations]) {
     for (const e of list) {
       const box = changed.get(e.id);
-      if (box !== undefined && !new Rectangle(box).within(BOUND)) throw outsideRefusal(e.id, "the placement");
+      if (box !== undefined && !new Rectangle(box).within(BOUND)) throw new OutOfBounds(e.id).after("the placement");
     }
   }
 
   // the pair invariant: every interaction connects what it connected, in the same order
   const after = endsAfter(doc, scene, new Set([...[...before.keys()].filter((id) => scene.has(id)), ...seated.keys()]));
   const broken: string[] = [];
-  for (const [id, e] of before) if (after.has(id) && !sameEnds(e, after.get(id))) broken.push(id);
+  for (const [id, e] of before) if (after.has(id) && !PairEnds.same(e, after.get(id))) broken.push(id);
   for (const [id, between] of seated) {
     const e = after.get(id);
     if (e?.seating !== "seated" || e.between?.[0] !== between[0] || e.between?.[1] !== between[1]) broken.push(id);

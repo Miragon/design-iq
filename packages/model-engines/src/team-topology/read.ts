@@ -7,15 +7,15 @@
  * message: it quotes the file (the hard rule of ADR 0010). A version 1 file whose
  * migration drops interactions (those without geometry, the old edges) is
  * `would-drop`: a write would lose them without a word. A topology with an
- * element outside the engine's bounds (arrange.ts BOUND; the schema model takes
+ * element outside the engine's bounds (bounds.ts; the schema model takes
  * any finite coordinate) is `no-room`: the engine places nothing there and
  * changes nothing in it. A text the engine wrote and the schema model refuses is
  * the engine's bug.
  */
-import { cut, EngineRefusal, type ToolWords } from "@miragon/modeler-operations";
+import { EngineRefusal, type ToolWords } from "@miragon/modeler-operations";
 import { Topology, type TtDocument as TopologyDocument } from "@miragon/team-topologies-schema-model";
 
-import { outside } from "./arrange.ts";
+import { OutOfBounds } from "./bounds.ts";
 import type { TtDocument } from "./draft.ts";
 
 /** the version the schema model writes (DOCUMENT_VERSION) */
@@ -38,18 +38,6 @@ const parseRefusal = (words: ToolWords): EngineRefusal =>
   );
 
 const placed = (v: unknown): boolean => v !== null && typeof v === "object" && "position" in v && "size" in v;
-
-/** `no-room` for `id`, an element outside the engine's bounds: `what` would put it there, or the file has it there */
-export const outsideRefusal = (id: string, what?: string): EngineRefusal =>
-  new EngineRefusal(
-    "no-room",
-    what === undefined
-      ? `${cut(id)} lies outside the area the engine works in, so it changes nothing in this topology; ` +
-          "a person moves it in nearer the other elements in the Team Topology modeler, then this again"
-      : `${what} would put ${cut(id)} outside the area the engine works in; nothing was changed`,
-    "model",
-    { ids: [cut(id)] },
-  );
 
 /** the topology a text holds, or the parse refusal (pointing to the host's `words.validate`), would-drop or no-room */
 export function readTopology(text: string, words: ToolWords): ReadTopology {
@@ -79,8 +67,8 @@ export function readTopology(text: string, words: ToolWords): ReadTopology {
   } catch {
     throw parseRefusal(words);
   }
-  const far = outside(doc);
-  if (far !== undefined) throw outsideRefusal(far);
+  const far = OutOfBounds.first(doc);
+  if (far !== undefined) throw far.inTheFile();
   return { doc, version };
 }
 
