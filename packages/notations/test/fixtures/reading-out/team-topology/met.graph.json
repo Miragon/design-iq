@@ -1,0 +1,65 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "above",
+      "type": "stream-aligned",
+      "name": "Team \"above\""
+    },
+    {
+      "id": "right",
+      "type": "stream-aligned",
+      "name": "Team \"right\""
+    },
+    {
+      "id": "left",
+      "type": "stream-aligned",
+      "name": "Team \"left\""
+    },
+    {
+      "id": "below",
+      "type": "stream-aligned",
+      "name": "Team \"below\""
+    },
+    {
+      "id": "ends_at_it",
+      "type": "stream-aligned",
+      "name": "Team \"ends_at_it\""
+    },
+    {
+      "id": "starts_at_it",
+      "type": "stream-aligned",
+      "name": "Team \"starts_at_it\""
+    },
+    {
+      "id": "far_1000",
+      "type": "stream-aligned",
+      "name": "Team \"far_1000\""
+    },
+    {
+      "id": "far_1200",
+      "type": "stream-aligned",
+      "name": "Team \"far_1200\""
+    },
+    {
+      "id": "far_1400",
+      "type": "stream-aligned",
+      "name": "Team \"far_1400\""
+    },
+    {
+      "id": "service",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "left",
+          "right"
+        ]
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Met by others"
+  }
+}

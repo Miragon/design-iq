@@ -1,0 +1,137 @@
+{
+  "counts": {
+    "teams": 4,
+    "interactions": 3,
+    "flows": 0,
+    "annotations": 3
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"a\""
+      },
+      {
+        "id": "b",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"b\""
+      },
+      {
+        "id": "c",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"c\""
+      },
+      {
+        "id": "d",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"d\""
+      },
+      {
+        "id": "on_a_and_c",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: c provides to a"
+      },
+      {
+        "id": "null_geometry",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "on_c_and_d",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between c and d"
+      },
+      {
+        "id": "on_dropped",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_dropped"
+      },
+      {
+        "id": "on_kept",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_kept",
+        "on": "on_a_and_c"
+      },
+      {
+        "id": "on_null_geometry",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_null_geometry",
+        "on": "null_geometry"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "on_a_and_c",
+        "c"
+      ],
+      [
+        "on_a_and_c",
+        "a"
+      ],
+      [
+        "on_c_and_d",
+        "c"
+      ],
+      [
+        "on_c_and_d",
+        "d"
+      ]
+    ],
+    "neighbours": [
+      [
+        "c",
+        [
+          "provides x-as-a-service to a (on_a_and_c)",
+          "collaboration with d (on_c_and_d)"
+        ]
+      ],
+      [
+        "a",
+        [
+          "uses x-as-a-service from c (on_a_and_c)"
+        ]
+      ],
+      [
+        "d",
+        [
+          "collaboration with c (on_c_and_d)"
+        ]
+      ]
+    ]
+  }
+}

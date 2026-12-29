@@ -1,0 +1,166 @@
+{
+  "counts": {
+    "teams": 4,
+    "interactions": 1,
+    "flows": 1,
+    "annotations": 15
+  },
+  "model": {
+    "title": "Attached",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"a\""
+      },
+      {
+        "id": "7",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team 7"
+      },
+      {
+        "id": "(no id)",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"\""
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "f_main",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow f_main"
+      },
+      {
+        "id": "free",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note free"
+      },
+      {
+        "id": "on_team",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_team",
+        "on": "a"
+      },
+      {
+        "id": "on_interaction",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_interaction",
+        "on": "talk"
+      },
+      {
+        "id": "on_flow",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_flow",
+        "on": "f_main"
+      },
+      {
+        "id": "on_annotation",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_annotation"
+      },
+      {
+        "id": "on_itself",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_itself"
+      },
+      {
+        "id": "on_nothing",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_nothing"
+      },
+      {
+        "id": "on_other_case",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_other_case"
+      },
+      {
+        "id": "on_empty_id",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_empty_id"
+      },
+      {
+        "id": "on_number",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_number"
+      },
+      {
+        "id": "on_number_as_text",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_number_as_text"
+      },
+      {
+        "id": "on_null",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_null"
+      },
+      {
+        "id": "on_list",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_list"
+      },
+      {
+        "id": "on_object_member",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_object_member"
+      },
+      {
+        "id": "on_undefined",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note on_undefined"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [],
+    "neighbours": []
+  }
+}

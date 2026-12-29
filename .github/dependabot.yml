@@ -129,6 +129,12 @@ updates:
       miragon-context-maps:
         applies-to: version-updates
         patterns: ["@miragon/context-maps-*"]
+      # the renderer apps/web draws .tt files with, and the schema model it pins
+      # exactly, which packages/notations (the findings of the Team Topology
+      # reading, with which the validator checks a file), packages/validator
+      # (which inlines them) and packages/model-engines (the engine) pin as a
+      # runtime dependency: a 0.x minor can change what the canvas opens and
+      # what a save refuses
       miragon-team-topologies:
         applies-to: version-updates
         patterns: ["@miragon/team-topologies-*"]

@@ -1,0 +1,80 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "a",
+      "type": "stream-aligned",
+      "name": "Team \"a\""
+    },
+    {
+      "id": "b",
+      "type": "stream-aligned",
+      "name": "Team \"b\""
+    },
+    {
+      "id": "c",
+      "type": "platform",
+      "name": "Team \"c\""
+    },
+    {
+      "id": "d",
+      "type": "platform",
+      "name": "Team \"d\""
+    },
+    {
+      "id": "on_a_and_c",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "a",
+          "c"
+        ],
+        "provider": "c"
+      }
+    },
+    {
+      "id": "null_geometry",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "on_c_and_d",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "c",
+          "d"
+        ]
+      }
+    },
+    {
+      "id": "on_dropped",
+      "type": "annotation",
+      "name": "Note on_dropped"
+    },
+    {
+      "id": "on_kept",
+      "type": "annotation",
+      "name": "Note on_kept",
+      "extra": {
+        "attachedTo": "on_a_and_c"
+      }
+    },
+    {
+      "id": "on_null_geometry",
+      "type": "annotation",
+      "name": "Note on_null_geometry",
+      "extra": {
+        "attachedTo": "null_geometry"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": null
+  }
+}

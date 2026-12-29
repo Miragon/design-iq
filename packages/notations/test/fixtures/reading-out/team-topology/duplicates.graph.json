@@ -1,0 +1,98 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "a",
+      "type": "stream-aligned",
+      "name": "A"
+    },
+    {
+      "id": "a",
+      "type": "platform",
+      "name": "A again"
+    },
+    {
+      "id": "b",
+      "type": "stream-aligned",
+      "name": "A"
+    },
+    {
+      "id": "talk",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "a",
+          "a"
+        ],
+        "provider": "a"
+      }
+    },
+    {
+      "id": "talk",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "a",
+      "type": "interaction",
+      "name": "A team's id",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "f_one",
+      "type": "flow",
+      "name": "Flow f_one"
+    },
+    {
+      "id": "f_one",
+      "type": "flow",
+      "name": "Again"
+    },
+    {
+      "id": "b",
+      "type": "flow",
+      "name": "Flow b"
+    },
+    {
+      "id": "n_one",
+      "type": "annotation",
+      "name": "Note n_one",
+      "extra": {
+        "attachedTo": "a"
+      }
+    },
+    {
+      "id": "n_one",
+      "type": "annotation",
+      "name": "Note n_one",
+      "extra": {
+        "attachedTo": "talk"
+      }
+    },
+    {
+      "id": "talk",
+      "type": "annotation",
+      "name": "Note talk",
+      "extra": {
+        "attachedTo": "f_one"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Twice"
+  }
+}

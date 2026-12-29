@@ -1,0 +1,70 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "a",
+      "type": "stream-aligned",
+      "name": "Team \"a\""
+    },
+    {
+      "id": "b",
+      "type": "stream-aligned",
+      "name": "Team \"b\""
+    },
+    {
+      "id": "c",
+      "type": "platform",
+      "name": "Team \"c\""
+    },
+    {
+      "id": "d",
+      "type": "platform",
+      "name": "Team \"d\""
+    },
+    {
+      "id": "edge",
+      "type": "interaction",
+      "name": "an edge",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "on_a_and_b",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "id": "on_b_and_d",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "b",
+          "d"
+        ],
+        "provider": "d"
+      }
+    },
+    {
+      "id": "one",
+      "type": "flow",
+      "name": "Flow one"
+    },
+    {
+      "id": "two",
+      "type": "flow",
+      "name": "Flow two"
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Placed"
+  }
+}

@@ -1,0 +1,194 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "platform",
+      "type": "platform",
+      "name": "Team \"platform\""
+    },
+    {
+      "id": "c_1",
+      "type": "stream-aligned",
+      "name": "Team \"c_1\""
+    },
+    {
+      "id": "c_2",
+      "type": "stream-aligned",
+      "name": "Team \"c_2\""
+    },
+    {
+      "id": "c_3",
+      "type": "stream-aligned",
+      "name": "Team \"c_3\""
+    },
+    {
+      "id": "c_4",
+      "type": "stream-aligned",
+      "name": "Team \"c_4\""
+    },
+    {
+      "id": "c_5",
+      "type": "stream-aligned",
+      "name": "Team \"c_5\""
+    },
+    {
+      "id": "c_6",
+      "type": "stream-aligned",
+      "name": "Team \"c_6\""
+    },
+    {
+      "id": "c_7",
+      "type": "stream-aligned",
+      "name": "Team \"c_7\""
+    },
+    {
+      "id": "c_8",
+      "type": "stream-aligned",
+      "name": "Team \"c_8\""
+    },
+    {
+      "id": "c_9",
+      "type": "stream-aligned",
+      "name": "Team \"c_9\""
+    },
+    {
+      "id": "c_10",
+      "type": "stream-aligned",
+      "name": "Team \"c_10\""
+    },
+    {
+      "id": "c_11",
+      "type": "stream-aligned",
+      "name": "Team \"c_11\""
+    },
+    {
+      "id": "c_12",
+      "type": "stream-aligned",
+      "name": "Team \"c_12\""
+    },
+    {
+      "id": "c_13",
+      "type": "stream-aligned",
+      "name": "Team \"c_13\""
+    },
+    {
+      "id": "c_14",
+      "type": "stream-aligned",
+      "name": "Team \"c_14\""
+    },
+    {
+      "id": "c_15",
+      "type": "stream-aligned",
+      "name": "Team \"c_15\""
+    },
+    {
+      "id": "c_16",
+      "type": "stream-aligned",
+      "name": "Team \"c_16\""
+    },
+    {
+      "id": "c_17",
+      "type": "stream-aligned",
+      "name": "Team \"c_17\""
+    },
+    {
+      "id": "c_18",
+      "type": "stream-aligned",
+      "name": "Team \"c_18\""
+    },
+    {
+      "id": "c_19",
+      "type": "stream-aligned",
+      "name": "Team \"c_19\""
+    },
+    {
+      "id": "c_20",
+      "type": "stream-aligned",
+      "name": "Team \"c_20\""
+    },
+    {
+      "id": "c_4_beside",
+      "type": "stream-aligned",
+      "name": "Team \"c_4_beside\""
+    },
+    {
+      "id": "c_6_above",
+      "type": "stream-aligned",
+      "name": "Team \"c_6_above\""
+    },
+    {
+      "id": "in_platform",
+      "type": "stream-aligned",
+      "name": "Team \"in_platform\""
+    },
+    {
+      "id": "in_1",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "c_1",
+          "platform"
+        ]
+      }
+    },
+    {
+      "id": "in_4_and_beside",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service"
+      }
+    },
+    {
+      "id": "in_6",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "c_6",
+          "platform"
+        ]
+      }
+    },
+    {
+      "id": "in_8_over_two",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service"
+      }
+    },
+    {
+      "id": "on_10",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "c_10",
+          "platform"
+        ]
+      }
+    },
+    {
+      "id": "in_20_at_its_edges",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "c_20",
+          "platform"
+        ]
+      }
+    },
+    {
+      "id": "between_columns",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Lanes"
+  }
+}

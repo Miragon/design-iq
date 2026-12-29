@@ -1,0 +1,81 @@
+{
+  "notation": "team-topologies",
+  "name": "Twice",
+  "summary": "Team Topology with 3 teams, 3 interactions, 3 flows, 3 annotations",
+  "stats": {
+    "teams": 3,
+    "interactions": 3,
+    "flows": 3,
+    "annotations": 3
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "a",
+        "label": "A",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "a",
+        "label": "A again",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "b",
+        "label": "A",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "talk",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "talk",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "a",
+        "label": "A team's id",
+        "mode": "collaboration"
+      }
+    ],
+    "flows": [
+      {
+        "id": "f_one",
+        "label": "Flow f_one"
+      },
+      {
+        "id": "f_one",
+        "label": "Again"
+      },
+      {
+        "id": "b",
+        "label": "Flow b"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "n_one",
+        "text": "Note n_one",
+        "attachedTo": "a"
+      },
+      {
+        "id": "n_one",
+        "text": "Note n_one",
+        "attachedTo": "talk"
+      },
+      {
+        "id": "talk",
+        "text": "Note talk",
+        "attachedTo": "f_one"
+      }
+    ]
+  }
+}

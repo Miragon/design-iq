@@ -1,0 +1,32 @@
+[
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"in_1\" sits in the gap between \"c_1\" and \"platform\" without overlapping either: place it over the edges of both"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"in_4_and_beside\" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"in_6\" sits in the gap between \"c_6\" and \"platform\" without overlapping either: place it over the edges of both"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"in_8_over_two\" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"in_20_at_its_edges\" sits in the gap between \"c_20\" and \"platform\" without overlapping either: place it over the edges of both"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"between_columns\" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown"
+  }
+]

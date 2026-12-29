@@ -1,0 +1,17 @@
+{
+  "notation": "team-topologies",
+  "name": "New team topology",
+  "summary": "Team Topology with 0 teams, 0 interactions",
+  "stats": {
+    "teams": 0,
+    "interactions": 0,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [],
+    "interactions": [],
+    "flows": [],
+    "annotations": []
+  }
+}

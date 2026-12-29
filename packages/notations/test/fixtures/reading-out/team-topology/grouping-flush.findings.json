@@ -1,0 +1,12 @@
+[
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"at_gap_over_it\" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"at_gap_beside_it\" sits in the gap between \"at_lane\" and \"at_platform\" without overlapping either: place it over the edges of both"
+  }
+]

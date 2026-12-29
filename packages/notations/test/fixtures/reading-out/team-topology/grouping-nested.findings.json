@@ -1,0 +1,32 @@
+[
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"on_it_and_one_inside\" is not seated on two teams (it overlaps only \"runtime\", not counting \"grp\", \"sub\", \"org\" drawn around it), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"in_its_gap\" is not seated on two teams (it overlaps only \"sub\", not counting \"grp\", \"org\" drawn around it), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"on_the_lane_and_two_inside\" is not seated on two teams (it overlaps 3 teams: \"maps\", \"runtime\", \"lane\", not counting \"grp\", \"sub\", \"org\" drawn around others), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"above_it\" is not seated on two teams (it overlaps only \"org\"), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"below_it\" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"on_the_team_on_the_edge\" is not seated on two teams (it overlaps only \"on_the_edge\", not counting \"org\" drawn around it), so the teams it connects are unknown"
+  }
+]

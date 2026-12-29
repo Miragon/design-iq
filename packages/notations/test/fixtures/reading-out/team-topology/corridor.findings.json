@@ -1,0 +1,17 @@
+[
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"int-payments-om\" sits in the gap between \"team-order-management\" and \"team-payments-platform\" without overlapping either: place it over the edges of both"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"int-payments-cx\" sits in the gap between \"team-customer-experience\" and \"team-payments-platform\" without overlapping either: place it over the edges of both"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"int-pe-om\" sits in the gap between \"team-process-excellence\" and \"team-order-management\" without overlapping either: place it over the edges of both"
+  }
+]

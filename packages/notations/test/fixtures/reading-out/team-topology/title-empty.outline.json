@@ -1,0 +1,50 @@
+{
+  "counts": {
+    "teams": 0,
+    "interactions": 0,
+    "flows": 1,
+    "annotations": 1
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "one",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow one"
+      },
+      {
+        "id": "n_one",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note n_one"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [],
+    "neighbours": []
+  }
+}

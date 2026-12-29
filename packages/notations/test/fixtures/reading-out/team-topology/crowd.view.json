@@ -1,0 +1,261 @@
+{
+  "notation": "team-topologies",
+  "name": "Crowd",
+  "summary": "Team Topology with 37 teams, 4 interactions",
+  "stats": {
+    "teams": 37,
+    "interactions": 4,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "sixteen_around_0",
+        "label": "Team \"sixteen_around_0\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_1",
+        "label": "Team \"sixteen_around_1\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_2",
+        "label": "Team \"sixteen_around_2\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_3",
+        "label": "Team \"sixteen_around_3\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_4",
+        "label": "Team \"sixteen_around_4\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_5",
+        "label": "Team \"sixteen_around_5\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_6",
+        "label": "Team \"sixteen_around_6\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_7",
+        "label": "Team \"sixteen_around_7\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_8",
+        "label": "Team \"sixteen_around_8\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_9",
+        "label": "Team \"sixteen_around_9\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_10",
+        "label": "Team \"sixteen_around_10\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_11",
+        "label": "Team \"sixteen_around_11\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_12",
+        "label": "Team \"sixteen_around_12\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_around_13",
+        "label": "Team \"sixteen_around_13\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "sixteen_left",
+        "label": "Team \"sixteen_left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "sixteen_right",
+        "label": "Team \"sixteen_right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_0",
+        "label": "Team \"seventeen_around_0\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_1",
+        "label": "Team \"seventeen_around_1\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_2",
+        "label": "Team \"seventeen_around_2\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_3",
+        "label": "Team \"seventeen_around_3\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_4",
+        "label": "Team \"seventeen_around_4\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_5",
+        "label": "Team \"seventeen_around_5\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_6",
+        "label": "Team \"seventeen_around_6\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_7",
+        "label": "Team \"seventeen_around_7\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_8",
+        "label": "Team \"seventeen_around_8\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_9",
+        "label": "Team \"seventeen_around_9\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_10",
+        "label": "Team \"seventeen_around_10\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_11",
+        "label": "Team \"seventeen_around_11\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_12",
+        "label": "Team \"seventeen_around_12\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_13",
+        "label": "Team \"seventeen_around_13\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_around_14",
+        "label": "Team \"seventeen_around_14\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "seventeen_left",
+        "label": "Team \"seventeen_left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "seventeen_right",
+        "label": "Team \"seventeen_right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "one",
+        "label": "Team \"one\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t1",
+        "label": "Team \"t1\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t2",
+        "label": "Team \"t2\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t3",
+        "label": "Team \"t3\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "sixteen",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "seventeen",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "on_one",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "on_three",
+        "label": null,
+        "mode": "x-as-a-service"
+      }
+    ],
+    "flows": [],
+    "annotations": []
+  }
+}

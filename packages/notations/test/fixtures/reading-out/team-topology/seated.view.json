@@ -1,0 +1,370 @@
+{
+  "notation": "team-topologies",
+  "name": "Seated",
+  "summary": "Team Topology with 41 teams, 21 interactions",
+  "stats": {
+    "teams": 41,
+    "interactions": 21,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "st_lower",
+        "label": "Team \"st_lower\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "st_upper",
+        "label": "Team \"st_upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "si_right",
+        "label": "Team \"si_right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "si_left",
+        "label": "Team \"si_left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "to_right",
+        "label": "Team \"to_right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "to_left",
+        "label": "Team \"to_left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "co_lower",
+        "label": "Team \"co_lower\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "co_upper",
+        "label": "Team \"co_upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ca_right",
+        "label": "Team \"ca_right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ca_left",
+        "label": "Team \"ca_left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ce_lower",
+        "label": "Team \"ce_lower\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ce_upper",
+        "label": "Team \"ce_upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ed_lower",
+        "label": "Team \"ed_lower\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ed_upper",
+        "label": "Team \"ed_upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ov_lower",
+        "label": "Team \"ov_lower\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ov_upper",
+        "label": "Team \"ov_upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "be_right",
+        "label": "Team \"be_right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "be_left",
+        "label": "Team \"be_left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "oh_right",
+        "label": "Team \"oh_right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "oh_left",
+        "label": "Team \"oh_left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ow_lower",
+        "label": "Team \"ow_lower\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ow_upper",
+        "label": "Team \"ow_upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "tw_first",
+        "label": "Team \"tw_first\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "tw_second",
+        "label": "Team \"tw_second\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ls_large",
+        "label": "Team \"ls_large\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ls_small",
+        "label": "Team \"ls_small\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ls_large",
+        "label": "Team \"ls_large\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "ls_small",
+        "label": "Team \"ls_small\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "lm_small",
+        "label": "Team \"lm_small\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "lm_large",
+        "label": "Team \"lm_large\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "lm_small",
+        "label": "Team \"lm_small\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "lm_large",
+        "label": "Team \"lm_large\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "hu_lower",
+        "label": "Team \"hu_lower\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "hu_upper",
+        "label": "Team \"hu_upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "qu_upper",
+        "label": "Team \"qu_upper\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "qu_lower",
+        "label": "Team \"qu_lower\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "po_right",
+        "label": "Team \"po_right\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "po_left",
+        "label": "Team \"po_left\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "na_dot",
+        "label": "Team \"na_dot\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "na_edge",
+        "label": "Team \"na_edge\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "na_big",
+        "label": "Team \"na_big\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "st_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "st_talk",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "si_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "to_talk",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "co_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "ca_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "ce_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "ed_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "ov_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "be_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "oh_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "ow_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "tw_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "ls_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "ls_service_turned",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "lm_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "lm_service_turned",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "hu_service",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "qu_on_the_upper",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "po_talk",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "na_talk",
+        "label": null,
+        "mode": "x-as-a-service"
+      }
+    ],
+    "flows": [],
+    "annotations": []
+  }
+}

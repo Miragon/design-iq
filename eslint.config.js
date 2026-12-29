@@ -50,11 +50,22 @@ function suiteRules(files) {
 }
 
 // what S1 of ADR 0011 moves to Miragon/modeler-suite, is still here and is readied for the suite's lint: its sources,
-// which hold the suite's limits, and the tests that go with them, which hold its rules as the sources do. Nothing right
-// now: the engine kit, its conformance, its toy engine and the reading kit went first (@miragon/modeler-operations),
-// then Context Map's engine and reading (@miragon/context-maps-operations), the Board's (@miragon/board-operations)
-// and Value Chain's (@miragon/value-chain-operations).
-const READIED = { sources: [], tests: [] };
+// which hold the suite's limits, and the tests that go with them, which hold its rules as the sources do. Right now
+// Team Topology's reading with the ends of its interactions: the engine kit, its conformance, its toy engine and the
+// reading kit went first (@miragon/modeler-operations), then Context Map's engine and reading
+// (@miragon/context-maps-operations), the Board's (@miragon/board-operations) and Value Chain's
+// (@miragon/value-chain-operations).
+const READIED = {
+  sources: [
+    // the interaction ends and the reading
+    "packages/notations/team-topology.ts",
+    "packages/notations/reading/**/*.ts",
+  ],
+  tests: [
+    // the reading's
+    "packages/notations/test/reading-*.ts",
+  ],
+};
 
 export default tseslint.config(
   {
@@ -188,6 +199,8 @@ export default tseslint.config(
       "packages/mcp-kit/widgets.ts",
       "packages/notations/graph.ts",
       "packages/notations/paths.ts",
+      "packages/notations/team-topology.ts",
+      "packages/notations/reading/**/*.ts",
     ],
     rules: { "no-console": "error" },
   },

@@ -37,6 +37,10 @@
  * over one another, their interactions seated or loose, cost about as much
  * as columns over their own platforms. Only a layout crowded on both axes
  * around many interactions still makes each of them look at many teams.
+ *
+ * It goes to Miragon/modeler-suite as @miragon/team-topologies-schema-model's
+ * entry ./interactions (ADR 0011, decision 6), which a reader takes for the
+ * interactions alone, without zod: it imports nothing.
  */
 
 /**
@@ -97,43 +101,463 @@ export interface InteractionEnds {
   readonly around?: readonly string[];
 }
 
-const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object";
+/** an object of the file, read leniently: a field of another type than the one asked for is missing */
+class JsonObject {
+  readonly #fields: Readonly<Record<string, unknown>>;
 
-/** the box of a shape with finite position and a size of no negative side; undefined otherwise */
-function boxOf(shape: Record<string, unknown>): Box | undefined {
-  const { position, size } = shape;
-  if (!isObject(position) || !isObject(size)) return undefined;
-  const { x, y } = position;
-  const { width, height } = size;
-  if (!finite(x) || !finite(y) || !finite(width) || !finite(height) || width < 0 || height < 0) return undefined;
-  return { x, y, width, height };
+  private constructor(fields: Readonly<Record<string, unknown>>) {
+    this.#fields = fields;
+  }
+
+  static of(value: unknown): JsonObject | undefined {
+    return value !== null && typeof value === "object"
+      ? new JsonObject(value as Readonly<Record<string, unknown>>)
+      : undefined;
+  }
+
+  /** a list's entries, undefined where one is no object; what is no list has none */
+  list(name: string): ReadonlyArray<JsonObject | undefined> {
+    const value = this.#fields[name];
+    return Array.isArray(value) ? Array.from(value, (entry) => JsonObject.of(entry)) : [];
+  }
+
+  text(name: string): string | undefined {
+    const value = this.#fields[name];
+    return typeof value === "string" ? value : undefined;
+  }
+
+  object(name: string): JsonObject | undefined {
+    return JsonObject.of(this.#fields[name]);
+  }
+
+  /** a finite number; undefined for anything else */
+  number(name: string): number | undefined {
+    const value = this.#fields[name];
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
 }
 
-const right = (b: Box): number => b.x + b.width;
-const bottom = (b: Box): number => b.y + b.height;
+/** a box's extent on one axis */
+class Extent {
+  readonly from: number;
+  readonly to: number;
+  readonly length: number;
 
-/** an edge in hundredths, the two decimals the format keeps: the sum x + width can be off in its last bit */
-const hundredths = (edge: number): number => Math.round(edge * 100);
+  constructor(from: number, length: number) {
+    this.from = from;
+    this.to = from + length;
+    this.length = length;
+  }
+
+  /** an edge in hundredths, the two decimals the format keeps: the sum x + width can be off in its last bit */
+  static #hundredths(edge: number): number {
+    return Math.round(edge * 100);
+  }
+
+  centre(): number {
+    return this.from + this.length / 2;
+  }
+
+  /** whether the two share an extent of some width */
+  crosses(other: Extent): boolean {
+    return this.from < other.to && this.to > other.from;
+  }
+
+  /** the gap between the two: negative where they overlap, 0 where they touch */
+  gapTo(other: Extent): number {
+    return Math.max(this.from, other.from) - Math.min(this.to, other.to);
+  }
+
+  sharedWith(other: Extent): readonly [number, number] {
+    return [Math.max(this.from, other.from), Math.min(this.to, other.to)];
+  }
+
+  /** of two extents that do not cross: which comes first, and their facing edges */
+  facing(other: Extent): Pick<Facing, "aFirst" | "gap"> {
+    return this.from <= other.from
+      ? { aFirst: true, gap: [this.to, other.from] }
+      : { aFirst: false, gap: [other.to, this.from] };
+  }
+
+  /** how much longer it is than `inner`, in hundredths, edges may meet; undefined when `inner` reaches out of it */
+  roomAround(inner: Extent): number | undefined {
+    const before = Extent.#hundredths(inner.from) - Extent.#hundredths(this.from);
+    const after = Extent.#hundredths(this.to) - Extent.#hundredths(inner.to);
+    return before >= 0 && after >= 0 ? before + after : undefined;
+  }
+}
+
+/** a box as its two extents, held against another one */
+class CanvasBox implements Box {
+  /** from left to right */
+  readonly across: Extent;
+  /** from top to bottom */
+  readonly down: Extent;
+
+  private constructor({ x, y, width, height }: Box) {
+    this.across = new Extent(x, width);
+    this.down = new Extent(y, height);
+  }
+
+  static of(box: Box): CanvasBox {
+    return box instanceof CanvasBox ? box : new CanvasBox(box);
+  }
+
+  /** the box of a shape with finite position and a size of no negative side; undefined otherwise */
+  static ofShape(shape: JsonObject): CanvasBox | undefined {
+    const [position, size] = [shape.object("position"), shape.object("size")];
+    const [x, y] = [position?.number("x"), position?.number("y")];
+    const [width, height] = [size?.number("width"), size?.number("height")];
+    if (x === undefined || y === undefined || width === undefined || height === undefined) return undefined;
+    return width < 0 || height < 0 ? undefined : new CanvasBox({ x, y, width, height });
+  }
+
+  get x(): number {
+    return this.across.from;
+  }
+
+  get y(): number {
+    return this.down.from;
+  }
+
+  get width(): number {
+    return this.across.length;
+  }
+
+  get height(): number {
+    return this.down.length;
+  }
+
+  /** its extent on the axis that an arrangement puts boxes along */
+  along(arrangement: Arrangement): Extent {
+    return arrangement === "stacked" ? this.down : this.across;
+  }
+
+  overlaps(other: CanvasBox): boolean {
+    return this.across.crosses(other.across) && this.down.crosses(other.down);
+  }
+
+  surrounds(inner: CanvasBox): boolean {
+    const beside = this.across.roomAround(inner.across);
+    const above = this.down.roomAround(inner.down);
+    return beside !== undefined && above !== undefined && beside + above > 0;
+  }
+
+  facing(other: CanvasBox): Facing | undefined {
+    const across = this.across.gapTo(other.across);
+    const down = this.down.gapTo(other.down);
+    if (down >= 0 && across < 0)
+      return {
+        arrangement: "stacked",
+        ...this.down.facing(other.down),
+        overlap: this.across.sharedWith(other.across),
+      };
+    if (across >= 0 && down < 0)
+      return {
+        arrangement: "side-by-side",
+        ...this.across.facing(other.across),
+        overlap: this.down.sharedWith(other.down),
+      };
+    return undefined;
+  }
+
+  /** how the two sit: by the axis they are further apart on, which is the one of `facing` where they face each other */
+  arrangementWith(other: CanvasBox): Arrangement {
+    return this.down.gapTo(other.down) >= this.across.gapTo(other.across) ? "stacked" : "side-by-side";
+  }
+
+  /** whether it is read before `other`: by their centres along the arrangement, then across it */
+  isReadBefore(other: CanvasBox, arrangement: Arrangement): boolean {
+    const [mine, theirs] = [this.along(arrangement).centre(), other.along(arrangement).centre()];
+    if (mine !== theirs) return mine < theirs;
+    const beside = arrangement === "stacked" ? "side-by-side" : "stacked";
+    return this.along(beside).centre() <= other.along(beside).centre();
+  }
+}
+
+interface Team {
+  readonly id: string;
+  readonly box: CanvasBox;
+  /** its index among the teams, for the file's order */
+  readonly order: number;
+}
+
+/** two teams in reading order, and how they sit */
+interface Pair {
+  readonly teams: readonly [Team, Team];
+  readonly arrangement: Arrangement;
+}
+
+/** a pair around a gap, and how far apart its facing edges are */
+interface Corridor extends Pair {
+  readonly width: number;
+}
+
+/** how an interaction sits, and the teams it connects where that says so */
+type Seat = Pick<InteractionEnds, "seating" | "between" | "arrangement" | "provider">;
+
+/** the teams at the nearest edge on one side of an interaction */
+interface Nearest {
+  readonly edge: number;
+  readonly teams: readonly Team[];
+}
+
+/** the teams in the order of one of their edges on an axis */
+class EdgeOrder {
+  readonly #teams: readonly Team[];
+  /** the edge of each of them */
+  readonly #edges: readonly number[];
+
+  constructor(teams: readonly Team[], edgeOf: (team: Team) => number) {
+    const byEdge = teams.map((team) => ({ team, edge: edgeOf(team) })).sort((p, q) => p.edge - q.edge);
+    this.#teams = byEdge.map(({ team }) => team);
+    this.#edges = byEdge.map(({ edge }) => edge);
+  }
+
+  /** the index of the first team whose edge lies past `at` */
+  firstPast(at: number): number {
+    return this.#firstWhere((edge) => edge > at);
+  }
+
+  /** the index of the first team whose edge lies on `at` or past it */
+  firstFrom(at: number): number {
+    return this.#firstWhere((edge) => edge >= at);
+  }
+
+  #firstWhere(isReached: (edge: number) => boolean): number {
+    let lo = 0;
+    let hi = this.#teams.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (isReached(this.#edges[mid]!)) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  }
+
+  slice(from: number, to: number): readonly Team[] {
+    return this.#teams.slice(from, to);
+  }
+
+  /**
+   * Walks from index `start` by `step`, past the teams `keep` refuses, to the
+   * first it takes and every other at the same edge; "too far" when more than
+   * `budget` teams lie on the way.
+   */
+  walk(
+    start: number,
+    step: 1 | -1,
+    { keep, budget }: { readonly keep: (team: Team) => boolean; readonly budget: number },
+  ): Nearest | "none" | "too far" {
+    const teams: Team[] = [];
+    let nearest = 0;
+    let passed = 0;
+    for (let i = start; i >= 0 && i < this.#teams.length; i += step) {
+      const [team, edge] = [this.#teams[i]!, this.#edges[i]!];
+      if (teams.length > 0 && edge !== nearest) break;
+      if (++passed > budget) return "too far";
+      if (!keep(team)) continue;
+      nearest = edge;
+      teams.push(team);
+    }
+    return teams.length > 0 ? { edge: nearest, teams } : "none";
+  }
+}
+
+/** where the teams that can cross an extent lie: the short ones from `lo` to before `hi`, and every long one */
+interface TeamWindow {
+  readonly lo: number;
+  readonly hi: number;
+  /** how many teams they are, the long ones counted in */
+  readonly candidates: number;
+}
+
+/**
+ * The teams on one axis, the one an arrangement puts them along. To find
+ * those whose extent on it crosses another one: `short` by where they start,
+ * the longest kept apart. A team that starts at or before that extent minus
+ * `reach` (the longest of the short ones) ends before it, so the short teams
+ * that can cross it lie in one window, found by binary search; the long ones
+ * are looked at every time. Keeping the ceil(sqrt(n)) longest apart stops one
+ * team as wide as the canvas (a platform under every column) from stretching
+ * every window to the start. To find the nearest team before or after an
+ * interaction: every team by where it starts and by where it ends.
+ */
+class TeamAxis {
+  readonly #arrangement: Arrangement;
+  readonly #short: EdgeOrder;
+  readonly #long: readonly Team[];
+  readonly #reach: number;
+  readonly #byStart: EdgeOrder;
+  readonly #byEnd: EdgeOrder;
+
+  constructor(teams: readonly Team[], arrangement: Arrangement) {
+    this.#arrangement = arrangement;
+    const [start, end] = [(team: Team) => this.#extentOf(team).from, (team: Team) => this.#extentOf(team).to];
+    const byLength = [...teams].sort((p, q) => this.#extentOf(q).length - this.#extentOf(p).length);
+    const apart = Math.ceil(Math.sqrt(teams.length));
+    const longestShort = byLength[apart];
+    this.#short = new EdgeOrder(byLength.slice(apart), start);
+    this.#long = byLength.slice(0, apart);
+    this.#reach = longestShort ? this.#extentOf(longestShort).length : 0;
+    this.#byStart = new EdgeOrder(teams, start);
+    this.#byEnd = new EdgeOrder(teams, end);
+  }
+
+  #extentOf(team: Team): Extent {
+    return team.box.along(this.#arrangement);
+  }
+
+  windowOf(box: CanvasBox): TeamWindow {
+    const { from, to } = box.along(this.#arrangement);
+    const lo = this.#short.firstPast(from - this.#reach);
+    const hi = Math.max(lo, this.#short.firstFrom(to));
+    return { lo, hi, candidates: hi - lo + this.#long.length };
+  }
+
+  /** the teams whose extent on this axis crosses the one of `box`, whose window this is */
+  crossing(box: CanvasBox, { lo, hi }: TeamWindow): Team[] {
+    const extent = box.along(this.#arrangement);
+    const crosses = (team: Team): boolean => this.#extentOf(team).crosses(extent);
+    return [...this.#short.slice(lo, hi).filter(crosses), ...this.#long.filter(crosses)];
+  }
+
+  /**
+   * The nearest team before and after `box` among those crossing its extent
+   * on `other`, one each or none. Two ways find them: walking this axis out
+   * from the box (quick where the nearest team on each side is near, as in
+   * stacked lanes), or looking at every team in the box's window on `other`
+   * (quick where few teams cross that extent, as in columns). The walk gives
+   * up once it has passed as many teams as that window holds.
+   */
+  corridorAround(box: CanvasBox, other: TeamAxis): Corridor | undefined {
+    const { from, to } = box.along(this.#arrangement);
+    const beside = box.along(other.#arrangement);
+    const window = other.windowOf(box);
+    const search = { keep: (team: Team) => other.#extentOf(team).crosses(beside), budget: window.candidates };
+    const before = this.#byEnd.walk(this.#byEnd.firstPast(from) - 1, -1, search);
+    if (before === "none") return undefined;
+    const after = before === "too far" ? before : this.#byStart.walk(this.#byStart.firstFrom(to), 1, search);
+    if (after === "none") return undefined;
+    return before === "too far" || after === "too far"
+      ? this.#corridorAmong(other.crossing(box, window), { from, to })
+      : this.#corridorBetween(before, after);
+  }
+
+  /** what the walks look for, read off every one of `teams` */
+  #corridorAmong(
+    teams: readonly Team[],
+    { from, to }: { readonly from: number; readonly to: number },
+  ): Corridor | undefined {
+    const before = teams.filter((team) => this.#extentOf(team).to <= from);
+    const after = teams.filter((team) => this.#extentOf(team).to > from && this.#extentOf(team).from >= to);
+    const last = before.reduce((edge, team) => Math.max(edge, this.#extentOf(team).to), -Infinity);
+    const next = after.reduce((edge, team) => Math.min(edge, this.#extentOf(team).from), Infinity);
+    return this.#corridorBetween(
+      { edge: last, teams: before.filter((team) => this.#extentOf(team).to === last) },
+      { edge: next, teams: after.filter((team) => this.#extentOf(team).from === next) },
+    );
+  }
+
+  /** one team on each side is a pair; none, or several at one edge, is not */
+  #corridorBetween(before: Nearest, after: Nearest): Corridor | undefined {
+    const [first, second] = [before.teams[0], after.teams[0]];
+    if (!first || !second || before.teams.length > 1 || after.teams.length > 1) return undefined;
+    return { teams: [first, second], arrangement: this.#arrangement, width: after.edge - before.edge };
+  }
+}
+
+/** the teams of a document by where they lie */
+class CanvasTeams {
+  readonly #across: TeamAxis;
+  readonly #down: TeamAxis;
+
+  constructor(shapes: ReadonlyArray<JsonObject | undefined>) {
+    const teams: Team[] = [];
+    for (const shape of shapes) {
+      const [id, box] = [shape?.text("id"), shape && CanvasBox.ofShape(shape)];
+      if (id !== undefined && box) teams.push({ id, box, order: teams.length });
+    }
+    this.#across = new TeamAxis(teams, "side-by-side");
+    this.#down = new TeamAxis(teams, "stacked");
+  }
+
+  /**
+   * The teams `box` overlaps, in the file's order. They cross both its
+   * extents: the axis with fewer candidates finds them (stacked lanes all
+   * cross its horizontal extent, columns all cross its vertical one).
+   */
+  under(box: CanvasBox): readonly Team[] {
+    const [across, down] = [this.#across.windowOf(box), this.#down.windowOf(box)];
+    const crossing =
+      across.candidates <= down.candidates ? this.#across.crossing(box, across) : this.#down.crossing(box, down);
+    return crossing.filter((team) => team.box.overlaps(box)).sort((p, q) => p.order - q.order);
+  }
+
+  /** the two teams whose gap `box` lies in; in a gap on both axes, the ones whose facing edges are closer */
+  corridorAround(box: CanvasBox): Corridor | undefined {
+    const stacked = this.#down.corridorAround(box, this.#across);
+    const sideBySide = this.#across.corridorAround(box, this.#down);
+    if (!stacked || !sideBySide) return stacked ?? sideBySide;
+    if (stacked.width === sideBySide.width) return undefined;
+    return stacked.width < sideBySide.width ? stacked : sideBySide;
+  }
+}
+
+/** an interaction of the file, whose ends are read from the teams around it */
+class PlacedInteraction {
+  readonly #shape: JsonObject;
+  readonly #index: number;
+
+  constructor(shape: JsonObject, index: number) {
+    this.#shape = shape;
+    this.#index = index;
+  }
+
+  endsAmong(teams: CanvasTeams): InteractionEnds {
+    const named = { index: this.#index, id: this.#shape.text("id") };
+    const box = CanvasBox.ofShape(this.#shape);
+    if (!box) return { ...named, seating: "unresolved", overlaps: [] };
+    const under = teams.under(box);
+    const parties = partiesAmong(under);
+    const corridor = parties.length === 0 ? teams.corridorAround(box) : undefined;
+    return {
+      ...named,
+      ...(corridor ? this.#connecting("corridor", corridor) : this.#seatedOn(parties)),
+      overlaps: parties.map((team) => team.id),
+      ...(parties.length < under.length
+        ? { around: under.filter((team) => !parties.includes(team)).map((team) => team.id) }
+        : {}),
+    };
+  }
+
+  #seatedOn(parties: readonly Team[]): Seat {
+    const [a, b] = parties;
+    if (!a || !b || parties.length > 2) return { seating: "unresolved" };
+    const arrangement = a.box.arrangementWith(b.box);
+    return this.#connecting("seated", {
+      teams: a.box.isReadBefore(b.box, arrangement) ? [a, b] : [b, a],
+      arrangement,
+    });
+  }
+
+  #connecting(seating: Seating, { teams: [first, second], arrangement }: Pair): Seat {
+    const provides = arrangement === "stacked" && this.#shape.text("mode") === "x-as-a-service";
+    return {
+      seating,
+      between: [first.id, second.id],
+      arrangement,
+      ...(provides ? { provider: second.id } : {}),
+    };
+  }
+}
 
 /**
  * Whether `outer` is drawn around `inner`: it holds it whole, edges may meet,
  * and is larger. Two equal boxes are not drawn around each other.
  */
 export function surrounds(outer: Box, inner: Box): boolean {
-  const left = hundredths(inner.x) - hundredths(outer.x);
-  const above = hundredths(inner.y) - hundredths(outer.y);
-  const after = hundredths(right(outer)) - hundredths(right(inner));
-  const below = hundredths(bottom(outer)) - hundredths(bottom(inner));
-  return left >= 0 && above >= 0 && after >= 0 && below >= 0 && left + above + after + below > 0;
-}
-
-/** the gap between two boxes on each axis: negative where their extents overlap, 0 where they touch */
-function gaps(a: Box, b: Box): { dx: number; dy: number } {
-  return {
-    dx: Math.max(a.x, b.x) - Math.min(right(a), right(b)),
-    dy: Math.max(a.y, b.y) - Math.min(bottom(a), bottom(b)),
-  };
+  return CanvasBox.of(outer).surrounds(CanvasBox.of(inner));
 }
 
 /**
@@ -142,216 +566,8 @@ function gaps(a: Box, b: Box): { dx: number; dy: number } {
  * sit diagonally, or share an extent of no width.
  */
 export function facing(a: Box, b: Box): Facing | undefined {
-  const { dx, dy } = gaps(a, b);
-  if (dy >= 0 && dx < 0) {
-    const aFirst = a.y <= b.y;
-    const [upper, lower] = aFirst ? [a, b] : [b, a];
-    return {
-      arrangement: "stacked",
-      aFirst,
-      gap: [bottom(upper), lower.y],
-      overlap: [Math.max(a.x, b.x), Math.min(right(a), right(b))],
-    };
-  }
-  if (dx >= 0 && dy < 0) {
-    const aFirst = a.x <= b.x;
-    const [left, next] = aFirst ? [a, b] : [b, a];
-    return {
-      arrangement: "side-by-side",
-      aFirst,
-      gap: [right(left), next.x],
-      overlap: [Math.max(a.y, b.y), Math.min(bottom(a), bottom(b))],
-    };
-  }
-  return undefined;
+  return CanvasBox.of(a).facing(CanvasBox.of(b));
 }
-
-/** how a seated pair sits: as `facing` says, else by the axis they are further apart on */
-function arrangementOf(a: Box, b: Box): Arrangement {
-  const face = facing(a, b);
-  if (face) return face.arrangement;
-  const { dx, dy } = gaps(a, b);
-  return dy >= dx ? "stacked" : "side-by-side";
-}
-
-const centre = (b: Box): { x: number; y: number } => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
-
-interface Team {
-  readonly id: string;
-  readonly box: Box;
-  /** its index among the teams, for the file's order */
-  readonly order: number;
-}
-
-/**
- * The teams on one axis. To find those whose extent on it crosses (from, to)
- * with some width: `sorted` by where they start, the longest kept apart. A
- * team that starts at or before `from` minus `reach` (the longest of the
- * sorted ones) ends before `from`, so the sorted teams that can cross lie in
- * one window, found by binary search; the long ones are looked at every time.
- * Keeping the ceil(sqrt(n)) longest apart stops one team as wide as the canvas
- * (a platform under every column) from stretching every window to the start.
- * To find the nearest team before or after an interaction: every team by
- * where it starts and by where it ends.
- */
-interface Axis {
-  readonly sorted: readonly Team[];
-  readonly long: readonly Team[];
-  readonly reach: number;
-  readonly byStart: readonly Team[];
-  readonly byEnd: readonly Team[];
-  readonly start: (b: Box) => number;
-  readonly end: (b: Box) => number;
-}
-
-function axisOf(teams: readonly Team[], start: (b: Box) => number, length: (b: Box) => number): Axis {
-  const end = (b: Box): number => start(b) + length(b);
-  const byLength = [...teams].sort((p, q) => length(q.box) - length(p.box));
-  const apart = Math.ceil(Math.sqrt(teams.length));
-  const byStart = (p: Team, q: Team): number => start(p.box) - start(q.box);
-  return {
-    sorted: byLength.slice(apart).sort(byStart),
-    long: byLength.slice(0, apart),
-    reach: apart < byLength.length ? length(byLength[apart]!.box) : 0,
-    byStart: [...teams].sort(byStart),
-    byEnd: [...teams].sort((p, q) => end(p.box) - end(q.box)),
-    start,
-    end,
-  };
-}
-
-/** the first index of `order` whose team's `edge` lies past `at` (or on it, when `onIt`) */
-function firstPast(order: readonly Team[], edge: (b: Box) => number, at: number, onIt: boolean): number {
-  let lo = 0;
-  let hi = order.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const e = edge(order[mid]!.box);
-    if (e < at || (e === at && !onIt)) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/** the index range of the sorted teams of `axis` that can cross (from, to) */
-function windowOf(axis: Axis, from: number, to: number): readonly [number, number] {
-  const lo = firstPast(axis.sorted, axis.start, from - axis.reach, false);
-  return [lo, Math.max(lo, firstPast(axis.sorted, axis.start, to, true))];
-}
-
-/** the teams of `axis` whose extent on it crosses (from, to) with some width and that `keep` takes */
-function crossing(
-  axis: Axis,
-  [lo, hi]: readonly [number, number],
-  from: number,
-  to: number,
-  keep: (team: Team) => boolean = () => true,
-): Team[] {
-  const found: Team[] = [];
-  const take = (team: Team): void => {
-    if (axis.start(team.box) < to && axis.end(team.box) > from && keep(team)) found.push(team);
-  };
-  for (let i = lo; i < hi; i++) take(axis.sorted[i]!);
-  for (const team of axis.long) take(team);
-  return found;
-}
-
-/** a corridor pair on one axis and how far apart its facing edges are */
-interface Gap {
-  readonly pair: readonly [Team, Team];
-  readonly width: number;
-}
-
-/** the one team before and the one after, at their nearest edges; anything else is no pair */
-function pairOf(
-  before: readonly Team[],
-  beforeEdge: number,
-  after: readonly Team[],
-  afterEdge: number,
-): Gap | undefined {
-  return before.length === 1 && after.length === 1
-    ? { pair: [before[0]!, after[0]!], width: afterEdge - beforeEdge }
-    : undefined;
-}
-
-/** the nearest team before and after `box` on `axis`, among the teams given (those crossing its other extent) */
-function nearestAmong(box: Box, candidates: readonly Team[], axis: Axis): Gap | undefined {
-  let before: Team[] = [];
-  let after: Team[] = [];
-  let beforeEdge = -Infinity;
-  let afterEdge = Infinity;
-  for (const team of candidates) {
-    if (axis.end(team.box) <= axis.start(box)) {
-      const edge = axis.end(team.box);
-      if (edge > beforeEdge) [before, beforeEdge] = [[team], edge];
-      else if (edge === beforeEdge) before.push(team);
-    } else if (axis.start(team.box) >= axis.end(box)) {
-      const edge = axis.start(team.box);
-      if (edge < afterEdge) [after, afterEdge] = [[team], edge];
-      else if (edge === afterEdge) after.push(team);
-    }
-  }
-  return pairOf(before, beforeEdge, after, afterEdge);
-}
-
-/**
- * Walks `order` from index `from` by `step`, past the teams `keep` refuses, to
- * the first it takes and every other at the same edge. Null when there is
- * none; undefined when more than `budget` teams lie on the way.
- */
-function walk(
-  order: readonly Team[],
-  from: number,
-  step: 1 | -1,
-  edgeOf: (b: Box) => number,
-  keep: (team: Team) => boolean,
-  budget: number,
-): { readonly edge: number; readonly teams: readonly Team[] } | null | undefined {
-  const teams: Team[] = [];
-  let edge = 0;
-  let walked = 0;
-  for (let i = from; i >= 0 && i < order.length; i += step) {
-    const team = order[i]!;
-    const e = edgeOf(team.box);
-    if (teams.length > 0 && e !== edge) break;
-    if (++walked > budget) return undefined;
-    if (!keep(team)) continue;
-    if (teams.length === 0) edge = e;
-    teams.push(team);
-  }
-  return teams.length > 0 ? { edge, teams } : null;
-}
-
-/**
- * The nearest team before and after `box` on `axis` among those crossing its
- * extent on `other`, one each or none. Two ways find them: walking `axis` out
- * from the box (quick where the nearest team on each side is near, as in
- * stacked lanes), or looking at every team in the box's window on `other`
- * (quick where few teams cross that extent, as in columns). The walk gives up
- * once it has passed as many teams as the window holds.
- */
-function nearestPair(box: Box, axis: Axis, other: Axis): Gap | undefined {
-  const [from, to] = [other.start(box), other.end(box)];
-  const keep = (team: Team): boolean => other.start(team.box) < to && other.end(team.box) > from;
-  const span = windowOf(other, from, to);
-  const budget = span[1] - span[0] + other.long.length;
-  const before = walk(
-    axis.byEnd,
-    firstPast(axis.byEnd, axis.end, axis.start(box), false) - 1,
-    -1,
-    axis.end,
-    keep,
-    budget,
-  );
-  if (before === null) return undefined;
-  const after =
-    before && walk(axis.byStart, firstPast(axis.byStart, axis.start, axis.end(box), true), 1, axis.start, keep, budget);
-  if (after === null) return undefined;
-  if (!before || !after) return nearestAmong(box, crossing(other, span, from, to), axis);
-  return pairOf(before.teams, before.edge, after.teams, after.edge);
-}
-
-const byOrder = (p: Team, q: Team): number => p.order - q.order;
 
 /**
  * Over more teams than this an interaction is read as it lies, whatever is
@@ -366,7 +582,8 @@ const CROWD = 16;
  */
 export function partiesAmong<T extends { readonly box: Box }>(overlapped: readonly T[]): readonly T[] {
   if (overlapped.length > CROWD) return overlapped;
-  return overlapped.filter((team) => !overlapped.some((other) => surrounds(team.box, other.box)));
+  const boxes = overlapped.map((team) => CanvasBox.of(team.box));
+  return overlapped.filter((_, n) => !boxes.some((other) => boxes[n]!.surrounds(other)));
 }
 
 /**
@@ -375,82 +592,10 @@ export function partiesAmong<T extends { readonly box: Box }>(overlapped: readon
  * is an object, in the file's order.
  */
 export function interactionEnds(doc: unknown): InteractionEnds[] {
-  if (!isObject(doc) || !Array.isArray(doc["interactions"])) return [];
-  const teams: Team[] = [];
-  for (const node of Array.isArray(doc["nodes"]) ? doc["nodes"] : []) {
-    if (!isObject(node) || typeof node["id"] !== "string") continue;
-    const box = boxOf(node);
-    if (box) teams.push({ id: node["id"], box, order: teams.length });
-  }
-  const xAxis = axisOf(
-    teams,
-    (b) => b.x,
-    (b) => b.width,
-  );
-  const yAxis = axisOf(
-    teams,
-    (b) => b.y,
-    (b) => b.height,
-  );
-
-  const ends: InteractionEnds[] = [];
-  doc["interactions"].forEach((interaction: unknown, index: number) => {
-    if (!isObject(interaction)) return;
-    const id = typeof interaction["id"] === "string" ? interaction["id"] : undefined;
-    const box = boxOf(interaction);
-    if (!box) {
-      ends.push({ index, id, seating: "unresolved", overlaps: [] });
-      return;
-    }
-    // the teams it overlaps cross both its extents: look through the axis with the narrower window
-    // (stacked lanes all cross its horizontal extent, columns all cross its vertical one)
-    const across = windowOf(xAxis, box.x, right(box));
-    const along = windowOf(yAxis, box.y, bottom(box));
-    const overlapped = (
-      across[1] - across[0] <= along[1] - along[0]
-        ? crossing(xAxis, across, box.x, right(box), (t) => t.box.y < bottom(box) && bottom(t.box) > box.y)
-        : crossing(yAxis, along, box.y, bottom(box), (t) => t.box.x < right(box) && right(t.box) > box.x)
-    ).sort(byOrder);
-    const overlaps = partiesAmong(overlapped);
-    const outside =
-      overlaps.length < overlapped.length
-        ? { around: overlapped.filter((t) => !overlaps.includes(t)).map((t) => t.id) }
-        : {};
-    const resolved = (seating: Seating, pair: readonly [Team, Team], arrangement: Arrangement): void => {
-      const between = [pair[0].id, pair[1].id] as const;
-      const xaas = interaction["mode"] === "x-as-a-service" && arrangement === "stacked";
-      ends.push({
-        index,
-        id,
-        seating,
-        between,
-        arrangement,
-        ...(xaas ? { provider: between[1] } : {}),
-        overlaps: overlaps.map((t) => t.id),
-        ...outside,
-      });
-    };
-    if (overlaps.length === 2) {
-      const [a, b] = overlaps as [Team, Team];
-      const arrangement = arrangementOf(a.box, b.box);
-      const [ca, cb] = [centre(a.box), centre(b.box)];
-      const aFirst =
-        arrangement === "stacked"
-          ? ca.y < cb.y || (ca.y === cb.y && ca.x <= cb.x)
-          : ca.x < cb.x || (ca.x === cb.x && ca.y <= cb.y);
-      resolved("seated", aFirst ? [a, b] : [b, a], arrangement);
-      return;
-    }
-    if (overlaps.length === 0) {
-      const vertical = nearestPair(box, yAxis, xAxis);
-      const horizontal = nearestPair(box, xAxis, yAxis);
-      // in a gap on both axes, the narrower one holds it: the pair whose facing edges are closer
-      if (vertical && (!horizontal || vertical.width < horizontal.width))
-        return resolved("corridor", vertical.pair, "stacked");
-      if (horizontal && (!vertical || horizontal.width < vertical.width))
-        return resolved("corridor", horizontal.pair, "side-by-side");
-    }
-    ends.push({ index, id, seating: "unresolved", overlaps: overlaps.map((t) => t.id), ...outside });
-  });
-  return ends;
+  const document = JsonObject.of(doc);
+  if (!document) return [];
+  const teams = new CanvasTeams(document.list("nodes"));
+  return document
+    .list("interactions")
+    .flatMap((shape, index) => (shape ? [new PlacedInteraction(shape, index).endsAmong(teams)] : []));
 }

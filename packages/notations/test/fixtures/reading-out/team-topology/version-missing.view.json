@@ -1,0 +1,67 @@
+{
+  "notation": "team-topologies",
+  "name": "Placed",
+  "summary": "Team Topology with 4 teams, 3 interactions, 2 flows",
+  "stats": {
+    "teams": 4,
+    "interactions": 3,
+    "flows": 2,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "a",
+        "label": "Team \"a\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "b",
+        "label": "Team \"b\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c",
+        "label": "Team \"c\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "d",
+        "label": "Team \"d\"",
+        "type": "platform",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "edge",
+        "label": "an edge",
+        "mode": "collaboration"
+      },
+      {
+        "id": "on_a_and_b",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "on_b_and_d",
+        "label": null,
+        "mode": "x-as-a-service"
+      }
+    ],
+    "flows": [
+      {
+        "id": "one",
+        "label": "Flow one"
+      },
+      {
+        "id": "two",
+        "label": "Flow two"
+      }
+    ],
+    "annotations": []
+  }
+}

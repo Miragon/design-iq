@@ -1,0 +1,167 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": 7,
+      "type": "stream-aligned",
+      "name": "Team 7"
+    },
+    {
+      "id": "id_below_7",
+      "type": "stream-aligned",
+      "name": "Team \"id_below_7\""
+    },
+    {
+      "id": {
+        "of": "an object"
+      },
+      "type": "stream-aligned",
+      "name": "Team {\"of\":\"an object\"}"
+    },
+    {
+      "id": "id_below_object",
+      "type": "stream-aligned",
+      "name": "Team \"id_below_object\""
+    },
+    {
+      "id": false,
+      "type": "stream-aligned",
+      "name": "Team false"
+    },
+    {
+      "id": "id_below_false",
+      "type": "stream-aligned",
+      "name": "Team \"id_below_false\""
+    },
+    {
+      "id": "id_above",
+      "type": "stream-aligned",
+      "name": "Team \"id_above\""
+    },
+    {
+      "id": "",
+      "type": "stream-aligned",
+      "name": "Team \"\""
+    },
+    {
+      "id": "id_beside",
+      "type": "stream-aligned",
+      "name": "Team \"id_beside\""
+    },
+    {
+      "id": "tt-root",
+      "type": "stream-aligned",
+      "name": "Team \"tt-root\""
+    },
+    {
+      "id": "__implicitroot_1",
+      "type": "stream-aligned",
+      "name": "Team \"__implicitroot_1\""
+    },
+    {
+      "id": "constructor",
+      "type": "stream-aligned",
+      "name": "Team \"constructor\""
+    },
+    {
+      "id": "__proto__",
+      "type": "stream-aligned",
+      "name": "Team \"__proto__\""
+    },
+    {
+      "id": "id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+      "type": "stream-aligned",
+      "name": "Team \"id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text \""
+    },
+    {
+      "id": "id \"quoted\"\nand below",
+      "type": "stream-aligned",
+      "name": "Team \"id \\\"quoted\\\"\\nand below\""
+    },
+    {
+      "id": "on_7",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service"
+      }
+    },
+    {
+      "id": [
+        "on_object"
+      ],
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service"
+      }
+    },
+    {
+      "id": false,
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "id_above",
+          ""
+        ]
+      }
+    },
+    {
+      "id": "on_empty",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "",
+          "id_beside"
+        ]
+      }
+    },
+    {
+      "id": "assoc_note",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "tt-root",
+          "__implicitroot_1"
+        ],
+        "provider": "__implicitroot_1"
+      }
+    },
+    {
+      "id": "toString",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "constructor",
+          "__proto__"
+        ],
+        "provider": "__proto__"
+      }
+    },
+    {
+      "id": "talk a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+          "id \"quoted\"\nand below"
+        ],
+        "provider": "id \"quoted\"\nand below"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Ids"
+  }
+}

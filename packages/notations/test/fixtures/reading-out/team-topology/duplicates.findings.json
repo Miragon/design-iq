@@ -1,0 +1,37 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "nodes[1].id: duplicate id \"a\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[1].id: duplicate id \"talk\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "interactions[2].id: duplicate id \"a\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[1].id: duplicate id \"f_one\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "flows[2].id: duplicate id \"b\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[1].id: duplicate id \"n_one\"; ids must be unique across nodes, interactions, flows and annotations"
+  },
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "annotations[2].id: duplicate id \"talk\"; ids must be unique across nodes, interactions, flows and annotations"
+  }
+]

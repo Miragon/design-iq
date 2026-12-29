@@ -1,0 +1,178 @@
+{
+  "counts": {
+    "teams": 9,
+    "interactions": 4,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Drawn around closely",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "wi_platform",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"wi_platform\""
+      },
+      {
+        "id": "wi_inside",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"wi_inside\""
+      },
+      {
+        "id": "wi_outside",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"wi_outside\""
+      },
+      {
+        "id": "hi_platform",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"hi_platform\""
+      },
+      {
+        "id": "hi_inside",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"hi_inside\""
+      },
+      {
+        "id": "hi_outside",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"hi_outside\""
+      },
+      {
+        "id": "at_lane",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"at_lane\""
+      },
+      {
+        "id": "at_platform",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"at_platform\""
+      },
+      {
+        "id": "at_inside",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"at_inside\""
+      },
+      {
+        "id": "wi_talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between wi_inside and wi_outside"
+      },
+      {
+        "id": "hi_talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between hi_inside and hi_outside"
+      },
+      {
+        "id": "at_gap_over_it",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "at_gap_beside_it",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between at_lane and at_platform"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "wi_talk",
+        "wi_inside"
+      ],
+      [
+        "wi_talk",
+        "wi_outside"
+      ],
+      [
+        "hi_talk",
+        "hi_inside"
+      ],
+      [
+        "hi_talk",
+        "hi_outside"
+      ],
+      [
+        "at_gap_beside_it",
+        "at_lane"
+      ],
+      [
+        "at_gap_beside_it",
+        "at_platform"
+      ]
+    ],
+    "neighbours": [
+      [
+        "wi_inside",
+        [
+          "collaboration with wi_outside (wi_talk)"
+        ]
+      ],
+      [
+        "wi_outside",
+        [
+          "collaboration with wi_inside (wi_talk)"
+        ]
+      ],
+      [
+        "hi_inside",
+        [
+          "collaboration with hi_outside (hi_talk)"
+        ]
+      ],
+      [
+        "hi_outside",
+        [
+          "collaboration with hi_inside (hi_talk)"
+        ]
+      ],
+      [
+        "at_lane",
+        [
+          "collaboration with at_platform (at_gap_beside_it)"
+        ]
+      ],
+      [
+        "at_platform",
+        [
+          "collaboration with at_lane (at_gap_beside_it)"
+        ]
+      ]
+    ]
+  }
+}

@@ -1,0 +1,185 @@
+{
+  "notation": "team-topologies",
+  "name": "Types",
+  "summary": "Team Topology with 17 teams, 8 interactions, 2 flows, 2 annotations",
+  "stats": {
+    "teams": 17,
+    "interactions": 8,
+    "flows": 2,
+    "annotations": 2
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "t_0",
+        "label": "Team \"t_0\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_1",
+        "label": "Team \"t_1\"",
+        "type": "enabling",
+        "description": null
+      },
+      {
+        "id": "t_2",
+        "label": "Team \"t_2\"",
+        "type": "complicated-subsystem",
+        "description": null
+      },
+      {
+        "id": "t_3",
+        "label": "Team \"t_3\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "t_4",
+        "label": "Team \"t_4\"",
+        "type": "PLATFORM",
+        "description": null
+      },
+      {
+        "id": "t_5",
+        "label": "Team \"t_5\"",
+        "type": "platform ",
+        "description": null
+      },
+      {
+        "id": "t_6",
+        "label": "Team \"t_6\"",
+        "type": "team",
+        "description": null
+      },
+      {
+        "id": "t_7",
+        "label": "Team \"t_7\"",
+        "type": "",
+        "description": null
+      },
+      {
+        "id": "o_0",
+        "label": "Team \"o_0\"",
+        "type": "squad",
+        "description": null
+      },
+      {
+        "id": "o_1",
+        "label": "Team \"o_1\"",
+        "type": "constructor",
+        "description": null
+      },
+      {
+        "id": "o_2",
+        "label": "Team \"o_2\"",
+        "type": "__proto__",
+        "description": null
+      },
+      {
+        "id": "o_3",
+        "label": "Team \"o_3\"",
+        "type": "toString",
+        "description": null
+      },
+      {
+        "id": "o_4",
+        "label": "Team \"o_4\"",
+        "type": "team",
+        "description": null
+      },
+      {
+        "id": "o_5",
+        "label": "Team \"o_5\"",
+        "type": 5,
+        "description": null
+      },
+      {
+        "id": "o_6",
+        "label": "Team \"o_6\"",
+        "type": false,
+        "description": null
+      },
+      {
+        "id": "o_7",
+        "label": "Team \"o_7\"",
+        "type": {
+          "of": "an object"
+        },
+        "description": null
+      },
+      {
+        "id": "o_8",
+        "label": "Team \"o_8\"",
+        "type": [
+          "platform"
+        ],
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "is_interaction",
+        "label": "Team \"is_interaction\"",
+        "mode": null
+      },
+      {
+        "id": "i_0",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "i_1",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_2",
+        "label": null,
+        "mode": "facilitating"
+      },
+      {
+        "id": "i_3",
+        "label": null,
+        "mode": "X-as-a-Service"
+      },
+      {
+        "id": "i_4",
+        "label": null,
+        "mode": "x-as-a-service "
+      },
+      {
+        "id": "i_5",
+        "label": null,
+        "mode": "xaas"
+      },
+      {
+        "id": "i_type",
+        "label": null,
+        "mode": "constructor"
+      }
+    ],
+    "flows": [
+      {
+        "id": "is_flow",
+        "label": "Team \"is_flow\""
+      },
+      {
+        "id": "f_type",
+        "label": "Flow f_type"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "is_annotation",
+        "text": "Team \"is_annotation\"",
+        "attachedTo": null
+      },
+      {
+        "id": "n_type",
+        "text": "Note n_type",
+        "attachedTo": "is_flow"
+      }
+    ]
+  }
+}

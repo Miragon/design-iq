@@ -1,0 +1,24 @@
+{
+  "notation": "team-topologies",
+  "name": " \n\t",
+  "summary": "Team Topology with 1 team, 0 interactions",
+  "stats": {
+    "teams": 1,
+    "interactions": 0,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "a",
+        "label": "Team \"a\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [],
+    "flows": [],
+    "annotations": []
+  }
+}

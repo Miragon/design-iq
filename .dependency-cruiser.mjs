@@ -53,12 +53,18 @@ const TEAM_TOPOLOGY_ENDS = "^packages/notations/team-topology\\.ts$";
  *  package), and frozen-for-upstream.test.ts are designIQ's own */
 const ENGINE_LEVEL_TESTS = "^packages/model-engines/test/engine-team-topology[.-]";
 
-// The readings (ADR 0011, S1: a notation's extract, derive, findings and outline) are packages as well: their kit is
-// @miragon/modeler-operations, Context Map's, the Board's and Value Chain's are in their operations packages below.
-// packages/notations holds none readied for the suite right now: the pull request that readies the next one, in
-// packages/notations/reading/, brings back the four fences Value Chain's stood behind until its swap (nothing of
-// designIQ, no I/O, no npm package but the kit where the SPA loads it, reading-level tests that import nothing of
-// designIQ either).
+/** what Miragon/modeler-suite takes of @designiq/notations in S1 of ADR 0011 and is still here: a notation's reading
+ *  (extract, derive, findings and outline, reading/<notation>/), Team Topology's right now, besides the ends of its
+ *  interactions (TEAM_TOPOLOGY_ENDS), which it reads by. The reading kit they share went first, with the engine kit
+ *  (@miragon/modeler-operations), Context Map's reading, the Board's and Value Chain's each with its engine
+ *  (OPERATIONS) */
+const READING_SET = "^packages/notations/reading/";
+/** the reading modules the SPA loads (extract.ts and derive.ts import them, by the reading's index) and designIQ
+ *  local's domain reads with: they load no package but the kit's root entry */
+const READING_ZERO_DEP = "^packages/notations/reading/team-topology/(extract|derive|outline|index)\\.ts$";
+/** the reading-level tests, which go with the readings: test/reading-<notation>*.ts (designIQ's own tests of the same
+ *  output through extract.ts and derive.ts are test/<notation>-golden.test.ts) */
+const READING_LEVEL_TESTS = "^packages/notations/test/reading-";
 
 /** the kit's root entry, published by Miragon/modeler-suite (ADR 0011, S1): pure, no I/O and no side effects
  *  (`sideEffects: false`), the engine kit and the reading kit designIQ held as copies until the swap */
@@ -457,6 +463,78 @@ export default {
           "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
         ],
         pathNot: [SUITE_SET, ENGINE_LEVEL_TESTS, TEAM_TOPOLOGY_ENDS],
+      },
+    },
+    {
+      name: "reading-set-imports-nothing-of-designiq",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: each notation's reading (packages/notations/reading/<notation>/: extract, derive, findings, " +
+        "outline) goes to Miragon/modeler-suite beside its engine, into the notation's operations package (Team " +
+        "Topology's into @miragon/team-topologies-operations), copied as it is but for its import paths. The kit the " +
+        "readings share (the graph, the derived view, a finding's shape and the outline's shapes of decision 16) is " +
+        "@miragon/modeler-operations. So a reading imports no workspace package or app (@designiq/*, " +
+        "@miragon/design-iq-*) and of @designiq/notations nothing outside reading/: designIQ's extract.ts and " +
+        "derive.ts, the validator's notation modules and designIQ local's outline import it and hand off, never " +
+        "the reverse. One import is let through: team-topology.ts (TEAM_TOPOLOGY_ENDS), the ends of a Team " +
+        "Topology's interactions, which go into @miragon/team-topologies-schema-model (decision 6) and import " +
+        "nothing of designIQ either. Type-only imports count.",
+      from: { path: [READING_SET, TEAM_TOPOLOGY_ENDS] },
+      to: {
+        path: [
+          "^(apps|packages)/",
+          "^@designiq/",
+          "^@miragon/design-iq-",
+          "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
+        ],
+        pathNot: [READING_SET, TEAM_TOPOLOGY_ENDS],
+      },
+    },
+    {
+      name: "reading-set-does-no-io",
+      severity: "error",
+      comment:
+        "A reading turns a model's text into its graph, its view, its findings or its outline and is handed that " +
+        "text: it reads no file and runs in a browser as well (the SPA loads Team Topology's extract and derive), so " +
+        "nothing in the reading set, nor the ends of a Team Topology's interactions (TEAM_TOPOLOGY_ENDS), imports a " +
+        "Node builtin (fs, node:fs, fs/promises, path, worker_threads, ...). Type-only imports are erased and pass.",
+      from: { path: [READING_SET, TEAM_TOPOLOGY_ENDS] },
+      to: { dependencyTypesNot: ["type-only"], path: "^(node:)?[a-z0-9_/]+$" },
+    },
+    {
+      name: "reading-loads-no-package-where-the-spa-loads-it",
+      severity: "error",
+      comment:
+        "The reading modules extract.ts and derive.ts load and the ones designIQ local's domain reads with import no " +
+        "npm package (READING_ZERO_DEP) but the kit's root entry (KIT_ENTRY), which has no side effects and loads no " +
+        "schema model and no zod. A schema model there would come, with zod, into the SPA's lazy chunks that load " +
+        "extract.ts or derive.ts (the DMN checks panel, a board's references) and into the published MCP server. " +
+        "Team Topology's findings read a topology with its schema model (@miragon/team-topologies-schema-model) and " +
+        "are a module of their own, which the validator imports. The ends of its interactions (TEAM_TOPOLOGY_ENDS), " +
+        "which its extract loads, are held to the same. Type-only imports are erased and pass.",
+      from: { path: [READING_ZERO_DEP, TEAM_TOPOLOGY_ENDS] },
+      to: { dependencyTypesNot: ["type-only"], path: "(^|/)node_modules/", pathNot: [KIT_ENTRY] },
+    },
+    {
+      name: "reading-level-tests-import-nothing-of-designiq",
+      severity: "error",
+      comment:
+        "ADR 0011, S1: the reading-level tests (READING_LEVEL_TESTS, test/reading-<notation>*.ts) go to " +
+        "Miragon/modeler-suite with the reading they test, as the engine-level tests go with the engines, so they " +
+        "import what it may: the reading set and each other, no workspace package or app (@designiq/*, " +
+        "@miragon/design-iq-*) and nothing else of @designiq/notations. They call a reading directly and read the " +
+        "files their inputs module declares (test/reading-<notation>-inputs.ts), inside the package. designIQ's own " +
+        "tests of the same output through extract.ts and derive.ts (test/<notation>-golden.test.ts) stay. " +
+        "Type-only imports count.",
+      from: { path: READING_LEVEL_TESTS },
+      to: {
+        path: [
+          "^(apps|packages)/",
+          "^@designiq/",
+          "^@miragon/design-iq-",
+          "(^|/)node_modules/(@designiq/|@miragon/design-iq-)",
+        ],
+        pathNot: [READING_SET, READING_LEVEL_TESTS],
       },
     },
     {

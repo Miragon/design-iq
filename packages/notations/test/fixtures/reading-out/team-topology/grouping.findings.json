@@ -1,0 +1,32 @@
+[
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"on_it_and_one_inside\" is not seated on two teams (it overlaps only \"runtime\", not counting \"grp\" drawn around it), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"in_its_gap\" is not seated on two teams (it overlaps only \"grp\"), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"on_the_lane_and_two_inside\" is not seated on two teams (it overlaps 3 teams: \"lane\", \"runtime\", \"maps\", not counting \"grp\" drawn around others), so the teams it connects are unknown"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-misplaced",
+    "message": "interaction \"above_it\" sits in the gap between \"lane\" and \"grp\" without overlapping either: place it over the edges of both"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-duplicate",
+    "message": "interaction \"above_it\" connects \"lane\" and \"grp\", which interaction \"on_its_edge\" connects already"
+  },
+  {
+    "severity": "WARN",
+    "code": "interaction-teams-unreadable",
+    "message": "interaction \"below_it\" is not seated on two teams (it overlaps no team and lies in no single gap between two), so the teams it connects are unknown"
+  }
+]

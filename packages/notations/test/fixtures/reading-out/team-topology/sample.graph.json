@@ -1,0 +1,109 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "team_checkout",
+      "type": "stream-aligned",
+      "name": "Checkout & Payments",
+      "extra": {
+        "description": "Owns the checkout and payment journey end-to-end."
+      }
+    },
+    {
+      "id": "team_discovery",
+      "type": "stream-aligned",
+      "name": "Product Discovery",
+      "extra": {
+        "description": "Owns search, browsing and product pages end-to-end."
+      }
+    },
+    {
+      "id": "team_fraud",
+      "type": "complicated-subsystem",
+      "name": "Fraud Detection",
+      "extra": {
+        "description": "Specialists for the real-time fraud scoring model."
+      }
+    },
+    {
+      "id": "team_platform",
+      "type": "platform",
+      "name": "Cloud Platform",
+      "extra": {
+        "description": "Self-service CI/CD, runtime and observability for all teams."
+      }
+    },
+    {
+      "id": "team_test_automation",
+      "type": "enabling",
+      "name": "Test Automation",
+      "extra": {
+        "description": "Coaches stream-aligned teams in test automation, then steps back."
+      }
+    },
+    {
+      "id": "int_checkout_fraud",
+      "type": "interaction",
+      "name": "fraud rules",
+      "extra": {
+        "mode": "collaboration",
+        "between": [
+          "team_checkout",
+          "team_fraud"
+        ]
+      }
+    },
+    {
+      "id": "int_platform_checkout",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "team_checkout",
+          "team_platform"
+        ],
+        "provider": "team_platform"
+      }
+    },
+    {
+      "id": "int_platform_discovery",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "team_discovery",
+          "team_platform"
+        ],
+        "provider": "team_platform"
+      }
+    },
+    {
+      "id": "int_testing_discovery",
+      "type": "interaction",
+      "extra": {
+        "mode": "facilitating",
+        "between": [
+          "team_test_automation",
+          "team_discovery"
+        ]
+      }
+    },
+    {
+      "id": "flow_main",
+      "type": "flow",
+      "name": "Flow of change"
+    },
+    {
+      "id": "ann_fraud_handover",
+      "type": "annotation",
+      "name": "Collaboration until the fraud rules are stable (Q3), then X-as-a-Service",
+      "extra": {
+        "attachedTo": "int_checkout_fraud"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Online shop — team topology"
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "team-order-management",
+      "type": "stream-aligned",
+      "name": "Order Management",
+      "extra": {
+        "description": "Owns the end-to-end Order to Cash process: order intake, validation, and fulfillment coordination."
+      }
+    },
+    {
+      "id": "team-customer-experience",
+      "type": "stream-aligned",
+      "name": "Customer Experience",
+      "extra": {
+        "description": "Owns customer onboarding and support journeys."
+      }
+    },
+    {
+      "id": "team-payments-platform",
+      "type": "platform",
+      "name": "Payments & Billing Platform",
+      "extra": {
+        "description": "Provides invoicing and payment processing as a self-service capability for all stream-aligned teams."
+      }
+    },
+    {
+      "id": "team-process-excellence",
+      "type": "enabling",
+      "name": "Process Excellence",
+      "extra": {
+        "description": "BPM center of excellence: coaches teams on process modeling, conventions, and continuous improvement."
+      }
+    },
+    {
+      "id": "int-payments-om",
+      "type": "interaction",
+      "name": "invoicing & payments API",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "team-order-management",
+          "team-payments-platform"
+        ],
+        "provider": "team-payments-platform"
+      }
+    },
+    {
+      "id": "int-payments-cx",
+      "type": "interaction",
+      "name": "billing data",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "team-customer-experience",
+          "team-payments-platform"
+        ],
+        "provider": "team-payments-platform"
+      }
+    },
+    {
+      "id": "int-pe-om",
+      "type": "interaction",
+      "name": "modeling conventions",
+      "extra": {
+        "mode": "facilitating",
+        "between": [
+          "team-process-excellence",
+          "team-order-management"
+        ]
+      }
+    },
+    {
+      "id": "flow-order-to-cash",
+      "type": "flow",
+      "name": "Flow of change — commerce value stream"
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Acme Commerce — team topology"
+  }
+}

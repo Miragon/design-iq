@@ -1,0 +1,126 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "a",
+      "type": "stream-aligned",
+      "name": "Team \"a\""
+    },
+    {
+      "id": 7,
+      "type": "stream-aligned",
+      "name": "Team 7"
+    },
+    {
+      "id": "",
+      "type": "stream-aligned",
+      "name": "Team \"\""
+    },
+    {
+      "type": "team"
+    },
+    {
+      "id": "talk",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "f_main",
+      "type": "flow",
+      "name": "Flow f_main"
+    },
+    {
+      "id": "free",
+      "type": "annotation",
+      "name": "Note free"
+    },
+    {
+      "id": "on_team",
+      "type": "annotation",
+      "name": "Note on_team",
+      "extra": {
+        "attachedTo": "a"
+      }
+    },
+    {
+      "id": "on_interaction",
+      "type": "annotation",
+      "name": "Note on_interaction",
+      "extra": {
+        "attachedTo": "talk"
+      }
+    },
+    {
+      "id": "on_flow",
+      "type": "annotation",
+      "name": "Note on_flow",
+      "extra": {
+        "attachedTo": "f_main"
+      }
+    },
+    {
+      "id": "on_annotation",
+      "type": "annotation",
+      "name": "Note on_annotation"
+    },
+    {
+      "id": "on_itself",
+      "type": "annotation",
+      "name": "Note on_itself"
+    },
+    {
+      "id": "on_nothing",
+      "type": "annotation",
+      "name": "Note on_nothing"
+    },
+    {
+      "id": "on_other_case",
+      "type": "annotation",
+      "name": "Note on_other_case"
+    },
+    {
+      "id": "on_empty_id",
+      "type": "annotation",
+      "name": "Note on_empty_id",
+      "extra": {
+        "attachedTo": ""
+      }
+    },
+    {
+      "id": "on_number",
+      "type": "annotation",
+      "name": "Note on_number"
+    },
+    {
+      "id": "on_number_as_text",
+      "type": "annotation",
+      "name": "Note on_number_as_text"
+    },
+    {
+      "id": "on_null",
+      "type": "annotation",
+      "name": "Note on_null"
+    },
+    {
+      "id": "on_list",
+      "type": "annotation",
+      "name": "Note on_list"
+    },
+    {
+      "id": "on_object_member",
+      "type": "annotation",
+      "name": "Note on_object_member"
+    },
+    {
+      "id": "on_undefined",
+      "type": "annotation",
+      "name": "Note on_undefined"
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Attached"
+  }
+}

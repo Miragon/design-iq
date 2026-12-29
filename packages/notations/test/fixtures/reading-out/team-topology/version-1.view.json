@@ -1,0 +1,74 @@
+{
+  "notation": "team-topologies",
+  "name": null,
+  "summary": "Team Topology with 4 teams, 3 interactions, 3 annotations",
+  "stats": {
+    "teams": 4,
+    "interactions": 3,
+    "flows": 0,
+    "annotations": 3
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "a",
+        "label": "Team \"a\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "b",
+        "label": "Team \"b\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "c",
+        "label": "Team \"c\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "d",
+        "label": "Team \"d\"",
+        "type": "platform",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "on_a_and_c",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "null_geometry",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "on_c_and_d",
+        "label": null,
+        "mode": "collaboration"
+      }
+    ],
+    "flows": [],
+    "annotations": [
+      {
+        "id": "on_dropped",
+        "text": "Note on_dropped",
+        "attachedTo": null
+      },
+      {
+        "id": "on_kept",
+        "text": "Note on_kept",
+        "attachedTo": "on_a_and_c"
+      },
+      {
+        "id": "on_null_geometry",
+        "text": "Note on_null_geometry",
+        "attachedTo": "null_geometry"
+      }
+    ]
+  }
+}

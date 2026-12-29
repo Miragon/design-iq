@@ -1,0 +1,59 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "a",
+      "type": "stream-aligned",
+      "name": "Team \"a\"",
+      "extra": {
+        "description": "Owns orders"
+      }
+    },
+    {
+      "id": "b",
+      "type": "platform",
+      "name": "B"
+    },
+    {
+      "id": "far",
+      "type": "enabling",
+      "name": "Far"
+    },
+    {
+      "id": "talk",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "a",
+          "b"
+        ],
+        "provider": "b"
+      }
+    },
+    {
+      "id": "endless",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "f_one",
+      "type": "flow",
+      "name": "Flow f_one"
+    },
+    {
+      "id": "n_one",
+      "type": "annotation",
+      "name": "Note n_one",
+      "extra": {
+        "attachedTo": "f_one"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Fields"
+  }
+}

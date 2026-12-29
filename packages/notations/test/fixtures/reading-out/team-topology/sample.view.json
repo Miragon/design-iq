@@ -1,0 +1,80 @@
+{
+  "notation": "team-topologies",
+  "name": "Online shop — team topology",
+  "summary": "Team Topology with 5 teams, 4 interactions, 1 flow, 1 annotation",
+  "stats": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "team_checkout",
+        "label": "Checkout & Payments",
+        "type": "stream-aligned",
+        "description": "Owns the checkout and payment journey end-to-end."
+      },
+      {
+        "id": "team_discovery",
+        "label": "Product Discovery",
+        "type": "stream-aligned",
+        "description": "Owns search, browsing and product pages end-to-end."
+      },
+      {
+        "id": "team_fraud",
+        "label": "Fraud Detection",
+        "type": "complicated-subsystem",
+        "description": "Specialists for the real-time fraud scoring model."
+      },
+      {
+        "id": "team_platform",
+        "label": "Cloud Platform",
+        "type": "platform",
+        "description": "Self-service CI/CD, runtime and observability for all teams."
+      },
+      {
+        "id": "team_test_automation",
+        "label": "Test Automation",
+        "type": "enabling",
+        "description": "Coaches stream-aligned teams in test automation, then steps back."
+      }
+    ],
+    "interactions": [
+      {
+        "id": "int_checkout_fraud",
+        "label": "fraud rules",
+        "mode": "collaboration"
+      },
+      {
+        "id": "int_platform_checkout",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "int_platform_discovery",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "int_testing_discovery",
+        "label": null,
+        "mode": "facilitating"
+      }
+    ],
+    "flows": [
+      {
+        "id": "flow_main",
+        "label": "Flow of change"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "ann_fraud_handover",
+        "text": "Collaboration until the fraud rules are stable (Q3), then X-as-a-Service",
+        "attachedTo": "int_checkout_fraud"
+      }
+    ]
+  }
+}

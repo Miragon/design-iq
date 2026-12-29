@@ -1,0 +1,156 @@
+{
+  "counts": {
+    "teams": 3,
+    "interactions": 3,
+    "flows": 3,
+    "annotations": 3
+  },
+  "model": {
+    "title": "Twice",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "A"
+      },
+      {
+        "id": "a",
+        "type": "platform",
+        "block": "teams",
+        "name": "A again"
+      },
+      {
+        "id": "b",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "A"
+      },
+      {
+        "id": "talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: a provides to a"
+      },
+      {
+        "id": "talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "a",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "A team's id",
+        "detail": "collaboration between a and b"
+      },
+      {
+        "id": "f_one",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow f_one"
+      },
+      {
+        "id": "f_one",
+        "type": "flow",
+        "block": "flows",
+        "name": "Again"
+      },
+      {
+        "id": "b",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow b"
+      },
+      {
+        "id": "n_one",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note n_one",
+        "on": "a"
+      },
+      {
+        "id": "n_one",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note n_one",
+        "on": "talk"
+      },
+      {
+        "id": "talk",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note talk",
+        "on": "f_one"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "talk",
+        "a"
+      ],
+      [
+        "talk",
+        "a"
+      ],
+      [
+        "talk",
+        "a"
+      ],
+      [
+        "talk",
+        "b"
+      ],
+      [
+        "a",
+        "a"
+      ],
+      [
+        "a",
+        "b"
+      ]
+    ],
+    "neighbours": [
+      [
+        "a",
+        [
+          "provides x-as-a-service to a (talk)",
+          "provides x-as-a-service to a (talk)",
+          "collaboration with b (talk)",
+          "collaboration with b (a)"
+        ]
+      ],
+      [
+        "b",
+        [
+          "collaboration with a (talk)",
+          "collaboration with a (a)"
+        ]
+      ]
+    ]
+  }
+}

@@ -7,7 +7,7 @@
  * drawn around others, on one whose fields hold what the notation does not have, on one whose ids and
  * names are written twice, on a version 1 file and on two that hold nothing; the refusals of a view that
  * is another notation's and of a file that does not read (parseable JSON that is no object, a JSON
- * error, a list with null in it); and the NotationOutline each topology becomes (teamTopologyModel),
+ * error, a list with null in it); and the NotationOutline each topology becomes (TeamTopologyOutline),
  * which every view draws from. outline-views matches lines and parts of lines; these goldens hold the
  * whole answer, so a move of the reading cannot change a byte unnoticed. Which two teams an interaction
  * connects is shown here for the usual places only: teams that overlap, equal gaps and a crowd are cases
@@ -24,8 +24,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract";
+import { TeamTopologyOutline } from "@designiq/notations/reading/team-topology/outline";
 
-import { teamTopologyModel } from "../src/domain/outline/graph-notations.ts";
 import { outline } from "../src/domain/outline/index.ts";
 import type { OutlineView } from "../src/domain/outline/types.ts";
 
@@ -349,7 +349,7 @@ test("Team Topology's outline in every view and its NotationOutline are their go
   }
   for (const topology of MODELS) {
     const graph = extractModelGraph("team-topology", TOPOLOGIES[topology]!) as ModelGraph;
-    expected.set(`${topology}.model.json`, json(teamTopologyModel(graph)));
+    expected.set(`${topology}.model.json`, json(new TeamTopologyOutline(graph).model()));
   }
   if (WRITE) {
     mkdirSync(GOLDEN, { recursive: true });

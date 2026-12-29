@@ -1,0 +1,120 @@
+{
+  "counts": {
+    "teams": 9,
+    "interactions": 1,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Met by others, turned",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "above",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"above\""
+      },
+      {
+        "id": "right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"right\""
+      },
+      {
+        "id": "left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"left\""
+      },
+      {
+        "id": "below",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"below\""
+      },
+      {
+        "id": "ends_at_it",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ends_at_it\""
+      },
+      {
+        "id": "starts_at_it",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"starts_at_it\""
+      },
+      {
+        "id": "far_1000",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"far_1000\""
+      },
+      {
+        "id": "far_1200",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"far_1200\""
+      },
+      {
+        "id": "far_1400",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"far_1400\""
+      },
+      {
+        "id": "service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: right provides to left"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "service",
+        "right"
+      ],
+      [
+        "service",
+        "left"
+      ]
+    ],
+    "neighbours": [
+      [
+        "right",
+        [
+          "provides x-as-a-service to left (service)"
+        ]
+      ],
+      [
+        "left",
+        [
+          "uses x-as-a-service from right (service)"
+        ]
+      ]
+    ]
+  }
+}

@@ -1,0 +1,296 @@
+{
+  "counts": {
+    "teams": 17,
+    "interactions": 8,
+    "flows": 2,
+    "annotations": 2
+  },
+  "model": {
+    "title": "Types",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "t_0",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"t_0\""
+      },
+      {
+        "id": "t_1",
+        "type": "enabling",
+        "block": "teams",
+        "name": "Team \"t_1\""
+      },
+      {
+        "id": "t_2",
+        "type": "complicated-subsystem",
+        "block": "teams",
+        "name": "Team \"t_2\""
+      },
+      {
+        "id": "t_3",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"t_3\""
+      },
+      {
+        "id": "t_4",
+        "type": "PLATFORM",
+        "block": "teams",
+        "name": "Team \"t_4\""
+      },
+      {
+        "id": "t_5",
+        "type": "platform ",
+        "block": "teams",
+        "name": "Team \"t_5\""
+      },
+      {
+        "id": "t_6",
+        "type": "team",
+        "block": "teams",
+        "name": "Team \"t_6\""
+      },
+      {
+        "id": "t_7",
+        "type": "team",
+        "block": "teams",
+        "name": "Team \"t_7\""
+      },
+      {
+        "id": "o_0",
+        "type": "squad",
+        "block": "teams",
+        "name": "Team \"o_0\""
+      },
+      {
+        "id": "o_1",
+        "type": "constructor",
+        "block": "teams",
+        "name": "Team \"o_1\""
+      },
+      {
+        "id": "o_2",
+        "type": "__proto__",
+        "block": "teams",
+        "name": "Team \"o_2\""
+      },
+      {
+        "id": "o_3",
+        "type": "toString",
+        "block": "teams",
+        "name": "Team \"o_3\""
+      },
+      {
+        "id": "o_4",
+        "type": "team",
+        "block": "teams",
+        "name": "Team \"o_4\""
+      },
+      {
+        "id": "o_5",
+        "type": "5",
+        "block": "teams",
+        "name": "Team \"o_5\""
+      },
+      {
+        "id": "o_6",
+        "type": "team",
+        "block": "teams",
+        "name": "Team \"o_6\""
+      },
+      {
+        "id": "o_7",
+        "type": "team",
+        "block": "teams",
+        "name": "Team \"o_7\""
+      },
+      {
+        "id": "o_8",
+        "type": "team",
+        "block": "teams",
+        "name": "Team \"o_8\""
+      },
+      {
+        "id": "is_interaction",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "Team \"is_interaction\"",
+        "detail": "not seated on two teams"
+      },
+      {
+        "id": "is_flow",
+        "type": "flow",
+        "block": "flows",
+        "name": "Team \"is_flow\""
+      },
+      {
+        "id": "is_annotation",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Team \"is_annotation\""
+      },
+      {
+        "id": "i_0",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: o_0 provides to t_0"
+      },
+      {
+        "id": "i_1",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between t_0 and o_0"
+      },
+      {
+        "id": "i_2",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "facilitating between t_0 and o_0"
+      },
+      {
+        "id": "i_3",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between t_0 and o_0"
+      },
+      {
+        "id": "i_4",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between t_0 and o_0"
+      },
+      {
+        "id": "i_5",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between t_0 and o_0"
+      },
+      {
+        "id": "i_type",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between t_0 and o_0"
+      },
+      {
+        "id": "f_type",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow f_type"
+      },
+      {
+        "id": "n_type",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Note n_type",
+        "on": "is_flow"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "i_0",
+        "o_0"
+      ],
+      [
+        "i_0",
+        "t_0"
+      ],
+      [
+        "i_1",
+        "t_0"
+      ],
+      [
+        "i_1",
+        "o_0"
+      ],
+      [
+        "i_2",
+        "t_0"
+      ],
+      [
+        "i_2",
+        "o_0"
+      ],
+      [
+        "i_3",
+        "t_0"
+      ],
+      [
+        "i_3",
+        "o_0"
+      ],
+      [
+        "i_4",
+        "t_0"
+      ],
+      [
+        "i_4",
+        "o_0"
+      ],
+      [
+        "i_5",
+        "t_0"
+      ],
+      [
+        "i_5",
+        "o_0"
+      ],
+      [
+        "i_type",
+        "t_0"
+      ],
+      [
+        "i_type",
+        "o_0"
+      ]
+    ],
+    "neighbours": [
+      [
+        "o_0",
+        [
+          "provides x-as-a-service to t_0 (i_0)",
+          "collaboration with t_0 (i_1)",
+          "facilitating with t_0 (i_2)",
+          "interaction with t_0 (i_3)",
+          "interaction with t_0 (i_4)",
+          "interaction with t_0 (i_5)",
+          "interaction with t_0 (i_type)"
+        ]
+      ],
+      [
+        "t_0",
+        [
+          "uses x-as-a-service from o_0 (i_0)",
+          "collaboration with o_0 (i_1)",
+          "facilitating with o_0 (i_2)",
+          "interaction with o_0 (i_3)",
+          "interaction with o_0 (i_4)",
+          "interaction with o_0 (i_5)",
+          "interaction with o_0 (i_type)"
+        ]
+      ]
+    ]
+  }
+}

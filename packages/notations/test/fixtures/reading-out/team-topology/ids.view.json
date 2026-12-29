@@ -1,0 +1,153 @@
+{
+  "notation": "team-topologies",
+  "name": "Ids",
+  "summary": "Team Topology with 15 teams, 8 interactions",
+  "stats": {
+    "teams": 15,
+    "interactions": 8,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": 7,
+        "label": "Team 7",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "id_below_7",
+        "label": "Team \"id_below_7\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": {
+          "of": "an object"
+        },
+        "label": "Team {\"of\":\"an object\"}",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "id_below_object",
+        "label": "Team \"id_below_object\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": false,
+        "label": "Team false",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "id_below_false",
+        "label": "Team \"id_below_false\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "id_above",
+        "label": "Team \"id_above\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "",
+        "label": "Team \"\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "id_beside",
+        "label": "Team \"id_beside\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "tt-root",
+        "label": "Team \"tt-root\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "__implicitroot_1",
+        "label": "Team \"__implicitroot_1\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "constructor",
+        "label": "Team \"constructor\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "__proto__",
+        "label": "Team \"__proto__\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "label": "Team \"id a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text \"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "id \"quoted\"\nand below",
+        "label": "Team \"id \\\"quoted\\\"\\nand below\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "on_7",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": [
+          "on_object"
+        ],
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": false,
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "on_empty",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "assoc_note",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "toString",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "talk a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text a very long text ",
+        "label": null,
+        "mode": "x-as-a-service"
+      }
+    ],
+    "flows": [],
+    "annotations": []
+  }
+}

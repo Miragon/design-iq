@@ -1,0 +1,106 @@
+{
+  "notation": "team-topologies",
+  "name": "Drawn around in turn",
+  "summary": "Team Topology with 7 teams, 9 interactions",
+  "stats": {
+    "teams": 7,
+    "interactions": 9,
+    "flows": 0,
+    "annotations": 0
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "on_the_edge",
+        "label": "Team \"on_the_edge\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "maps",
+        "label": "Team \"maps\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "runtime",
+        "label": "Team \"runtime\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "grp",
+        "label": "Team \"grp\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "lane",
+        "label": "Team \"lane\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "sub",
+        "label": "Team \"sub\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "org",
+        "label": "Team \"org\"",
+        "type": "platform",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "inside",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "on_its_edge",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "over_its_edge",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "on_it_and_one_inside",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "in_its_gap",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "on_the_lane_and_two_inside",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "above_it",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "below_it",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "on_the_team_on_the_edge",
+        "label": null,
+        "mode": "collaboration"
+      }
+    ],
+    "flows": [],
+    "annotations": []
+  }
+}

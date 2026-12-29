@@ -1,0 +1,186 @@
+{
+  "counts": {
+    "teams": 7,
+    "interactions": 9,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Drawn around in turn",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "on_the_edge",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"on_the_edge\""
+      },
+      {
+        "id": "maps",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"maps\""
+      },
+      {
+        "id": "runtime",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"runtime\""
+      },
+      {
+        "id": "grp",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"grp\""
+      },
+      {
+        "id": "lane",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"lane\""
+      },
+      {
+        "id": "sub",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"sub\""
+      },
+      {
+        "id": "org",
+        "type": "platform",
+        "block": "teams",
+        "name": "Team \"org\""
+      },
+      {
+        "id": "inside",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between runtime and maps"
+      },
+      {
+        "id": "on_its_edge",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: grp provides to lane"
+      },
+      {
+        "id": "over_its_edge",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: runtime provides to lane"
+      },
+      {
+        "id": "on_it_and_one_inside",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "in_its_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "on_the_lane_and_two_inside",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "above_it",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      },
+      {
+        "id": "below_it",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "on_the_team_on_the_edge",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "inside",
+        "runtime"
+      ],
+      [
+        "inside",
+        "maps"
+      ],
+      [
+        "on_its_edge",
+        "grp"
+      ],
+      [
+        "on_its_edge",
+        "lane"
+      ],
+      [
+        "over_its_edge",
+        "runtime"
+      ],
+      [
+        "over_its_edge",
+        "lane"
+      ]
+    ],
+    "neighbours": [
+      [
+        "runtime",
+        [
+          "collaboration with maps (inside)",
+          "provides x-as-a-service to lane (over_its_edge)"
+        ]
+      ],
+      [
+        "maps",
+        [
+          "collaboration with runtime (inside)"
+        ]
+      ],
+      [
+        "grp",
+        [
+          "provides x-as-a-service to lane (on_its_edge)"
+        ]
+      ],
+      [
+        "lane",
+        [
+          "uses x-as-a-service from grp (on_its_edge)",
+          "uses x-as-a-service from runtime (over_its_edge)"
+        ]
+      ]
+    ]
+  }
+}

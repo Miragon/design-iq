@@ -1,0 +1,7 @@
+[
+  {
+    "severity": "ERROR",
+    "code": "document-unreadable",
+    "message": "Not valid JSON: expected a value."
+  }
+]

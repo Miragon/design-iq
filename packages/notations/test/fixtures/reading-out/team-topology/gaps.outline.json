@@ -1,0 +1,526 @@
+{
+  "counts": {
+    "teams": 38,
+    "interactions": 13,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Gaps",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "st_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"st_lower\""
+      },
+      {
+        "id": "st_far",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"st_far\""
+      },
+      {
+        "id": "st_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"st_upper\""
+      },
+      {
+        "id": "si_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"si_right\""
+      },
+      {
+        "id": "si_far",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"si_far\""
+      },
+      {
+        "id": "si_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"si_left\""
+      },
+      {
+        "id": "fi_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"fi_upper\""
+      },
+      {
+        "id": "fi_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"fi_lower\""
+      },
+      {
+        "id": "to_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"to_lower\""
+      },
+      {
+        "id": "to_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"to_upper\""
+      },
+      {
+        "id": "to_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"to_lower\""
+      },
+      {
+        "id": "to_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"to_upper\""
+      },
+      {
+        "id": "ac_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ac_upper\""
+      },
+      {
+        "id": "ac_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ac_lower\""
+      },
+      {
+        "id": "pa_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"pa_right\""
+      },
+      {
+        "id": "pa_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"pa_left\""
+      },
+      {
+        "id": "pa_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"pa_lower\""
+      },
+      {
+        "id": "pa_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"pa_upper\""
+      },
+      {
+        "id": "pa_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"pa_right\""
+      },
+      {
+        "id": "pa_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"pa_left\""
+      },
+      {
+        "id": "pa_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"pa_lower\""
+      },
+      {
+        "id": "pa_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"pa_upper\""
+      },
+      {
+        "id": "ns_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ns_left\""
+      },
+      {
+        "id": "ns_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ns_right\""
+      },
+      {
+        "id": "ns_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ns_lower\""
+      },
+      {
+        "id": "ns_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ns_upper\""
+      },
+      {
+        "id": "nw_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"nw_upper\""
+      },
+      {
+        "id": "nw_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"nw_lower\""
+      },
+      {
+        "id": "nw_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"nw_right\""
+      },
+      {
+        "id": "nw_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"nw_left\""
+      },
+      {
+        "id": "aw_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"aw_upper\""
+      },
+      {
+        "id": "aw_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"aw_lower\""
+      },
+      {
+        "id": "aw_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"aw_left\""
+      },
+      {
+        "id": "aw_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"aw_right\""
+      },
+      {
+        "id": "tt_one",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"tt_one\""
+      },
+      {
+        "id": "tt_two",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"tt_two\""
+      },
+      {
+        "id": "tt_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"tt_lower\""
+      },
+      {
+        "id": "on_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"on_upper\""
+      },
+      {
+        "id": "st_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: st_lower provides to st_upper"
+      },
+      {
+        "id": "si_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between si_left and si_right"
+      },
+      {
+        "id": "fi_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: fi_lower provides to fi_upper"
+      },
+      {
+        "id": "to_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: to_lower provides to to_upper"
+      },
+      {
+        "id": "to_gap_turned",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between to_upper and to_lower"
+      },
+      {
+        "id": "ac_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: ac_lower provides to ac_upper"
+      },
+      {
+        "id": "pa_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: pa_lower provides to pa_upper"
+      },
+      {
+        "id": "pa_gap_turned",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between pa_upper and pa_lower"
+      },
+      {
+        "id": "ns_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: ns_lower provides to ns_upper"
+      },
+      {
+        "id": "nw_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between nw_left and nw_right"
+      },
+      {
+        "id": "aw_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "tt_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "on_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "st_gap",
+        "st_lower"
+      ],
+      [
+        "st_gap",
+        "st_upper"
+      ],
+      [
+        "si_gap",
+        "si_left"
+      ],
+      [
+        "si_gap",
+        "si_right"
+      ],
+      [
+        "fi_gap",
+        "fi_lower"
+      ],
+      [
+        "fi_gap",
+        "fi_upper"
+      ],
+      [
+        "to_gap",
+        "to_lower"
+      ],
+      [
+        "to_gap",
+        "to_upper"
+      ],
+      [
+        "to_gap_turned",
+        "to_upper"
+      ],
+      [
+        "to_gap_turned",
+        "to_lower"
+      ],
+      [
+        "ac_gap",
+        "ac_lower"
+      ],
+      [
+        "ac_gap",
+        "ac_upper"
+      ],
+      [
+        "pa_gap",
+        "pa_lower"
+      ],
+      [
+        "pa_gap",
+        "pa_upper"
+      ],
+      [
+        "pa_gap_turned",
+        "pa_upper"
+      ],
+      [
+        "pa_gap_turned",
+        "pa_lower"
+      ],
+      [
+        "ns_gap",
+        "ns_lower"
+      ],
+      [
+        "ns_gap",
+        "ns_upper"
+      ],
+      [
+        "nw_gap",
+        "nw_left"
+      ],
+      [
+        "nw_gap",
+        "nw_right"
+      ]
+    ],
+    "neighbours": [
+      [
+        "st_lower",
+        [
+          "provides x-as-a-service to st_upper (st_gap)"
+        ]
+      ],
+      [
+        "st_upper",
+        [
+          "uses x-as-a-service from st_lower (st_gap)"
+        ]
+      ],
+      [
+        "si_left",
+        [
+          "x-as-a-service with si_right (si_gap)"
+        ]
+      ],
+      [
+        "si_right",
+        [
+          "x-as-a-service with si_left (si_gap)"
+        ]
+      ],
+      [
+        "fi_lower",
+        [
+          "provides x-as-a-service to fi_upper (fi_gap)"
+        ]
+      ],
+      [
+        "fi_upper",
+        [
+          "uses x-as-a-service from fi_lower (fi_gap)"
+        ]
+      ],
+      [
+        "to_lower",
+        [
+          "provides x-as-a-service to to_upper (to_gap)",
+          "x-as-a-service with to_upper (to_gap_turned)"
+        ]
+      ],
+      [
+        "to_upper",
+        [
+          "uses x-as-a-service from to_lower (to_gap)",
+          "x-as-a-service with to_lower (to_gap_turned)"
+        ]
+      ],
+      [
+        "ac_lower",
+        [
+          "provides x-as-a-service to ac_upper (ac_gap)"
+        ]
+      ],
+      [
+        "ac_upper",
+        [
+          "uses x-as-a-service from ac_lower (ac_gap)"
+        ]
+      ],
+      [
+        "pa_lower",
+        [
+          "provides x-as-a-service to pa_upper (pa_gap)",
+          "x-as-a-service with pa_upper (pa_gap_turned)"
+        ]
+      ],
+      [
+        "pa_upper",
+        [
+          "uses x-as-a-service from pa_lower (pa_gap)",
+          "x-as-a-service with pa_lower (pa_gap_turned)"
+        ]
+      ],
+      [
+        "ns_lower",
+        [
+          "provides x-as-a-service to ns_upper (ns_gap)"
+        ]
+      ],
+      [
+        "ns_upper",
+        [
+          "uses x-as-a-service from ns_lower (ns_gap)"
+        ]
+      ],
+      [
+        "nw_left",
+        [
+          "x-as-a-service with nw_right (nw_gap)"
+        ]
+      ],
+      [
+        "nw_right",
+        [
+          "x-as-a-service with nw_left (nw_gap)"
+        ]
+      ]
+    ]
+  }
+}

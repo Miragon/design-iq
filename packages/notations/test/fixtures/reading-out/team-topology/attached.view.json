@@ -1,0 +1,128 @@
+{
+  "notation": "team-topologies",
+  "name": "Attached",
+  "summary": "Team Topology with 4 teams, 1 interaction, 1 flow, 15 annotations",
+  "stats": {
+    "teams": 4,
+    "interactions": 1,
+    "flows": 1,
+    "annotations": 15
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "a",
+        "label": "Team \"a\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": 7,
+        "label": "Team 7",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "",
+        "label": "Team \"\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "label": null,
+        "type": "team",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "talk",
+        "label": null,
+        "mode": "collaboration"
+      }
+    ],
+    "flows": [
+      {
+        "id": "f_main",
+        "label": "Flow f_main"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "free",
+        "text": "Note free",
+        "attachedTo": null
+      },
+      {
+        "id": "on_team",
+        "text": "Note on_team",
+        "attachedTo": "a"
+      },
+      {
+        "id": "on_interaction",
+        "text": "Note on_interaction",
+        "attachedTo": "talk"
+      },
+      {
+        "id": "on_flow",
+        "text": "Note on_flow",
+        "attachedTo": "f_main"
+      },
+      {
+        "id": "on_annotation",
+        "text": "Note on_annotation",
+        "attachedTo": null
+      },
+      {
+        "id": "on_itself",
+        "text": "Note on_itself",
+        "attachedTo": null
+      },
+      {
+        "id": "on_nothing",
+        "text": "Note on_nothing",
+        "attachedTo": null
+      },
+      {
+        "id": "on_other_case",
+        "text": "Note on_other_case",
+        "attachedTo": null
+      },
+      {
+        "id": "on_empty_id",
+        "text": "Note on_empty_id",
+        "attachedTo": ""
+      },
+      {
+        "id": "on_number",
+        "text": "Note on_number",
+        "attachedTo": null
+      },
+      {
+        "id": "on_number_as_text",
+        "text": "Note on_number_as_text",
+        "attachedTo": null
+      },
+      {
+        "id": "on_null",
+        "text": "Note on_null",
+        "attachedTo": null
+      },
+      {
+        "id": "on_list",
+        "text": "Note on_list",
+        "attachedTo": null
+      },
+      {
+        "id": "on_object_member",
+        "text": "Note on_object_member",
+        "attachedTo": null
+      },
+      {
+        "id": "on_undefined",
+        "text": "Note on_undefined",
+        "attachedTo": null
+      }
+    ]
+  }
+}

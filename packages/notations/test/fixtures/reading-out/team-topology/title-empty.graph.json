@@ -1,0 +1,19 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "one",
+      "type": "flow",
+      "name": "Flow one"
+    },
+    {
+      "id": "n_one",
+      "type": "annotation",
+      "name": "Note n_one"
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": null
+  }
+}

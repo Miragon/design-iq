@@ -1,0 +1,782 @@
+{
+  "counts": {
+    "teams": 41,
+    "interactions": 21,
+    "flows": 0,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Seated",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "st_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"st_lower\""
+      },
+      {
+        "id": "st_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"st_upper\""
+      },
+      {
+        "id": "si_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"si_right\""
+      },
+      {
+        "id": "si_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"si_left\""
+      },
+      {
+        "id": "to_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"to_right\""
+      },
+      {
+        "id": "to_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"to_left\""
+      },
+      {
+        "id": "co_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"co_lower\""
+      },
+      {
+        "id": "co_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"co_upper\""
+      },
+      {
+        "id": "ca_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ca_right\""
+      },
+      {
+        "id": "ca_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ca_left\""
+      },
+      {
+        "id": "ce_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ce_lower\""
+      },
+      {
+        "id": "ce_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ce_upper\""
+      },
+      {
+        "id": "ed_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ed_lower\""
+      },
+      {
+        "id": "ed_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ed_upper\""
+      },
+      {
+        "id": "ov_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ov_lower\""
+      },
+      {
+        "id": "ov_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ov_upper\""
+      },
+      {
+        "id": "be_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"be_right\""
+      },
+      {
+        "id": "be_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"be_left\""
+      },
+      {
+        "id": "oh_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"oh_right\""
+      },
+      {
+        "id": "oh_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"oh_left\""
+      },
+      {
+        "id": "ow_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ow_lower\""
+      },
+      {
+        "id": "ow_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ow_upper\""
+      },
+      {
+        "id": "tw_first",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"tw_first\""
+      },
+      {
+        "id": "tw_second",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"tw_second\""
+      },
+      {
+        "id": "ls_large",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ls_large\""
+      },
+      {
+        "id": "ls_small",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ls_small\""
+      },
+      {
+        "id": "ls_large",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ls_large\""
+      },
+      {
+        "id": "ls_small",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"ls_small\""
+      },
+      {
+        "id": "lm_small",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"lm_small\""
+      },
+      {
+        "id": "lm_large",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"lm_large\""
+      },
+      {
+        "id": "lm_small",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"lm_small\""
+      },
+      {
+        "id": "lm_large",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"lm_large\""
+      },
+      {
+        "id": "hu_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"hu_lower\""
+      },
+      {
+        "id": "hu_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"hu_upper\""
+      },
+      {
+        "id": "qu_upper",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"qu_upper\""
+      },
+      {
+        "id": "qu_lower",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"qu_lower\""
+      },
+      {
+        "id": "po_right",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"po_right\""
+      },
+      {
+        "id": "po_left",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"po_left\""
+      },
+      {
+        "id": "na_dot",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"na_dot\""
+      },
+      {
+        "id": "na_edge",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"na_edge\""
+      },
+      {
+        "id": "na_big",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Team \"na_big\""
+      },
+      {
+        "id": "st_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: st_lower provides to st_upper"
+      },
+      {
+        "id": "st_talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between st_upper and st_lower"
+      },
+      {
+        "id": "si_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between si_left and si_right"
+      },
+      {
+        "id": "to_talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between to_left and to_right"
+      },
+      {
+        "id": "co_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: co_lower provides to co_upper"
+      },
+      {
+        "id": "ca_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between ca_left and ca_right"
+      },
+      {
+        "id": "ce_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: ce_lower provides to ce_upper"
+      },
+      {
+        "id": "ed_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: ed_lower provides to ed_upper"
+      },
+      {
+        "id": "ov_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: ov_lower provides to ov_upper"
+      },
+      {
+        "id": "be_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between be_left and be_right"
+      },
+      {
+        "id": "oh_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: oh_right provides to oh_left"
+      },
+      {
+        "id": "ow_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between ow_upper and ow_lower"
+      },
+      {
+        "id": "tw_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: tw_second provides to tw_first"
+      },
+      {
+        "id": "ls_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: ls_large provides to ls_small"
+      },
+      {
+        "id": "ls_service_turned",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between ls_small and ls_large"
+      },
+      {
+        "id": "lm_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: lm_small provides to lm_large"
+      },
+      {
+        "id": "lm_service_turned",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between lm_large and lm_small"
+      },
+      {
+        "id": "hu_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between hu_lower and hu_upper"
+      },
+      {
+        "id": "qu_on_the_upper",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      },
+      {
+        "id": "po_talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between po_right and po_left"
+      },
+      {
+        "id": "na_talk",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service between na_dot and na_big"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "st_service",
+        "st_lower"
+      ],
+      [
+        "st_service",
+        "st_upper"
+      ],
+      [
+        "st_talk",
+        "st_upper"
+      ],
+      [
+        "st_talk",
+        "st_lower"
+      ],
+      [
+        "si_service",
+        "si_left"
+      ],
+      [
+        "si_service",
+        "si_right"
+      ],
+      [
+        "to_talk",
+        "to_left"
+      ],
+      [
+        "to_talk",
+        "to_right"
+      ],
+      [
+        "co_service",
+        "co_lower"
+      ],
+      [
+        "co_service",
+        "co_upper"
+      ],
+      [
+        "ca_service",
+        "ca_left"
+      ],
+      [
+        "ca_service",
+        "ca_right"
+      ],
+      [
+        "ce_service",
+        "ce_lower"
+      ],
+      [
+        "ce_service",
+        "ce_upper"
+      ],
+      [
+        "ed_service",
+        "ed_lower"
+      ],
+      [
+        "ed_service",
+        "ed_upper"
+      ],
+      [
+        "ov_service",
+        "ov_lower"
+      ],
+      [
+        "ov_service",
+        "ov_upper"
+      ],
+      [
+        "be_service",
+        "be_left"
+      ],
+      [
+        "be_service",
+        "be_right"
+      ],
+      [
+        "oh_service",
+        "oh_right"
+      ],
+      [
+        "oh_service",
+        "oh_left"
+      ],
+      [
+        "ow_service",
+        "ow_upper"
+      ],
+      [
+        "ow_service",
+        "ow_lower"
+      ],
+      [
+        "tw_service",
+        "tw_second"
+      ],
+      [
+        "tw_service",
+        "tw_first"
+      ],
+      [
+        "ls_service",
+        "ls_large"
+      ],
+      [
+        "ls_service",
+        "ls_small"
+      ],
+      [
+        "ls_service_turned",
+        "ls_small"
+      ],
+      [
+        "ls_service_turned",
+        "ls_large"
+      ],
+      [
+        "lm_service",
+        "lm_small"
+      ],
+      [
+        "lm_service",
+        "lm_large"
+      ],
+      [
+        "lm_service_turned",
+        "lm_large"
+      ],
+      [
+        "lm_service_turned",
+        "lm_small"
+      ],
+      [
+        "hu_service",
+        "hu_lower"
+      ],
+      [
+        "hu_service",
+        "hu_upper"
+      ],
+      [
+        "po_talk",
+        "po_right"
+      ],
+      [
+        "po_talk",
+        "po_left"
+      ],
+      [
+        "na_talk",
+        "na_dot"
+      ],
+      [
+        "na_talk",
+        "na_big"
+      ]
+    ],
+    "neighbours": [
+      [
+        "st_lower",
+        [
+          "provides x-as-a-service to st_upper (st_service)",
+          "collaboration with st_upper (st_talk)"
+        ]
+      ],
+      [
+        "st_upper",
+        [
+          "uses x-as-a-service from st_lower (st_service)",
+          "collaboration with st_lower (st_talk)"
+        ]
+      ],
+      [
+        "si_left",
+        [
+          "x-as-a-service with si_right (si_service)"
+        ]
+      ],
+      [
+        "si_right",
+        [
+          "x-as-a-service with si_left (si_service)"
+        ]
+      ],
+      [
+        "to_left",
+        [
+          "x-as-a-service with to_right (to_talk)"
+        ]
+      ],
+      [
+        "to_right",
+        [
+          "x-as-a-service with to_left (to_talk)"
+        ]
+      ],
+      [
+        "co_lower",
+        [
+          "provides x-as-a-service to co_upper (co_service)"
+        ]
+      ],
+      [
+        "co_upper",
+        [
+          "uses x-as-a-service from co_lower (co_service)"
+        ]
+      ],
+      [
+        "ca_left",
+        [
+          "x-as-a-service with ca_right (ca_service)"
+        ]
+      ],
+      [
+        "ca_right",
+        [
+          "x-as-a-service with ca_left (ca_service)"
+        ]
+      ],
+      [
+        "ce_lower",
+        [
+          "provides x-as-a-service to ce_upper (ce_service)"
+        ]
+      ],
+      [
+        "ce_upper",
+        [
+          "uses x-as-a-service from ce_lower (ce_service)"
+        ]
+      ],
+      [
+        "ed_lower",
+        [
+          "provides x-as-a-service to ed_upper (ed_service)"
+        ]
+      ],
+      [
+        "ed_upper",
+        [
+          "uses x-as-a-service from ed_lower (ed_service)"
+        ]
+      ],
+      [
+        "ov_lower",
+        [
+          "provides x-as-a-service to ov_upper (ov_service)"
+        ]
+      ],
+      [
+        "ov_upper",
+        [
+          "uses x-as-a-service from ov_lower (ov_service)"
+        ]
+      ],
+      [
+        "be_left",
+        [
+          "x-as-a-service with be_right (be_service)"
+        ]
+      ],
+      [
+        "be_right",
+        [
+          "x-as-a-service with be_left (be_service)"
+        ]
+      ],
+      [
+        "oh_right",
+        [
+          "provides x-as-a-service to oh_left (oh_service)"
+        ]
+      ],
+      [
+        "oh_left",
+        [
+          "uses x-as-a-service from oh_right (oh_service)"
+        ]
+      ],
+      [
+        "ow_upper",
+        [
+          "x-as-a-service with ow_lower (ow_service)"
+        ]
+      ],
+      [
+        "ow_lower",
+        [
+          "x-as-a-service with ow_upper (ow_service)"
+        ]
+      ],
+      [
+        "tw_second",
+        [
+          "provides x-as-a-service to tw_first (tw_service)"
+        ]
+      ],
+      [
+        "tw_first",
+        [
+          "uses x-as-a-service from tw_second (tw_service)"
+        ]
+      ],
+      [
+        "ls_large",
+        [
+          "provides x-as-a-service to ls_small (ls_service)",
+          "x-as-a-service with ls_small (ls_service_turned)"
+        ]
+      ],
+      [
+        "ls_small",
+        [
+          "uses x-as-a-service from ls_large (ls_service)",
+          "x-as-a-service with ls_large (ls_service_turned)"
+        ]
+      ],
+      [
+        "lm_small",
+        [
+          "provides x-as-a-service to lm_large (lm_service)",
+          "x-as-a-service with lm_large (lm_service_turned)"
+        ]
+      ],
+      [
+        "lm_large",
+        [
+          "uses x-as-a-service from lm_small (lm_service)",
+          "x-as-a-service with lm_small (lm_service_turned)"
+        ]
+      ],
+      [
+        "hu_lower",
+        [
+          "x-as-a-service with hu_upper (hu_service)"
+        ]
+      ],
+      [
+        "hu_upper",
+        [
+          "x-as-a-service with hu_lower (hu_service)"
+        ]
+      ],
+      [
+        "po_right",
+        [
+          "collaboration with po_left (po_talk)"
+        ]
+      ],
+      [
+        "po_left",
+        [
+          "collaboration with po_right (po_talk)"
+        ]
+      ],
+      [
+        "na_dot",
+        [
+          "x-as-a-service with na_big (na_talk)"
+        ]
+      ],
+      [
+        "na_big",
+        [
+          "x-as-a-service with na_dot (na_talk)"
+        ]
+      ]
+    ]
+  }
+}

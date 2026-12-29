@@ -1,0 +1,58 @@
+{
+  "notation": "team-topologies",
+  "name": "Fields",
+  "summary": "Team Topology with 3 teams, 2 interactions, 1 flow, 1 annotation",
+  "stats": {
+    "teams": 3,
+    "interactions": 2,
+    "flows": 1,
+    "annotations": 1
+  },
+  "detail": {
+    "teams": [
+      {
+        "id": "a",
+        "label": "Team \"a\"",
+        "type": "stream-aligned",
+        "description": "Owns orders"
+      },
+      {
+        "id": "b",
+        "label": "B",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "far",
+        "label": "Far",
+        "type": "enabling",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "talk",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "endless",
+        "label": null,
+        "mode": "collaboration"
+      }
+    ],
+    "flows": [
+      {
+        "id": "f_one",
+        "label": "Flow f_one"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "n_one",
+        "text": "Note n_one",
+        "attachedTo": "f_one"
+      }
+    ]
+  }
+}

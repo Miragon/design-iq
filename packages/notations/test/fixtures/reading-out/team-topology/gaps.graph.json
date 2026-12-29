@@ -1,0 +1,336 @@
+{
+  "notation": "team-topologies",
+  "nodes": [
+    {
+      "id": "st_lower",
+      "type": "stream-aligned",
+      "name": "Team \"st_lower\""
+    },
+    {
+      "id": "st_far",
+      "type": "stream-aligned",
+      "name": "Team \"st_far\""
+    },
+    {
+      "id": "st_upper",
+      "type": "stream-aligned",
+      "name": "Team \"st_upper\""
+    },
+    {
+      "id": "si_right",
+      "type": "stream-aligned",
+      "name": "Team \"si_right\""
+    },
+    {
+      "id": "si_far",
+      "type": "stream-aligned",
+      "name": "Team \"si_far\""
+    },
+    {
+      "id": "si_left",
+      "type": "stream-aligned",
+      "name": "Team \"si_left\""
+    },
+    {
+      "id": "fi_upper",
+      "type": "stream-aligned",
+      "name": "Team \"fi_upper\""
+    },
+    {
+      "id": "fi_lower",
+      "type": "stream-aligned",
+      "name": "Team \"fi_lower\""
+    },
+    {
+      "id": "to_lower",
+      "type": "stream-aligned",
+      "name": "Team \"to_lower\""
+    },
+    {
+      "id": "to_upper",
+      "type": "stream-aligned",
+      "name": "Team \"to_upper\""
+    },
+    {
+      "id": "to_lower",
+      "type": "stream-aligned",
+      "name": "Team \"to_lower\""
+    },
+    {
+      "id": "to_upper",
+      "type": "stream-aligned",
+      "name": "Team \"to_upper\""
+    },
+    {
+      "id": "ac_upper",
+      "type": "stream-aligned",
+      "name": "Team \"ac_upper\""
+    },
+    {
+      "id": "ac_lower",
+      "type": "stream-aligned",
+      "name": "Team \"ac_lower\""
+    },
+    {
+      "id": "pa_right",
+      "type": "stream-aligned",
+      "name": "Team \"pa_right\""
+    },
+    {
+      "id": "pa_left",
+      "type": "stream-aligned",
+      "name": "Team \"pa_left\""
+    },
+    {
+      "id": "pa_lower",
+      "type": "stream-aligned",
+      "name": "Team \"pa_lower\""
+    },
+    {
+      "id": "pa_upper",
+      "type": "stream-aligned",
+      "name": "Team \"pa_upper\""
+    },
+    {
+      "id": "pa_right",
+      "type": "stream-aligned",
+      "name": "Team \"pa_right\""
+    },
+    {
+      "id": "pa_left",
+      "type": "stream-aligned",
+      "name": "Team \"pa_left\""
+    },
+    {
+      "id": "pa_lower",
+      "type": "stream-aligned",
+      "name": "Team \"pa_lower\""
+    },
+    {
+      "id": "pa_upper",
+      "type": "stream-aligned",
+      "name": "Team \"pa_upper\""
+    },
+    {
+      "id": "ns_left",
+      "type": "stream-aligned",
+      "name": "Team \"ns_left\""
+    },
+    {
+      "id": "ns_right",
+      "type": "stream-aligned",
+      "name": "Team \"ns_right\""
+    },
+    {
+      "id": "ns_lower",
+      "type": "stream-aligned",
+      "name": "Team \"ns_lower\""
+    },
+    {
+      "id": "ns_upper",
+      "type": "stream-aligned",
+      "name": "Team \"ns_upper\""
+    },
+    {
+      "id": "nw_upper",
+      "type": "stream-aligned",
+      "name": "Team \"nw_upper\""
+    },
+    {
+      "id": "nw_lower",
+      "type": "stream-aligned",
+      "name": "Team \"nw_lower\""
+    },
+    {
+      "id": "nw_right",
+      "type": "stream-aligned",
+      "name": "Team \"nw_right\""
+    },
+    {
+      "id": "nw_left",
+      "type": "stream-aligned",
+      "name": "Team \"nw_left\""
+    },
+    {
+      "id": "aw_upper",
+      "type": "stream-aligned",
+      "name": "Team \"aw_upper\""
+    },
+    {
+      "id": "aw_lower",
+      "type": "stream-aligned",
+      "name": "Team \"aw_lower\""
+    },
+    {
+      "id": "aw_left",
+      "type": "stream-aligned",
+      "name": "Team \"aw_left\""
+    },
+    {
+      "id": "aw_right",
+      "type": "stream-aligned",
+      "name": "Team \"aw_right\""
+    },
+    {
+      "id": "tt_one",
+      "type": "stream-aligned",
+      "name": "Team \"tt_one\""
+    },
+    {
+      "id": "tt_two",
+      "type": "stream-aligned",
+      "name": "Team \"tt_two\""
+    },
+    {
+      "id": "tt_lower",
+      "type": "stream-aligned",
+      "name": "Team \"tt_lower\""
+    },
+    {
+      "id": "on_upper",
+      "type": "stream-aligned",
+      "name": "Team \"on_upper\""
+    },
+    {
+      "id": "st_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "st_upper",
+          "st_lower"
+        ],
+        "provider": "st_lower"
+      }
+    },
+    {
+      "id": "si_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "si_left",
+          "si_right"
+        ]
+      }
+    },
+    {
+      "id": "fi_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "fi_upper",
+          "fi_lower"
+        ],
+        "provider": "fi_lower"
+      }
+    },
+    {
+      "id": "to_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "to_upper",
+          "to_lower"
+        ],
+        "provider": "to_lower"
+      }
+    },
+    {
+      "id": "to_gap_turned",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "to_upper",
+          "to_lower"
+        ]
+      }
+    },
+    {
+      "id": "ac_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "ac_upper",
+          "ac_lower"
+        ],
+        "provider": "ac_lower"
+      }
+    },
+    {
+      "id": "pa_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "pa_upper",
+          "pa_lower"
+        ],
+        "provider": "pa_lower"
+      }
+    },
+    {
+      "id": "pa_gap_turned",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "pa_upper",
+          "pa_lower"
+        ]
+      }
+    },
+    {
+      "id": "ns_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "ns_upper",
+          "ns_lower"
+        ],
+        "provider": "ns_lower"
+      }
+    },
+    {
+      "id": "nw_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "x-as-a-service",
+        "between": [
+          "nw_left",
+          "nw_right"
+        ]
+      }
+    },
+    {
+      "id": "aw_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "tt_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    },
+    {
+      "id": "on_gap",
+      "type": "interaction",
+      "extra": {
+        "mode": "collaboration"
+      }
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Gaps"
+  }
+}

@@ -1,0 +1,145 @@
+{
+  "counts": {
+    "teams": 4,
+    "interactions": 3,
+    "flows": 1,
+    "annotations": 0
+  },
+  "model": {
+    "title": "Acme Commerce — team topology",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "team-order-management",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Order Management",
+        "text": "Owns the end-to-end Order to Cash process: order intake, validation, and fulfillment coordination."
+      },
+      {
+        "id": "team-customer-experience",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Customer Experience",
+        "text": "Owns customer onboarding and support journeys."
+      },
+      {
+        "id": "team-payments-platform",
+        "type": "platform",
+        "block": "teams",
+        "name": "Payments & Billing Platform",
+        "text": "Provides invoicing and payment processing as a self-service capability for all stream-aligned teams."
+      },
+      {
+        "id": "team-process-excellence",
+        "type": "enabling",
+        "block": "teams",
+        "name": "Process Excellence",
+        "text": "BPM center of excellence: coaches teams on process modeling, conventions, and continuous improvement."
+      },
+      {
+        "id": "int-payments-om",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "invoicing & payments API",
+        "detail": "x-as-a-service: team-payments-platform provides to team-order-management"
+      },
+      {
+        "id": "int-payments-cx",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "billing data",
+        "detail": "x-as-a-service: team-payments-platform provides to team-customer-experience"
+      },
+      {
+        "id": "int-pe-om",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "modeling conventions",
+        "detail": "facilitating between team-process-excellence and team-order-management"
+      },
+      {
+        "id": "flow-order-to-cash",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow of change — commerce value stream"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "int-payments-om",
+        "team-payments-platform"
+      ],
+      [
+        "int-payments-om",
+        "team-order-management"
+      ],
+      [
+        "int-payments-cx",
+        "team-payments-platform"
+      ],
+      [
+        "int-payments-cx",
+        "team-customer-experience"
+      ],
+      [
+        "int-pe-om",
+        "team-process-excellence"
+      ],
+      [
+        "int-pe-om",
+        "team-order-management"
+      ]
+    ],
+    "neighbours": [
+      [
+        "team-payments-platform",
+        [
+          "provides x-as-a-service to team-order-management (int-payments-om)",
+          "provides x-as-a-service to team-customer-experience (int-payments-cx)"
+        ]
+      ],
+      [
+        "team-order-management",
+        [
+          "uses x-as-a-service from team-payments-platform (int-payments-om)",
+          "facilitating with team-process-excellence (int-pe-om)"
+        ]
+      ],
+      [
+        "team-customer-experience",
+        [
+          "uses x-as-a-service from team-payments-platform (int-payments-cx)"
+        ]
+      ],
+      [
+        "team-process-excellence",
+        [
+          "facilitating with team-order-management (int-pe-om)"
+        ]
+      ]
+    ]
+  }
+}

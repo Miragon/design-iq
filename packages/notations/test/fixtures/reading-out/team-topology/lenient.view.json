@@ -1,0 +1,405 @@
+{
+  "notation": "team-topologies",
+  "name": null,
+  "summary": "Team Topology with 33 teams, 19 interactions, 11 flows, 10 annotations",
+  "stats": {
+    "teams": 33,
+    "interactions": 19,
+    "flows": 11,
+    "annotations": 10
+  },
+  "detail": {
+    "teams": [
+      {
+        "label": "No id",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": null,
+        "label": "Team null",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_label_null",
+        "label": null,
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_label_null_and_name",
+        "label": "The name",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_label_empty_and_name",
+        "label": "",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_label_and_name",
+        "label": "The label",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_label_number",
+        "label": 12,
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_label_false",
+        "label": false,
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_label_object",
+        "label": {
+          "text": "an object"
+        },
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_label_list",
+        "label": [
+          "a list"
+        ],
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_description_empty",
+        "label": "Team \"t_description_empty\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_description_null",
+        "label": "Team \"t_description_null\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_description_zero",
+        "label": "Team \"t_description_zero\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_description_blank",
+        "label": "Team \"t_description_blank\"",
+        "type": "stream-aligned",
+        "description": " "
+      },
+      {
+        "id": "t_description_number",
+        "label": "Team \"t_description_number\"",
+        "type": "stream-aligned",
+        "description": 5
+      },
+      {
+        "id": "t_description_object",
+        "label": "Team \"t_description_object\"",
+        "type": "stream-aligned",
+        "description": {
+          "text": "an object"
+        }
+      },
+      {
+        "id": "t_name",
+        "label": "Only a name",
+        "type": "team",
+        "description": null
+      },
+      {
+        "id": "t_bare",
+        "label": null,
+        "type": "team",
+        "description": null
+      },
+      {
+        "label": null,
+        "type": "team",
+        "description": null
+      },
+      {
+        "label": null,
+        "type": "team",
+        "description": null
+      },
+      {
+        "label": null,
+        "type": "team",
+        "description": null
+      },
+      {
+        "label": null,
+        "type": "team",
+        "description": null
+      },
+      {
+        "label": null,
+        "type": "team",
+        "description": null
+      },
+      {
+        "id": "a",
+        "label": "Team \"a\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "b",
+        "label": "Team \"b\"",
+        "type": "platform",
+        "description": null
+      },
+      {
+        "id": "t_x_text",
+        "label": "Team \"t_x_text\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_width_missing",
+        "label": "Team \"t_width_missing\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_height_negative",
+        "label": "Team \"t_height_negative\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_width_negative",
+        "label": "Team \"t_width_negative\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_position_list",
+        "label": "Team \"t_position_list\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_size_text",
+        "label": "Team \"t_size_text\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_size_null",
+        "label": "Team \"t_size_null\"",
+        "type": "stream-aligned",
+        "description": null
+      },
+      {
+        "id": "t_flat",
+        "label": "Team \"t_flat\"",
+        "type": "stream-aligned",
+        "description": null
+      }
+    ],
+    "interactions": [
+      {
+        "id": "i_ok",
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "label": null,
+        "mode": null
+      },
+      {
+        "label": null,
+        "mode": null
+      },
+      {
+        "id": "i_label",
+        "label": "Its label",
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_label_null",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_label_empty",
+        "label": "",
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_label_number",
+        "label": 12,
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_label_object",
+        "label": {
+          "text": "an object"
+        },
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_mode_missing",
+        "label": null,
+        "mode": null
+      },
+      {
+        "id": "i_mode_null",
+        "label": null,
+        "mode": null
+      },
+      {
+        "id": "i_mode_empty",
+        "label": null,
+        "mode": ""
+      },
+      {
+        "id": "i_mode_number",
+        "label": null,
+        "mode": 3
+      },
+      {
+        "id": "i_mode_list",
+        "label": null,
+        "mode": [
+          "x-as-a-service"
+        ]
+      },
+      {
+        "label": "No id",
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": null,
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": 12,
+        "label": null,
+        "mode": "x-as-a-service"
+      },
+      {
+        "id": "i_x_text",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_height_negative",
+        "label": null,
+        "mode": "collaboration"
+      },
+      {
+        "id": "i_no_place",
+        "label": null,
+        "mode": "collaboration"
+      }
+    ],
+    "flows": [
+      {
+        "id": "f_ok",
+        "label": "Flow f_ok"
+      },
+      {
+        "label": null
+      },
+      {
+        "label": null
+      },
+      {
+        "id": "f_label_null",
+        "label": null
+      },
+      {
+        "id": "f_label_empty",
+        "label": null
+      },
+      {
+        "id": "f_label_blank",
+        "label": " "
+      },
+      {
+        "id": "f_label_number",
+        "label": null
+      },
+      {
+        "id": "f_label_list",
+        "label": null
+      },
+      {
+        "id": "f_name",
+        "label": null
+      },
+      {
+        "id": 12,
+        "label": "Flow 12"
+      },
+      {
+        "id": null,
+        "label": "The id null"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "n_ok",
+        "text": "Note n_ok",
+        "attachedTo": null
+      },
+      {
+        "text": null,
+        "attachedTo": null
+      },
+      {
+        "text": null,
+        "attachedTo": null
+      },
+      {
+        "id": "n_text_null",
+        "text": null,
+        "attachedTo": null
+      },
+      {
+        "id": "n_text_empty",
+        "text": null,
+        "attachedTo": null
+      },
+      {
+        "id": "n_text_blank",
+        "text": " ",
+        "attachedTo": null
+      },
+      {
+        "id": "n_text_number",
+        "text": null,
+        "attachedTo": null
+      },
+      {
+        "id": "n_text_object",
+        "text": null,
+        "attachedTo": null
+      },
+      {
+        "id": "n_label",
+        "text": null,
+        "attachedTo": null
+      },
+      {
+        "id": 12,
+        "text": "Note 12",
+        "attachedTo": null
+      }
+    ]
+  }
+}
