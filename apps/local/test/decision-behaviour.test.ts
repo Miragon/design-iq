@@ -8,7 +8,7 @@
  * those cases (decision E10 (a)): by name, or by number for a name two cases share.
  * An accepted case stays red, and validate reports it (decision/test-failed) until a
  * person updates it in the decision modeler; Claude never writes an expected value
- * (CLAUDE.md hard rule 5).
+ * (AGENTS.md hard rule 5).
  *
  * The lines name cases by number and name, cut as the outline cuts a name, and their
  * failures cut at the outline's item slot; never the test file's YAML.

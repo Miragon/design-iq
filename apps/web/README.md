@@ -55,7 +55,7 @@ it in the built app, run as above (`PORT`, 8393 unless set).
 
 ## Theming
 
-The UI follows the Miragon CI in ONE light mode (`CLAUDE.md` → Design system). Every
+The UI follows the Miragon CI in ONE light mode (`AGENTS.md` → Design system). Every
 colour comes from `@designiq/ui-kit`:
 
 | Layer                                                                | Source                                                                 | Consumed by                                                             |

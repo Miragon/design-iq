@@ -7,7 +7,7 @@
 <!-- Delete lines and sections that don't apply. -->
 
 - [ ] The local gates pass (lint, arch, format, typecheck, validate, test, build; see `CONTRIBUTING.md`)
-- [ ] Docs follow the change (`docs/`, `CLAUDE.md`, the README of a touched package)
+- [ ] Docs follow the change (`docs/`, `AGENTS.md`, the README of a touched package)
 
 ### Models (any notation)
 

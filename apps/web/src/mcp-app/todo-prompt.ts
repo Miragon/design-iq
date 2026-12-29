@@ -19,7 +19,7 @@
  * may be crafted; a cleaned path would name another file.
  *
  * Three rules are stated on purpose rather than assumed:
- *  - ask instead of guessing at the model's semantics (CLAUDE.md hard rule 5 —
+ *  - ask instead of guessing at the model's semantics (AGENTS.md hard rule 5 —
  *    a todo is a human's report, not a spec),
  *  - close ONLY after the save succeeded (never a green tracker over an
  *    unsaved model), and
