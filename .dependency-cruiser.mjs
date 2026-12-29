@@ -396,8 +396,9 @@ export default {
       severity: "error",
       comment:
         "The kit's ./conformance (@miragon/modeler-operations/conformance, ADR 0011, S1: the engine checks, the " +
-        "engine-level helpers and the toy engine) asserts with node:assert and is for tests: the engine-level " +
-        "tests and designIQ's engine kit run it, and no module of a package or an app loads it.",
+        "engine-level helpers and the toy engine) asserts with node:assert and is for tests: designIQ's engine " +
+        "kit and the tests of the browser round trip's inputs (packages/model-engines/test/engine-out-*.test.ts) " +
+        "run it, and no module of a package or an app loads it.",
       from: { path: "^(apps|packages)/", pathNot: ["(^|/)test/", "\\.test\\.ts$"] },
       to: { path: "(^|/)node_modules/@miragon/modeler-operations/dist/conformance\\." },
     },

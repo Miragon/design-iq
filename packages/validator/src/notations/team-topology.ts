@@ -1,8 +1,9 @@
 /**
  * Team Topology (`.tt`, `.ttm.json`): the findings of its reading (TeamTopologyFindings of
- * @miragon/team-topologies-operations, ADR 0011, S1) in the validator's words. What the schema model its
- * canvas opens it with refuses is an ERROR `team-topology/schema`, whose message names the place itself; on a document it
- * takes, what its interactions leave open is a WARN:
+ * @miragon/team-topologies-operations, ADR 0011, S1) under the validator's rule ids, each in the
+ * reading's own words. What the schema model its canvas opens it with refuses is an ERROR
+ * `team-topology/schema`, whose message names the place itself; on a document it takes, what its
+ * interactions leave open is a WARN:
  *  - `team-topology/interaction-ends`: one not seated on exactly two teams, naming the two whose gap it
  *    lies in when there is one;
  *  - `team-topology/interaction-duplicate`: a second interaction on a pair;

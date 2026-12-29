@@ -30,8 +30,8 @@ export const PATH = "kit/topology.tt";
 
 /**
  * The engine's bound: it places nothing past this, in either axis (src/engine/bounds.ts of
- * the package, which exports it nowhere). A bound of another size shows in the fixtures at
- * it: they would no longer be refused as no-room.
+ * the package, which exports it nowhere). A larger bound shows in the fixtures at it, which
+ * would no longer be refused as no-room; a smaller one is for the package's own tests to show.
  */
 export const BOUND = 1_000_000;
 
@@ -326,7 +326,7 @@ function seeded(seed: number): Seeded {
  * after every answered batch; designIQ's engine kit takes the same batches through the
  * gate (engine-kit-team-topology.test.ts).
  */
-export interface Walk {
+interface Walk {
   readonly seed: number;
   readonly rounds: number;
   readonly starts: readonly (readonly [string, string])[];
