@@ -1,6 +1,7 @@
 /**
  * The subjects of designIQ's engine kit (engine-kit.ts) on the Team Topology
- * engine: the engine as designIQ registers it, its fixtures and the hooks only
+ * engine (@miragon/team-topologies-operations, ADR 0011, S1): the engine as
+ * designIQ registers it, its fixtures and the hooks only
  * its notation can answer, with the large topology K13 runs on, and the same
  * subject under a .ttm.json path. engine-kit-team-topology.test.ts runs K1 to K18 on them through
  * designIQ's host, engine-kit-direct.test.ts the engine checks
@@ -8,10 +9,9 @@
  * the same subjects; designIQ's, as its subject type (engine-kit.ts KitSubject)
  * is.
  */
-import { Topology } from "@miragon/team-topologies-schema-model";
+import { Topology, type TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { ENGINES } from "../src/engines.ts";
-import type { TtDocument } from "../src/team-topology/draft.ts";
 import { KIT_MAX_DOC_BYTES, type KitSubject, type Ops } from "./engine-kit.ts";
 import {
   AT_THE_BOUND,
@@ -36,7 +36,7 @@ import {
   UNREADABLES,
   UPSIDE_DOWN,
   VERSION_1,
-} from "./engine-team-topology-fixtures.ts";
+} from "./engine-kit-team-topology-fixtures.ts";
 
 // ── K13's topology ──────────────────────────────────────────────────────────
 

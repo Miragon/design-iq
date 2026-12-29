@@ -109,8 +109,9 @@ test("reading a Context Map loads neither its schema model nor its engine, and d
       module,
     );
   }
-  // the Board's reading brings its schema model, which has no zod: templates.ts has it in the client's first chunk
-  const heavy = /\/node_modules\/(zod|@miragon\/(?!board-)[^/]+-schema-model)\//;
+  // the Board's reading brings its schema model, which has no zod: templates.ts has it in the client's first chunk.
+  // Team Topology's brings of its own the ends of the interactions alone (team-topology-golden.test.ts), no zod either
+  const heavy = /\/node_modules\/(zod|@miragon\/(?!board-|team-topologies-)[^/]+-schema-model)\//;
   assert.deepEqual(
     loadedBy(new URL("../derive.ts", import.meta.url)).filter((url) => heavy.test(url)),
     [],

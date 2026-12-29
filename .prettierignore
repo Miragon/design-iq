@@ -29,16 +29,11 @@ process-documentation/dist/
 # (packages/validator/test/cli-report.test.ts): their bytes are the test
 packages/validator/test/fixtures/report-repos/
 packages/validator/test/fixtures/cli-report/
-# the dispatch's, the Team Topology reading's and the outlines' whole output as JSON
-# (packages/notations/test/context-map-golden.test.ts, board-golden.test.ts, value-chain-golden.test.ts,
-# team-topology-golden.test.ts and reading-team-topology.test.ts, apps/local/test/outline-*.test.ts): their
-# bytes are the test too
+# the dispatch's and the outlines' whole output as JSON
+# (packages/notations/test/context-map-golden.test.ts, board-golden.test.ts, value-chain-golden.test.ts and
+# team-topology-golden.test.ts, apps/local/test/outline-*.test.ts): their bytes are the test too
 packages/notations/test/fixtures/dispatch-out/
-packages/notations/test/fixtures/reading-out/
 apps/local/test/fixtures/outline-out/
-# the Team Topology engine's whole answers as JSON
-# (packages/model-engines/test/engine-team-topology-held.test.ts): the same
-packages/model-engines/test/fixtures/engine-held/
 
 # the canonical schemas — MUST stay byte-identical to the content-repo copy above
 # (validate.yml `cmp`s them); formatting only one side breaks that check

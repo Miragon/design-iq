@@ -2,16 +2,16 @@
  * Team Topology's reading through designIQ's dispatch, byte for byte (ADR 0011, S1): the ModelGraph
  * extractModelGraph reads and the DerivedView deriveView builds from it, for the shipped topologies,
  * a new one, files of older versions, interactions on, beside and between teams, teams drawn around
- * others, and files that are wrong in every field, type and id. The reading itself
- * (reading/team-topology/) has goldens of its own under the suite's notation id
- * (reading-team-topology.test.ts, whose cases these are); the dispatch gives designIQ's id back and
- * changes nothing else. These goldens are the answers from before the reading moved into classes, so
- * neither that step nor the one to the suite can change a byte unnoticed. extract-characterization
- * and derive-view pin parts of them, team-topology.test.ts the rule of the ends on its own, and the
- * validator's team-topology-findings.test.ts the findings. The view names neither `between` nor
- * `provider`, so what the ends are shows in the graphs alone. A text without a graph throws through
- * the dispatch. The last tests hold what the reading brings along: designIQ's web client (in lazy
- * chunks) and the published MCP server load both modules.
+ * others, and files that are wrong in every field, type and id. The reading is the suite's package
+ * (@miragon/team-topologies-operations/reading), whose own tests hold its answers to the same inputs
+ * under the suite's notation id; the dispatch gives designIQ's id back and changes nothing else. These
+ * goldens are the answers from before the reading moved into classes and to the suite, so a release of
+ * the package cannot change a byte unnoticed. extract-characterization and derive-view pin parts of
+ * them, the validator's team-topology-findings.test.ts the findings, and the tests of
+ * @miragon/team-topologies-schema-model the rule of the ends on its own. The view names neither
+ * `between` nor `provider`, so what the ends are shows in the graphs alone. A text without a graph
+ * throws through the dispatch. The last test holds what the package brings along: designIQ's web client
+ * (in lazy chunks) and the published MCP server load both modules.
  *
  * One golden per case and output in test/fixtures/dispatch-out/team-topology/, `<case>.graph.json`
  * and `<case>.view.json`, written as JSON.stringify(x, null, 2) and a line break:
@@ -24,18 +24,19 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { TeamTopologySource, TeamTopologyView } from "@miragon/team-topologies-operations/reading";
+
 import { deriveView } from "../derive.ts";
 import { extractModelGraph } from "../extract.ts";
-import { TeamTopologySource, TeamTopologyView } from "../reading/team-topology/index.ts";
 import { loadedBy } from "./loaded-by.ts";
-import { CASES as READING_CASES, WITHOUT_GRAPH } from "./reading-team-topology-inputs.ts";
+import { CASES as INPUT_CASES, WITHOUT_GRAPH } from "./team-topology-golden-inputs.ts";
 
 const shipped = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
-/** the topologies, by case name: the reading's own, and one of the validator's */
+/** the topologies, by case name: the inputs module's, and one of the validator's */
 const CASES: Readonly<Record<string, string>> = {
-  ...READING_CASES,
-  // the reading's corridor, its three interactions seated
+  ...INPUT_CASES,
+  // the corridor fixture, its three interactions seated
   "content-repo": shipped("../../validator/test/fixtures/content-repo/landscape/team-topology.tt"),
 };
 
@@ -104,33 +105,32 @@ test("a graph without a title, or with one that is no text, has the name null; a
   });
 });
 
-test("extract.ts and derive.ts read a Team Topology without its schema model", () => {
-  // extract.ts loads zod with other notations' schema models, derive.ts none (context-map-golden.test.ts). The
-  // package's two entries of today, not the package: the rule of the ends moves into it (ADR 0011, decision 6)
-  const heavy = /\/@miragon\/team-topologies-schema-model\/dist\/(notation\/)?index\.js$/;
-  for (const entry of ["", "/notation"])
-    assert.match(import.meta.resolve(`@miragon/team-topologies-schema-model${entry}`), heavy, "what is looked for");
+test("extract.ts and derive.ts read a Team Topology with the ends of its interactions alone: no schema model, no engine, and the package's ./reading loads no zod", () => {
+  const reading = /\/@miragon\/team-topologies-operations\/dist\/reading\.js$/;
+  // of the schema model the reading takes ./interactions, the rule of the ends (ADR 0011, decision 6): its other two
+  // entries are the model, which brings zod
+  const heavy =
+    /\/@miragon\/(team-topologies-operations\/dist\/(index|findings)|team-topologies-schema-model\/dist\/(notation\/)?index)\.js$/;
+  for (const entry of ["operations", "operations/findings", "schema-model", "schema-model/notation"])
+    assert.match(import.meta.resolve(`@miragon/team-topologies-${entry}`), heavy, "what is looked for");
   for (const module of ["../derive.ts", "../extract.ts"]) {
+    const loaded = loadedBy(new URL(module, import.meta.url));
+    assert.ok(
+      loaded.some((url) => reading.test(url)),
+      `${module} reads with the package's ./reading`,
+    );
     assert.deepEqual(
-      loadedBy(new URL(module, import.meta.url)).filter((url) => heavy.test(url)),
+      loaded.filter((url) => heavy.test(url)),
       [],
       module,
     );
   }
-});
-
-test("extract.ts and derive.ts read a Team Topology with its reading, whose findings alone load the schema model", () => {
-  const reading = /\/packages\/notations\/reading\/team-topology\/index\.ts$/;
-  for (const module of ["../derive.ts", "../extract.ts"]) {
-    assert.ok(
-      loadedBy(new URL(module, import.meta.url)).some((url) => reading.test(url)),
-      `${module} reads with the reading's index`,
-    );
-  }
-  assert.ok(
-    loadedBy(new URL("../reading/team-topology/findings.ts", import.meta.url)).some((url) =>
-      url.includes("/@miragon/team-topologies-schema-model/"),
+  // extract.ts loads zod with other notations' schema models, derive.ts none (context-map-golden.test.ts)
+  assert.deepEqual(
+    loadedBy(import.meta.resolve("@miragon/team-topologies-operations/reading")).filter((url) =>
+      /\/node_modules\/zod\//.test(url),
     ),
-    "findings.ts",
+    [],
+    "./reading",
   );
 });

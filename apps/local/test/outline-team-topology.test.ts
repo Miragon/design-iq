@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { extractModelGraph, type ModelGraph } from "@designiq/notations/extract";
-import { TeamTopologyOutline } from "@designiq/notations/reading/team-topology/outline";
+import { TeamTopologyOutline } from "@miragon/team-topologies-operations/reading";
 
 import { outline } from "../src/domain/outline/index.ts";
 import type { OutlineView } from "../src/domain/outline/types.ts";

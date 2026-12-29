@@ -11,8 +11,8 @@
 import { byId } from "@designiq/notations";
 import { docCodecFor } from "@designiq/notations/codecs";
 import { extractModelGraph, type ModelGraph, parseXml, XMLValidator } from "@designiq/notations/extract";
-import { TeamTopologyOutline } from "@designiq/notations/reading/team-topology/outline";
 import { ContextMapOutline } from "@miragon/context-maps-operations/reading";
+import { TeamTopologyOutline } from "@miragon/team-topologies-operations/reading";
 import { ValueChainOutline } from "@miragon/value-chain-operations/reading";
 
 import { withArticle } from "../article.ts";

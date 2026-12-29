@@ -19,7 +19,8 @@ export default defineConfig({
   // @miragon/wardley-dsl, Context Map's reading
   // (@miragon/context-maps-operations/reading), the Board's
   // (@miragon/board-operations/reading), Value Chain's
-  // (@miragon/value-chain-operations/reading) and the reading kit's
+  // (@miragon/value-chain-operations/reading), Team Topology's
+  // (@miragon/team-topologies-operations/reading) and the reading kit's
   // @miragon/modeler-operations are declared as dependencies here because
   // the inlined notations imports them at runtime;
   // @modelcontextprotocol/node because the inlined mcp-kit/mount does). Only a

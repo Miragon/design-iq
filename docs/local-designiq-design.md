@@ -1828,11 +1828,12 @@ differs:
 | Board          | graph outline                                                                       | none                             | `edit_model`, phase 2 (no `redraw`)                 | no designIQ editor (a text editor, checked only by `validate`) |
 
 A Team Topology file names no ends for an interaction: it is a shape placed between the teams it
-relates. The outline reads them from where it sits (`@designiq/notations/team-topology`, the
-extract's `extra.between`): an interaction is seated when it overlaps exactly two teams (a team
-drawn around another one it overlaps, such as a platform around its own teams, counts as none), and in a
-corridor when it overlaps none and lies in the gap between the nearest team on each side within its
-own extent; in a gap on both axes, the narrower one counts, and two gaps of the same width name no
+relates. The outline reads them from where it sits
+(`@miragon/team-topologies-schema-model/interactions`, the extract's `extra.between`): an
+interaction is seated when it overlaps exactly two teams (a team drawn around another one it
+overlaps, such as a platform around its own teams, counts as none), and in a corridor when it
+overlaps none and lies in the gap between the nearest team on each side within its own extent; in a
+gap on both axes, the narrower one counts, and two gaps of the same width name no
 pair. Its line names them in words, or says it is not seated on two teams:
 `interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout`,
 `collaboration between team_checkout and team_fraud` (the lower team of a stacked x-as-a-service
@@ -1842,7 +1843,7 @@ a team through its interactions to the teams beyond. No coordinate is shown; the
 interaction WARNs (`team-topology/interaction-ends`, `-duplicate`, `-direction`) reach the model
 with fixed messages and the outline's ids.
 
-Claude changes a Team Topology with `edit_model` (phase 2, `packages/model-engines/src/team-topology/`):
+Claude changes a Team Topology with `edit_model` (phase 2, `@miragon/team-topologies-operations`):
 teams, interactions, flows and annotations by id, `$alias` or unique name, never by coordinates. A
 new team goes where its type belongs (the next column or lane, enabling left, complicated-subsystem
 right, platform below), a new interaction is seated on its two teams, and every interaction keeps
@@ -2502,9 +2503,9 @@ the built file and imports none of it.
 **Engines move upstream later.** They start in designIQ so that real sessions can settle the op
 vocabulary, then move to Miragon/modeler-suite one notation at a time and come back as exact pins,
 as bpmn-cli did in ADR 0009, with `wardley-dsl-pin.test.ts` kept in lockstep (decided 2026-12-03).
-Until then they can drift from upstream. Context Map's, the Board's and Value Chain's are back, as
-`@miragon/context-maps-operations`, `@miragon/board-operations` and `@miragon/value-chain-operations`
-(ADR 0011, S1).
+Until then they can drift from upstream. Context Map's, the Board's, Value Chain's and Team Topology's
+are back, as `@miragon/context-maps-operations`, `@miragon/board-operations`,
+`@miragon/value-chain-operations` and `@miragon/team-topologies-operations` (ADR 0011, S1).
 
 **stdout is the protocol.** Every reused module logs to stderr only. `@designiq/decisions` loads
 lazily behind the validator's guard that sends `console.info` to stderr while it loads (inferno's

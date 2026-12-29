@@ -19,10 +19,13 @@ allowBuilds:
   "@vscode/vsce-sign": false
 minimumReleaseAgeExclude:
   - "@miragon/docs-starter@3.0.0"
-  # Value Chain's engine and reading from the modeler suite (ADR 0011): published
-  # 2026-12-28 12:49 UTC, adopted the same day. Unblock: from 2026-12-29 12:50 UTC on
-  # pnpm's one-day window has passed and this entry goes
-  - "@miragon/value-chain-operations@0.1.0"
+  # Team Topology's engine and reading from the modeler suite (ADR 0011), with the schema
+  # model and the renderer it goes with: published 2026-12-29, the last at 21:10 UTC, adopted
+  # the same day. Unblock: from 2026-12-30 21:11 UTC on pnpm's one-day window has passed and
+  # these three entries go
+  - "@miragon/team-topologies-operations@0.1.0"
+  - "@miragon/team-topologies-renderer@0.28.0"
+  - "@miragon/team-topologies-schema-model@0.28.0"
 overrides:
   # vitepress 1.6.4 (docs/) is the latest release and still requests vite
   # ^5.4.14, which is stuck below the dev-server fixes; 6.4.6 also closes the

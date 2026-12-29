@@ -7,10 +7,10 @@
  * into the Context Map renderer as designIQ mounts it, and its export gives the same bytes back.
  * So the canvas opens what the engine writes, and would write it the same way: an engine's change
  * and a person's later save in the modeler differ by their edits only. The Team Topology engine's
- * output (engine-out/team-topology/, PR 8b: the catalog examples, which its engine-level test
- * holds current, and tidy-*, redraw-* and repair-*, which its placement test does) takes the same
- * trip into the Team Topology renderer; it catches an import or export normalization only, as the
- * renderer has no seating function to compare the engine's seats with. The output of the Board
+ * output (@miragon/team-topologies-operations; engine-out/team-topology/: the catalog examples,
+ * tidy-*, redraw-* and repair-*, which engine-out-team-topology.test.ts there holds current) takes
+ * the same trip into the Team Topology renderer; it catches an import or export normalization only,
+ * as the renderer has no seating function to compare the engine's seats with. The output of the Board
  * engine (@miragon/board-operations; engine-out/board/: the catalog examples, tidy-* and repair-*,
  * which engine-out-board.test.ts there holds current) takes the same trip into the board as designIQ
  * mounts it (src/notations/board/editor.ts), on a live document of its own and without linked files,
