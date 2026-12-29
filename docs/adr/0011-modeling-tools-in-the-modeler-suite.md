@@ -703,7 +703,7 @@ and three files over 500 lines, `place.ts` the longest (1,274, one closure of 96
   connects its two teams. A refusal's way out is tried in a copy of the scene (`OtherSides`,
   `FirstMoves`). The layout modes are `Tidy`, `Redraw` and `Repair`.
 - **The findings** are `document-unreadable`, the schema model's refusal, and four on where the
-  interactions sit, whose names the review of the suite's package settles: `interaction-misplaced`,
+  interactions sit, whose names the review of the suite's package kept: `interaction-misplaced`,
   `interaction-teams-unreadable`, `interaction-duplicate` and `provider-misplaced`. The validator words
   them as before, `team-topology/schema`, `interaction-ends` (for a misplaced interaction and for
   unreadable teams), `interaction-duplicate` and `interaction-direction`.
@@ -720,6 +720,20 @@ and three files over 500 lines, `place.ts` the longest (1,274, one closure of 96
   placement, the batch and the entry, the tests catch all but 85: one only the comparison catches,
   and 84 change no answer that was seen (guards nothing reaches, numbers nothing reads, exits taken
   early to save time).
+
+The rework merged as [#656][pr656] to [#661][pr661]. The ends go first:
+[Miragon/modeler-suite#817 feat(team-topologies): interaction ends in the schema model][ms817] copies
+them from `e9e2f71`, and the suite's outline and the checker of its `tt-format` skill follow the same
+rule from then on.
+[Miragon/modeler-suite#818 feat(team-topologies): add @miragon/team-topologies-operations][ms818]
+copies the engine and the reading from `b7da05e`: 85 TypeScript files and 190 fixtures. Until the swap,
+`test/frozen-for-upstream.test.ts` holds these 276 files to their bytes. The packed package answered
+as the engine here in 2.6 million calls on random topologies, its reading on 80,000 texts, and the
+swap was rehearsed with it before its first release: over stdio designIQ local gave the same answer
+in 254,000 tool calls. One fault of the rule stays for after the move, since a copy changes no
+answer: where the numbers have decimals, an interaction that exactly fills the gap between two teams
+can read as if it overlapped one of them by the last bit of a sum.
+
 - **A trial copy** into the suite (85 TypeScript files, 190 fixtures) passes its tests, types, Oxlint,
   dependency-cruiser and the encapsulation test with no edit by hand to a copied file, and knip with a
   stand-in for the conformance test the package will write, which takes designIQ's prefix. What is new
@@ -1105,6 +1119,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr652]: https://github.com/Miragon/design-iq/pull/652
 [pr653]: https://github.com/Miragon/design-iq/pull/653
 [pr655]: https://github.com/Miragon/design-iq/pull/655
+[pr656]: https://github.com/Miragon/design-iq/pull/656
 [pr657]: https://github.com/Miragon/design-iq/pull/657
 [pr658]: https://github.com/Miragon/design-iq/pull/658
 [pr659]: https://github.com/Miragon/design-iq/pull/659
@@ -1123,6 +1138,8 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [ms812]: https://github.com/Miragon/modeler-suite/pull/812
 [ms813]: https://github.com/Miragon/modeler-suite/pull/813
 [ms816]: https://github.com/Miragon/modeler-suite/pull/816
+[ms817]: https://github.com/Miragon/modeler-suite/pull/817
+[ms818]: https://github.com/Miragon/modeler-suite/pull/818
 [ms728]: https://github.com/Miragon/modeler-suite/issues/728
 [bm1567]: https://github.com/Miragon/bpmn-modeler/issues/1567
 [bm2008]: https://github.com/Miragon/bpmn-modeler/issues/2008
