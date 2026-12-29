@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/empty.tt · Team Topology · 0 teams\ntitle \"New team topology\"",
+  "truncated": false,
+  "counts": {
+    "teams": 0,
+    "interactions": 0,
+    "flows": 0,
+    "annotations": 0
+  }
+}

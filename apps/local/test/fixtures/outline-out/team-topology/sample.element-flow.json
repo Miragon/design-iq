@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation\nflow flow_main \"Flow of change\"",
+  "truncated": false,
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1
+  }
+}

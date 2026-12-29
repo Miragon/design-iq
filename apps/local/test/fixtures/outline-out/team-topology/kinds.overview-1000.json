@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\ntitle \"Every kind\"\nteams (8):\n  stream-aligned s_checkout \"Checkout\" · Owns the checkout. From the cart to the receipt.\n  stream-aligned s_search \"Search\"\ninteractions (12):\n  interaction i_seated \"shared cart\" collaboration between s_checkout and s_search\n  interaction i_service x-as-a-service: p_cloud provides to s_checkout\nflows (2):\n  flow f_change \"Flow of change\"\n  flow f_unnamed\nannotations (8):\n  annotation n_team on s_checkout · Splits next quarter\n  annotation n_team_too on s_checkout · Two people short\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.\n+6 more teams (use view find or element); +10 more interactions (use view find or element); +6 more annotations (use view find or element)",
+  "truncated": true,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8
+  }
+}

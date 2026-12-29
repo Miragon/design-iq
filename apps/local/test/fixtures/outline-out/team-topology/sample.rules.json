@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/view-not-supported",
+  "message": "View rules applies to a decision (DMN); teams/sample.tt is a Team Topology."
+}

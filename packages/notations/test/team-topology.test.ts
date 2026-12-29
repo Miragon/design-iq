@@ -157,6 +157,12 @@ test("facing: one above the other or side by side, the gap between the facing ed
   });
   // edges that touch face each other across an empty gap
   assert.deepEqual(facing(a, { x: 0, y: 50, width: 10, height: 10 })?.gap, [50, 50]);
+  assert.deepEqual(facing(a, { x: 100, y: 0, width: 10, height: 10 }), {
+    arrangement: "side-by-side",
+    aFirst: true,
+    gap: [100, 100],
+    overlap: [0, 10],
+  });
   // overlapping, diagonal, or sharing an extent of no width: no facing
   assert.equal(facing(a, { x: 50, y: 25, width: 100, height: 50 }), undefined);
   assert.equal(facing(a, { x: 120, y: 60, width: 10, height: 10 }), undefined);

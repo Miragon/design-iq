@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\n2 matches for \"PAY\" (id, name or type):\n  stream-aligned s_pay \"Payments\"\n  stream-aligned s_pay_old \"Payments\"",
+  "truncated": false,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8,
+    "matches": 2
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/odd.tt · Team Topology · 11 teams, 10 interactions, 4 flows, 7 annotations\nteams (11):\n  squad x_squad \"Squad\"\n  constructor constructor \"Constructor\"\n  platform (no id) \"An empty id\" · 7\n  7 7 \"7\"\n  team (no id)\n  another type another type another type another type another type another type another type another type another type an… x_long \"A type past the cut\"\n  team x_name \"Named by name\"\n  team x_blank\n  team (no id) \"No id\"\n  team (no id)\n  team (no id)\ninteractions (10):\n  interaction x_interaction \"A team of type interaction\" not seated on two teams\n  interaction i_mode \"a mode of its own\" between x_squad and constructor\n  interaction i_mode_long between x_squad and constructor\n  interaction i_mode_object not seated on two teams\n  interaction i_down x-as-a-service: x_long provides to x_squad\n  interaction i_empty_id collaboration, not seated on two teams\n  interaction i_number_id collaboration, not seated on two teams\n  interaction 8 \"8\" facilitating, not seated on two teams\n  interaction (no id) facilitating, not seated on two teams\n  interaction (no id) not seated on two teams\nflows (4):\n  flow x_flow \"A team of type flow\"\n  flow 9\n  flow f_blank\n  flow (no id)\nannotations (7):\n  annotation x_annotation · A team of type annotation\n  annotation 10\n  annotation n_on_number_id · On the id 7 as a text\n  annotation n_blank on constructor\n  annotation n_on_empty_id · On the empty id\n  annotation n_on_annotation on x_annotation · On a team of type annotation\n  annotation (no id)\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "teams": 11,
+    "interactions": 10,
+    "flows": 4,
+    "annotations": 7
+  }
+}

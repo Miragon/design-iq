@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/twice.tt · Team Topology · 7 teams, 6 interactions, 1 flow, 4 annotations\nstream-aligned a \"Orders\"\nholds nothing",
+  "truncated": false,
+  "counts": {
+    "teams": 7,
+    "interactions": 6,
+    "flows": 1,
+    "annotations": 4
+  }
+}

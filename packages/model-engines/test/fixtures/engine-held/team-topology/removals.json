@@ -1,0 +1,793 @@
+[
+  {
+    "name": "a team's interactions go with it, the team's line first",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_b\",\n      \"type\": \"platform\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 200,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "enabling team team_a \"team_a\"",
+          "x-as-a-service interaction int_a, with team_a"
+        ],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "team_a",
+          "int_a"
+        ]
+      }
+    }
+  },
+  {
+    "name": "the interactions of a removed team by id, the one the batch connected among them",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b"
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 400,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "x-as-a-service interaction int_a_b: team_a provides to team_b"
+        ],
+        "changed": [],
+        "removed": [
+          "platform team team_a \"team_a\"",
+          "x-as-a-service interaction int_a_b, with team_a",
+          "x-as-a-service interaction int_w, with team_a"
+        ],
+        "notes": []
+      },
+      "ids": {
+        "created": [
+          "int_a_b"
+        ],
+        "changed": [],
+        "removed": [
+          "team_a",
+          "int_a_b",
+          "int_w"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a second remove finds what the batch added after the first",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "ann_a"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "On the platform",
+        "on": "team_p"
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_p"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_p\",\n      \"text\": \"On the platform\",\n      \"position\": {\n        \"x\": 280,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "x-as-a-service interaction int_p_a: team_p provides to team_a",
+          "annotation ann_p \"On the platform\" on team_p"
+        ],
+        "changed": [
+          "annotation ann_p: detached, team_p removed"
+        ],
+        "removed": [
+          "annotation ann_a \"ann_a\"",
+          "platform team team_p \"team_p\"",
+          "x-as-a-service interaction int_p_a, with team_p"
+        ],
+        "notes": [],
+        "format": [
+          "placed ann_p right of the teams"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_p_a",
+          "ann_p"
+        ],
+        "changed": [
+          "ann_p"
+        ],
+        "removed": [
+          "ann_a",
+          "team_p",
+          "int_p_a"
+        ]
+      }
+    }
+  },
+  {
+    "name": "an interaction on three teams would connect the two that are left",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_b"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (remove): without team_b, int_a would connect team_a and team_c, which it did not connect; remove int_a too, or a person places it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_a",
+            "team_b",
+            "team_a",
+            "team_c"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "the first by id of two interactions a removal parts, whatever the file's order",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (remove): without team_a, int_a would connect team_b and team_c, which it did not connect; remove int_a too, or a person places it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_a",
+            "team_a",
+            "team_b",
+            "team_c"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "notes detached in the topology's order, not by id: the file's before the new one",
+    "does": [
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "Note",
+        "on": "team_a"
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"Note\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    },\n    {\n      \"id\": \"ann_z\",\n      \"text\": \"ann_z\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "annotation ann_a \"Note\" on team_a"
+        ],
+        "changed": [
+          "annotation ann_z: detached, team_a removed",
+          "annotation ann_a: detached, team_a removed"
+        ],
+        "removed": [
+          "complicated-subsystem team team_a \"team_a\""
+        ],
+        "notes": [],
+        "format": [
+          "placed ann_a right of the teams"
+        ]
+      },
+      "ids": {
+        "created": [
+          "ann_a"
+        ],
+        "changed": [
+          "ann_z",
+          "ann_a"
+        ],
+        "removed": [
+          "team_a"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a pair a removal opens is put on the last team removed, whichever opened it",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_b"
+        ]
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_d"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 1 (remove): without team_d, int_x would connect team_a and team_c, which it did not connect; remove int_x too, or a person places it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "int_x",
+            "team_d",
+            "team_a",
+            "team_c"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "of two teams that go, the one an interaction sat on is named, not the last",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_d",
+          "team_b"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (remove): without team_d, int_a would connect team_c and team_a, which it did not connect; remove int_a too, or a person places it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_a",
+            "team_d",
+            "team_c",
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an interaction's id taken again after both its teams went is pair-broken, on the first team in the file's order",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_b"
+        ]
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_a"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_d",
+        "consumer": "team_c",
+        "id": "int_ab"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 1 (remove): without team_a, int_ab would connect no pair of teams, not team_b and team_a; remove int_ab too, or a person places it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "int_ab",
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "the same id taken again passes where no team went",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "int_p_a"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 350\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 316,\n        \"y\": 284\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "x-as-a-service interaction int_p_a: team_p provides to team_a"
+        ],
+        "changed": [],
+        "removed": [
+          "collaboration interaction int_p_a"
+        ],
+        "notes": [],
+        "format": [
+          "seated int_p_a on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_p_a"
+        ],
+        "changed": [],
+        "removed": [
+          "int_p_a"
+        ]
+      }
+    }
+  },
+  {
+    "name": "the same id taken again is pair-exists where a retype read the ends first",
+    "does": [
+      {
+        "op": "retype",
+        "id": "team_z",
+        "kind": "platform"
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "int_p_a"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 2 (connect): int_p_a already connects team_a and team_p; it is an x-as-a-service from team_p already",
+        "category": "model",
+        "details": {
+          "op": 2,
+          "ids": [
+            "int_p_a",
+            "team_a",
+            "team_p"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "the same id taken again passes where a team went after it",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "int_p_a"
+        ]
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_z"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 350\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 316,\n        \"y\": 284\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "x-as-a-service interaction int_p_a: team_p provides to team_a"
+        ],
+        "changed": [],
+        "removed": [
+          "collaboration interaction int_p_a",
+          "stream-aligned team team_z \"team_z\""
+        ],
+        "notes": [],
+        "format": [
+          "seated int_p_a on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_p_a"
+        ],
+        "changed": [],
+        "removed": [
+          "int_p_a",
+          "team_z"
+        ]
+      }
+    }
+  },
+  {
+    "name": "the same id taken again is pair-broken where a team far off went before it",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_z"
+        ]
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "int_p_a"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (remove): without team_z, int_p_a would connect no pair of teams, not team_a and team_p; remove int_p_a too, or a person places it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_p_a",
+            "team_z"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an interaction, a flow and a note go alone, a name in the line but an interaction's",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "API",
+          "flow_a",
+          "ann_b"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 280,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [
+          "annotation ann_a: detached, int_p_a removed",
+          "annotation ann_b: detached, flow_a removed"
+        ],
+        "removed": [
+          "x-as-a-service interaction int_p_a",
+          "flow flow_a \"flow_a\"",
+          "annotation ann_b \"ann_b\""
+        ],
+        "notes": [
+          "\"API\" resolved to int_p_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [
+          "ann_a",
+          "ann_b"
+        ],
+        "removed": [
+          "int_p_a",
+          "flow_a",
+          "ann_b"
+        ]
+      }
+    }
+  },
+  {
+    "name": "ifExists passes over what is not there, not over a name of two",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "Nobody",
+          "team_checkout"
+        ],
+        "ifExists": true
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_checkout"
+        ],
+        "ifExists": true
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Kit\",\n  \"nodes\": [\n    {\n      \"id\": \"team_checkout_eu\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Checkout\",\n      \"position\": {\n        \"x\": 560,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "stream-aligned team team_checkout \"Checkout\""
+        ],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "team_checkout"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a name of two is ambiguous, ifExists or not",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "Checkout"
+        ],
+        "ifExists": true
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "ambiguous",
+        "message": "op 0 (remove): \"Checkout\" names 2 elements; candidates: team_checkout, team_checkout_eu",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_checkout",
+            "team_checkout_eu"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "what an earlier op removed is not found again",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_a"
+        ]
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-found",
+        "message": "op 1 (remove): no team, interaction, flow or annotation team_a; candidates: team_b",
+        "category": "usage",
+        "details": {
+          "op": 1,
+          "ids": [
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a new interaction's id taken again by a team: the pair is free",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "team_p"
+        ],
+        "id": "int_x"
+      },
+      {
+        "op": "remove",
+        "ids": [
+          "int_x"
+        ]
+      },
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "New",
+        "id": "int_x"
+      },
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "team_p"
+        ],
+        "ifAbsent": true
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"int_x\",\n      \"type\": \"platform\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 334\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a_p\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 64,\n        \"y\": 87\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "collaboration interaction int_x: between team_a and team_p",
+          "platform team int_x \"New\"",
+          "collaboration interaction int_a_p: between team_a and team_p"
+        ],
+        "changed": [],
+        "removed": [
+          "collaboration interaction int_x"
+        ],
+        "notes": [],
+        "format": [
+          "placed int_x below the stream-aligned teams, further down where it was free",
+          "seated int_a_p on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_x",
+          "int_x",
+          "int_a_p"
+        ],
+        "changed": [],
+        "removed": [
+          "int_x"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a note on a note, as a file may have it: the one on it stays as it was",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "ann_a"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_b\",\n      \"text\": \"ann_b\",\n      \"position\": {\n        \"x\": 520,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"ann_a\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "annotation ann_a \"ann_a\""
+        ],
+        "notes": [
+          "the file was not in the Team Topology format's canonical form; this write normalizes it"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "ann_a"
+        ]
+      }
+    }
+  },
+  {
+    "name": "an interaction removed, its pair connected in another mode under the same minted id",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "int_p_a"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 350\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_z\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_z\",\n      \"position\": {\n        \"x\": 2000,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 316,\n        \"y\": 284\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "x-as-a-service interaction int_p_a: team_p provides to team_a"
+        ],
+        "changed": [],
+        "removed": [
+          "collaboration interaction int_p_a"
+        ],
+        "notes": [],
+        "format": [
+          "seated int_p_a on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_p_a"
+        ],
+        "changed": [],
+        "removed": [
+          "int_p_a"
+        ]
+      }
+    }
+  }
+]

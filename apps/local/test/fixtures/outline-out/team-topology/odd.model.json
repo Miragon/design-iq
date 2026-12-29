@@ -1,0 +1,273 @@
+{
+  "counts": {
+    "teams": 11,
+    "interactions": 10,
+    "flows": 4,
+    "annotations": 7
+  },
+  "model": {
+    "title": null,
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "x_squad",
+        "type": "squad",
+        "block": "teams",
+        "name": "Squad"
+      },
+      {
+        "id": "constructor",
+        "type": "constructor",
+        "block": "teams",
+        "name": "Constructor"
+      },
+      {
+        "id": "(no id)",
+        "type": "platform",
+        "block": "teams",
+        "name": "An empty id",
+        "text": "7"
+      },
+      {
+        "id": "7",
+        "type": "7",
+        "block": "teams",
+        "name": "7"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "x_long",
+        "type": "another type another type another type another type another type another type another type another type another type another type another type another type ",
+        "block": "teams",
+        "name": "A type past the cut"
+      },
+      {
+        "id": "x_interaction",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "A team of type interaction",
+        "detail": "not seated on two teams"
+      },
+      {
+        "id": "x_flow",
+        "type": "flow",
+        "block": "flows",
+        "name": "A team of type flow"
+      },
+      {
+        "id": "x_annotation",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "A team of type annotation"
+      },
+      {
+        "id": "x_name",
+        "type": "team",
+        "block": "teams",
+        "name": "Named by name"
+      },
+      {
+        "id": "x_blank",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams",
+        "name": "No id"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "team",
+        "block": "teams"
+      },
+      {
+        "id": "i_mode",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "a mode of its own",
+        "detail": "between x_squad and constructor"
+      },
+      {
+        "id": "i_mode_long",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "between x_squad and constructor"
+      },
+      {
+        "id": "i_mode_object",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "not seated on two teams"
+      },
+      {
+        "id": "i_down",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: x_long provides to x_squad"
+      },
+      {
+        "id": "i_empty_id",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "i_number_id",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "8",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "8",
+        "detail": "facilitating, not seated on two teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "facilitating, not seated on two teams"
+      },
+      {
+        "id": "(no id)",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "not seated on two teams"
+      },
+      {
+        "id": "9",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "f_blank",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "(no id)",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "10",
+        "type": "annotation",
+        "block": "annotations"
+      },
+      {
+        "id": "n_on_number_id",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "On the id 7 as a text"
+      },
+      {
+        "id": "n_blank",
+        "type": "annotation",
+        "block": "annotations",
+        "on": "constructor"
+      },
+      {
+        "id": "n_on_empty_id",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "On the empty id"
+      },
+      {
+        "id": "n_on_annotation",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "On a team of type annotation",
+        "on": "x_annotation"
+      },
+      {
+        "id": "(no id)",
+        "type": "annotation",
+        "block": "annotations"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "i_mode",
+        "x_squad"
+      ],
+      [
+        "i_mode",
+        "constructor"
+      ],
+      [
+        "i_mode_long",
+        "x_squad"
+      ],
+      [
+        "i_mode_long",
+        "constructor"
+      ],
+      [
+        "i_down",
+        "x_long"
+      ],
+      [
+        "i_down",
+        "x_squad"
+      ]
+    ],
+    "neighbours": [
+      [
+        "x_squad",
+        [
+          "interaction with constructor (i_mode)",
+          "interaction with constructor (i_mode_long)",
+          "uses x-as-a-service from x_long (i_down)"
+        ]
+      ],
+      [
+        "constructor",
+        [
+          "interaction with x_squad (i_mode)",
+          "interaction with x_squad (i_mode_long)"
+        ]
+      ],
+      [
+        "x_long",
+        [
+          "provides x-as-a-service to x_squad (i_down)"
+        ]
+      ]
+    ]
+  }
+}

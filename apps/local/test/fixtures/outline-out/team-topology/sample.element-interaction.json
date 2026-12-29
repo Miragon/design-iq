@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation\ninteraction int_checkout_fraud \"fraud rules\" collaboration between team_checkout and team_fraud\nholds (1):\n  annotation ann_fraud_handover on int_checkout_fraud",
+  "truncated": false,
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1
+  }
+}

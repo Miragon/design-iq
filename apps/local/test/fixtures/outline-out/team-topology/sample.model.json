@@ -1,0 +1,178 @@
+{
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1
+  },
+  "model": {
+    "title": "Online shop — team topology",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "team_checkout",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Checkout & Payments",
+        "text": "Owns the checkout and payment journey end-to-end."
+      },
+      {
+        "id": "team_discovery",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Product Discovery",
+        "text": "Owns search, browsing and product pages end-to-end."
+      },
+      {
+        "id": "team_fraud",
+        "type": "complicated-subsystem",
+        "block": "teams",
+        "name": "Fraud Detection",
+        "text": "Specialists for the real-time fraud scoring model."
+      },
+      {
+        "id": "team_platform",
+        "type": "platform",
+        "block": "teams",
+        "name": "Cloud Platform",
+        "text": "Self-service CI/CD, runtime and observability for all teams."
+      },
+      {
+        "id": "team_test_automation",
+        "type": "enabling",
+        "block": "teams",
+        "name": "Test Automation",
+        "text": "Coaches stream-aligned teams in test automation, then steps back."
+      },
+      {
+        "id": "int_checkout_fraud",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "fraud rules",
+        "detail": "collaboration between team_checkout and team_fraud"
+      },
+      {
+        "id": "int_platform_checkout",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: team_platform provides to team_checkout"
+      },
+      {
+        "id": "int_platform_discovery",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: team_platform provides to team_discovery"
+      },
+      {
+        "id": "int_testing_discovery",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "facilitating between team_test_automation and team_discovery"
+      },
+      {
+        "id": "flow_main",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow of change"
+      },
+      {
+        "id": "ann_fraud_handover",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Collaboration until the fraud rules are stable (Q3), then X-as-a-Service",
+        "on": "int_checkout_fraud"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "int_checkout_fraud",
+        "team_checkout"
+      ],
+      [
+        "int_checkout_fraud",
+        "team_fraud"
+      ],
+      [
+        "int_platform_checkout",
+        "team_platform"
+      ],
+      [
+        "int_platform_checkout",
+        "team_checkout"
+      ],
+      [
+        "int_platform_discovery",
+        "team_platform"
+      ],
+      [
+        "int_platform_discovery",
+        "team_discovery"
+      ],
+      [
+        "int_testing_discovery",
+        "team_test_automation"
+      ],
+      [
+        "int_testing_discovery",
+        "team_discovery"
+      ]
+    ],
+    "neighbours": [
+      [
+        "team_checkout",
+        [
+          "collaboration with team_fraud (int_checkout_fraud)",
+          "uses x-as-a-service from team_platform (int_platform_checkout)"
+        ]
+      ],
+      [
+        "team_fraud",
+        [
+          "collaboration with team_checkout (int_checkout_fraud)"
+        ]
+      ],
+      [
+        "team_platform",
+        [
+          "provides x-as-a-service to team_checkout (int_platform_checkout)",
+          "provides x-as-a-service to team_discovery (int_platform_discovery)"
+        ]
+      ],
+      [
+        "team_discovery",
+        [
+          "uses x-as-a-service from team_platform (int_platform_discovery)",
+          "facilitating with team_test_automation (int_testing_discovery)"
+        ]
+      ],
+      [
+        "team_test_automation",
+        [
+          "facilitating with team_discovery (int_testing_discovery)"
+        ]
+      ]
+    ]
+  }
+}

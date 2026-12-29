@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/unreadable",
+  "message": "teams/null-team.tt does not read as a Team Topology: team-topology/read. Run validate for the findings."
+}

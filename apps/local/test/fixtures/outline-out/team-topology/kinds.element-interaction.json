@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\ninteraction i_service x-as-a-service: p_cloud provides to s_checkout\nholds (1):\n  annotation n_interaction on i_service",
+  "truncated": false,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8
+  }
+}

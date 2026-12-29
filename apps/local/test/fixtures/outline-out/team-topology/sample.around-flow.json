@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation\naround flow_main, depth 1: 0 neighbours, 0 links\nflow flow_main \"Flow of change\"\nno neighbours",
+  "truncated": false,
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1
+  }
+}

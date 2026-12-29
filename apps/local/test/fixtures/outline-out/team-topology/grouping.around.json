@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/grouping.tt · Team Topology · 4 teams, 5 interactions, 1 annotation\naround maps, depth 2: 2 neighbours, 0 links\nplatform maps \"Maps\"\n1 hop (1):\n  interaction inside collaboration between runtime and maps\n2 hops (1):\n  platform runtime \"Runtime\"",
+  "truncated": false,
+  "counts": {
+    "teams": 4,
+    "interactions": 5,
+    "flows": 0,
+    "annotations": 1
+  }
+}

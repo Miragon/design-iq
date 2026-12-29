@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation\n4 matches for \"interaction\" (id, name or type):\n  interaction int_checkout_fraud \"fraud rules\" collaboration between team_checkout and team_fraud\n  interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout\n  interaction int_platform_discovery x-as-a-service: team_platform provides to team_discovery\n  interaction int_testing_discovery facilitating between team_test_automation and team_discovery",
+  "truncated": false,
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1,
+    "matches": 4
+  }
+}

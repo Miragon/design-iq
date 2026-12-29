@@ -1,0 +1,5 @@
+{
+  "ok": false,
+  "code": "outline/unreadable",
+  "message": "teams/json-error.tt does not read as a Team Topology: json/parse line 3. Run validate for the findings."
+}

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/odd.tt · Team Topology · 11 teams, 10 interactions, 4 flows, 7 annotations\ninteraction x_interaction \"A team of type interaction\" not seated on two teams",
+  "truncated": false,
+  "counts": {
+    "teams": 11,
+    "interactions": 10,
+    "flows": 4,
+    "annotations": 7
+  }
+}

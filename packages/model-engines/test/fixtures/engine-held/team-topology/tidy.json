@@ -1,0 +1,286 @@
+[
+  {
+    "name": "off the first it overlaps, not the first by id",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"platform\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 660,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"platform\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 100\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b right, off its overlap with team_c"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "two ways equally short: down first in lanes",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"enabling\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 400\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 230\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 100\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_c down, off its overlap with team_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "no way keeps the pair as it faces: along the arrangement, and re-seated there",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"platform\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"platform\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 440,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"platform\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 880,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 806,\n        \"y\": 26\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b right, off its overlap with team_a",
+          "moved team_c right, off its overlap with team_b",
+          "re-seated int_a on team_b and team_c"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "right, down, left and up, each where it is the shortest",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 1000,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"platform\",\n      \"label\": \"team_d\",\n      \"position\": {\n        \"x\": 1050,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 2000,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_f\",\n      \"type\": \"enabling\",\n      \"label\": \"team_f\",\n      \"position\": {\n        \"x\": 2010,\n        \"y\": -254\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_g\",\n      \"type\": \"platform\",\n      \"label\": \"team_g\",\n      \"position\": {\n        \"x\": 3090,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 300,\n        \"height\": 400\n      }\n    },\n    {\n      \"id\": \"team_h\",\n      \"type\": \"platform\",\n      \"label\": \"team_h\",\n      \"position\": {\n        \"x\": 2990,\n        \"y\": 210\n      },\n      \"size\": {\n        \"width\": 40,\n        \"height\": 60\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b right, off its overlap with team_a",
+          "moved team_d down, off its overlap with team_c",
+          "moved team_f up, off its overlap with team_e",
+          "moved team_g right, off its overlap with team_h"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "in lanes, each where it is the shortest",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 70,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 230\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": -80,\n        \"y\": 400\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"platform\",\n      \"label\": \"team_d\",\n      \"position\": {\n        \"x\": 580,\n        \"y\": 380\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": -110,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_a right, off its overlap with team_e",
+          "moved team_b down, off its overlap with team_e",
+          "moved team_c left, off its overlap with team_d"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a way past an interaction of other teams is none",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 760,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_d\",\n      \"position\": {\n        \"x\": 760,\n        \"y\": 180\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_cd\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 470,\n        \"y\": 60\n      },\n      \"size\": {\n        \"width\": 400,\n        \"height\": 150\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b down, off its overlap with team_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a way past the teams already apart, each at its gap",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 100,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": -184\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b down, off its overlap with team_a",
+          "moved team_c right, off its overlap with team_a",
+          "moved team_p up, off its overlap with team_b"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "interactions and notes follow the teams that moved, by id",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 200,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_qb\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 326,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 700,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_b\"\n    },\n    {\n      \"id\": \"ann_b\",\n      \"text\": \"ann_b\",\n      \"position\": {\n        \"x\": 50,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"int_qb\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "the file was not in the Team Topology format's canonical form; this write normalizes it"
+        ],
+        "format": [
+          "moved team_b right, off its overlap with team_a",
+          "re-seated int_qb on team_b and team_q",
+          "moved ann_a with team_b",
+          "moved ann_b with int_qb"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "an interaction that would come to sit on two teams",
+    "does": "tidy",
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "tidy: separating the teams would connect int_b to team_a and team_p, which it did not connect; a person places it in the Team Topology modeler, or remove it with edit_model first, then tidy again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "int_b",
+            "team_a",
+            "team_p"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "two pairs parted: the first by id, whatever the file's order",
+    "does": "tidy",
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "tidy: separating the teams would connect int_e to team_e and team_p, which it did not connect; a person places it in the Team Topology modeler, or remove it with edit_model first, then tidy again; so would int_q",
+        "category": "model",
+        "details": {
+          "ids": [
+            "int_e",
+            "team_e",
+            "team_p"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "no overlap: nothing said",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": true,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "off an overlap at the bounds",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 999700,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 999750,\n        \"y\": -150\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 999700,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_c down, off its overlap with team_a",
+          "moved team_b up, off its overlap with team_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "no way inside the bounds",
+    "does": "tidy",
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "tidy finds no room for team_b inside the area the engine works in; a person moves the teams in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "ids": [
+            "team_b"
+          ]
+        }
+      }
+    }
+  }
+]

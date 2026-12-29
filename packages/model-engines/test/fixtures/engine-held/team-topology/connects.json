@@ -1,0 +1,875 @@
+[
+  {
+    "name": "side by side comes before a platform on the left",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): an x-as-a-service needs its provider below the team it serves, and team_a and team_b sit side by side; send instead {\"op\":\"move\",\"ids\":[\"team_a\"],\"below\":\"team_b\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_a"
+            ],
+            "below": "team_b"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a pair that exists comes before a widening",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 1 (connect): int_a_b already connects team_b and team_a; it is an x-as-a-service from team_a already",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "int_a_b",
+            "team_b",
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "the first by id of two interactions on the pair, whatever the file's order",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_b",
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 0 (connect): int_a already connects team_b and team_a; send instead {\"op\":\"set\",\"id\":\"int_a\",\"set\":{\"mode\":\"collaboration\"}}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_a",
+            "team_b",
+            "team_a"
+          ],
+          "send": {
+            "op": "set",
+            "id": "int_a",
+            "set": {
+              "mode": "collaboration"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a pair that exists: set offered where the mode can change",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_p"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 0 (connect): int_p_a already connects team_a and team_p; send instead {\"op\":\"set\",\"id\":\"int_p_a\",\"set\":{\"mode\":\"facilitating\"}}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_p_a",
+            "team_a",
+            "team_p"
+          ],
+          "send": {
+            "op": "set",
+            "id": "int_p_a",
+            "set": {
+              "mode": "facilitating"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a pair that exists in the mode already",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_b",
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 0 (connect): int_ab already connects team_a and team_b; it is collaboration already",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_ab",
+            "team_a",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a pair side by side cannot become an x-as-a-service",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_b",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 0 (connect): int_ab already connects team_a and team_b; it cannot become an x-as-a-service: team_a and team_b sit side by side, and an x-as-a-service needs its provider below the team it serves; a person moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_ab",
+            "team_a",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a pair with the platform on the left cannot: side by side comes before the platform",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 0 (connect): int_ap already connects team_p and team_a; it cannot become an x-as-a-service: team_p and team_a sit side by side, and an x-as-a-service needs its provider below the team it serves; a person moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_ap",
+            "team_p",
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a pair with the platform above cannot become an x-as-a-service",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_platform",
+        "consumer": "team_orders"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 0 (connect): int_orders_platform already connects team_platform and team_orders; it cannot become an x-as-a-service: the platform team_platform sits above team_orders, and a platform provides from below the team it serves; a person moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_orders_platform",
+            "team_platform",
+            "team_orders"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a pair cannot become an x-as-a-service from its upper team",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_p"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 0 (connect): int_p_a already connects team_a and team_p; it cannot become an x-as-a-service from team_a to team_p: team_a sits above team_p, and the provider sits below the team it serves; a person moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_p_a",
+            "team_a",
+            "team_p"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a second connect of the batch on the pair",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "team_b"
+        ],
+        "id": "int_one"
+      },
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_b",
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 1 (connect): int_one already connects team_a and team_b; send instead {\"op\":\"set\",\"id\":\"int_one\",\"set\":{\"mode\":\"facilitating\"}}",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "int_one",
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "set",
+            "id": "int_one",
+            "set": {
+              "mode": "facilitating"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a second connect of the batch, ifAbsent",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "team_b"
+        ],
+        "as": "$one"
+      },
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_b",
+          "team_a"
+        ],
+        "as": "$two",
+        "ifAbsent": true
+      },
+      {
+        "op": "set",
+        "id": "$two",
+        "set": {
+          "label": "both"
+        }
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a_b\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 224,\n        \"y\": 12\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      },\n      \"label\": \"both\"\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "collaboration interaction int_a_b: between team_a and team_b"
+        ],
+        "aliases": {
+          "$one": "int_a_b",
+          "$two": "int_a_b"
+        },
+        "changed": [
+          "collaboration interaction int_a_b: label \"both\""
+        ],
+        "removed": [],
+        "notes": [
+          "int_a_b already connects team_a and team_b; connect added none (ifAbsent)"
+        ],
+        "format": [
+          "seated int_a_b on team_a and team_b"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_a_b"
+        ],
+        "changed": [
+          "int_a_b"
+        ],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the provider above",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_a",
+        "consumer": "team_p"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "direction",
+        "message": "op 0 (connect): team_a sits above team_p, so the x-as-a-service would read as team_p providing to team_a; the provider sits below the team it serves; a person resizes or moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_p"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a platform above the team it would serve",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "direction",
+        "message": "op 0 (connect): the platform team_p sits above team_a, so the x-as-a-service would read as team_a providing to a platform; a platform provides from below the team it serves; send instead {\"op\":\"move\",\"ids\":[\"team_p\"],\"below\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_a"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_p"
+            ],
+            "below": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a set to x-as-a-service on teams side by side",
+    "does": [
+      {
+        "op": "set",
+        "id": "int_ab",
+        "set": {
+          "mode": "x-as-a-service"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (set): int_ab sits between team_a and team_b side by side, and an x-as-a-service needs its provider below the team it serves; a person moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_ab",
+            "team_a",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a set to x-as-a-service below a platform",
+    "does": [
+      {
+        "op": "set",
+        "id": "int_orders_platform",
+        "set": {
+          "mode": "x-as-a-service"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "direction",
+        "message": "op 0 (set): the platform team_platform sits above team_orders, so int_orders_platform as an x-as-a-service would read as team_orders providing to a platform; a platform provides from below the team it serves, so a person moves the two in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_orders_platform",
+            "team_platform",
+            "team_orders"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a set to x-as-a-service on no pair",
+    "does": [
+      {
+        "op": "set",
+        "id": "int_x",
+        "set": {
+          "mode": "x-as-a-service"
+        }
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [
+          "x-as-a-service interaction int_x: mode collaboration -> x-as-a-service"
+        ],
+        "removed": [],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [
+          "int_x"
+        ],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the third team between two is the first by id, whatever the file's order",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "team_c"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_c do not face each other: team_b lies between them; send instead {\"op\":\"move\",\"ids\":[\"team_c\"],\"rightOf\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_c"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_c"
+            ],
+            "rightOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a gap wider than the interaction",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_b"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_b do not face each other: their gap is wider than the interaction; send instead {\"op\":\"move\",\"ids\":[\"team_b\"],\"rightOf\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b"
+            ],
+            "rightOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an interaction loose in the gap of the two holds their pair",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-exists",
+        "message": "op 0 (connect): int_x already connects team_a and team_p; send instead {\"op\":\"set\",\"id\":\"int_x\",\"set\":{\"mode\":\"x-as-a-service\"}}",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_x",
+            "team_a",
+            "team_p"
+          ],
+          "send": {
+            "op": "set",
+            "id": "int_x",
+            "set": {
+              "mode": "x-as-a-service"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a label, and an id given",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_p",
+          "team_a"
+        ],
+        "id": "int_mine",
+        "set": {
+          "label": "API"
+        }
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_mine\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 64,\n        \"y\": 87\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      },\n      \"label\": \"API\"\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "collaboration interaction int_mine: between team_p and team_a"
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "seated int_mine on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_mine"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "another interaction sits where it would sit",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_b",
+          "team_a"
+        ],
+        "set": {
+          "label": "coaching"
+        }
+      },
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_p",
+          "team_a"
+        ],
+        "id": "int_mine"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 2 (connect): int_b_a already sits where int_p_b would sit between team_p and team_b; move one of the teams first, or a person moves int_b_a in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 2,
+          "ids": [
+            "int_b_a",
+            "team_p",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "another interaction with an id given sits where it would sit",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_b",
+          "team_a"
+        ],
+        "id": "int_1",
+        "set": {
+          "label": "coaching"
+        }
+      },
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_p",
+          "team_a"
+        ],
+        "id": "int_2"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_b",
+        "id": "int_3"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 2 (connect): int_1 already sits where int_3 would sit between team_p and team_b; move one of the teams first, or a person moves int_1 in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 2,
+          "ids": [
+            "int_1",
+            "team_p",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a widening to the left",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 700,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 76,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "x-as-a-service interaction int_p_a: team_p provides to team_a"
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "widened team_p to reach team_a",
+          "seated int_p_a on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_p_a"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a widening that would cover an interaction of other teams",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (connect): widening team_p to reach team_b would part int_ce from team_e and team_c; move team_e and team_c together, or remove int_ce first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_ce",
+            "team_e",
+            "team_c"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a platform beside the team it would serve does not widen",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): an x-as-a-service needs its provider below the team it serves, and team_p and team_a sit side by side; send instead {\"op\":\"move\",\"ids\":[\"team_p\"],\"below\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_a"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_p"
+            ],
+            "below": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a platform does not widen for an enabling team",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_e"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_p and team_e do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_p\"],\"below\":\"team_e\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_e"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_p"
+            ],
+            "below": "team_e"
+          }
+        }
+      }
+    }
+  }
+]

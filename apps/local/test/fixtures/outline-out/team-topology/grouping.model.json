@@ -1,0 +1,152 @@
+{
+  "counts": {
+    "teams": 4,
+    "interactions": 5,
+    "flows": 0,
+    "annotations": 1
+  },
+  "model": {
+    "title": "A platform grouping",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "lane",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Rides"
+      },
+      {
+        "id": "grp",
+        "type": "platform",
+        "block": "teams",
+        "name": "Platform",
+        "text": "Runtime and maps."
+      },
+      {
+        "id": "runtime",
+        "type": "platform",
+        "block": "teams",
+        "name": "Runtime"
+      },
+      {
+        "id": "maps",
+        "type": "platform",
+        "block": "teams",
+        "name": "Maps"
+      },
+      {
+        "id": "inside",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between runtime and maps"
+      },
+      {
+        "id": "edge",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: grp provides to lane"
+      },
+      {
+        "id": "into",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: runtime provides to lane"
+      },
+      {
+        "id": "one_inside",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "facilitating, not seated on two teams"
+      },
+      {
+        "id": "between_inside",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "n_grp",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "One team on call",
+        "on": "grp"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "inside",
+        "runtime"
+      ],
+      [
+        "inside",
+        "maps"
+      ],
+      [
+        "edge",
+        "grp"
+      ],
+      [
+        "edge",
+        "lane"
+      ],
+      [
+        "into",
+        "runtime"
+      ],
+      [
+        "into",
+        "lane"
+      ]
+    ],
+    "neighbours": [
+      [
+        "runtime",
+        [
+          "collaboration with maps (inside)",
+          "provides x-as-a-service to lane (into)"
+        ]
+      ],
+      [
+        "maps",
+        [
+          "collaboration with runtime (inside)"
+        ]
+      ],
+      [
+        "grp",
+        [
+          "provides x-as-a-service to lane (edge)"
+        ]
+      ],
+      [
+        "lane",
+        [
+          "uses x-as-a-service from grp (edge)",
+          "uses x-as-a-service from runtime (into)"
+        ]
+      ]
+    ]
+  }
+}

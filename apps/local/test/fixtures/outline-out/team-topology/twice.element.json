@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/twice.tt · Team Topology · 7 teams, 6 interactions, 1 flow, 4 annotations\nstream-aligned a \"Orders\"\nneighbours (4):\n  provides x-as-a-service to a (i_itself)\n  provides x-as-a-service to a (i_itself)\n  collaboration with b (b)\n  facilitating with c (i_two)\nholds (1):\n  annotation a on a",
+  "truncated": false,
+  "counts": {
+    "teams": 7,
+    "interactions": 6,
+    "flows": 1,
+    "annotations": 4
+  }
+}

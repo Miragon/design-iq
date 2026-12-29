@@ -1,0 +1,84 @@
+{
+  "counts": {
+    "teams": 2,
+    "interactions": 1,
+    "flows": 0,
+    "annotations": 1
+  },
+  "model": {
+    "title": "Version 1",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "a",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "A"
+      },
+      {
+        "id": "b",
+        "type": "platform",
+        "block": "teams",
+        "name": "B"
+      },
+      {
+        "id": "i_placed",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: b provides to a"
+      },
+      {
+        "id": "n_edge",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "On the edge"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "i_placed",
+        "b"
+      ],
+      [
+        "i_placed",
+        "a"
+      ]
+    ],
+    "neighbours": [
+      [
+        "b",
+        [
+          "provides x-as-a-service to a (i_placed)"
+        ]
+      ],
+      [
+        "a",
+        [
+          "uses x-as-a-service from b (i_placed)"
+        ]
+      ]
+    ]
+  }
+}

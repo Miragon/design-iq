@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/odd.tt · Team Topology · 11 teams, 10 interactions, 4 flows, 7 annotations\nannotation x_annotation · A team of type annotation\nholds (1):\n  annotation n_on_annotation on x_annotation · On a team of type annotation",
+  "truncated": false,
+  "counts": {
+    "teams": 11,
+    "interactions": 10,
+    "flows": 4,
+    "annotations": 7
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/odd.tt · Team Topology · 11 teams, 10 interactions, 4 flows, 7 annotations\naround constructor, depth 2: 4 neighbours, 0 links\nconstructor constructor \"Constructor\"\n1 hop (3):\n  interaction i_mode \"a mode of its own\" between x_squad and constructor\n  interaction i_mode_long between x_squad and constructor\n  annotation n_blank on constructor\n2 hops (1):\n  squad x_squad \"Squad\"",
+  "truncated": false,
+  "counts": {
+    "teams": 11,
+    "interactions": 10,
+    "flows": 4,
+    "annotations": 7
+  }
+}

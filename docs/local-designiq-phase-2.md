@@ -9,8 +9,8 @@ Package versions come from its `node_modules/.pnpm`.
 
 Shipped: PRs 1 to 12 of section 5, in the pull requests the design doc lists with what each
 implements ([Phases](local-designiq-design.md#phases)); PR 13 waits for ADR 0010's open question,
-and PR 14 is not built (E23 (a)). Still open is PR 12's gate: the checks N0 to N8 of section 9,
-which only the user can run.
+and PR 14 is not built (E23 (a)). Still open is PR 12's gate: the checks N0 to N8 of section 9. What
+of N0 to N4 and N7 needs no Claude runs by itself in the MCP Inspector (section 9 names what is left).
 
 Revision 2 (2026-12-07), after a review of 31 points: every point was checked against that checkout
 before it was applied. Main changes: the engine kit's tests are collected by the package's test
@@ -2005,7 +2005,7 @@ Kurze Schritte, auf Deutsch für den späteren Testleitfaden. "Prompt" heißt: g
 eingeben. "Terminal" heißt: selbst ausführen, nie in Claude. Nur Tools von "designIQ local"
 erlauben. Jeder Check läuft mit dem Build vom Branch des genannten PRs (Plugin oder `.mcpb`).
 
-**Was davon von selbst läuft:** N0 Schritt 1 und 2, N1 Schritt 3 bis 5, N2, N3 und die
+**Was davon von selbst läuft:** N0 Schritt 1 und 2, N1 Schritt 3 bis 5, N2, N3, N4 und die
 Protokollhälfte von N7 prüft die CI im MCP Inspector, einem MCP-Apps-Host, der nicht von designIQ ist
 ([README](../apps/local/README.md#in-the-mcp-inspector)):
 
@@ -2014,22 +2014,35 @@ Protokollhälfte von N7 prüft die CI im MCP Inspector, einem MCP-Apps-Host, der
   der Context Map einen Kontext mit der Maus, vergleicht die Datei und lässt einen zweiten Prozess
   umbenennen und Payments anlegen, während der Modeler offen ist. Genauso kommt die Änderung aus
   N3 Schritt 1 in die offene Value Chain, und der Test prüft, was Schritt 2 erwartet: Returns rechts
-  von Service, die Ellipse darunter, die Pfeile enden an den gezeichneten Konturen.
+  von Service, die Ellipse darunter, die Pfeile enden an den gezeichneten Konturen. Ebenso die
+  Änderung aus N4 Schritt 1 in der offenen Team Topology: Payments rechts von Fraud Detection, die
+  Plattform bis unter Payments, die Notiz darunter, das Dreieck mit der Spitze in Payments, alle
+  alten Interaktionen auf denselben Teams.
 - `apps/local/test/inspector.test.ts` (Teil von `pnpm test`) stellt die Fragen an den Server ohne
-  Browser: Die Antworten zu Outline, Änderung und Ablehnung einer Context Map, eines Boards und
-  einer Value Chain, bei Map und Value Chain auch zum Probelauf, bei der Value Chain auch zu
-  `layout_model`, enthalten keine Koordinate, keine Größe und kein JSON der Datei. Auch die Warnung
-  aus N1 Schritt 2 und die Ablehnung aus Schritt 6 sind dort geprüft. Von N2 legt der Test das
-  Board aus Schritt 1 an, verlangt 0 Fehler, 0 Warnungen und die Ablehnung aus Schritt 3 und
-  beantwortet die Fragen aus Schritt 4 an der Datei: beide Modelle in der Gruppe, nichts
+  Browser: Die Antworten zu Outline, Änderung und Ablehnung einer Context Map, eines Boards, einer
+  Value Chain und einer Team Topology, außer beim Board auch zum Probelauf, bei Value Chain und Team
+  Topology auch zu `layout_model`, enthalten keine Koordinate, keine Größe und kein JSON der Datei.
+  Auch die Warnung aus N1 Schritt 2 und die Ablehnung aus Schritt 6 sind dort geprüft. Von N2 legt
+  der Test das Board aus Schritt 1 an, verlangt 0 Fehler, 0 Warnungen und die Ablehnung aus Schritt
+  3 und beantwortet die Fragen aus Schritt 4 an der Datei: beide Modelle in der Gruppe, nichts
   überlappt, der Pfeil an den zugewandten Seiten. Von N3 macht der Test die Änderung aus Schritt 1
   und prüft an der Datei, was Schritt 2 im Modeler zeigt: Returns rechts von Service, Kundendienst
   darunter, nichts überlappt, die Verbindungen enden an den Konturen. Alles andere ist wie vorher,
-  `validate` meldet 0 Fehler und 0 Warnungen, und `repair` aus Schritt 3 ändert kein Byte.
+  `validate` meldet 0 Fehler und 0 Warnungen, und `repair` aus Schritt 3 ändert kein Byte. Von N4
+  macht der Test die Änderung aus Schritt 1 und beantwortet die Fragen aus Schritt 2 (a) an der
+  Datei; Teams, Notiz und Flow of change überlappen sich nicht, `validate` meldet 0 Fehler und 0
+  Warnungen, `repair` ändert kein Byte. Aus Schritt 3 prüft er die Ablehnung im Wortlaut und dass
+  derselbe Auftrag durchgeht, sobald ein Mensch den Platz geschaffen hat. Dazu kommt eine Plattform,
+  die um zwei Teams gezeichnet ist: Die beiden lassen sich verbinden, `tidy` lehnt die Zeichnung ab
+  und sagt, warum.
+
+Ob die Anordnung nach N4 fachlich passt, kann kein Test sagen: Der Nutzer hat sie am 2026-12-28
+angesehen und akzeptiert. Dass der Pfeil "Flow of change" vor dem neuen Team endet, wird nach dem
+Umzug der Engine in die Suite behoben.
 
 Offen bleibt, was Claude und Claude Desktop braucht: welches Tool Claude wählt, was es daraus
-sagt (N1 Schritt 1, 2 und 6, N2 Schritt 1 bis 3, N3 Schritt 1 und 3, N7 im Wortlaut), wie Desktop den
-Modeler zeigt, und N0 Schritt 3.
+sagt (N1 Schritt 1, 2 und 6, N2 Schritt 1 bis 3, N3 Schritt 1 und 3, N4 Schritt 1 und 3, N7 im
+Wortlaut), wie Desktop den Modeler zeigt, und N0 Schritt 3.
 
 **Vorbereitung (einmal)**
 

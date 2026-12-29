@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/kinds.tt · Team Topology · 8 teams, 12 interactions, 2 flows, 8 annotations\ncomplicated-subsystem c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_ri… \"Scoring of every order of every order of every order of every order of every order of every order of every order of eve…\"\ntext: Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the …\nneighbours (2):\n  provides x-as-a-service to c_fraud (i_gap_long)\n  collaboration with s_pay_old (i_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_sco…)\nholds (1):\n  annotation n_long on c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_ri…\n… marks a cut text; view element shows free text and a link's label up to 1000 characters.",
+  "truncated": false,
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8
+  }
+}

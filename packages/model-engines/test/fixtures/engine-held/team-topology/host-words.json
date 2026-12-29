@@ -1,0 +1,105 @@
+[
+  {
+    "name": "a text that does not read: the tool that names what is wrong",
+    "does": [],
+    "answer": {
+      "refused": {
+        "code": "parse",
+        "message": "the file does not read as a Team Topology (check_model names the problem); nothing was changed",
+        "category": "model",
+        "details": {}
+      }
+    }
+  },
+  {
+    "name": "an op that is none: where the operations are listed",
+    "does": [
+      {
+        "op": "resize",
+        "id": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (resize): no such operation; the operations are add, connect, set, retype, move, remove and title (list_operations lists their keys)",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "tidy of a team around others: the tool that edits",
+    "does": "tidy",
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "tidy: grp_platform is drawn around team_maps and team_runtime, and laying the teams out would take them out of it; a person arranges the drawing in the Team Topology modeler, or, where they lie there by mistake, move them out with change_model first, then tidy again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "grp_platform",
+            "team_maps",
+            "team_runtime"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "redraw of a team around others: the tool that edits",
+    "does": "redraw",
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "redraw: grp_platform is drawn around team_maps and team_runtime, and laying the teams out would take them out of it; a person arranges the drawing in the Team Topology modeler, or, where they lie there by mistake, move them out with change_model first, then redraw again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "grp_platform",
+            "team_maps",
+            "team_runtime"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "tidy that would part a pair: the tool that edits",
+    "does": "tidy",
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "tidy: separating the teams would part int_a from team_c and team_a; move team_c or team_a with change_model first, then tidy again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "int_a",
+            "team_c",
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "tidy that would give an interaction a pair: the tool that edits",
+    "does": "tidy",
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "tidy: separating the teams would connect int_b to team_a and team_p, which it did not connect; a person places it in the Team Topology modeler, or remove it with change_model first, then tidy again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "int_b",
+            "team_a",
+            "team_p"
+          ]
+        }
+      }
+    }
+  }
+]

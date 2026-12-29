@@ -1,0 +1,880 @@
+[
+  {
+    "name": "what is pushed twice is said once, next to the last that pushed it",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"platform\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 600,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 1020,\n        \"y\": 80\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column",
+          "pushed ann_a right of team_b",
+          "pushed team_b right of team_new"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a push makes room from where what pushes stood when it covered the next, not from where it ends",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"platform\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 1480,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 100\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 1240,\n        \"y\": 80\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column",
+          "pushed ann_a right of team_b",
+          "pushed team_b right of ann_a"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "pushed lines keep the order of the first push, not of the last",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 600,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 810,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column",
+          "pushed ann_a right of team_a",
+          "pushed team_a right of team_new"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "what one box covers is pushed by id, wherever it lay",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 100\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 1010,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 280,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 770,\n        \"y\": 50\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    },\n    {\n      \"id\": \"ann_b\",\n      \"text\": \"ann_b\",\n      \"position\": {\n        \"x\": 770,\n        \"y\": 140\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column",
+          "pushed ann_a right of team_b",
+          "pushed team_b right of ann_a",
+          "pushed ann_b right of team_b"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "placed comes before pushed",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 50\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 50\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 600,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column",
+          "pushed ann_a right of team_new"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "widened comes before pushed",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 900,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"enabling\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 270\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 1140,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 976,\n        \"y\": 59\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "x-as-a-service interaction int_p_a: team_p provides to team_a"
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "widened team_p to reach team_a",
+          "pushed team_b below team_p",
+          "seated int_p_a on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_p_a"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "past the first by id of what ends equally far",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 200,\n        \"y\": 38\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 38\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 676,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 996,\n        \"y\": 38\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 600,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 716,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column, right of ann_a, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "past the first by id of two teams that end equally far down",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"platform\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 100,\n        \"y\": 490\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"platform\",\n      \"label\": \"team_d\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 490\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 724\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 100,\n        \"y\": 400\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next lane, below team_b, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a push past the bounds is no-room before it is a pair it would cover",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (connect): widening team_p to reach team_a would push what it covers outside the area the engine works in; a person resizes it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a widening that pushes two teams in turn past the bounds",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 0 (connect): widening team_p to reach team_a would push what it covers outside the area the engine works in; a person resizes it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a widening whose push covers an interaction of two other teams",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (connect): widening team_p to reach team_a would part int_cd from team_c and team_d; move team_c and team_d together, or remove int_cd first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_cd",
+            "team_c",
+            "team_d"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an interaction follows two teams pushed alike, by the way they went, unrounded",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 920,\n        \"y\": 90\n      },\n      \"size\": {\n        \"width\": 400,\n        \"height\": 60\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 920,\n        \"y\": -20\n      },\n      \"size\": {\n        \"width\": 400,\n        \"height\": 60\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 640,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 1169.35,\n        \"y\": 30\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column",
+          "pushed team_c right of team_new",
+          "pushed team_e right of team_new",
+          "moved int_x with team_e and team_c"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "the interactions of a pushed team follow by id, whatever the file's order",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 920,\n        \"y\": 30\n      },\n      \"size\": {\n        \"width\": 400,\n        \"height\": 20\n      }\n    },\n    {\n      \"id\": \"team_d\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_d\",\n      \"position\": {\n        \"x\": 920,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 400,\n        \"height\": 20\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 920,\n        \"y\": 60\n      },\n      \"size\": {\n        \"width\": 400,\n        \"height\": 20\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 640,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_1\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 1220,\n        \"y\": 45\n      },\n      \"size\": {\n        \"width\": 30,\n        \"height\": 20\n      }\n    },\n    {\n      \"id\": \"int_2\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 1170,\n        \"y\": 15\n      },\n      \"size\": {\n        \"width\": 30,\n        \"height\": 20\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "the file was not in the Team Topology format's canonical form; this write normalizes it"
+        ],
+        "format": [
+          "placed team_new as the next column",
+          "pushed team_c right of team_new",
+          "pushed team_d right of team_new",
+          "pushed team_e right of team_new",
+          "moved int_1 with team_c and team_e",
+          "moved int_2 with team_d and team_c"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "of two pairs a push would part, the first by id, whatever the file's order",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (connect): widening team_p to reach team_a would part int_1 from team_c and team_e; move team_c and team_e together, or remove int_1 first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_1",
+            "team_c",
+            "team_e"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a pushed interaction's place is rounded and said so, though the file had two decimals",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 920,\n        \"y\": 90\n      },\n      \"size\": {\n        \"width\": 1000,\n        \"height\": 60\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 920,\n        \"y\": -20\n      },\n      \"size\": {\n        \"width\": 1000,\n        \"height\": 60\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 640,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 1770.14,\n        \"y\": 30\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column",
+          "pushed team_c right of team_new",
+          "pushed team_e right of team_new",
+          "moved int_x with team_e and team_c",
+          "rounded int_x's position to two decimals, as the format writes it"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a widening that pushes one team of a pair and not the other",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (connect): widening team_p to reach team_a would part int_cd from team_c and team_d; move team_c and team_d together, or remove int_cd first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_cd",
+            "team_c",
+            "team_d"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a new lane pushes what lies below the last one down",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 126\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 200,\n        \"y\": 388\n      },\n      \"size\": {\n        \"width\": 120,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 252\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 100,\n        \"y\": 628\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_e\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next lane",
+          "pushed team_e below team_new",
+          "pushed ann_a below team_e"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new lane goes past what it cannot push, then pushes a note",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 126\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 580\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 276\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 420\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_pq\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 300,\n        \"y\": 380\n      },\n      \"size\": {\n        \"width\": 60,\n        \"height\": 60\n      }\n    }\n  ],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 716\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_q\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next lane, below team_q, the first slot that parts no seated pair",
+          "pushed ann_a below team_new"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a pushed team of a broken width pushes a note on, to a whole number",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 920,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 120.4,\n        \"height\": 200\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 640,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": [],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 1080,\n        \"y\": 60\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      }\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [
+          "the file was not in the Team Topology format's canonical form; this write normalizes it"
+        ],
+        "format": [
+          "placed team_new as the next column",
+          "pushed team_e right of team_new",
+          "pushed ann_a right of team_e"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a platform that meets the team's edge only is widened, on either side",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 440,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 680,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 76,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_p_b\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 516,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "x-as-a-service interaction int_p_a: team_p provides to team_a",
+          "x-as-a-service interaction int_p_b: team_p provides to team_b"
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "widened team_p to reach team_a",
+          "seated int_p_a on team_a and team_p",
+          "widened team_p to reach team_b",
+          "seated int_p_b on team_b and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_p_a",
+          "int_p_b"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new column goes past a pair at 700 and 700.3, one below the other, it would part",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "C"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 700.3,\n        \"y\": 90\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 60\n      }\n    },\n    {\n      \"id\": \"team_c_2\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"C\",\n      \"position\": {\n        \"x\": 980,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 700,\n        \"y\": -20\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 60\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 750,\n        \"y\": 30\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_c_2 \"C\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_c_2 as the next column, right of team_c, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_c_2"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new column goes past a pair at 700.78 and 700.78, one below the other, it would part",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "C"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 700.78,\n        \"y\": 90\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 60\n      }\n    },\n    {\n      \"id\": \"team_c_2\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"C\",\n      \"position\": {\n        \"x\": 981,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 700.78,\n        \"y\": -20\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 60\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 750.13,\n        \"y\": 30\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_c_2 \"C\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_c_2 as the next column, right of team_c, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_c_2"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new column goes past a pair side by side from 700.78",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "N"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 940.78,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 700.78,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_n\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"N\",\n      \"position\": {\n        \"x\": 1221,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 864.78,\n        \"y\": 10\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_n \"N\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_n as the next column, right of team_c, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_n"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new column goes past a pair side by side from 700.3",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "N"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 940.3,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 700.3,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_n\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"N\",\n      \"position\": {\n        \"x\": 1220,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 864.3,\n        \"y\": 10\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_n \"N\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_n as the next column, right of team_c, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_n"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new column goes past a pair side by side from 700.13",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "N"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 940.13,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 700.13,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_n\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"N\",\n      \"position\": {\n        \"x\": 1220,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 864.13,\n        \"y\": 10\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_n \"N\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_n as the next column, right of team_c, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_n"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new column goes past a pair side by side from 701.07",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "N"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 941.07,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 701.07,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_n\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"N\",\n      \"position\": {\n        \"x\": 1221,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 865.07,\n        \"y\": 10\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_n \"N\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_n as the next column, right of team_c, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_n"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new column goes past a pair side by side from 700.01",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "N"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 940.01,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_e\",\n      \"type\": \"enabling\",\n      \"label\": \"team_e\",\n      \"position\": {\n        \"x\": 700.01,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_n\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"N\",\n      \"position\": {\n        \"x\": 1220,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_x\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 864.01,\n        \"y\": 10\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_n \"N\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_n as the next column, right of team_c, the first slot that parts no seated pair"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_n"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  }
+]

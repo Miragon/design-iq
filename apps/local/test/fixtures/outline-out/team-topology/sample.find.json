@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation\n3 matches for \"platform\" (id, name or type):\n  platform team_platform \"Cloud Platform\" · Self-service CI/CD, runtime and observability for all teams.\n  interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout\n  interaction int_platform_discovery x-as-a-service: team_platform provides to team_discovery",
+  "truncated": false,
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1,
+    "matches": 3
+  }
+}

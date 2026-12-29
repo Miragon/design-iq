@@ -1,0 +1,1102 @@
+[
+  {
+    "name": "a note takes no name",
+    "does": [
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "T",
+        "on": "team_a",
+        "name": "N"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): an annotation takes text and on (the team, interaction or flow it notes), no name",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a note takes no set",
+    "does": [
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "T",
+        "on": "team_a",
+        "set": {
+          "fill": "#fff"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): set is a team's; an annotation takes text and on",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a team takes no text",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "text": "T"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): text and on are an annotation's; a team takes a name",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a team takes a name",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): a team takes a name",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a flow notes nothing",
+    "does": [
+      {
+        "op": "add",
+        "kind": "flow",
+        "name": "N",
+        "on": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): text and on are an annotation's; a flow takes a name",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a flow takes a name",
+    "does": [
+      {
+        "op": "add",
+        "kind": "flow"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): a flow takes a name",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a flow takes no set",
+    "does": [
+      {
+        "op": "add",
+        "kind": "flow",
+        "name": "N",
+        "set": {
+          "fill": "#fff"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): set is a team's; a flow takes a name",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "one hint at most",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "below": "team_a",
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): one placement hint at most (below, above, leftOf or rightOf)",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a move takes a hint",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (move): move names where, with one of below, above, leftOf or rightOf",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a note on a note",
+    "does": [
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "T",
+        "on": "ann_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): ann_a is an annotation; an annotation notes a team, an interaction or a flow",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "ann_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a note set on a note",
+    "does": [
+      {
+        "op": "set",
+        "id": "ann_a",
+        "set": {
+          "on": "ann_a"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (set): ann_a is an annotation; an annotation notes a team, an interaction or a flow",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "ann_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a key of another kind",
+    "does": [
+      {
+        "op": "set",
+        "id": "team_a",
+        "set": {
+          "label": "L"
+        },
+        "unset": [
+          "on"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (set): team_a is a team; set takes name, description, fill and stroke for it (unset description, fill or stroke)",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a key an interaction does not take",
+    "does": [
+      {
+        "op": "set",
+        "id": "int_p_a",
+        "set": {
+          "name": "N"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (set): int_p_a is an interaction; set takes mode, label, fill and stroke for it (unset label, fill or stroke)",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_p_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a key a flow does not take",
+    "does": [
+      {
+        "op": "set",
+        "id": "flow_a",
+        "set": {
+          "fill": "#fff"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (set): flow_a is a flow; set takes name for it",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "flow_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a key a note does not take",
+    "does": [
+      {
+        "op": "set",
+        "id": "ann_a",
+        "unset": [
+          "fill"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (set): ann_a is an annotation; set takes text and on for it (unset on)",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "ann_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a retype of an interaction",
+    "does": [
+      {
+        "op": "retype",
+        "id": "int_p_a",
+        "kind": "platform"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (retype): int_p_a is an interaction; retype takes a team (set changes an interaction's mode)",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_p_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a retype of a flow",
+    "does": [
+      {
+        "op": "retype",
+        "id": "flow_a",
+        "kind": "platform"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (retype): flow_a is a flow; retype takes a team",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "flow_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect of a flow",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "flow_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): flow_a is a flow; an interaction connects two teams",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "flow_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect of an interaction",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "int_p_a",
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): int_p_a is an interaction; an interaction connects two teams",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_p_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect of a note",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "ann_a",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): ann_a is an annotation; an interaction connects two teams",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "ann_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an x-as-a-service names no between",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "between": [
+          "team_a",
+          "team_p"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): an x-as-a-service names provider and consumer, not between",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a collaboration names no provider",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "provider": "team_a",
+        "consumer": "team_p"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): a collaboration interaction names its two teams in between, not provider and consumer",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "an x-as-a-service names no between, though it names provider and consumer",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a",
+        "between": [
+          "team_a",
+          "team_p"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): an x-as-a-service names provider and consumer, not between",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "an x-as-a-service without a consumer",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): an x-as-a-service names provider and consumer, not between",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "an x-as-a-service without a provider",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): an x-as-a-service names provider and consumer, not between",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a facilitating names no provider, though it names between",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_p"
+        ],
+        "provider": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): a facilitating interaction names its two teams in between, not provider and consumer",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a facilitating names no consumer, though it names between",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating",
+        "between": [
+          "team_a",
+          "team_p"
+        ],
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): a facilitating interaction names its two teams in between, not provider and consumer",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a facilitating without between",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "facilitating"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): a facilitating interaction names its two teams in between, not provider and consumer",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a note without a text",
+    "does": [
+      {
+        "op": "add",
+        "kind": "annotation",
+        "on": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): an annotation takes text and on (the team, interaction or flow it notes), no name",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a note without what it notes",
+    "does": [
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "T"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): an annotation takes text and on (the team, interaction or flow it notes), no name",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "an id that is taken",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "id": "flow_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "exists",
+        "message": "op 0 (add): flow_a is taken; name another id or none",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "flow_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an id the canvas keeps",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "id": "__implicitroot"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): the id __implicitroot is reserved by the modeler",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "an id that is no id",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "id": "$n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): the id $n starts with \"$\", which a reference reads as an alias; name another id or none",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "the id of a note's connector",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "id": "assoc_ann_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): the id assoc_ann_a is the modeler's for the connector of ann_a",
+        "category": "usage",
+        "details": {
+          "op": 0,
+          "ids": [
+            "ann_a"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a note whose connector's id is taken",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "id": "assoc_ann_n"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "T",
+        "on": "team_a",
+        "id": "ann_n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 1 (add): the modeler would give the connector of ann_n the id assoc_ann_n, which is taken; name another id or none",
+        "category": "usage",
+        "details": {
+          "op": 1
+        }
+      }
+    }
+  },
+  {
+    "name": "a note named past a connector's id that is taken",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "id": "assoc_ann_p"
+      },
+      {
+        "op": "add",
+        "kind": "annotation",
+        "text": "T",
+        "on": "team_p"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"assoc_ann_p\",\n      \"type\": \"platform\",\n      \"label\": \"N\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 334\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 76,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": [\n    {\n      \"id\": \"flow_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": -118\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"flow_a\"\n    }\n  ],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 280,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_a\"\n    },\n    {\n      \"id\": \"ann_p_2\",\n      \"text\": \"T\",\n      \"position\": {\n        \"x\": 420,\n        \"y\": 183\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_p\"\n    }\n  ]\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "platform team assoc_ann_p \"N\"",
+          "annotation ann_p_2 \"T\" on team_p"
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed assoc_ann_p below the stream-aligned teams, further down where it was free",
+          "placed ann_p_2 right of team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "assoc_ann_p",
+          "ann_p_2"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a fill that is no colour",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "set": {
+          "fill": "red"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): set.fill is a hex colour (#rrggbb)",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a stroke that is no colour",
+    "does": [
+      {
+        "op": "set",
+        "id": "team_a",
+        "set": {
+          "stroke": "#12"
+        }
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (set): set.stroke is a hex colour (#rrggbb)",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "an alias without its sign",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "as": "n"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): as is a name that starts with \"$\"",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a kind it does not have",
+    "does": [
+      {
+        "op": "add",
+        "kind": "team",
+        "name": "N"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): kind is one of stream-aligned, enabling, complicated-subsystem, platform, flow, annotation",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a mode it does not have",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "provides",
+        "between": [
+          "team_a",
+          "team_p"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): mode is one of collaboration, x-as-a-service, facilitating",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a key it does not have",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "N",
+        "colour": "#fff"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (add): no key colour; add takes kind, name, text, on, id, as, below, above, leftOf, rightOf, set",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a key that is not taken away",
+    "does": [
+      {
+        "op": "set",
+        "id": "team_a",
+        "unset": [
+          "name"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (set): unset[0] is one of description, label, on, fill, stroke",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a move of nothing",
+    "does": [
+      {
+        "op": "move",
+        "ids": [],
+        "below": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (move): ids names at least 1",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "between with one team",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "usage",
+        "message": "op 0 (connect): between names exactly 2",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "a set of nothing",
+    "does": [
+      {
+        "op": "set",
+        "id": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 76,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": [\n    {\n      \"id\": \"flow_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": -118\n      },\n      \"size\": {\n        \"width\": 520,\n        \"height\": 64\n      },\n      \"label\": \"flow_a\"\n    }\n  ],\n  \"annotations\": [\n    {\n      \"id\": \"ann_a\",\n      \"text\": \"ann_a\",\n      \"position\": {\n        \"x\": 280,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 64\n      },\n      \"attachedTo\": \"team_a\"\n    }\n  ]\n}\n",
+      "unchanged": true,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "nobody of that name",
+    "does": [
+      {
+        "op": "retype",
+        "id": "Nobody",
+        "kind": "platform"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-found",
+        "message": "op 0 (retype): no team, interaction, flow or annotation Nobody",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "an alias nobody gave",
+    "does": [
+      {
+        "op": "retype",
+        "id": "$nobody",
+        "kind": "platform"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-found",
+        "message": "op 0 (retype): no $nobody; an earlier op of the batch names an element with \"as\"",
+        "category": "usage",
+        "details": {
+          "op": 0
+        }
+      }
+    }
+  }
+]

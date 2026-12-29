@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/grouping.tt · Team Topology · 4 teams, 5 interactions, 1 annotation\nplatform runtime \"Runtime\"\nneighbours (2):\n  collaboration with maps (inside)\n  provides x-as-a-service to lane (into)",
+  "truncated": false,
+  "counts": {
+    "teams": 4,
+    "interactions": 5,
+    "flows": 0,
+    "annotations": 1
+  }
+}

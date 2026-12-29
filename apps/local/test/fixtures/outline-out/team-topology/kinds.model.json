@@ -1,0 +1,363 @@
+{
+  "counts": {
+    "teams": 8,
+    "interactions": 12,
+    "flows": 2,
+    "annotations": 8
+  },
+  "model": {
+    "title": "Every kind",
+    "blocks": [
+      {
+        "key": "teams",
+        "title": "teams"
+      },
+      {
+        "key": "interactions",
+        "title": "interactions"
+      },
+      {
+        "key": "flows",
+        "title": "flows"
+      },
+      {
+        "key": "annotations",
+        "title": "annotations"
+      }
+    ],
+    "items": [
+      {
+        "id": "s_checkout",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Checkout",
+        "text": "Owns the checkout.\n  From the cart to the receipt."
+      },
+      {
+        "id": "s_search",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Search"
+      },
+      {
+        "id": "p_cloud",
+        "type": "platform",
+        "block": "teams",
+        "name": "Cloud Platform",
+        "text": "Runtime for all teams."
+      },
+      {
+        "id": "e_quality",
+        "type": "enabling",
+        "block": "teams",
+        "name": "Quality"
+      },
+      {
+        "id": "c_fraud",
+        "type": "complicated-subsystem",
+        "block": "teams",
+        "name": "Fraud"
+      },
+      {
+        "id": "s_pay",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Payments"
+      },
+      {
+        "id": "s_pay_old",
+        "type": "stream-aligned",
+        "block": "teams",
+        "name": "Payments"
+      },
+      {
+        "id": "c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_scoring",
+        "type": "complicated-subsystem",
+        "block": "teams",
+        "name": "Scoring of every order of every order of every order of every order of every order of every order of every order of every order of every order of every order of every order of every order ",
+        "text": "Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. "
+      },
+      {
+        "id": "i_seated",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "shared cart",
+        "detail": "collaboration between s_checkout and s_search"
+      },
+      {
+        "id": "i_service",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: p_cloud provides to s_checkout"
+      },
+      {
+        "id": "i_coach",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "coaching",
+        "detail": "facilitating between e_quality and s_checkout"
+      },
+      {
+        "id": "i_beside",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "fraud score",
+        "detail": "x-as-a-service between s_search and c_fraud"
+      },
+      {
+        "id": "i_platform_uses",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: s_pay provides to p_cloud"
+      },
+      {
+        "id": "i_gap",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "search index",
+        "detail": "x-as-a-service: p_cloud provides to s_search"
+      },
+      {
+        "id": "i_gap_beside",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration between s_pay and s_pay_old"
+      },
+      {
+        "id": "i_gap_long",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service: c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_ri… provides to c_fraud"
+      },
+      {
+        "id": "i_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "scoring with the old rules with the old rules with the old rules with the old rules with the old rules with the old rules with the old rules with the old rules with the old rules with the old rules ",
+        "detail": "collaboration between s_pay_old and c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_ri…"
+      },
+      {
+        "id": "i_one",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "collaboration, not seated on two teams"
+      },
+      {
+        "id": "i_three",
+        "type": "interaction",
+        "block": "interactions",
+        "name": "on three teams",
+        "detail": "facilitating, not seated on two teams"
+      },
+      {
+        "id": "i_none",
+        "type": "interaction",
+        "block": "interactions",
+        "detail": "x-as-a-service, not seated on two teams"
+      },
+      {
+        "id": "f_change",
+        "type": "flow",
+        "block": "flows",
+        "name": "Flow of change"
+      },
+      {
+        "id": "f_unnamed",
+        "type": "flow",
+        "block": "flows"
+      },
+      {
+        "id": "n_team",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Splits\nnext quarter",
+        "on": "s_checkout"
+      },
+      {
+        "id": "n_team_too",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Two people short",
+        "on": "s_checkout"
+      },
+      {
+        "id": "n_interaction",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Until the API is stable",
+        "on": "i_service"
+      },
+      {
+        "id": "n_flow",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "From left to right",
+        "on": "f_change"
+      },
+      {
+        "id": "n_long",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. Owns the scoring of every order. ",
+        "on": "c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_scoring"
+      },
+      {
+        "id": "n_loose",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "Draft"
+      },
+      {
+        "id": "n_note",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "On a note"
+      },
+      {
+        "id": "n_gone",
+        "type": "annotation",
+        "block": "annotations",
+        "text": "On a team that is gone"
+      }
+    ],
+    "links": [],
+    "linkNoun": [
+      "link",
+      "links"
+    ],
+    "ties": [
+      [
+        "i_seated",
+        "s_checkout"
+      ],
+      [
+        "i_seated",
+        "s_search"
+      ],
+      [
+        "i_service",
+        "p_cloud"
+      ],
+      [
+        "i_service",
+        "s_checkout"
+      ],
+      [
+        "i_coach",
+        "e_quality"
+      ],
+      [
+        "i_coach",
+        "s_checkout"
+      ],
+      [
+        "i_beside",
+        "s_search"
+      ],
+      [
+        "i_beside",
+        "c_fraud"
+      ],
+      [
+        "i_platform_uses",
+        "s_pay"
+      ],
+      [
+        "i_platform_uses",
+        "p_cloud"
+      ],
+      [
+        "i_gap",
+        "p_cloud"
+      ],
+      [
+        "i_gap",
+        "s_search"
+      ],
+      [
+        "i_gap_beside",
+        "s_pay"
+      ],
+      [
+        "i_gap_beside",
+        "s_pay_old"
+      ],
+      [
+        "i_gap_long",
+        "c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_scoring"
+      ],
+      [
+        "i_gap_long",
+        "c_fraud"
+      ],
+      [
+        "i_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_",
+        "s_pay_old"
+      ],
+      [
+        "i_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_",
+        "c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_scoring"
+      ]
+    ],
+    "neighbours": [
+      [
+        "s_checkout",
+        [
+          "collaboration with s_search (i_seated)",
+          "uses x-as-a-service from p_cloud (i_service)",
+          "facilitating with e_quality (i_coach)"
+        ]
+      ],
+      [
+        "s_search",
+        [
+          "collaboration with s_checkout (i_seated)",
+          "x-as-a-service with c_fraud (i_beside)",
+          "uses x-as-a-service from p_cloud (i_gap)"
+        ]
+      ],
+      [
+        "p_cloud",
+        [
+          "provides x-as-a-service to s_checkout (i_service)",
+          "uses x-as-a-service from s_pay (i_platform_uses)",
+          "provides x-as-a-service to s_search (i_gap)"
+        ]
+      ],
+      [
+        "e_quality",
+        [
+          "facilitating with s_checkout (i_coach)"
+        ]
+      ],
+      [
+        "c_fraud",
+        [
+          "x-as-a-service with s_search (i_beside)",
+          "uses x-as-a-service from c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_ri… (i_gap_long)"
+        ]
+      ],
+      [
+        "s_pay",
+        [
+          "provides x-as-a-service to p_cloud (i_platform_uses)",
+          "collaboration with s_pay_old (i_gap_beside)"
+        ]
+      ],
+      [
+        "s_pay_old",
+        [
+          "collaboration with s_pay (i_gap_beside)",
+          "collaboration with c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_ri… (i_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_sco…)"
+        ]
+      ],
+      [
+        "c_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_risk_scoring",
+        [
+          "provides x-as-a-service to c_fraud (i_gap_long)",
+          "collaboration with s_pay_old (i_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_score_sco…)"
+        ]
+      ]
+    ]
+  }
+}

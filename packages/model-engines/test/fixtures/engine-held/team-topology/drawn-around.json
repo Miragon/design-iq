@@ -1,0 +1,1006 @@
+[
+  {
+    "name": "tidy of a platform around two teams",
+    "does": "tidy",
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "tidy: grp_platform is drawn around team_maps and team_runtime, and laying the teams out would take them out of it; a person arranges the drawing in the Team Topology modeler, or, where they lie there by mistake, move them out with edit_model first, then tidy again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "grp_platform",
+            "team_maps",
+            "team_runtime"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "redraw of a platform around two teams",
+    "does": "redraw",
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "redraw: grp_platform is drawn around team_maps and team_runtime, and laying the teams out would take them out of it; a person arranges the drawing in the Team Topology modeler, or, where they lie there by mistake, move them out with edit_model first, then redraw again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "grp_platform",
+            "team_maps",
+            "team_runtime"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "repair of a platform around two teams",
+    "does": "repair",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Kit\",\n  \"nodes\": [\n    {\n      \"id\": \"grp_platform\",\n      \"type\": \"platform\",\n      \"label\": \"grp_platform\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 426\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_maps\",\n      \"type\": \"platform\",\n      \"label\": \"team_maps\",\n      \"position\": {\n        \"x\": 540,\n        \"y\": 576\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_onboarding\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_onboarding\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_payments\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_payments\",\n      \"position\": {\n        \"x\": 220,\n        \"y\": 276\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_pricing\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_pricing\",\n      \"position\": {\n        \"x\": 880,\n        \"y\": 249\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_runtime\",\n      \"type\": \"platform\",\n      \"label\": \"team_runtime\",\n      \"position\": {\n        \"x\": 260,\n        \"y\": 576\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_platform_payments\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 476,\n        \"y\": 360\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_runtime_maps\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 464,\n        \"y\": 585\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": true,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "tidy names the first team by id that is drawn around others, and three inside it",
+    "does": "tidy",
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "tidy: team_o is drawn around team_1, team_2, team_3 and 1 more, and laying the teams out would take them out of it; a person arranges the drawing in the Team Topology modeler, or, where they lie there by mistake, move them out with edit_model first, then tidy again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "team_o",
+            "team_1",
+            "team_2",
+            "team_3"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "redraw of one team inside another, edges that meet",
+    "does": "redraw",
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "redraw: team_a is drawn around team_b, and laying the teams out would take it out of it; a person arranges the drawing in the Team Topology modeler, or, where it lies there by mistake, move it out with edit_model first, then redraw again",
+        "category": "model",
+        "details": {
+          "ids": [
+            "team_a",
+            "team_b"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "two equal boxes are not drawn around each other",
+    "does": "tidy",
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_b down, off its overlap with team_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move of the outer team alone",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "op 0 (move): team_p is drawn around team_q and team_r, and the move would leave them behind; name them in the move too, or a person moves them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_q",
+            "team_r"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a move of the outer team with one of two",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p",
+          "team_q"
+        ],
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "op 0 (move): team_p is drawn around team_r, and the move would leave it behind; name it in the move too, or a person moves them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_r"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a move of the outer team with both",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p",
+          "team_q",
+          "team_r"
+        ],
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 660,\n        \"y\": -82\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 700,\n        \"y\": 68\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_r\",\n      \"type\": \"platform\",\n      \"label\": \"team_r\",\n      \"position\": {\n        \"x\": 980,\n        \"y\": 68\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_p right of team_a",
+          "moved team_q right of team_a",
+          "moved team_r right of team_a"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move of the outer team alone by less than its margin: the inner one lies where it would go",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "below": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "op 0 (move): team_p is drawn around team_q, and the move would leave it behind; name it in the move too, or a person moves them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_q"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an inner team left behind comes before a pair a later op parts",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "rightOf": "team_a"
+      },
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "New",
+        "below": "team_x"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "op 0 (move): team_p is drawn around team_q, and the move would leave it behind; name it in the move too, or a person moves them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_q"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "the outer team moved alone after a new column went past it: put on the move",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "below": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "op 1 (move): team_p is drawn around team_q, and the move would leave it behind; name it in the move too, or a person moves them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "team_p",
+            "team_q"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect offers a move of a team an op before it took out of another",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_q"
+        ],
+        "rightOf": "team_p"
+      },
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "team_q"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 1 (connect): team_a and team_q do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_q\"],\"rightOf\":\"team_a\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "team_a",
+            "team_q"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_q"
+            ],
+            "rightOf": "team_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect offers a move where an outer team and its inner one moved together before",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_c",
+          "team_a"
+        ],
+        "below": "team_b"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New",
+        "as": "$n",
+        "rightOf": "team_c"
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "$n",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 2 (connect): team_new and team_b do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_b\"],\"above\":\"team_new\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 2,
+          "ids": [
+            "team_new",
+            "team_b"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_b"
+            ],
+            "above": "team_new"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a move that names an inner team takes it out",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_q"
+        ],
+        "rightOf": "team_p"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 660,\n        \"y\": 235\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_r\",\n      \"type\": \"platform\",\n      \"label\": \"team_r\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_q right of team_p"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "adds that need no room of the outer team keep the inner ones",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New",
+        "below": "team_a"
+      },
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "Newer"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 180,\n        \"y\": 464\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_newer\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Newer\",\n      \"position\": {\n        \"x\": 680,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_r\",\n      \"type\": \"platform\",\n      \"label\": \"team_r\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\"",
+          "stream-aligned team team_newer \"Newer\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new below team_a, further along where it was free",
+          "placed team_newer as the next column"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new",
+          "team_newer"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a new lane where the platform is",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 126\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 550\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 260\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 400\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next lane, below team_p, the first slot that parts no seated pair and takes no team out of another"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a widening of the outer team, on the connect",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_b"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "op 0 (connect): team_p is drawn around team_q, and widening team_p to reach team_b would take it out; a person resizes it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_q"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a widening that would push a platform around a team, and one that would push the team inside it first",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_c"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "op 0 (connect): widening team_p to reach team_c would push a team out of the one drawn around it; a person resizes it in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_c"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a new column pushes a team that would push a platform around another: past both",
+    "does": [
+      {
+        "op": "add",
+        "kind": "stream-aligned",
+        "name": "New"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_b\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_b\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_c\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_c\",\n      \"position\": {\n        \"x\": 660,\n        \"y\": -20\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 1340,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 860,\n        \"y\": -50\n      },\n      \"size\": {\n        \"width\": 400,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 900,\n        \"y\": 100\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "stream-aligned team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new as the next column, right of team_p, the first slot that parts no seated pair and takes no team out of another"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move of the outer team and all it holds where another lies: the other side of all three",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "int_platform_payments",
+          "int_runtime_maps"
+        ]
+      },
+      {
+        "op": "move",
+        "ids": [
+          "grp_platform",
+          "team_maps",
+          "team_runtime"
+        ],
+        "above": "team_pricing"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 1 (move): team_onboarding lies above team_pricing, where grp_platform, team_maps and team_runtime would go; send instead {\"op\":\"move\",\"ids\":[\"grp_platform\",\"team_maps\",\"team_runtime\"],\"rightOf\":\"team_pricing\"}",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "grp_platform",
+            "team_maps",
+            "team_runtime",
+            "team_pricing",
+            "team_onboarding"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "grp_platform",
+              "team_maps",
+              "team_runtime"
+            ],
+            "rightOf": "team_pricing"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a move that parts the interaction inside: the one way out keeps the teams in",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_maps"
+        ],
+        "rightOf": "team_onboarding"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "pair-broken",
+        "message": "op 0 (move): the move would part int_runtime_maps from team_runtime and team_maps; remove int_runtime_maps first",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "int_runtime_maps",
+            "team_runtime",
+            "team_maps"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect that would have to move a team inside, or the one around it alone",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "int_platform_payments",
+          "int_runtime_maps"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_pricing",
+          "team_maps"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 1 (connect): team_pricing and team_maps do not face each other; send instead {\"op\":\"move\",\"ids\":[\"team_pricing\"],\"rightOf\":\"team_maps\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 1,
+          "ids": [
+            "team_pricing",
+            "team_maps"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_pricing"
+            ],
+            "rightOf": "team_maps"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "edges that meet at two decimals: the platform and its teams move as one",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p",
+          "team_q",
+          "team_r"
+        ],
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"complicated-subsystem\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 900,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 170,\n        \"height\": 150\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 1130,\n        \"y\": 254\n      },\n      \"size\": {\n        \"width\": 540,\n        \"height\": 242.54\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 1170,\n        \"y\": 406.54\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_r\",\n      \"type\": \"platform\",\n      \"label\": \"team_r\",\n      \"position\": {\n        \"x\": 1430,\n        \"y\": 406.54\n      },\n      \"size\": {\n        \"width\": 200,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_qr\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 1344,\n        \"y\": 415.54\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "moved team_p right of team_a",
+          "moved team_q right of team_a",
+          "moved team_r right of team_a",
+          "moved int_qr with team_q and team_r",
+          "rounded team_q's position to two decimals, as the format writes it",
+          "rounded team_r's position to two decimals, as the format writes it",
+          "rounded int_qr's position to two decimals, as the format writes it"
+        ]
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "edges that meet at two decimals: the platform moves alone",
+    "does": [
+      {
+        "op": "move",
+        "ids": [
+          "team_p"
+        ],
+        "rightOf": "team_a"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "grouping",
+        "message": "op 0 (move): team_p is drawn around team_q and team_r, and the move would leave them behind; name them in the move too, or a person moves them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_q",
+            "team_r"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect of the outer team with an inner one",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_p",
+          "team_q"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_p and team_q do not face each other; a person resizes or moves one of them in the Team Topology modeler",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_p",
+            "team_q"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect of an inner team with one outside",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_a",
+          "team_q"
+        ]
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "not-facing",
+        "message": "op 0 (connect): team_a and team_q do not face each other: team_p lies between them; send instead {\"op\":\"move\",\"ids\":[\"team_a\"],\"below\":\"team_q\"}, then this connect again",
+        "category": "model",
+        "details": {
+          "op": 0,
+          "ids": [
+            "team_a",
+            "team_q"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_a"
+            ],
+            "below": "team_q"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a connect of two inner teams, and of the outer one with the lane",
+    "does": [
+      {
+        "op": "connect",
+        "mode": "collaboration",
+        "between": [
+          "team_r",
+          "team_q"
+        ]
+      },
+      {
+        "op": "connect",
+        "mode": "x-as-a-service",
+        "provider": "team_p",
+        "consumer": "team_a"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_r\",\n      \"type\": \"platform\",\n      \"label\": \"team_r\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_p_a\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 256,\n        \"y\": 84\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    },\n    {\n      \"id\": \"int_r_q\",\n      \"mode\": \"collaboration\",\n      \"position\": {\n        \"x\": 244,\n        \"y\": 309\n      },\n      \"size\": {\n        \"width\": 112,\n        \"height\": 72\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "collaboration interaction int_r_q: between team_r and team_q",
+          "x-as-a-service interaction int_p_a: team_p provides to team_a"
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "seated int_r_q on team_q and team_r",
+          "seated int_p_a on team_a and team_p"
+        ]
+      },
+      "ids": {
+        "created": [
+          "int_r_q",
+          "int_p_a"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "an add next to an inner team comes to lie outside the outer one",
+    "does": [
+      {
+        "op": "add",
+        "kind": "platform",
+        "name": "New",
+        "rightOf": "team_r"
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_new\",\n      \"type\": \"platform\",\n      \"label\": \"New\",\n      \"position\": {\n        \"x\": 620,\n        \"y\": 280\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_r\",\n      \"type\": \"platform\",\n      \"label\": \"team_r\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [
+          "platform team team_new \"New\""
+        ],
+        "changed": [],
+        "removed": [],
+        "notes": [],
+        "format": [
+          "placed team_new right of team_r"
+        ]
+      },
+      "ids": {
+        "created": [
+          "team_new"
+        ],
+        "changed": [],
+        "removed": []
+      }
+    }
+  },
+  {
+    "name": "a move next to an inner team, inside the outer one",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_r"
+        ]
+      },
+      {
+        "op": "add",
+        "kind": "enabling",
+        "name": "New",
+        "as": "$n"
+      },
+      {
+        "op": "move",
+        "ids": [
+          "$n"
+        ],
+        "rightOf": "team_q"
+      }
+    ],
+    "answer": {
+      "refused": {
+        "code": "no-room",
+        "message": "op 2 (move): team_p lies right of team_q, where team_new would go; send instead {\"op\":\"move\",\"ids\":[\"team_new\"],\"below\":\"team_q\"}",
+        "category": "model",
+        "details": {
+          "op": 2,
+          "ids": [
+            "team_new",
+            "team_q",
+            "team_p"
+          ],
+          "send": {
+            "op": "move",
+            "ids": [
+              "team_new"
+            ],
+            "below": "team_q"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "the outer team removed, the inner ones stay",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_p"
+        ]
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_q\",\n      \"type\": \"platform\",\n      \"label\": \"team_q\",\n      \"position\": {\n        \"x\": 40,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    },\n    {\n      \"id\": \"team_r\",\n      \"type\": \"platform\",\n      \"label\": \"team_r\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "platform team team_p \"team_p\""
+        ],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [],
+        "removed": [
+          "team_p"
+        ]
+      }
+    }
+  },
+  {
+    "name": "an inner team removed, retyped, renamed",
+    "does": [
+      {
+        "op": "remove",
+        "ids": [
+          "team_q"
+        ]
+      },
+      {
+        "op": "retype",
+        "id": "team_r",
+        "kind": "enabling"
+      },
+      {
+        "op": "set",
+        "id": "team_r",
+        "set": {
+          "name": "Inner"
+        }
+      }
+    ],
+    "answer": {
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Held\",\n  \"nodes\": [\n    {\n      \"id\": \"team_a\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"team_a\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_p\",\n      \"type\": \"platform\",\n      \"label\": \"team_p\",\n      \"position\": {\n        \"x\": 0,\n        \"y\": 150\n      },\n      \"size\": {\n        \"width\": 600,\n        \"height\": 260\n      }\n    },\n    {\n      \"id\": \"team_r\",\n      \"type\": \"enabling\",\n      \"label\": \"Inner\",\n      \"position\": {\n        \"x\": 320,\n        \"y\": 300\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 90\n      }\n    }\n  ],\n  \"interactions\": [],\n  \"flows\": []\n}\n",
+      "unchanged": false,
+      "report": {
+        "created": [],
+        "changed": [
+          "team team_r: platform -> enabling",
+          "team team_r: name \"Inner\""
+        ],
+        "removed": [
+          "platform team team_q \"team_q\""
+        ],
+        "notes": []
+      },
+      "ids": {
+        "created": [],
+        "changed": [
+          "team_r"
+        ],
+        "removed": [
+          "team_q"
+        ]
+      }
+    }
+  }
+]

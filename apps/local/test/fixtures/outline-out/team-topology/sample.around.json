@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "teams/sample.tt · Team Topology · 5 teams, 4 interactions, 1 flow, 1 annotation\naround team_checkout, depth 1: 2 neighbours, 0 links\nstream-aligned team_checkout \"Checkout & Payments\" · Owns the checkout and payment journey end-to-end.\n1 hop (2):\n  interaction int_checkout_fraud \"fraud rules\" collaboration between team_checkout and team_fraud\n  interaction int_platform_checkout x-as-a-service: team_platform provides to team_checkout",
+  "truncated": false,
+  "counts": {
+    "teams": 5,
+    "interactions": 4,
+    "flows": 1,
+    "annotations": 1
+  }
+}
