@@ -1,8 +1,8 @@
 /**
  * The subjects of designIQ's engine kit (engine-kit.ts) on the Team Topology
- * engine: the engine, its fixtures and the hooks only its notation can answer,
- * with the large topology K13 runs on, and the same subject under a .ttm.json
- * path. engine-kit-team-topology.test.ts runs K1 to K18 on them through
+ * engine: the engine as designIQ registers it, its fixtures and the hooks only
+ * its notation can answer, with the large topology K13 runs on, and the same
+ * subject under a .ttm.json path. engine-kit-team-topology.test.ts runs K1 to K18 on them through
  * designIQ's host, engine-kit-direct.test.ts the engine checks
  * (the kit's ./conformance) directly. Not a test file itself, so that both take
  * the same subjects; designIQ's, as its subject type (engine-kit.ts KitSubject)
@@ -10,8 +10,8 @@
  */
 import { Topology } from "@miragon/team-topologies-schema-model";
 
+import { ENGINES } from "../src/engines.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
-import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { KIT_MAX_DOC_BYTES, type KitSubject, type Ops } from "./engine-kit.ts";
 import {
   AT_THE_BOUND,
@@ -125,7 +125,7 @@ export const LARGE_OPS: Ops = [
  */
 export const K13_BOUND_MS = 6_000;
 export const SUBJECT: KitSubject = {
-  engine: teamTopologyEngine,
+  engine: ENGINES["team-topology"]!,
   path: PATH,
   fixtures: FIXTURES,
   noop: (text) => {

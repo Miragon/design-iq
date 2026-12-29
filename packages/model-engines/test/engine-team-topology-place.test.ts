@@ -39,12 +39,12 @@
  * A failing assertion names the fixture, the request or the id, never a canary.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 
 import { interactionEnds } from "@designiq/notations/team-topology";
 import {
@@ -59,9 +59,8 @@ import { type InteractionMode, type TeamType, Topology } from "@miragon/team-top
 import { BOUND } from "../src/team-topology/bounds.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
-import { freshInteraction, freshTeam, placeAll } from "../src/team-topology/place.ts";
-import { readTopology, writeChanged } from "../src/team-topology/read.ts";
-import { arrangementOf, endsOf } from "./engine-team-topology-fixtures.ts";
+import { TopologyText } from "../src/team-topology/read.ts";
+import { arrangementOf, endsOf, rectOf } from "./engine-team-topology-fixtures.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 import {
   apart,
@@ -69,15 +68,17 @@ import {
   assertNamed,
   boxes,
   canaryTopology,
+  drafted,
   FIXTURES,
   MODES,
   ONLINE_SHOP,
   pairs,
   parsed,
   pass,
+  place,
+  read,
   RIDE_HAILING,
   SAMPLE,
-  teamOverlaps,
   topology,
 } from "./engine-team-topology-place-fixtures.ts";
 
@@ -87,6 +88,19 @@ const TOPOLOGY = runOn();
 
 const layout = (text: string, mode: ModelLayoutMode, path?: string): Promise<EngineOutput> =>
   runOn(path).layout(text, mode);
+
+/** a topology's text as the engine writes one it changed */
+const written = (doc: TtDocument): string => new TopologyText("").rewritten(doc);
+
+/** the pairs of teams that overlap */
+function teamOverlaps(doc: TtDocument): Set<string> {
+  const out = new Set<string>();
+  const teams = [...doc.nodes].sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const [i, a] of teams.entries()) {
+    for (const b of teams.slice(i + 1)) if (!apart(rectOf(a), rectOf(b))) out.add(`${a.id} ${b.id}`);
+  }
+  return out;
+}
 
 /** the EngineRefusal a call refuses with */
 const refusalOf = (fn: () => Promise<unknown>): Promise<EngineRefusal> => refusedAsync(fn);
@@ -320,27 +334,25 @@ test("a push moves what lies beyond the new column and names it; it never parts 
 });
 
 test("a refused batch leaves the document as it was: a push the batch made before the refusal included", () => {
-  const { doc } = readTopology(
+  const draft = drafted(
     topology([
       { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
       { id: "team_b", type: "stream-aligned", x: 560, y: 200 },
       { id: "team_c", type: "complicated-subsystem", x: 880, y: 173 },
     ]),
-    KIT_WORDS,
+    [
+      { team: "team_d", type: "stream-aligned" },
+      { interaction: "int_cd", mode: "x-as-a-service" },
+    ],
   );
-  doc.nodes.push(freshTeam("team_d", "stream-aligned", "team_d"));
-  doc.interactions.push(freshInteraction("int_cd", "x-as-a-service"));
+  const { doc } = draft;
   const was = boxes(structuredClone(doc));
   // team_d pushes team_c right, then the x-as-a-service between them side by side is refused
   const e = refused(() =>
-    placeAll(
-      doc,
-      [
-        { kind: "add", id: "team_d", op: 0 },
-        { kind: "connect", id: "int_cd", op: 1, ends: ["team_c", "team_d"] },
-      ],
-      { fresh: new Set(["team_d", "int_cd"]) },
-    ),
+    place(draft, [
+      { kind: "add", id: "team_d", op: 0 },
+      { kind: "connect", id: "int_cd", op: 1, ends: ["team_c", "team_d"] },
+    ]),
   );
   assert.equal(e.code, "not-facing");
   assert.deepEqual(boxes(doc), was, "no element moved: team_c where it was, team_d and int_cd not placed");
@@ -410,7 +422,7 @@ test("along its arrangement a stream-aligned team keeps the arrangement's gap, a
   assert.deepEqual(boxes(hinted.doc).get("team_x"), { x: 1260, y: 200, width: 240, height: 96 });
   const next = pass(row, [{ team: "team_x", type: "stream-aligned" }], [{ kind: "add", id: "team_x", op: 0 }]);
   assert.deepEqual(boxes(next.doc).get("team_x"), boxes(hinted.doc).get("team_x"), "where the next column goes");
-  assert.deepEqual(move(writeChanged(hinted.doc), "team_x", "rightOf", "team_c").format, [], "and a move leaves it");
+  assert.deepEqual(move(written(hinted.doc), "team_x", "rightOf", "team_c").format, [], "and a move leaves it");
   // a column moved to where it stands changes nothing, the middle one too; one moved elsewhere keeps the row's gap
   assert.deepEqual(move(row, "team_b", "rightOf", "team_a").format, [], "the middle column stays");
   assert.deepEqual(move(row, "team_c", "rightOf", "team_b").format, [], "the last column stays");
@@ -443,6 +455,28 @@ test("along its arrangement a stream-aligned team keeps the arrangement's gap, a
   });
 });
 
+test("an add beside a team whose own add comes later goes after it", () => {
+  const { format, doc } = pass(
+    topology([
+      { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
+      { id: "team_c", type: "stream-aligned", x: 560, y: 200 },
+    ]),
+    [
+      { team: "team_x", type: "stream-aligned" },
+      { team: "team_y", type: "stream-aligned" },
+    ],
+    [
+      { kind: "add", id: "team_x", op: 0, hint: { side: "leftOf", anchor: "team_y" } },
+      { kind: "add", id: "team_y", op: 1, hint: { side: "rightOf", anchor: "team_a" } },
+    ],
+  );
+  assert.deepEqual(format, [
+    "placed team_y right of team_a, further along where it was free",
+    "placed team_x left of team_y, further along where it was free",
+  ]);
+  assert.deepEqual(boxes(doc).get("team_x"), { x: -80, y: 200, width: 240, height: 96 });
+});
+
 test("along its arrangement a stream-aligned team stays in line with it where it then faces its neighbour, as the next lane does", () => {
   const hint = (side: "rightOf" | "below", anchor: string) => ({ side, anchor });
   // ride-hailing.tt: the next lane goes below the platform, at the lanes' x, and a move below the platform leaves it
@@ -454,7 +488,7 @@ test("along its arrangement a stream-aligned team stays in line with it where it
   const lane = { x: 220, y: 692, width: 240, height: 96 };
   assert.deepEqual(boxes(next.doc).get("team_rides"), lane);
   const stays = pass(
-    writeChanged(next.doc),
+    written(next.doc),
     [],
     [{ kind: "move", ids: ["team_rides"], op: 0, hint: hint("below", "team_platform") }],
   );
@@ -484,7 +518,7 @@ test("along its arrangement a stream-aligned team stays in line with it where it
   const inRow = beside("team_c");
   assert.deepEqual(boxes(inRow.doc).get("team_x"), { x: 1130, y: 200, width: 240, height: 96 }, "80 right, in the row");
   const moved = pass(
-    writeChanged(inRow.doc),
+    written(inRow.doc),
     [],
     [{ kind: "move", ids: ["team_x"], op: 0, hint: hint("rightOf", "team_c") }],
   );
@@ -499,7 +533,7 @@ test("the first stream-aligned team goes above the platform left-aligned with it
   const above = { x: 240, y: 250, width: 240, height: 96 };
   assert.deepEqual(boxes(first.doc).get("team_a"), above);
   const stays = pass(
-    writeChanged(first.doc),
+    written(first.doc),
     [],
     [{ kind: "move", ids: ["team_a"], op: 0, hint: { side: "above", anchor: "team_p" } }],
   );
@@ -524,7 +558,7 @@ test("a note keeps 40 beside its neighbour, added on its target or by a hint, an
   assert.deepEqual(on.format, ["placed ann_x right of team_fraud"]);
   assert.deepEqual(boxes(on.doc).get("ann_x"), { x: 1080, y: 218, width: 200, height: 64 });
   const stays = pass(
-    writeChanged(on.doc),
+    written(on.doc),
     [],
     [{ kind: "move", ids: ["ann_x"], op: 0, hint: { side: "rightOf", anchor: "team_fraud" } }],
   );
@@ -588,6 +622,19 @@ test("move: a seated interaction follows when both its teams move, is re-seated 
   assert.equal(e.code, "pair-broken");
   assert.equal(e.details.op, 2);
   assert.match(e.message, /^op 2 \(move\): the move would part int_checkout_fraud from team_checkout and team_fraud/);
+});
+
+test("move: a team put beside the one it is stacked with parts their interaction, which keeps its arrangement", async () => {
+  const stacked = topology(
+    [
+      { id: "team_a", type: "stream-aligned", x: 0, y: 0 },
+      { id: "team_b", type: "complicated-subsystem", x: 0, y: 150 },
+    ],
+    [{ id: "int_ab", mode: "collaboration", x: 40, y: 87 }],
+  );
+  const e = await refusalOf(() => TOPOLOGY.apply(stacked, [{ op: "move", ids: ["team_a"], leftOf: "team_b" }]));
+  assert.equal(e.code, "pair-broken");
+  assert.match(e.message, /^op 0 \(move\): the move would part int_ab from team_a and team_b;/);
 });
 
 test("the pair invariant: a placement that parts a pair it never touched is pair-broken, put on the op whose element comes between", () => {
@@ -1414,45 +1461,40 @@ const inside = (doc: TtDocument): boolean =>
     (b) => b.x >= -BOUND && b.y >= -BOUND && b.x + b.width <= BOUND && b.y + b.height <= BOUND,
   );
 
-test("bounds: an element past the engine's bounds is no-room for every mode and a placement, answered at once", () => {
-  // in a child process the test stops: a team at x 1e19 once held every mode in an endless walk of grid cells
-  const url = (path: string): string => JSON.stringify(new URL(path, import.meta.url).href);
-  const child = spawnSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "--eval",
-      `
-      const { teamTopologyEngine } = await import(${url("../src/team-topology/engine.ts")});
-      const { freshTeam, placeAll } = await import(${url("../src/team-topology/place.ts")});
-      const { readTopology } = await import(${url("../src/team-topology/read.ts")});
-      const codes = {};
-      const code = async (fn) => { try { await fn(); return "answered"; } catch (e) { return e.code ?? String(e); } };
-      for (const x of [1e19, 2e6, -1.5e6]) {
-        const text = JSON.stringify({ version: 3, title: "Far", nodes: [
-          { id: "team_a", type: "stream-aligned", label: "A", position: { x, y: 0 }, size: { width: 240, height: 96 } },
-          { id: "team_p", type: "platform", label: "P", position: { x, y: 150 }, size: { width: 380, height: 130 } },
-        ], interactions: [
-          { id: "int_pa", mode: "x-as-a-service", position: { x: x + 76, y: 84 }, size: { width: 88, height: 78 } },
-        ], flows: [], annotations: [] });
-        const words = { outline: "o", edit: "e", operations: "d", layout: "l", validate: "v" };
-        const ctx = { path: "kit/far.tt", words };
-        for (const mode of ["tidy", "redraw", "repair"]) codes[x + " " + mode] = await code(() => teamTopologyEngine.layout(text, mode, ctx));
-        codes[x + " empty batch"] = await code(() => teamTopologyEngine.apply(text, [], ctx));
-        codes[x + " placement"] = await code(() => {
-          const { doc } = readTopology(text, ctx.words);
-          doc.nodes.push(freshTeam("team_new", "stream-aligned", "New"));
-          placeAll(doc, [{ kind: "add", id: "team_new", op: 0 }], { fresh: new Set(["team_new"]) });
-        });
-      }
-      process.stderr.write(JSON.stringify(codes));
-      `,
-    ],
-    { encoding: "utf8", timeout: 20_000 },
-  );
-  assert.equal(child.signal, null, "the child answered within 20 s");
-  assert.equal(child.status, 0, `the child ran to its end: ${child.stderr}`);
-  const codes = JSON.parse(child.stderr.trimEnd().split("\n").at(-1)!) as Record<string, string>;
+test("bounds: an element past the engine's bounds is no-room for every mode and a placement, answered at once", async () => {
+  // each call has 20 s: a team at x 1e19 once held every mode in an endless walk of grid cells, which no test timeout stops
+  const inTime = <T>(call: () => T): T => runInNewContext("call()", { call }, { timeout: 20_000 }) as T;
+  const code = async (call: () => unknown): Promise<string> => {
+    try {
+      await inTime(call);
+      return "answered";
+    } catch (e) {
+      return (e as { code?: string }).code ?? String(e);
+    }
+  };
+  const ctx = { path: "kit/far.tt", words: KIT_WORDS };
+  const codes: Record<string, string> = {};
+  for (const x of [1e19, 2e6, -1.5e6]) {
+    const at = (y: number, width: number, height: number) => ({ position: { x, y }, size: { width, height } });
+    const text = JSON.stringify({
+      version: 3,
+      title: "Far",
+      nodes: [
+        { id: "team_a", type: "stream-aligned", label: "A", ...at(0, 240, 96) },
+        { id: "team_p", type: "platform", label: "P", ...at(150, 380, 130) },
+      ],
+      interactions: [
+        { id: "int_pa", mode: "x-as-a-service", position: { x: x + 76, y: 84 }, size: { width: 88, height: 78 } },
+      ],
+      flows: [],
+      annotations: [],
+    });
+    for (const mode of MODES) codes[`${x} ${mode}`] = await code(() => teamTopologyEngine.layout(text, mode, ctx));
+    codes[`${x} empty batch`] = await code(() => teamTopologyEngine.apply(text, [], ctx));
+    codes[`${x} placement`] = await code(() =>
+      place(drafted(text, [{ team: "team_new", type: "stream-aligned" }]), [{ kind: "add", id: "team_new", op: 0 }]),
+    );
+  }
   for (const [what, code] of Object.entries(codes)) assert.equal(code, "no-room", `${what}: refused no-room`);
   assert.equal(Object.keys(codes).length, 15);
 
@@ -1460,7 +1502,7 @@ test("bounds: an element past the engine's bounds is no-room for every mode and 
     { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
     { id: "team_far", type: "complicated-subsystem", x: 240, y: 2_000_000 },
   ]);
-  const e = refused(() => readTopology(far, KIT_WORDS));
+  const e = refused(() => read(far));
   assert.equal(e.code, "no-room");
   assert.equal(e.category, "model");
   assert.match(e.message, /^team_far lies outside the area the engine works in/);
@@ -1551,14 +1593,10 @@ test("write: a version 2 file becomes version 3 with a note; the engine reads ba
   );
   const doc = parsed(SAMPLE);
   doc.nodes[0]!.size = { width: 0, height: 96 };
-  const e = refused(() => writeChanged(doc));
+  const e = refused(() => written(doc));
   assert.equal(e.code, "unexpected-change");
   assert.equal(e.category, "internal");
-  assert.equal(
-    writeChanged(parsed(SAMPLE)),
-    SAMPLE,
-    "a topology the canvas reads is written as the serializer writes it",
-  );
+  assert.equal(written(parsed(SAMPLE)), SAMPLE, "a topology the canvas reads is written as the serializer writes it");
 });
 
 test("the engine's operations: an empty batch normalizes, an operation applies, one it does not know is usage", async () => {

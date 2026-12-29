@@ -73,7 +73,7 @@ export class PlatformRow {
 
   /**
    * `t` at `slot` as wide as it takes to reach the columns of `unseated` right of
-   * it: only toward a column it does not reach, as place.ts widens, and only where
+   * it: only toward a column it does not reach, as widening.ts widens, and only where
    * that seats every pair it widens for. One it reaches and cannot seat, or one no
    * width seats (the gap below a taller column), is the final check's.
    */

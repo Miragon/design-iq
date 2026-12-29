@@ -19,12 +19,9 @@ allowBuilds:
   "@vscode/vsce-sign": false
 minimumReleaseAgeExclude:
   - "@miragon/docs-starter@3.0.0"
-  # The Board's engine and reading from the modeler suite (ADR 0011): published
-  # 2026-12-27 17:02 UTC, adopted the same day. Unblock: from 2026-12-28 17:03 UTC on
+  # Value Chain's engine and reading from the modeler suite (ADR 0011): published
+  # 2026-12-28 12:49 UTC, adopted the same day. Unblock: from 2026-12-29 12:50 UTC on
   # pnpm's one-day window has passed and this entry goes
-  - "@miragon/board-operations@0.1.0"
-  # Value Chain's, the same way: published 2026-12-28 12:49 UTC, adopted the same day.
-  # Unblock: from 2026-12-29 12:50 UTC on this entry goes
   - "@miragon/value-chain-operations@0.1.0"
 overrides:
   # vitepress 1.6.4 (docs/) is the latest release and still requests vite

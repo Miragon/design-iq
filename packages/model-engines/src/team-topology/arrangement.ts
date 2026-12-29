@@ -114,12 +114,17 @@ export class TeamArrangement {
   static #largestGroup(teams: readonly TeamNode[], key: (t: TeamNode) => number): readonly TeamNode[] {
     const groups = new Map<number, TeamNode[]>();
     for (const t of teams) {
-      const group = groups.get(key(t));
+      const at = key(t);
+      const group = groups.get(at);
       if (group) group.push(t);
-      else groups.set(key(t), [t]);
+      else groups.set(at, [t]);
     }
-    const [largest] = [...groups].sort(([a, one], [b, other]) => other.length - one.length || a - b);
-    return largest?.[1] ?? [];
+    let largest: { readonly at: number; readonly group: readonly TeamNode[] } = { at: Infinity, group: [] };
+    for (const [at, group] of groups) {
+      const longer = group.length - largest.group.length;
+      if (longer > 0 || (longer === 0 && at < largest.at)) largest = { at, group };
+    }
+    return largest.group;
   }
 
   /** the gap from `a` to `b` along the arrangement, or undefined where they keep none */

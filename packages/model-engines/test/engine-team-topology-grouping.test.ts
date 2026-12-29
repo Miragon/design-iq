@@ -13,6 +13,7 @@ import { surrounds } from "@designiq/notations/team-topology";
 import type { EngineOutput, EngineRefusal } from "@miragon/modeler-operations";
 import { DirectEngineRun, KIT_WORDS, type Ops, refused } from "@miragon/modeler-operations/conformance";
 
+import { BOUND } from "../src/team-topology/bounds.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { Grouping } from "../src/team-topology/grouping.ts";
@@ -277,6 +278,51 @@ test("a move of the outer team alone is refused, naming every team to send with 
   // some of the teams inside: the missing one is named
   const some = await refusalOf([{ ...alone, ids: ["grp_platform", "team_maps"] }]);
   assert.match(some.message, /grp_platform is drawn around team_runtime, and the move would leave it behind; name it/);
+});
+
+test("many teams inside: a move names the first twelve, a widening the first three, and each counts the rest", async () => {
+  const drawing = (n: number): string => {
+    const inner = Array.from({ length: n }, (_, i) => ({
+      id: `team_i${String(i).padStart(2, "0")}`,
+      type: "stream-aligned" as const,
+      x: 20 + (i % 5) * 260,
+      y: 20 + Math.floor(i / 5) * 110,
+    }));
+    return topology([
+      { id: "team_o", type: "platform", x: 0, y: 0, width: 1400, height: 500 },
+      { id: "team_z", type: "stream-aligned", x: 1600, y: -200 },
+      ...inner,
+    ]);
+  };
+  const move = await refusalOf([{ op: "move", ids: ["team_o"], rightOf: "team_z" }], drawing(13));
+  assert.match(move.message, /^op 0 \(move\): team_o is drawn around team_i00, .*, team_i11 and 1 more, /);
+  assert.equal((move.details.ids as string[]).length, 13, "team_o and the twelve");
+  const widen = await refusalOf(
+    [{ op: "connect", mode: "x-as-a-service", provider: "team_o", consumer: "team_z" }],
+    drawing(4),
+  );
+  assert.match(widen.message, /team_o is drawn around team_i00, team_i01, team_i02 and 1 more, and widening /);
+  assert.deepEqual(widen.details.ids, ["team_o", "team_i00", "team_i01", "team_i02"]);
+});
+
+test("a move of an outer team with an interaction inside it is refused for the pair first, which it would part", async () => {
+  const e = await refusalOf([{ op: "move", ids: ["grp_platform", "int_runtime_maps"], rightOf: "team_pricing" }]);
+  assert.equal(e.code, "pair-broken");
+  assert.match(e.message, /^op 0 \(move\): the move would part int_runtime_maps from team_runtime and team_maps;/);
+});
+
+test("a widening that would push a team drawn around others past the engine's bounds is refused for the grouping", async () => {
+  const drawing = (...inner: Parameters<typeof topology>[0]): string =>
+    topology([
+      { id: "team_c", type: "stream-aligned", x: 600, y: BOUND - 700 },
+      { id: "team_p", type: "platform", x: 0, y: BOUND - 500 },
+      { id: "team_o", type: "platform", x: 700, y: BOUND - 480, width: 400, height: 440 },
+      ...inner,
+    ]);
+  const widen: Ops = [{ op: "connect", mode: "x-as-a-service", provider: "team_p", consumer: "team_c" }];
+  assert.equal((await refusalOf(widen, drawing())).code, "no-room", "one that holds no other");
+  const around = drawing({ id: "team_i", type: "platform", x: 720, y: BOUND - 460, width: 200, height: 90 });
+  assert.equal((await refusalOf(widen, around)).code, "grouping");
 });
 
 test("a move that names a team inside takes it out", async () => {

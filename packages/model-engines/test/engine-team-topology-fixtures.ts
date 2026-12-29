@@ -23,7 +23,7 @@ import { input } from "./engine-team-topology-inputs.ts";
 
 export const PATH = "kit/topology.tt";
 
-export const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
+const canary = (): string => `Q${randomBytes(12).toString("hex")}`;
 
 export const DEFAULT_SIZE: Readonly<Record<TeamType, { width: number; height: number }>> = {
   "stream-aligned": { width: 240, height: 96 },
@@ -76,9 +76,9 @@ export const arrangementOf = (teams: Parameters<typeof TeamArrangement.of>[0]) =
 // ── the fixtures ────────────────────────────────────────────────────────────
 
 export const SAMPLE = input("sample.tt");
-export const ONLINE_SHOP = input("online-shop.tt");
+const ONLINE_SHOP = input("online-shop.tt");
 export const RIDE_HAILING = input("ride-hailing.tt");
-export const VALIDATOR = input("team-topology.tt");
+const VALIDATOR = input("team-topology.tt");
 
 /**
  * Two lanes over a platform drawn around two of its teams (a platform
@@ -253,8 +253,8 @@ export const FIXTURES: readonly { name: string; text: string; canonical: boolean
 export const UNREADABLE = canary();
 export const BROKEN = `{"version": 3, "title": ${UNREADABLE}`;
 /** sample.tt broken where a coordinate is, as the canary sweep breaks it */
-export const BROKEN_AT_X = canary();
-export const BROKEN_SAMPLE = SAMPLE.replace(/"x": 560/, `"x": ${BROKEN_AT_X}`);
+const BROKEN_AT_X = canary();
+const BROKEN_SAMPLE = SAMPLE.replace(/"x": 560/, `"x": ${BROKEN_AT_X}`);
 
 /** the boxes of a text, as the kit compares them: shapes and interactions, each a layer */
 export function boxes(
@@ -293,13 +293,13 @@ export const TOPOLOGY = new DirectEngineRun(teamTopologyEngine, { path: PATH, wo
 // ── the seeded walks ────────────────────────────────────────────────────────
 
 /** what a walk draws its batches with: an int from `lo` to `hi`, one of `ids` ("nothing" of none) */
-export interface Seeded {
+interface Seeded {
   readonly int: (lo: number, hi: number) => number;
   readonly pick: (ids: readonly string[]) => string;
 }
 
 /** mulberry32 from `seed`: the same numbers on every run, in 32-bit steps that never lose a digit */
-export function seeded(seed: number): Seeded {
+function seeded(seed: number): Seeded {
   let state = seed;
   const random = (): number => {
     state = (state + 0x6d2b79f5) | 0;

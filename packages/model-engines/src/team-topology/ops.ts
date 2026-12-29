@@ -23,7 +23,7 @@ export const TEAM_KINDS = TEAM_TYPES as readonly TeamType[] as [TeamType, ...Tea
 export const INTERACTION_MODES = MODES as readonly InteractionMode[] as [InteractionMode, ...InteractionMode[]];
 
 /** what `add` makes: a team of a type, a flow of change, or an annotation */
-export const ADD_KINDS = [...TEAM_KINDS, "flow", "annotation"] as const;
+const ADD_KINDS = [...TEAM_KINDS, "flow", "annotation"] as const;
 export type AddKind = (typeof ADD_KINDS)[number];
 
 /** the neighbour hints */

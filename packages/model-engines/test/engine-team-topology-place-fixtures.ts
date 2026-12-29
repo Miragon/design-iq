@@ -1,8 +1,8 @@
 /**
  * The Team Topology arrangement's and placement's fixtures
  * (engine-team-topology-place.test.ts): every Team Topology fixture of the
- * repository, the placement pass driven as the operations drive it, the boxes,
- * pairs and overlaps the tests read. Shared with designIQ's host on them
+ * repository, the placement pass driven as the operations drive it, the boxes
+ * and pairs the tests read. Shared with designIQ's host on them
  * (engine-kit-team-topology-place.test.ts). Not a test file itself, and like the
  * engine-level tests it imports nothing of designIQ (pnpm arch:
  * engine-level-tests-import-nothing-of-designiq).
@@ -15,15 +15,11 @@ import { KIT_FILE_SYNTAX, KIT_WORDS } from "@miragon/modeler-operations/conforma
 import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
 import type { TtDocument } from "../src/team-topology/draft.ts";
-import {
-  freshAnnotation,
-  freshFlow,
-  freshInteraction,
-  freshTeam,
-  placeAll,
-  type PlaceRequest,
-} from "../src/team-topology/place.ts";
-import { readTopology } from "../src/team-topology/read.ts";
+import { PairEnds } from "../src/team-topology/ends.ts";
+import { Placement } from "../src/team-topology/place.ts";
+import { TopologyText } from "../src/team-topology/read.ts";
+import type { PlaceRequest } from "../src/team-topology/requests.ts";
+import { TopologyDraft } from "../src/team-topology/topology-draft.ts";
 import { endsOf, rectOf } from "./engine-team-topology-fixtures.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 
@@ -79,18 +75,8 @@ export const pairs = (doc: TtDocument): Map<string, string> =>
 export const apart = (a: Box, b: Box): boolean =>
   a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
 
-/** the pairs of teams that overlap */
-export function teamOverlaps(doc: TtDocument): Set<string> {
-  const out = new Set<string>();
-  const teams = [...doc.nodes].sort((a, b) => (a.id < b.id ? -1 : 1));
-  for (const [i, a] of teams.entries()) {
-    for (const b of teams.slice(i + 1)) if (!apart(rectOf(a), rectOf(b))) out.add(`${a.id} ${b.id}`);
-  }
-  return out;
-}
-
 /** `id` as a word of `line` */
-export const names = (line: string, id: string): boolean =>
+const names = (line: string, id: string): boolean =>
   new RegExp(`(^|[^A-Za-z0-9_$-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`).test(line);
 
 /** K8 for a change: every element whose box changed is new or named in a format line, as far as a line shows its id */
@@ -99,7 +85,7 @@ export function assertNamed(
   before: TtDocument,
   after: TtDocument,
   format: readonly string[],
-  fresh = new Set<string>(),
+  fresh: ReadonlySet<string> = new Set(),
 ): void {
   const was = boxes(before);
   for (const [id, box] of boxes(after)) {
@@ -135,6 +121,26 @@ export type Fresh =
   | { flow: string }
   | { annotation: string; on: string };
 
+/** the topology of a text as the engine reads it */
+export const read = (text: string): TtDocument => new TopologyText(text).read(KIT_WORDS).doc;
+
+/** the topology of a text with the `fresh` elements added at their default size, not placed yet */
+export function drafted(text: string, fresh: readonly Fresh[]): TopologyDraft {
+  const draft = new TopologyDraft(read(text));
+  for (const f of fresh) {
+    if ("team" in f) draft.addTeam(f.team, f.type, f.label ?? f.team);
+    else if ("interaction" in f) draft.addInteraction(f.interaction, f.mode);
+    else if ("flow" in f) draft.addFlow(f.flow, "Flow of change");
+    else draft.addAnnotation(f.annotation, "A note", f.on);
+  }
+  return draft;
+}
+
+/** the placement pass on a draft, as a batch runs it: its lines */
+export function place({ doc, fresh }: TopologyDraft, requests: readonly PlaceRequest[]): string[] {
+  return new Placement(doc, fresh, new PairEnds(doc, fresh).byId).run(requests);
+}
+
 /**
  * `text` read, the `fresh` elements added at their default size, then the pass: its lines and the document.
  * Every placement is held to K8 on the way: an element that was there and moved is named in a format line.
@@ -144,26 +150,10 @@ export function pass(
   fresh: readonly Fresh[],
   requests: readonly PlaceRequest[],
 ): { format: string[]; doc: TtDocument } {
-  const { doc } = readTopology(text, KIT_WORDS);
-  const ids = new Set<string>();
-  for (const f of fresh) {
-    if ("team" in f) {
-      doc.nodes.push(freshTeam(f.team, f.type, f.label ?? f.team));
-      ids.add(f.team);
-    } else if ("interaction" in f) {
-      doc.interactions.push(freshInteraction(f.interaction, f.mode));
-      ids.add(f.interaction);
-    } else if ("flow" in f) {
-      doc.flows.push(freshFlow(f.flow, "Flow of change"));
-      ids.add(f.flow);
-    } else {
-      doc.annotations.push(freshAnnotation(f.annotation, "A note", f.on));
-      ids.add(f.annotation);
-    }
-  }
-  const format = placeAll(doc, requests, { fresh: ids });
-  assertNamed("the placement", readTopology(text, KIT_WORDS).doc, doc, format, ids);
-  return { format, doc };
+  const draft = drafted(text, fresh);
+  const format = place(draft, requests);
+  assertNamed("the placement", read(text), draft.doc, format, draft.fresh);
+  return { format, doc: draft.doc };
 }
 
 /** a topology's text: teams, interactions, flows and annotations as given, canonical */

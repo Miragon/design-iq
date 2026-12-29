@@ -21,9 +21,9 @@ import { AppError } from "@designiq/http-kit";
 import { checkModel } from "@miragon/design-iq-validator";
 import { Topology } from "@miragon/team-topologies-schema-model";
 
+import { ENGINES } from "../src/engines.ts";
 import {
   type Applied,
-  type EngineContext,
   type EngineOutput,
   gatedApply,
   type GateTask,
@@ -33,20 +33,21 @@ import {
   type ModelLayoutMode,
 } from "../src/index.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
-import { teamTopologyEngine } from "../src/team-topology/engine.ts";
-import { freshInteraction, freshTeam, placeAll, type PlaceRequest } from "../src/team-topology/place.ts";
-import { readTopology, writeChanged } from "../src/team-topology/read.ts";
+import { TopologyText } from "../src/team-topology/read.ts";
+import type { PlaceRequest } from "../src/team-topology/requests.ts";
 import { KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
 import { endsOf } from "./engine-team-topology-fixtures.ts";
 import {
   assertClean,
   canaryTopology,
+  drafted,
   FIXTURES,
   type Fresh,
   MODES,
   ONLINE_SHOP,
   parsed,
   pass,
+  place,
   RIDE_HAILING,
   SAMPLE,
   topology,
@@ -54,7 +55,12 @@ import {
 
 // ── running the engine as a host does ───────────────────────────────────────
 
+/** the engine as designIQ registers it */
+const teamTopologyEngine = ENGINES["team-topology"]!;
 const REGISTRY = { "team-topology": teamTopologyEngine };
+
+/** a topology's text as the engine writes one it changed */
+const written = (doc: TtDocument): string => new TopologyText("").rewritten(doc);
 
 /** one attempt through the gate, the engine registered in this test alone */
 function gate(text: string, task: GateTask, path = "kit/topology.tt", lint: Lint = "block"): Promise<Applied> {
@@ -130,7 +136,7 @@ test("the validator finds nothing on the N4 golden the placement pass writes, no
     ],
   );
   assert.deepEqual(
-    findings(writeChanged(doc), "kit/sample.tt"),
+    findings(written(doc), "kit/sample.tt"),
     [],
     "the validator finds nothing: every interaction seated, none duplicated or upside down",
   );
@@ -351,18 +357,12 @@ function spread(): string {
 function placing(fresh: readonly Fresh[], requests: readonly PlaceRequest[]): ModelEngine {
   return {
     ...teamTopologyEngine,
-    apply: async (text: string, _ops: readonly unknown[], ctx: EngineContext): Promise<EngineOutput> => {
-      const { doc } = readTopology(text, ctx.words);
-      const ids: string[] = [];
-      for (const f of fresh) {
-        if ("team" in f) doc.nodes.push(freshTeam(f.team, f.type, f.label ?? f.team));
-        else if ("interaction" in f) doc.interactions.push(freshInteraction(f.interaction, f.mode));
-        else assert.fail("K13 places teams and interactions");
-        ids.push("team" in f ? f.team : f.interaction);
-      }
-      const format = placeAll(doc, requests, { fresh: new Set(ids) });
+    apply: async (text: string): Promise<EngineOutput> => {
+      const draft = drafted(text, fresh);
+      const ids = [...draft.fresh];
+      const format = place(draft, requests);
       return {
-        text: writeChanged(doc),
+        text: written(draft.doc),
         unchanged: false,
         report: { created: ids, changed: [], removed: [], notes: [], format },
         ids: { created: ids, changed: [], removed: [] },
