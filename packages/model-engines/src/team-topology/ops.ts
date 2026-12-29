@@ -164,15 +164,15 @@ export const CATALOG: OpCatalog = {
       on: "template",
       ops: [
         { op: "add", kind: "stream-aligned", name: "Checkout", as: "$checkout" },
-        { op: "add", kind: "platform", name: "Cloud Platform", as: "$platform" },
-        { op: "connect", mode: "x-as-a-service", provider: "$platform", consumer: "$checkout" },
+        { op: "add", kind: "platform", name: "Cloud", as: "$cloud" },
+        { op: "connect", mode: "x-as-a-service", provider: "$cloud", consumer: "$checkout" },
       ],
     },
     {
       on: "sample.tt",
       ops: [
-        { op: "add", kind: "stream-aligned", name: "Payments", as: "$payments" },
-        { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$payments" },
+        { op: "add", kind: "stream-aligned", name: "Payments", as: "$new" },
+        { op: "connect", mode: "x-as-a-service", provider: "team_platform", consumer: "$new" },
       ],
     },
     {

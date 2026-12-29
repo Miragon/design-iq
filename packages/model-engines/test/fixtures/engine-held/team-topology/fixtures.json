@@ -11,43 +11,43 @@
       {
         "op": "add",
         "kind": "platform",
-        "name": "Cloud Platform",
-        "as": "$platform"
+        "name": "Cloud",
+        "as": "$cloud"
       },
       {
         "op": "connect",
         "mode": "x-as-a-service",
-        "provider": "$platform",
+        "provider": "$cloud",
         "consumer": "$checkout"
       }
     ],
     "answer": {
-      "text": "{\n  \"version\": 3,\n  \"title\": \"Kit\",\n  \"nodes\": [\n    {\n      \"id\": \"team_checkout\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Checkout\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_cloud_platform\",\n      \"type\": \"platform\",\n      \"label\": \"Cloud Platform\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 350\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_cloud_platform_checkout\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 316,\n        \"y\": 284\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
+      "text": "{\n  \"version\": 3,\n  \"title\": \"Kit\",\n  \"nodes\": [\n    {\n      \"id\": \"team_checkout\",\n      \"type\": \"stream-aligned\",\n      \"label\": \"Checkout\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 200\n      },\n      \"size\": {\n        \"width\": 240,\n        \"height\": 96\n      }\n    },\n    {\n      \"id\": \"team_cloud\",\n      \"type\": \"platform\",\n      \"label\": \"Cloud\",\n      \"position\": {\n        \"x\": 240,\n        \"y\": 350\n      },\n      \"size\": {\n        \"width\": 380,\n        \"height\": 130\n      }\n    }\n  ],\n  \"interactions\": [\n    {\n      \"id\": \"int_cloud_checkout\",\n      \"mode\": \"x-as-a-service\",\n      \"position\": {\n        \"x\": 316,\n        \"y\": 284\n      },\n      \"size\": {\n        \"width\": 88,\n        \"height\": 78\n      }\n    }\n  ],\n  \"flows\": []\n}\n",
       "unchanged": false,
       "report": {
         "created": [
           "stream-aligned team team_checkout \"Checkout\"",
-          "platform team team_cloud_platform \"Cloud Platform\"",
-          "x-as-a-service interaction int_cloud_platform_checkout: team_cloud_platform provides to team_checkout"
+          "platform team team_cloud \"Cloud\"",
+          "x-as-a-service interaction int_cloud_checkout: team_cloud provides to team_checkout"
         ],
         "aliases": {
           "$checkout": "team_checkout",
-          "$platform": "team_cloud_platform"
+          "$cloud": "team_cloud"
         },
         "changed": [],
         "removed": [],
         "notes": [],
         "format": [
           "placed team_checkout as the first stream-aligned team",
-          "placed team_cloud_platform below the stream-aligned teams",
-          "seated int_cloud_platform_checkout on team_checkout and team_cloud_platform"
+          "placed team_cloud below the stream-aligned teams",
+          "seated int_cloud_checkout on team_checkout and team_cloud"
         ]
       },
       "ids": {
         "created": [
           "team_checkout",
-          "team_cloud_platform",
-          "int_cloud_platform_checkout"
+          "team_cloud",
+          "int_cloud_checkout"
         ],
         "changed": [],
         "removed": []
@@ -61,13 +61,13 @@
         "op": "add",
         "kind": "stream-aligned",
         "name": "Payments",
-        "as": "$payments"
+        "as": "$new"
       },
       {
         "op": "connect",
         "mode": "x-as-a-service",
         "provider": "team_platform",
-        "consumer": "$payments"
+        "consumer": "$new"
       }
     ],
     "answer": {
@@ -79,7 +79,7 @@
           "x-as-a-service interaction int_platform_payments: team_platform provides to team_payments"
         ],
         "aliases": {
-          "$payments": "team_payments"
+          "$new": "team_payments"
         },
         "changed": [],
         "removed": [],

@@ -400,13 +400,13 @@
           {
             "op": "add",
             "kind": "platform",
-            "name": "Cloud Platform",
-            "as": "$platform"
+            "name": "Cloud",
+            "as": "$cloud"
           },
           {
             "op": "connect",
             "mode": "x-as-a-service",
-            "provider": "$platform",
+            "provider": "$cloud",
             "consumer": "$checkout"
           }
         ]
@@ -418,13 +418,13 @@
             "op": "add",
             "kind": "stream-aligned",
             "name": "Payments",
-            "as": "$payments"
+            "as": "$new"
           },
           {
             "op": "connect",
             "mode": "x-as-a-service",
             "provider": "team_platform",
-            "consumer": "$payments"
+            "consumer": "$new"
           }
         ]
       },

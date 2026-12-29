@@ -709,10 +709,10 @@ and three files over 500 lines, `place.ts` the longest (1,274, one closure of 96
   unreadable teams), `interaction-duplicate` and `interaction-direction`.
 - **The notation id** is the suite's, `team-topologies`, in the engine and the reading; designIQ's
   registry and dispatch put `team-topology` back (decision 7). The refusals keep designIQ's prefix,
-  `team-topology-edit`: with it the catalog renders in 2,998 characters, and with the suite's id in
+  `team-topology-edit`: with it the catalog rendered in 2,998 characters, and with the suite's id in
   its place in 3,022, over the 3,000 the kit's K14 allows. The conformance tests of the suite's
-  packages build the prefix from the engine's id, so K14 fails there until the catalog is 22
-  characters shorter.
+  packages build the prefix from the engine's id, so the two examples a host shows have shorter names
+  since [#661][pr661]: 2,973 characters here, 2,997 there.
 - **How it was checked:** the tests of [#657][pr657], written against the old code, hold its answers
   (the graph and the view of 36 texts, the findings of 40, 90 outlines, 545 batches, layouts and
   refusals). The old and the new code answered the same on about 410,000 random texts and in more than
@@ -1109,6 +1109,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr658]: https://github.com/Miragon/design-iq/pull/658
 [pr659]: https://github.com/Miragon/design-iq/pull/659
 [pr660]: https://github.com/Miragon/design-iq/pull/660
+[pr661]: https://github.com/Miragon/design-iq/pull/661
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758
