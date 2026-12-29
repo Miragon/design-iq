@@ -1829,7 +1829,8 @@ differs:
 
 A Team Topology file names no ends for an interaction: it is a shape placed between the teams it
 relates. The outline reads them from where it sits (`@designiq/notations/team-topology`, the
-extract's `extra.between`): an interaction is seated when it overlaps exactly two teams, and in a
+extract's `extra.between`): an interaction is seated when it overlaps exactly two teams (a team
+drawn around another one it overlaps, such as a platform around its own teams, counts as none), and in a
 corridor when it overlaps none and lies in the gap between the nearest team on each side within its
 own extent; in a gap on both axes, the narrower one counts, and two gaps of the same width name no
 pair. Its line names them in words, or says it is not seated on two teams:
@@ -1847,7 +1848,11 @@ new team goes where its type belongs (the next column or lane, enabling left, co
 right, platform below), a new interaction is seated on its two teams, and every interaction keeps
 the pair it connects: a change that would part one, a second interaction on a pair or an
 x-as-a-service whose provider is not below is refused (`team-topology-edit/pair-broken`,
-`pair-exists`, `direction`, `not-facing`), with an op to send instead where one would pass. No team
+`pair-exists`, `direction`, `not-facing`), with an op to send instead where one would pass. A team
+drawn around others keeps them: a new lane or column goes past them, and a change that would widen
+the outer team or move it without them is refused (`team-topology-edit/grouping`), and so are `tidy`
+and `redraw` on such a drawing, which a person arranges in the widget until the engine lays it out
+whole. Only a `move` that names an inner team takes it out. No team
 is resized, except a platform that widens to reach a stream-aligned team an x-as-a-service of the
 same batch connects it to; a change that needs a resize is a person's, in the widget. A `move` puts
 its elements next to the neighbour it names or is refused (`team-topology-edit/no-room`), naming

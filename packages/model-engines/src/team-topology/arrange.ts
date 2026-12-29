@@ -245,9 +245,10 @@ export function seatOf(a: Rect, b: Rect, size: Size): (Rect & { readonly facing:
 /**
  * The seat of an interaction of `size` on `upper` and `lower` (the upper or
  * left team first), checked against the teams `teamsAt` finds where it would
- * sit: it must overlap those two and no third, with `upper` first along the
- * way they face each other, the same way (`stacked` or `side-by-side`) as
- * `arrangement` when it is given. `why`: what keeps it from sitting there.
+ * sit (without a team drawn around another there, as interactionEnds reads it):
+ * it must overlap those two and no third, with `upper` first along the way they
+ * face each other, the same way (`stacked` or `side-by-side`) as `arrangement`
+ * when it is given. `why`: what keeps it from sitting there.
  */
 export type Seat =
   | { readonly ok: true; readonly rect: Rect; readonly facing: Facing }

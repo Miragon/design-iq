@@ -3,7 +3,7 @@
  * with, each error of the notation's findings on a text it refuses an ERROR `team-topology/schema`;
  * on a document it takes, the ends of each interaction read from where it sits, as WARNs.
  */
-import { interactionEnds } from "@designiq/notations/team-topology";
+import { type InteractionEnds, interactionEnds } from "@designiq/notations/team-topology";
 import { Topology, type TtDocument } from "@miragon/team-topologies-schema-model";
 import { teamTopologiesNotation } from "@miragon/team-topologies-schema-model/notation";
 
@@ -27,13 +27,21 @@ export function checkTeamTopology(raw: string, file: string): Finding[] {
 /** at most this many team ids in one interaction finding */
 const TEAMS_NAMED = 5;
 
+/** ids in quotes, at most TEAMS_NAMED of them */
+function named(ids: readonly string[]): string {
+  const more = ids.length > TEAMS_NAMED ? ` and ${ids.length - TEAMS_NAMED} more` : "";
+  return `${ids
+    .slice(0, TEAMS_NAMED)
+    .map((id) => `"${id}"`)
+    .join(", ")}${more}`;
+}
+
 /** what an unresolved interaction overlaps, in words */
-function overlapWords(overlaps: readonly string[]): string {
+function overlapWords({ overlaps, around = [] }: InteractionEnds): string {
   if (overlaps.length === 0) return "it overlaps no team and lies in no single gap between two";
-  if (overlaps.length === 1) return `it overlaps only "${overlaps[0]}"`;
-  const named = overlaps.slice(0, TEAMS_NAMED).map((id) => `"${id}"`);
-  const more = overlaps.length > TEAMS_NAMED ? ` and ${overlaps.length - TEAMS_NAMED} more` : "";
-  return `it overlaps ${overlaps.length} teams: ${named.join(", ")}${more}`;
+  const without = around.length > 0 ? `, not counting ${named(around)} drawn around` : "";
+  if (overlaps.length === 1) return `it overlaps only ${named(overlaps)}${without && `${without} it`}`;
+  return `it overlaps ${overlaps.length} teams: ${named(overlaps)}${without && `${without} others`}`;
 }
 
 /**
@@ -67,7 +75,7 @@ function interactionFindings(doc: TtDocument, file: string): Finding[] {
     } else if (ends.seating === "unresolved") {
       warn(
         "team-topology/interaction-ends",
-        `interaction "${id}" is not seated on two teams (${overlapWords(ends.overlaps)}), so the teams it connects are unknown`,
+        `interaction "${id}" is not seated on two teams (${overlapWords(ends)}), so the teams it connects are unknown`,
       );
     }
     if (!ends.between) continue;

@@ -148,7 +148,9 @@ were added on 2026-12-18.
    N5, N6 and N8 do not touch code that moves.
 6. **Team Topology interaction ends: designIQ's rule becomes canonical** (seated or corridor, the
    lower team is the provider) and moves into `@miragon/team-topologies-schema-model`; the
-   suite's Confluence reading and the `tt-format` checker follow it.
+   suite's Confluence reading and the `tt-format` checker follow it. A team drawn around others (a
+   platform grouping) is no party to an interaction over it and a team inside it, as the checker
+   has read it all along (2026-12-28, put into designIQ's rule before the move).
 7. **Upstream uses the suite's notation ids** (`context-maps`, `team-topologies`; `value-chain`
    is the same). designIQ maps them by registry key, so its refusal codes
    (`<id>-edit/<code>`, E13 of ADR 0010) and catalog texts stay byte-identical.

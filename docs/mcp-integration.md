@@ -394,8 +394,9 @@ a `version` above 1 or with coordinates or sizes beyond 1,000,000; a Value Chain
 `bounds` or in a waypoint, with coordinates beyond ±1e9 or with a `__proto__` key. A Context Map's
 strategic-DDD rules (`protect-or-conform`, `endpoints-on-map`, …)
 are WARNs, `context-map/semantics`: the canvas opens such a map and marks the finding. So are a
-Team Topology interaction that does not overlap exactly two teams (`team-topology/interaction-ends`,
-naming the two teams whose gap it lies in when there are such), a second interaction between the
+Team Topology interaction that does not overlap exactly two teams (a team drawn around another one
+it overlaps does not count; `team-topology/interaction-ends`, naming the two teams whose gap it lies
+in when there are such), a second interaction between the
 same two teams (`team-topology/interaction-duplicate`) and an x-as-a-service whose upper team is a
 platform (`team-topology/interaction-direction`). Some rules
 only run once the file's shape is valid, so `validate_model` can report further errors after a
