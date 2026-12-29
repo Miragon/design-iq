@@ -34,7 +34,7 @@ import { checkModel } from "@miragon/design-iq-validator";
 import { Topology } from "@miragon/team-topologies-schema-model";
 
 import { type Applied, droppedFields, type GateTask } from "../src/index.ts";
-import { BOUND } from "../src/team-topology/arrange.ts";
+import { BOUND } from "../src/team-topology/bounds.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import {
   gate,

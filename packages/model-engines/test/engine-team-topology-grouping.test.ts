@@ -13,11 +13,10 @@ import { surrounds } from "@designiq/notations/team-topology";
 import type { EngineOutput, EngineRefusal } from "@miragon/modeler-operations";
 import { DirectEngineRun, KIT_WORDS, type Ops, refused } from "@miragon/modeler-operations/conformance";
 
-import { endsOf, rectOf } from "../src/team-topology/arrange.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { Grouping } from "../src/team-topology/grouping.ts";
-import { GROUPING, parsed, SAMPLE, topology } from "./engine-team-topology-fixtures.ts";
+import { endsOf, GROUPING, parsed, rectOf, SAMPLE, topology } from "./engine-team-topology-fixtures.ts";
 
 const ENGINE = new DirectEngineRun(teamTopologyEngine, { path: "kit/topology.tt", words: KIT_WORDS });
 

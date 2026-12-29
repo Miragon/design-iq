@@ -56,11 +56,12 @@ import {
 import { DirectEngineRun, KIT_WORDS, refused as refusedAsync } from "@miragon/modeler-operations/conformance";
 import { type InteractionMode, type TeamType, Topology } from "@miragon/team-topologies-schema-model";
 
-import { arrangementOf, BOUND, endsOf } from "../src/team-topology/arrange.ts";
+import { BOUND } from "../src/team-topology/bounds.ts";
 import type { TtDocument } from "../src/team-topology/draft.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { freshInteraction, freshTeam, placeAll } from "../src/team-topology/place.ts";
 import { readTopology, writeChanged } from "../src/team-topology/read.ts";
+import { arrangementOf, endsOf } from "./engine-team-topology-fixtures.ts";
 import { input } from "./engine-team-topology-inputs.ts";
 import {
   apart,

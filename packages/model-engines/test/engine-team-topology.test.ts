@@ -40,13 +40,15 @@ import {
 } from "@miragon/modeler-operations/conformance";
 import { type TeamNode, type TeamType, type TtDocument } from "@miragon/team-topologies-schema-model";
 
-import { arrangementOf, BOUND, endsOf, rectOf } from "../src/team-topology/arrange.ts";
+import { BOUND } from "../src/team-topology/bounds.ts";
 import { teamTopologyEngine } from "../src/team-topology/engine.ts";
 import { INTERACTION_MODES, TEAM_KINDS } from "../src/team-topology/ops.ts";
 import {
+  arrangementOf,
   AT_THE_BOUND,
   boxes,
   BROKEN,
+  endsOf,
   EVERY_OP_WALK,
   FIXTURES,
   LONG_A,
@@ -56,6 +58,7 @@ import {
   LONG_P,
   MODE_SIZE,
   parsed,
+  rectOf,
   RIDE_HAILING,
   SAMPLE,
   SEATED_WALK,
