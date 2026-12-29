@@ -32,7 +32,39 @@ type Frozen = {
   roots: readonly string[];
 };
 
-const FROZEN: readonly Frozen[] = [];
+const FROZEN: readonly Frozen[] = [
+  {
+    // @miragon/team-topologies-schema-model/interactions, the ends of a Team Topology's interactions (ADR 0011, S1)
+    upstream: "Miragon/modeler-suite#817",
+    from: "e9e2f7173a77906de09f91fada9cba0ac4161147",
+    roots: ["packages/notations/team-topology.ts"],
+  },
+  {
+    // @miragon/team-topologies-operations, Team Topology's engine and reading (ADR 0011, S1)
+    upstream: "Miragon/modeler-suite#818",
+    from: "b7da05eb37ec419fe8c0497707ee6a5db84b89b7",
+    roots: [
+      "packages/model-engines/src/team-topology",
+      "packages/model-engines/test/engine-team-topology-fixtures.ts",
+      "packages/model-engines/test/engine-team-topology-grouping.test.ts",
+      "packages/model-engines/test/engine-team-topology-held.test.ts",
+      "packages/model-engines/test/engine-team-topology-inputs.ts",
+      "packages/model-engines/test/engine-team-topology-layout.test.ts",
+      "packages/model-engines/test/engine-team-topology-place-fixtures.ts",
+      "packages/model-engines/test/engine-team-topology-place.test.ts",
+      "packages/model-engines/test/engine-team-topology.test.ts",
+      "packages/model-engines/test/fixtures/engine-held/team-topology",
+      "packages/model-engines/test/fixtures/engine-in/team-topology",
+      "packages/model-engines/test/fixtures/engine-out/team-topology",
+      "packages/notations/reading/team-topology",
+      "packages/notations/test/fixtures/reading-out/team-topology",
+      "packages/notations/test/fixtures/sample.tt",
+      "packages/notations/test/fixtures/team-topology.corridor.tt",
+      "packages/notations/test/reading-team-topology-inputs.ts",
+      "packages/notations/test/reading-team-topology.test.ts",
+    ],
+  },
+];
 
 /** the repository's root */
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
