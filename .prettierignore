@@ -1,5 +1,5 @@
 # Prettier scope guardrails.
-# The content repo + model files are the platform's DATA CONTRACT (CLAUDE.md hard
+# The content repo + model files are the platform's DATA CONTRACT (AGENTS.md hard
 # rules 4/6): reformatting process.yaml / schemas / model files churns diffs
 # against dist/skills exports and breaks the schema `cmp` check in validate.yml.
 

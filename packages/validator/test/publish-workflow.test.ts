@@ -114,7 +114,7 @@ test("release-please grants the publish jobs what publish-npm.yml needs, nothing
 });
 
 test("the starter is mirrored once npm has the validator it runs, never from main ahead of it", () => {
-  // its CLAUDE.md, README and skills run `npx @miragon/design-iq-validator@5` with this release's
+  // its AGENTS.md, README and skills run `npx @miragon/design-iq-validator@5` with this release's
   // flags: mirrored on a push to main, a flag main documents before npm has it fails every run
   const sync = read("sync-starter.yml");
   assert.deepEqual(Object.keys(sync.on ?? {}).sort(), ["workflow_call", "workflow_dispatch"], "no push mirrors it");

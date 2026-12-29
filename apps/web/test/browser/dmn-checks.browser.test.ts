@@ -9,7 +9,7 @@
  * manual-review by Rule_manual_review, today approve by Rule_key_account). Only a person updates
  * it: the first click shows in words what changes, the second writes the stored suite with that
  * case's expectation removed and `record: true`, so the server records today's result for it
- * (CLAUDE.md hard rule 5). Every other case stays as it was in the file, byte for byte, but one
+ * (AGENTS.md hard rule 5). Every other case stays as it was in the file, byte for byte, but one
  * without an expectation, which the save records too and the confirm says so. A file someone else
  * wrote meanwhile ends in the conflict path (reloaded, one more click), a decision that changed
  * since the last run in a second confirm (also when a run behind the open confirm finds it), a

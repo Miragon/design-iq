@@ -20,7 +20,7 @@
  *                   suite again (what it says must still be what gets written)
  *                   and saves the stored suite with that case's expectation
  *                   removed, `record: true`: the server records what the saved
- *                   decision produces for it today (CLAUDE.md hard rule 5)
+ *                   decision produces for it today (AGENTS.md hard rule 5)
  *
  * The verdict lives on the TR toggle (PanelBadge), never in the sync pill —
  * test results are not the save state (§5.4). The card never evaluates
