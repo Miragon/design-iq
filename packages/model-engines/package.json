@@ -28,7 +28,7 @@
     "@miragon/context-maps-operations": "0.1.0",
     "@miragon/design-iq-validator": "workspace:*",
     "@miragon/modeler-operations": "0.2.0",
-    "@miragon/team-topologies-schema-model": "0.26.0",
+    "@miragon/team-topologies-schema-model": "0.26.1",
     "@miragon/value-chain-operations": "0.1.0",
     "dmn-moddle": "12.3.0",
     "feelin": "8.2.2",
