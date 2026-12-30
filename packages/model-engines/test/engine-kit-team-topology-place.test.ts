@@ -1,15 +1,15 @@
 /**
- * designIQ's host on the Team Topology arrangement and placement
- * (engine-team-topology-place.test.ts runs them directly): the layout modes
- * through the gate on a registry of this engine alone, as designIQ local runs
- * them. The gate adds no finding to any layout mode on any fixture and answers
- * repair unchanged where the engine does; the validator finds nothing on the N4
- * golden the placement pass writes, nor on the set pair-exists offers; the
- * dropped field inside a position is the gate's note, with a count, never its key
- * or value; and K13: on topologies near 8 MB, each gated and timed, a placement
- * with E19's widening and a push, a refusal that searches its hint, tidy and
- * repair with work in every block, redraw drawing a whole topology, widening
- * every block's platform (drawn twice) and refusing one.
+ * designIQ's host on the arrangement and placement of the Team Topology engine
+ * (@miragon/team-topologies-operations, ADR 0011, S1, whose own tests run them
+ * directly): the layout modes through the gate on a registry of this engine
+ * alone, as designIQ local runs them. The gate adds no finding to any layout mode
+ * on any fixture and answers repair unchanged where the engine does; the
+ * validator finds nothing on the set pair-exists offers; the dropped field inside
+ * a position is the gate's note, with a count, never its key or value; and K13:
+ * on topologies near 8 MB, each gated and timed, a placement with E19's widening
+ * and a push, a refusal that searches its hint, tidy and repair with work in
+ * every block, redraw drawing a whole topology, widening every block's platform
+ * (drawn twice) and refusing one.
  *
  * A failing assertion names the fixture, the request or the id, never a canary.
  */
@@ -19,48 +19,26 @@ import { test } from "node:test";
 
 import { AppError } from "@designiq/http-kit";
 import { checkModel } from "@miragon/design-iq-validator";
-import { Topology } from "@miragon/team-topologies-schema-model";
+import { Topology, type TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { ENGINES } from "../src/engines.ts";
 import {
   type Applied,
-  type EngineOutput,
   gatedApply,
   type GateTask,
   InlineRunner,
   type Lint,
-  type ModelEngine,
   type ModelLayoutMode,
 } from "../src/index.ts";
-import type { TtDocument } from "../src/team-topology/draft.ts";
-import { TopologyText } from "../src/team-topology/read.ts";
-import type { PlaceRequest } from "../src/team-topology/requests.ts";
 import { KIT_MAX_DOC_BYTES, KIT_WORDS, kitBoundOn, kitTimed, kitTook } from "./engine-kit.ts";
-import { endsOf } from "./engine-team-topology-fixtures.ts";
-import {
-  assertClean,
-  canaryTopology,
-  drafted,
-  FIXTURES,
-  type Fresh,
-  MODES,
-  ONLINE_SHOP,
-  parsed,
-  pass,
-  place,
-  RIDE_HAILING,
-  SAMPLE,
-  topology,
-} from "./engine-team-topology-place-fixtures.ts";
+import { endsOf, ONLINE_SHOP, parsed, RIDE_HAILING, SAMPLE, topology } from "./engine-kit-team-topology-fixtures.ts";
+import { assertClean, canaryTopology, FIXTURES, MODES } from "./engine-kit-team-topology-place-fixtures.ts";
 
 // ── running the engine as a host does ───────────────────────────────────────
 
 /** the engine as designIQ registers it */
 const teamTopologyEngine = ENGINES["team-topology"]!;
 const REGISTRY = { "team-topology": teamTopologyEngine };
-
-/** a topology's text as the engine writes one it changed */
-const written = (doc: TtDocument): string => new TopologyText("").rewritten(doc);
 
 /** one attempt through the gate, the engine registered in this test alone */
 function gate(text: string, task: GateTask, path = "kit/topology.tt", lint: Lint = "block"): Promise<Applied> {
@@ -88,10 +66,6 @@ async function refusalOf(fn: () => Promise<unknown>): Promise<AppError> {
   }
   assert.fail("refused");
 }
-
-/** the validator's findings on a text, by rule */
-const findings = (text: string, path: string): string[] =>
-  (checkModel(text, { path, notation: "team-topology" }) ?? []).map((f) => f.ruleId);
 
 // ── what the gate adds ──────────────────────────────────────────────────────
 
@@ -123,25 +97,9 @@ test("K-TT through the gate: no layout mode on any fixture adds a finding, whate
   }
 });
 
-test("the validator finds nothing on the N4 golden the placement pass writes, nor on the set pair-exists offers", () => {
-  const { doc } = pass(
-    SAMPLE,
-    [
-      { team: "team_payments", type: "stream-aligned", label: "Payments" },
-      { interaction: "int_platform_payments", mode: "x-as-a-service" },
-    ],
-    [
-      { kind: "add", id: "team_payments", op: 0 },
-      { kind: "connect", id: "int_platform_payments", op: 1, ends: ["team_platform", "team_payments"] },
-    ],
-  );
-  assert.deepEqual(
-    findings(written(doc), "kit/sample.tt"),
-    [],
-    "the validator finds nothing: every interaction seated, none duplicated or upside down",
-  );
-  // the collaboration over a stacked pair that engine-team-topology-place.test.ts sets to x-as-a-service
-  const set = parsed(
+test("the validator finds nothing on the set pair-exists offers", () => {
+  // the collaboration over a stacked pair, set to x-as-a-service as the refusal of a second one offers
+  const doc = parsed(
     topology(
       [
         { id: "team_a", type: "stream-aligned", x: 240, y: 200 },
@@ -150,13 +108,13 @@ test("the validator finds nothing on the N4 golden the placement pass writes, no
       [{ id: "int_ap", mode: "collaboration", x: 304, y: 287 }],
     ),
   );
-  set.interactions[0]!.mode = "x-as-a-service";
+  const set = { ...doc, interactions: doc.interactions.map((i) => ({ ...i, mode: "x-as-a-service" as const })) };
   assert.deepEqual(checkModel(Topology.of(set).text(), { path: "kit/set.tt", notation: "team-topology" }) ?? [], []);
 });
 
 test("the hard rule through the gate: the field dropped inside a position is a note with a count, never a canary", async () => {
   const k = Array.from({ length: 6 }, () => `Q${randomBytes(12).toString("hex")}`);
-  const { text } = canaryTopology(k);
+  const text = canaryTopology(k);
   for (const mode of MODES) {
     let shown: string;
     try {
@@ -192,7 +150,14 @@ function filled(build: (n: number) => string): string {
   return build(1 + Math.floor((KIT_MAX_DOC_BYTES * 0.95 - Buffer.byteLength(build(1), "utf8")) / unit));
 }
 
-const largeDoc = (): TtDocument & { nodes: unknown[]; interactions: unknown[]; annotations: unknown[] } => ({
+/** a topology's document, writable, which the builders below fill */
+type LargeDoc = Omit<TtDocument, "nodes" | "interactions" | "annotations"> & {
+  nodes: TtDocument["nodes"][number][];
+  interactions: TtDocument["interactions"][number][];
+  annotations: TtDocument["annotations"][number][];
+};
+
+const largeDoc = (): LargeDoc => ({
   version: 3,
   title: "Large",
   nodes: [],
@@ -222,7 +187,7 @@ function large(drift: { overlap?: boolean; offSeat?: boolean } = {}): string {
     });
     const stream = (s: string, label: string, x: number) => ({
       id: id(s),
-      type: "stream-aligned",
+      type: "stream-aligned" as const,
       label: `${label} ${r} ${c}`,
       ...at(x, 202, 240, 96),
       description: `Owns ${label.toLowerCase()} end to end.`,
@@ -317,7 +282,7 @@ function spread(): string {
       });
       const column = (k: number) => ({
         id: `team_c${k}_${c}`,
-        type: "stream-aligned",
+        type: "stream-aligned" as const,
         label: `Column ${k} ${c}`,
         ...at(240 + (k - 1) * 260, 202, 240, 96),
         description,
@@ -351,24 +316,6 @@ function spread(): string {
     });
     return Topology.of(doc).text();
   });
-}
-
-/** an engine that applies a placement batch as the operations will: `fresh` added at their default size, then the pass */
-function placing(fresh: readonly Fresh[], requests: readonly PlaceRequest[]): ModelEngine {
-  return {
-    ...teamTopologyEngine,
-    apply: async (text: string): Promise<EngineOutput> => {
-      const draft = drafted(text, fresh);
-      const ids = [...draft.fresh];
-      const format = place(draft, requests);
-      return {
-        text: written(draft.doc),
-        unchanged: false,
-        report: { created: ids, changed: [], removed: [], notes: [], format },
-        ids: { created: ids, changed: [], removed: [] },
-      };
-    },
-  };
 }
 
 /** one line of the format for each of the `blocks` blocks of a large topology, with that block's ids */
@@ -418,52 +365,37 @@ test("K13 timings: a placement, a refusal that tries every hint, and the layouts
     assert.ok(timing.ms < bound, `${what}: ${kitTook(timing)}, the bound is ${bound} ms`);
     return timing.out;
   };
-  const gated = (on: string, task: GateTask, engine: ModelEngine = teamTopologyEngine) =>
-    gatedApply(on, {
-      notation: "team-topology",
-      engine,
-      runner: new InlineRunner({ "team-topology": engine }),
-      task,
-      path: "kit/large.tt",
-      lint: "warn",
-      words: KIT_WORDS,
-    });
+  const gated = (on: string, task: GateTask) => gate(on, task, "kit/large.tt", "warn");
 
   // the next column of the first row, and an x-as-a-service to it from the platform below, which widens (E19 (a))
-  const column = placing(
-    [
-      { team: "team_new", type: "stream-aligned" },
-      { interaction: "int_new", mode: "x-as-a-service" },
-    ],
-    [
-      { kind: "add", id: "team_new", op: 0 },
-      { kind: "connect", id: "int_new", op: 1, ends: [`team_p_0_${last}`, "team_new"] },
-    ],
-  );
   const placed = await timed("a new column and an x-as-a-service to it (placement, E19, a push)", () =>
-    gated(text, { kind: "apply", ops: [] }, column),
+    gated(text, {
+      kind: "apply",
+      ops: [
+        { op: "add", kind: "stream-aligned", name: "New", as: "$new" },
+        { op: "connect", mode: "x-as-a-service", provider: `team_p_0_${last}`, consumer: "$new" },
+      ],
+    }),
   );
   assert.equal(placed.unchanged, false, "the placement changed the text");
   assert.deepEqual(placed.report.format, [
     `placed team_new as the next column, right of team_f_0_${last}, the first slot that parts no seated pair`,
     `widened team_p_0_${last} to reach team_new`,
     `pushed ann_0_${last} below team_p_0_${last}`,
-    `seated int_new on team_new and team_p_0_${last}`,
+    `seated int_p_0_${last}_new on team_new and team_p_0_${last}`,
   ]);
 
   // a connect the rules refuse: each hint tried in a fork of the pass; the eighth, the last, passes and is offered
-  const far = placing(
-    [
-      { team: "team_new", type: "stream-aligned" },
-      { interaction: "int_new", mode: "collaboration" },
-    ],
-    [
-      { kind: "add", id: "team_new", op: 0 },
-      { kind: "connect", id: "int_new", op: 1, ends: ["team_new", "team_d_0_0"] },
-    ],
-  );
   const refusal = await timed("a not-facing refusal whose hint is the last of eight tried", () =>
-    refusalOf(() => gated(text, { kind: "apply", ops: [] }, far)),
+    refusalOf(() =>
+      gated(text, {
+        kind: "apply",
+        ops: [
+          { op: "add", kind: "stream-aligned", name: "New", as: "$new" },
+          { op: "connect", mode: "collaboration", between: ["$new", "team_d_0_0"] },
+        ],
+      }),
+    ),
   );
   assert.equal(refusal.code, "team-topology-edit/not-facing");
   assert.deepEqual(refusal.details?.send, { op: "move", ids: ["team_new"], above: "team_d_0_0" });

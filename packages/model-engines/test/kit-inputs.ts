@@ -11,7 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 
-/** the file of fixtures/kit-toy/, which a test reads */
+/** the file of fixtures/kit-toy/, which a test reads: the folder holds no other (engine-kit-toy.test.ts) */
 export const INPUTS = ["conference.cm.json"] as const;
 
 const FOLDER = new URL("fixtures/kit-toy/", import.meta.url);

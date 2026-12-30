@@ -2,8 +2,9 @@
  * Team Topology's findings, byte for byte and in their order (ADR 0011, S1): every rule of
  * src/notations/team-topology.ts in all its wordings, through checkModel, the dispatch the CLI and
  * the save gate ask. The refusals are the schema model's own words behind `team-topology/schema`,
- * the interaction rules are designIQ's and go to the suite with the reading, so what they say today
- * is written out here, whole. Its graph and view for the same kinds of text are the goldens of
+ * the interaction rules those of the suite's package (@miragon/team-topologies-operations/findings),
+ * so what they say is written out here, whole: a release of the package cannot change a word
+ * unnoticed. Its graph and view for the same kinds of text are the goldens of
  * packages/notations/test/team-topology-golden.test.ts; check-schema-model.test.ts says why a
  * finding is an ERROR or a WARN.
  */

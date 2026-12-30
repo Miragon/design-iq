@@ -2,7 +2,7 @@
  * The Board's outline with designIQ's note on a text its strict reader refuses. The outline itself is its
  * reading's (@miragon/board-operations/reading, ADR 0011, S1), as Context Map's is
  * (@miragon/context-maps-operations/reading), Value Chain's (@miragon/value-chain-operations/reading) and Team
- * Topology's (@designiq/notations/reading/team-topology/outline), which outline.ts takes as they are.
+ * Topology's (@miragon/team-topologies-operations/reading), which outline.ts takes as they are.
  */
 import type { ModelGraph } from "@designiq/notations/extract";
 import { BoardOutline } from "@miragon/board-operations/reading";

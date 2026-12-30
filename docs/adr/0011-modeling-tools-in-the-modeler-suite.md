@@ -747,6 +747,38 @@ can read as if it overlapped one of them by the last bit of a sum.
   the batch is written: a `connect` with `ifAbsent` takes the two teams for connected, adds no
   interaction and gives its alias to the new element.
 
+Swapped in [#667][pr667] with `@miragon/team-topologies-operations` 0.1.0
+([Miragon/modeler-suite#818][ms818]), pinned exactly in the same five manifests as the three before
+it. The renderer and the schema model move to 0.28.0 in the same pull request: the package pins that
+schema model, whose entry `./interactions` holds the rule for the ends (decision 6,
+[Miragon/modeler-suite#817][ms817]), and the workspace resolves one version of it.
+
+- **`./reading`**, the graph, the derived view and the outline, on the kit and, of the schema model,
+  `./interactions` alone, with no zod and no engine
+  (`packages/notations/test/team-topology-golden.test.ts`): `extract.ts`, `derive.ts` and designIQ
+  local's outline take it.
+- **`./findings`**, on the whole schema model and its zod: the validator's Team Topology module takes
+  it. So the Live Host loads no code of the Team Topology engine
+  (`packages/model-engines/test/entries.test.ts`).
+- **The root entry**, which holds the engine: the engine registry alone takes it and puts designIQ's
+  notation id in the place of the suite's (decision 7), so the refusals stay
+  `team-topology-edit/<code>` and the catalog keeps its bytes.
+
+What went and what stays is as with Value Chain: designIQ's copy
+(`packages/model-engines/src/team-topology/`, `packages/notations/reading/` and, with the ends,
+`packages/notations/team-topology.ts`), its engine-level and reading-level tests with their inputs and
+the two frozen-for-upstream entries are gone. It was the last Miragon engine in `packages/model-engines/src`
+and the last reading in `packages/notations/reading`, so what guarded such a copy had nothing left to
+guard and went too: `suite-set-imports-nothing-of-designiq`,
+`engine-level-tests-import-nothing-of-designiq`, the four fences of the reading set,
+`test/fence.test.ts`, which saw what `pnpm arch` cannot, and `test/engine-in.test.ts`, which held the
+engine-level tests' own inputs to their originals. The next reading, Wardley's or Event Storming's,
+brings back the four and the fence test. ESLint's list of what is readied (`READIED`) is empty until
+then, as is the one of `test/frozen-for-upstream.test.ts`. The engine kit's tests, the goldens of
+designIQ's dispatch (`packages/notations/test/fixtures/dispatch-out/team-topology/`) and of designIQ
+local's outline and the browser round trip stay; `test/engine-out-team-topology.test.ts` holds
+`test/fixtures/engine-out/team-topology/` to what the package's engine writes.
+
 Pays off, per notation: one copy of the engine, reading, findings and template; one Team
 Topology reading; one `.storm` parser; Confluence can build on the readings.
 
@@ -871,15 +903,16 @@ versioned API" (`bm:docs/adr/architecture-and-hosts.md:49-50`), an ADR there, Ya
 - **Retargeted fences.** `model-engines-index-loads-no-engine` and `live-host-loads-no-engines`
   match only `packages/model-engines/src` paths and would stop guarding without an error; the swap
   points them at the npm package as well and adds a rule like `one-bpmn-engine` for it. For Context
-  Map, the Board and Value Chain: `operations-engines-in-the-registry` (`one-context-map-engine` until the
-  Board's swap), and `operations-by-their-entries`, which keeps imports off the files of the
-  packages' builds.
+  Map, the Board, Value Chain and Team Topology: `operations-engines-in-the-registry`
+  (`one-context-map-engine` until the Board's swap), and `operations-by-their-entries`, which keeps
+  imports off the files of the packages' builds.
 - **Dependabot takes the kit with its families.** Every operations package pins the kit exactly, so
   since the first one a bump of the kit alone, which its group in `.github/dependabot.yml`
   (`miragon-operations`) opens, fails the one-copy test, and so does an operations package that
-  comes on another kit with its family's group (`miragon-context-maps`, `miragon-board`, `miragon-value-chain`). The kit and the operations
-  packages on it are then taken by hand in one pull request with every family that resolves them,
-  as the shared contract is today. An operations package on the same kit moves with its family.
+  comes on another kit with its family's group (`miragon-context-maps`, `miragon-board`,
+  `miragon-value-chain`, `miragon-team-topologies`). The kit and the operations packages on it are
+  then taken by hand in one pull request with every family that resolves them, as the shared contract
+  is today. An operations package on the same kit moves with its family.
 - **Goldens decide:** the engine outputs, the validator's CLI report and designIQ local's tool
   surface, byte for byte; the template goldens change once, by decision 17.
 - **The docs follow each swap:** the CLAUDE.md map rows of model-engines, content-core,
@@ -1125,6 +1158,7 @@ retargeted ([above](#keeping-the-copies-from-drifting)).
 [pr659]: https://github.com/Miragon/design-iq/pull/659
 [pr660]: https://github.com/Miragon/design-iq/pull/660
 [pr661]: https://github.com/Miragon/design-iq/pull/661
+[pr667]: https://github.com/Miragon/design-iq/pull/667
 [ms756]: https://github.com/Miragon/modeler-suite/pull/756
 [ms757]: https://github.com/Miragon/modeler-suite/pull/757
 [ms758]: https://github.com/Miragon/modeler-suite/pull/758

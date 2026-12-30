@@ -13,16 +13,18 @@
  * K16, which runs the registered engines in the worker, skips the toy. Here
  * every check runs through designIQ's host (DESIGNIQ_HOST: the gate, the change
  * loop, the AppError); the engine checks run on the toy directly in the kit's
- * own kit-conformance.test.ts.
+ * own kit-conformance.test.ts. The toy's map is designIQ's (kit-inputs.ts), which
+ * the last test holds to its folder.
  */
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { toy, TOY_INAPPLICABLE, toySubject } from "@miragon/modeler-operations/conformance";
 
 import type { ModelEngine } from "../src/index.ts";
 import { KIT, type KitSubject } from "./engine-kit.ts";
-import { input } from "./kit-inputs.ts";
+import { input, INPUTS } from "./kit-inputs.ts";
 
 /** the toy's fixture, a copy of the notations package's: it lacks its final newline, so it is not in the toy's canonical form */
 const CONFERENCE = input("conference.cm.json");
@@ -87,4 +89,8 @@ test("a toy with a bug fails the check there to catch it: K4, K5, K8, K10 and K1
     /K17 tidy on .*: an answer that changes nothing has no line of change/,
     "a changed line in an answer that changes nothing fails K17",
   );
+});
+
+test("the declared list of the toy's inputs names the files of fixtures/kit-toy/, no more and no fewer", () => {
+  assert.deepEqual(readdirSync(new URL("fixtures/kit-toy/", import.meta.url)).sort(), [...INPUTS].sort());
 });

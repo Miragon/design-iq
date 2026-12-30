@@ -1,27 +1,28 @@
 /**
  * designIQ's engine kit (engine-kit.ts) on the Team Topology engine
- * (src/team-topology/, docs/local-designiq-phase-2.md 4.4 and 7): K1 to K18 over
+ * (@miragon/team-topologies-operations, ADR 0011, S1;
+ * docs/local-designiq-phase-2.md 4.4 and 7): K1 to K18 over
  * the template, sample.tt, the Team Topology fixtures of apps/web's browser
  * tests, the validator's team-topology.tt, the corridor fixture, the
  * outline-leak document with its canaries (a canary as a key inside a position,
  * which the serializer drops), a topology with long ids
- * (engine-team-topology-fixtures.ts) and a CRLF copy the kit adds; the whole kit
+ * (engine-kit-team-topology-fixtures.ts) and a CRLF copy the kit adds; the whole kit
  * again under a .ttm.json path but K13. The engine runs as a host runs it:
  * through the gate, the change loop and the worker. The subjects are
  * engine-kit-team-topology-subject.ts's.
  *
  * Beside the kit, what designIQ's host adds to the engine: the AppError
  * `team-topology-edit/<code>` each refusal becomes (ADR 0010, E13), whatever
- * lint says; the gate's answer to the batches whose report the engine-level
+ * lint says; the gate's answer to the batches whose report the package's own
  * tests read, with no line added; the validator finding nothing on the N4
  * golden and its redraw; the change loop writing nothing where a move changes
- * nothing; the engine-level tests' seeded walks through the gate, its safety net
+ * nothing; the package's tests' seeded walks through the gate, its safety net
  * holding on every batch and redraw; the dropped-fields note (the kit's
  * core/fields.ts) on the outline-leak document and none where a remove empties
- * a list; the template the engine-level tests write as a literal, equal to
+ * a list; the template the package's tests write as a literal, equal to
  * templateFor's; and K13's gated attempts by what an attempt runs. What the
- * engine answers itself, run directly, and the browser round trip's inputs are
- * engine-team-topology.test.ts's.
+ * engine answers itself, run directly, is the package's own tests'; the browser
+ * round trip's inputs are engine-out-team-topology.test.ts's.
  *
  * A failing assertion names the fixture, the op or the id, never a canary.
  */
@@ -31,11 +32,9 @@ import { test } from "node:test";
 import { AppError } from "@designiq/http-kit";
 import { templateFor } from "@designiq/notations/templates";
 import { checkModel } from "@miragon/design-iq-validator";
-import { Topology } from "@miragon/team-topologies-schema-model";
+import { Topology, type TtDocument } from "@miragon/team-topologies-schema-model";
 
 import { type Applied, droppedFields, type GateTask } from "../src/index.ts";
-import { BOUND } from "../src/team-topology/bounds.ts";
-import type { TtDocument } from "../src/team-topology/draft.ts";
 import {
   gate,
   KIT,
@@ -49,8 +48,8 @@ import {
   kitTook,
   type Ops,
 } from "./engine-kit.ts";
-import { K13_BOUND_MS, LARGE_OPS, largeTopology, LAST, SUBJECT, TTM_JSON } from "./engine-kit-team-topology-subject.ts";
 import {
+  BOUND,
   EVERY_OP_WALK,
   LEAK,
   OUTLINE_LEAK,
@@ -61,8 +60,9 @@ import {
   TEMPLATE,
   topology,
   walkBatches,
-} from "./engine-team-topology-fixtures.ts";
-import { assertClean } from "./engine-team-topology-place-fixtures.ts";
+} from "./engine-kit-team-topology-fixtures.ts";
+import { assertClean } from "./engine-kit-team-topology-place-fixtures.ts";
+import { K13_BOUND_MS, LARGE_OPS, largeTopology, LAST, SUBJECT, TTM_JSON } from "./engine-kit-team-topology-subject.ts";
 
 for (const [name, check] of Object.entries(KIT)) {
   test(`${name} holds for the Team Topology engine`, () => check(SUBJECT));
@@ -88,7 +88,7 @@ const N4: Ops = [
   { op: "connect", mode: "x-as-a-service", provider: "Cloud Platform", consumer: "$payments" },
 ];
 
-test("the template the engine-level tests write is designIQ's templateFor, byte for byte", () => {
+test("the template the package's tests write is designIQ's templateFor, byte for byte", () => {
   assert.equal(templateFor("team-topology", "kit", "Kit"), TEMPLATE);
   assert.equal(
     Topology.of({ version: 3, title: "Kit", nodes: [], interactions: [], flows: [], annotations: [] }).text(),
@@ -127,7 +127,7 @@ test("E13: the gate answers each refusal of the engine as team-topology-edit/<co
   ]);
 });
 
-test("the gate adds no line where engine-team-topology.test.ts reads a report: no finding, no dropped-fields note", async () => {
+test("the gate adds no line where the package's tests read a report: no finding, no dropped-fields note", async () => {
   const n4 = (await apply(SAMPLE, N4)).text;
   const cases: [string, GateTask][] = [
     [SAMPLE, { kind: "apply", ops: N4 }],
@@ -175,13 +175,13 @@ test("the change loop writes nothing where a move changes nothing: N4.3 after N4
 });
 
 /**
- * The seeded walks engine-team-topology.test.ts redraws after every answered
- * batch, here through the gate as they ran before ADR 0011's S0: every batch and
+ * The seeded walks the package's own tests redraw after every answered batch,
+ * here through the gate as they ran before ADR 0011's S0: every batch and
  * its redraw under lint "warn", the redraw of an answered redraw under "block".
  * Each is answered or refused, never a bug: the gate's safety net (what changed
  * is what the operations declare) and its read of both texts hold on every one.
- * The gate answers with the engine's text, so the walks are the engine-level
- * tests' own, batch for batch.
+ * The gate answers with the engine's text, so the walks are the package's tests'
+ * own, batch for batch.
  */
 test("the seeded walks through the gate: every batch, its redraw and the redraw of that answered or refused, never a bug", async (t) => {
   for (const [name, walk] of [

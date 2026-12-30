@@ -25,10 +25,10 @@
  * lines of at most LINE_CAP characters, no other values), and K12 the loop's
  * line-ending rule to LF.
  *
- * What an engine answers run directly, without the gate, is each engine's
- * engine-level tests' (test/engine-<notation>*.test.ts, ADR 0011, S0; Context
- * Map's, the Board's and Value Chain's are with their packages in
- * Miragon/modeler-suite), which import nothing of designIQ; what they share (the kit's ./conformance: the tool
+ * What a Miragon engine answers run directly, without the gate, is its engine-level
+ * tests' (ADR 0011, S0), which are with its package in Miragon/modeler-suite (Context
+ * Map's, the Board's, Value Chain's and Team Topology's) and import nothing of
+ * designIQ; what they share (the kit's ./conformance: the tool
  * words, the size cap, the timing of K13) is re-exported here, as is what the
  * engine checks share. Two helpers hold the gate to what the engine answers
  * there: kitRefusalMapped, the AppError
@@ -172,9 +172,8 @@ const engineOutput = (s: KitSubject, text: string, task: GateTask): Promise<Engi
 /**
  * That the gate answers `task` on `text` with what the engine answers, its text,
  * ids and report, and adds no line to it: no finding of the host's checks and no
- * note of a field the write drops. Where an engine-level test reads a whole
- * report (engine-<notation>.test.ts), the gate's answer to the same batch is held
- * to it here, under `lint` ("block": the gate takes it).
+ * note of a field the write drops. Where an engine-level test of an engine's package
+ * reads a whole report, the gate's answer to the same batch is held to it here, under `lint` ("block": the gate takes it).
  */
 export async function kitGateAddsNothing(
   s: KitSubject,

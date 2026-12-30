@@ -69,8 +69,9 @@ that turns a stored test case red is refused, its dry run too, until the batch n
 `accept` after the user's yes; the case then stays red until a person updates it in the modeler.
 The engines are `@designiq/model-engines` (its `./engines` registry, which only this app loads,
 and the engine kit every engine passes), built on the kit `@miragon/modeler-operations`; Context
-Map's comes from `@miragon/context-maps-operations`, the Board's from `@miragon/board-operations` and
-Value Chain's from `@miragon/value-chain-operations`, and so do their outlines. The
+Map's comes from `@miragon/context-maps-operations`, the Board's from `@miragon/board-operations`,
+Value Chain's from `@miragon/value-chain-operations` and Team Topology's from
+`@miragon/team-topologies-operations`, and so do their outlines. The
 [design notes](../../docs/local-designiq-design.md#op-lane) have the details.
 
 ## Layout

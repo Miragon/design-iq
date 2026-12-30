@@ -3,8 +3,7 @@
  * K15, K17 and K18) on the four Miragon engines run directly, through directHost,
  * which runs an engine without a gate: as each @miragon/<modeler>-operations
  * package of Miragon/modeler-suite runs the kit's ./conformance on its engine
- * once S1 of ADR 0011 has moved it there. Context Map's, the Board's and Value
- * Chain's do; they stay here, on designIQ's reading and its registered engines. The
+ * (ADR 0011, S1). They stay here, on designIQ's reading and its registered engines. The
  * subjects are the ones designIQ's engine kit runs through its gate
  * (engine-kit-<notation>-subject.ts): the Context Map, Board, Value Chain and Team
  * Topology engines, and the Team Topology engine under a .ttm.json path but K13, as
@@ -19,11 +18,7 @@
  * directHost with a reading that asks both and fails where they answer
  * differently.
  *
- * The name: this file imports designIQ (its registry, notations and validator,
- * through the subjects and DESIGNIQ_READING), so it is designIQ's own. A name
- * that starts with engine-<notation>- would put it into an engine's engine-level
- * tests (.dependency-cruiser.mjs ENGINE_LEVEL_TESTS), and their fence forbids
- * those imports. It is a file of designIQ's engine kit (engine-kit.ts,
+ * The name: this is a file of designIQ's engine kit (engine-kit.ts,
  * engine-kit-<notation>*.test.ts) that runs the checks directly; "direct" names
  * no notation, so kit-collected.test.ts, which asks every registered engine for
  * its engine-kit-<notation>.test.ts, takes it for none.

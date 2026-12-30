@@ -249,13 +249,13 @@ packages/model-engines/test/
   engine-kit-<notation>.test.ts  one per engine, at the top level of test/
 ```
 
-Four parts of this layout have since moved to Miragon/modeler-suite and come back as packages
+Five parts of this layout have since moved to Miragon/modeler-suite and come back as packages
 (ADR 0011, S1): `kit/`, `core/contract.ts` and the dropped-fields count are
 `@miragon/modeler-operations`, `context-map/` with its engine-level tests is
-`@miragon/context-maps-operations`, `board/` with its own is `@miragon/board-operations`, and
-`value-chain/` with its own is `@miragon/value-chain-operations`. The engine kit's tests on the three
-notations and the browser round trip of their output (Context Map's from PR 3) stay here and run the
-packages' engines.
+`@miragon/context-maps-operations`, `board/` with its own is `@miragon/board-operations`,
+`value-chain/` with its own is `@miragon/value-chain-operations`, and `team-topology/` with its own is
+`@miragon/team-topologies-operations`. The engine kit's tests on the four notations and the browser
+round trip of their output (Context Map's from PR 3) stay here and run the packages' engines.
 
 The package's test script runs `test/*.test.ts` (`packages/model-engines/package.json:17`), which
 the shell expands to the top level of `test/` only, and the root `pnpm test` calls that script
@@ -767,7 +767,8 @@ title    name*
 ```
 
 - **Interactions have no ends in the file** (`edges: []`, `packages/notations/extract.ts:615`).
-  `interactionEnds(doc)` in a new `packages/notations/team-topology.ts` resolves each one:
+  `interactionEnds(doc)` in a new `packages/notations/team-topology.ts` (since the swap
+  `@miragon/team-topologies-schema-model/interactions`) resolves each one:
   **seated** (its box overlaps exactly two teams, without one drawn around another of them),
   **corridor** (it lies in the gap between two
   facing teams; the facing test uses the interaction's own extent, because the validator

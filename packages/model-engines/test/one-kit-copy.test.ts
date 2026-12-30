@@ -10,7 +10,8 @@
  * job installs designIQ local and what it depends on) links the kit for its importers alone: the last test
  * resolves it from those and names the others, which a full install (Checks) resolves too.
  *
- * An operations package on the kit (OPERATIONS: Context Map's, the Board's and Value Chain's) is held the same way,
+ * An operations package on the kit (OPERATIONS: Context Map's, the Board's, Value Chain's and Team Topology's) is held
+ * the same way,
  * for the same reasons, and it pins the kit exactly itself: a kit bump without the operations packages', or theirs
  * without the kit's, would bring the second copy, so its kit is the workspace's, in the lockfile and on disk.
  */
@@ -29,6 +30,7 @@ const KIT = "@miragon/modeler-operations";
 const OPERATIONS = [
   "@miragon/board-operations",
   "@miragon/context-maps-operations",
+  "@miragon/team-topologies-operations",
   "@miragon/value-chain-operations",
 ] as const;
 

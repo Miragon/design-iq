@@ -1,12 +1,13 @@
 /**
  * The './engines' entry of @designiq/model-engines: the registry of the model
  * engines (ENGINES, notation id to its ModelEngine) and the notations edit_model
- * changes. The only module that imports the engine folders and that runs the
- * engine of an operations package of Miragon/modeler-suite (Context Map's,
- * @miragon/context-maps-operations, the Board's, @miragon/board-operations, and
- * Value Chain's, @miragon/value-chain-operations: ADR 0011, S1), and only designIQ
- * local imports it: the Live Host loads '.' and './node', which take a registry as
- * an argument and run no engine of their own (pnpm arch:
+ * changes. The only module that imports an engine folder (the DMN engine's) and
+ * that runs the engine of an operations package of Miragon/modeler-suite (Context
+ * Map's, @miragon/context-maps-operations, the Board's, @miragon/board-operations,
+ * Value Chain's, @miragon/value-chain-operations, and Team Topology's,
+ * @miragon/team-topologies-operations: ADR 0011, S1), and only designIQ local
+ * imports it: the Live Host loads '.' and './node', which take a registry as an
+ * argument and run no engine of their own (pnpm arch:
  * operations-engines-in-the-registry, model-engines-index-loads-no-engine,
  * live-host-loads-no-engines).
  *
@@ -23,11 +24,11 @@
 import { MODEL_FILES } from "@designiq/notations/model-files";
 import { boardEngine } from "@miragon/board-operations";
 import { contextMapEngine } from "@miragon/context-maps-operations";
+import { teamTopologyEngine } from "@miragon/team-topologies-operations";
 import { valueChainEngine } from "@miragon/value-chain-operations";
 
 import { editNotationsOf, type EngineRegistry } from "./core/registry.ts";
 import { dmnEngine } from "./dmn/engine.ts";
-import { teamTopologyEngine } from "./team-topology/engine.ts";
 
 /** the registered engines, by notation id */
 export const ENGINES: EngineRegistry = {
