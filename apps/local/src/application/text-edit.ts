@@ -21,6 +21,7 @@ import { fitLists } from "../domain/answer.ts";
 import { insteadOf } from "../domain/edit-lanes.ts";
 import { Refusal } from "../domain/refusal.ts";
 import { applyTextEdit, TEXT_LANE, type TextEditRefusalCode, type TextEditReport } from "../domain/text-edit/index.ts";
+import { readNamed } from "./agent-presence.ts";
 import type { RepoContext } from "./context.ts";
 import { saveModelText } from "./models.ts";
 
@@ -56,7 +57,7 @@ export async function editText(
     );
   }
   for (let attempt = 1; ; attempt++) {
-    const stored = await ctx.store.read(ctx.repo, req.path);
+    const stored = await readNamed(ctx, req.path);
     if (req.baseVersion !== undefined && req.baseVersion !== stored.baseVersion) {
       return conflict(stored.path, attempt, stored.baseVersion);
     }
@@ -84,6 +85,7 @@ export async function editText(
       wardley: "as-is",
     });
     if (saved.ok) {
+      ctx.agent?.saved(saved.path, []);
       return fitLists({
         ok: true as const,
         path: saved.path,

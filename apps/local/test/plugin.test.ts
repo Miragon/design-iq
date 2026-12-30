@@ -149,6 +149,7 @@ test("one skill, named by its folder, with the prerequisite, the tools and the r
     "edit_text",
     "edit_model",
     "layout_model",
+    "withdraw_dry_run",
     "describe_operations",
     "simulate_decision",
     "analyze_decision",

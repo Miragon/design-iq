@@ -364,6 +364,19 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
   // the mcpb kind's modelers remember what they show: where, and how many records; paths only, no record's content
   const modelers = deps.modelers ? { dir: deps.modelers.dir, count: deps.modelers.count() } : null;
   if (modelers !== null) lines.push(`modeler records: ${modelers.dir} (${modelers.count})`);
+  // where an editor reads what this conversation's agent works on, and whether the last write worked
+  const records = deps.agentRecords;
+  const lastWrite = records?.lastWrite();
+  const agentRecords = records
+    ? {
+        dir: records.dir,
+        lastWrite: lastWrite === undefined ? "none yet" : lastWrite.ok ? "ok" : `failed (${lastWrite.code})`,
+      }
+    : null;
+  lines.push(
+    `agent records (editors that support it show the agent from them): ` +
+      (agentRecords ? `${agentRecords.dir}, last write: ${agentRecords.lastWrite}` : "none, no folder for them"),
+  );
   if (!current.ok) lines.push("", current.message);
   const text = lines.join("\n");
   return modelResult(text, {
@@ -410,6 +423,7 @@ function whereamiResult(tc: ToolContext, current: FolderAnswer, report: FolderRe
       rules: report.rules.map((rule) => ({ ...rule, name: RULE_NAMES[rule.id] })),
     },
     modelers,
+    agentRecords,
   });
 }
 

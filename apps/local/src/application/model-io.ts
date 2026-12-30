@@ -23,6 +23,7 @@ import type { ModelEditIo } from "@designiq/model-engines";
 import type { Finding } from "@miragon/design-iq-validator";
 
 import { diagnosticLines } from "../domain/sanitize.ts";
+import { readNamed } from "./agent-presence.ts";
 import type { RepoContext } from "./context.ts";
 import { decisionBehaviour } from "./decisions.ts";
 import { gateRefusal } from "./models.ts";
@@ -66,7 +67,7 @@ async function refusalOf(
 export function modelEditIo(ctx: RepoContext, ids: IdsReader = readerOf(ctx)): ModelEditIo {
   return {
     async read(path) {
-      const stored = await ctx.store.read(ctx.repo, path);
+      const stored = await readNamed(ctx, path);
       return { path: stored.path, content: stored.content, baseVersion: stored.baseVersion };
     },
 

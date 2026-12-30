@@ -558,6 +558,7 @@ export async function createModel(ctx: RepoContext, req: { path: string; title?:
     throw new Refusal("create/no-template", `Refused: ${notation} models cannot be created here.`);
   const out = await ctx.store.create(ctx.repo, req.path, content);
   if (!out.ok) throw await gateRefusal(readerOf(ctx), req.path, content, out.refused, out.findings);
+  ctx.agent?.saved(out.file.path, []);
   const ids = out.findings.length > 0 ? await readerOf(ctx)(req.path, out.file.content) : undefined;
   const { diagnostics, more } = sanitizeFindings(out.findings, { ids });
   return {

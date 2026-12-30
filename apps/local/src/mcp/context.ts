@@ -8,6 +8,7 @@ import type { BpmnEngineRunner, ChangeRunner, EngineRegistry } from "@designiq/m
 import { getUiCapability, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 
+import { AgentPresence } from "../application/agent-presence.ts";
 import type { RepoContext } from "../application/context.ts";
 import type { IdsReader } from "../application/outline-ids.ts";
 import type { BuildFacts } from "../domain/build.ts";
@@ -25,6 +26,7 @@ import {
 import type { FolderAnswer, FolderEnv, FolderPlaces, FolderProbe, FolderState, Kind, Via } from "../domain/folder.ts";
 import { usable } from "../domain/folder.ts";
 import { Refusal } from "../domain/refusal.ts";
+import type { AgentRecords } from "../ports/agent-records.ts";
 import type { ContentStore } from "../ports/content-store.ts";
 import type { DecisionReader } from "../ports/decision-reader.ts";
 import type { ImportSource } from "../ports/import-source.ts";
@@ -116,6 +118,11 @@ export interface ServerDeps {
    * is registered and Open… has no Recent.
    */
   readonly modelers?: Modelers;
+  /**
+   * The record of this process's agent (ports/agent-records.ts), which the modelers that have a model open read to
+   * show where the agent works. Without it (no folder for it, a test) nothing is told to them.
+   */
+  readonly agentRecords?: AgentRecords;
   /** one line on stderr, prefixed */
   readonly log: Log;
   /** DESIGNIQ_DEBUG: an unexpected error's stack goes to stderr too */
@@ -206,6 +213,14 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
     ...(deps.outlineIds ? { ids: deps.outlineIds } : {}),
     ...(deps.decisions ? { decisions: deps.decisions } : {}),
   });
+  const presence = deps.agentRecords
+    ? new AgentPresence({ records: deps.agentRecords, client: () => server.server.getClientVersion() })
+    : undefined;
+  /** the context of a model-visible call: what it does is the agent's work */
+  const openForAgent = (root: string, id: string): RepoContext => {
+    const ctx = open(root, id);
+    return presence ? { ...ctx, agent: presence.in(ctx.repo.root) } : ctx;
+  };
 
   const canElicit = (): boolean => {
     const elicitation = server.server.getClientCapabilities()?.elicitation as { form?: unknown } | undefined;
@@ -325,7 +340,7 @@ export function createToolContext(server: McpServer, deps: ServerDeps, folders: 
         answer = await allowWrite(tool, answer.root, answer);
       }
       if (!answer.ok) throw new Refusal(answer.code, answer.message, undefined, refusalFacts(answer));
-      return { ctx: open(answer.root, answer.id), via: answer.via, outsideRoots: answer.outsideRoots };
+      return { ctx: openForAgent(answer.root, answer.id), via: answer.via, outsideRoots: answer.outsideRoots };
     },
     async widgetRepo(tool, req) {
       if (req.write && usable(req.repo) === undefined) {

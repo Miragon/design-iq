@@ -35,6 +35,7 @@ import { DRY_RUN_IDS, oneOff } from "@miragon/modeler-operations";
 
 import { type Attempt, type AttemptContext, changeModel, type ChangeResult, type ChangeTool } from "../core/change.ts";
 import type { Lint } from "../core/host-types.ts";
+import { proposedMarks, savedMarks } from "./marks.ts";
 import type { BpmnEngineRunner } from "./tasks.ts";
 
 /** the BPMN change on the wire, unchanged: a ChangeReport with its layout score */
@@ -61,6 +62,11 @@ export interface ChangeOptions {
   baseVersion?: string;
   /** who asked (a login): the engine's share per caller (engine.ts) */
   owner?: string;
+  /**
+   * told the elements each attempt marks for whoever has the diagram open (marks.ts); the last call is the
+   * answered attempt's. Beside the result, never in it: the Live Host sends the result on whole. BPMN only so far
+   */
+  onMarks?: (ids: readonly string[]) => void;
 }
 
 /** a BPMN change's result: the loop's, with the engine's report and layout score */
@@ -90,6 +96,7 @@ function changeProcess(
     async (xml, context): Promise<Attempt<BpmnChangeWire>> => {
       // design-iq's validator is built in the engine's worker from the context (engine-worker.ts)
       const edit = await engine(() => compute(xml, context));
+      options.onMarks?.(options.dryRun ? proposedMarks(edit, xml) : savedMarks(edit, edit.xml));
       return {
         text: edit.xml,
         unchanged: edit.unchanged,

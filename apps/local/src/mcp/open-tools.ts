@@ -47,6 +47,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
+import { readNamed } from "../application/agent-presence.ts";
 import { aboveCap } from "../application/models.ts";
 import { withArticle } from "../domain/article.ts";
 import type { Kind } from "../domain/folder.ts";
@@ -179,7 +180,7 @@ export function registerOpenTools(server: McpServer, tc: ToolContext, served: Se
           );
         }
         // the text is read to count its lines and never leaves this function
-        const stored = await inFolder(at, () => at.ctx.store.read(at.ctx.repo, path));
+        const stored = await inFolder(at, () => readNamed(at.ctx, path));
         // a file above the size cap: none of the modeler's saves could land
         const tooLarge = aboveCap(at.ctx, path, stored.content);
         if (tooLarge) throw tooLarge;

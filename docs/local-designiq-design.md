@@ -807,11 +807,56 @@ Node there is not verified; the place counts either way. So the start answer off
   created; or not offered and why) and `recent folders: N (state file <path>): <paths>`, by path
   in both kinds (decided 2026-12-05), and in the `mcpb` kind `modeler records: <folder> (N)`, the
   modelers' folder and how many records it holds (`modelers: {dir, count}`, `null` in the `plugin`
-  kind; 2026-12-11), never what a record says. The recent folders are the user's own list across
-  conversations, and every start answer offers them by path; a count in `whereami` beside a
-  start answer that names them protected nothing. Which of them this `mcpb` process serves now
-  stays a count (`other folders this process used`), since that says what another conversation
-  may be working on.
+  kind; 2026-12-11), never what a record says. In both kinds it names the folder of the agent
+  records and how the last write ended (`agentRecords: {dir, lastWrite}`; 2026-12-25). The recent
+  folders are the user's own list across conversations, and every start answer offers them by path;
+  a count in `whereami` beside a start answer that names them protected nothing. Which of them this
+  `mcpb` process serves now stays a count (`other folders this process used`), since that says what
+  another conversation may be working on.
+
+### Agent records
+
+Since 2026-12-25 ([#611 feat(local): local agents as presence peers in every
+modeler](https://github.com/Miragon/design-iq/issues/611)) every process, of both kinds, says in one
+small file which model files its agent works on, so that a modeler with the same file open can show
+the agent beside the people. Each modeler reads the files itself, without designIQ's own extension:
+first the BPMN Modeler (VS Code, JetBrains, desktop app), then the modeler suite's editors for VS
+Code. Neither reader is built yet (2026-12-25), and the modelers in the chat do not read them.
+
+- **The contract** is `apps/local/api/design-iq-agents.ts`: the record's form, the folder, and the
+  rules that turn records into peers. A modeler copies it unchanged, with its test cases
+  (`design-iq-agents.cases.json`); `agent-contract.test.ts` runs them here. The writer's half below
+  can change without a modeler.
+- **The folder** is `~/.designiq/agents` on every system, or `$DESIGNIQ_STATE_DIR/agents`: one place
+  a program outside designIQ finds without knowing where each system keeps its state. One file per
+  process, `<id>.json`, `id` being `agent-` and 16 random hex digits:
+  `{version: 1, id, user, files: [{root, path, selection, expiresAt}]}`. Folder and model paths, the
+  client's name, element ids and times, never a model's text. At most 20 files, and 50 ids per file.
+- **What counts:** a model-visible call that names one model file. A call on none
+  (`list_models`, `validate` of the folder) does not, nor does anything a person does in a modeler:
+  its app-only calls take their repository from `widgetRepo`, which reports nothing.
+- **How long it shows:** 60 s after a call on the file. A dry run that would change something, and
+  that the save gate would take, shows until the agent saves a change to the file, makes another dry
+  run on it, withdraws it, or its session ends, and at most an hour. designIQ cannot see the
+  person's answer in the chat, so the dry run's answer (`ifDropped`) and the instructions tell the
+  agent to call `withdraw_dry_run` after a no.
+- **What it marks** (BPMN; other notations show the agent without marks): a saved change what it
+  created, then what it changed; a dry run what it would change, by the id the file has now, and
+  what it would remove. A change to the drawing only marks what it drew anew, pools and lanes last;
+  in a batch that changes the model too, a coloured or placed element comes after that, and a layout
+  of the whole diagram marks nothing more. Only what the file draws, so no process, message or event
+  definition, and no lane that only lost a member. A read, a refused change and one that changes
+  nothing keep the marks (`packages/model-engines/src/bpmn/marks.ts`, handed out beside the change's
+  result by `ChangeOptions.onMarks`).
+- **Write:** beside the call, never before its answer: async, one write at a time, the newest record
+  wins. A temp file `.<id>.json.<uuid>.tmp` (`wx`, mode 0600), renamed over the record, in a folder
+  created with mode 0700; on Windows no modes, and a rename another program refuses is tried again
+  without blocking. A write that fails is one log line per process, and `whereami` says so.
+- **The end:** no entry says it shows for more than 60 s ahead, and one that shows longer is written
+  again every 30 s, so the record of a killed process runs out by itself. A session that ends (the
+  client closes, SIGINT, SIGTERM, SIGHUP, an uncaught error) removes its file at once. The first
+  write of a process removes records and temp files not changed for ten minutes, of the names
+  designIQ gives them and no others. A modeler never deletes one.
 
 ## Write path
 
@@ -989,6 +1034,7 @@ refusal. Without the option, the Live Host's call sequence is unchanged.
 | `import_model(source, path?, withTests?)`                                                                                                                                            | a model file from anywhere on the computer, by the absolute path the user copied, into the models folder under a free name, never over a file; answers the outline, never the text ([Import](#import))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `edit_text(path, find, replace, baseVersion?)`                                                                                                                                       | the text lane for Wardley, Event Storming and Markdown (accepted 2026-12-03); [Text lane](#text-lane)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `edit_model(path, ops[], dryRun?, baseVersion?, lint?)`                                                                                                                              | the op lane for the structured notations, with `describe_operations(notation)` and, per engine, `layout_model`; [Op lane](#op-lane)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `withdraw_dry_run(path)`                                                                                                                                                             | drops the last dry run on a model the user said no to: modelers stop marking it (2026-12-25); the file is not touched ([Agent records](#agent-records))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `simulate_decision`, `analyze_decision`, `run_decision_tests`                                                                                                                        | DMN, read and try a decision (`edit_model` changes it from phase 2); [DMN in phase 1](#dmn-in-phase-1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `use_folder(path)`, `whereami()`, `init_content_repo(…)`                                                                                                                             | the folder ([Content contract](#content-contract), [Folder detection](#folder-detection))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `open_modeler`, `open_decision_modeler`, `open_wardley_modeler`, `open_team_topology_modeler`, `open_event_storming_modeler`, `open_context_map_modeler`, `open_value_chain_modeler` | one per notation a modeler opens, named by `mcpAppToolName`; all seven name the one modeler widget, which opens the model in its notation's engine (2026-12-13, [Widget changes](#widget-changes) 12); the result is one header line and a hint, never the text ([Open hint](#open-hint))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

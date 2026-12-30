@@ -46,6 +46,7 @@ import {
 import { Refusal } from "../domain/refusal.ts";
 import { diagnosticLine, sanitizeFinding } from "../domain/sanitize.ts";
 import type { DecisionReader } from "../ports/decision-reader.ts";
+import { readNamed } from "./agent-presence.ts";
 import type { RepoContext } from "./context.ts";
 
 export interface DecisionsModules {
@@ -135,7 +136,7 @@ async function storedDmn(
 ): Promise<{ text: string; path: string; baseVersion: string }> {
   if (byExtension(dmnPath)?.id !== "dmn")
     throw new Refusal("decision/not-dmn", `Refused: ${dmnPath} is not a DMN decision (.dmn).`);
-  const stored = await ctx.store.read(ctx.repo, dmnPath);
+  const stored = await readNamed(ctx, dmnPath);
   return { text: stored.content, path: stored.path, baseVersion: stored.baseVersion };
 }
 
