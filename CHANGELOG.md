@@ -1,5 +1,21 @@
 # Changelog
 
+## [6.1.0](https://github.com/Miragon/design-iq/compare/v6.0.0...v6.1.0) (2026-12-30)
+
+
+### Features
+
+* **local:** designIQ local tells open modelers what its agent works on ([#643](https://github.com/Miragon/design-iq/issues/643)) ([c29f579](https://github.com/Miragon/design-iq/commit/c29f5792f71c48f3e40d5d4b1b97bc223c24cb49))
+* **vscode:** give other extensions the live session's presence ([#612](https://github.com/Miragon/design-iq/issues/612)) ([2d14357](https://github.com/Miragon/design-iq/commit/2d1435787c40b00f0dee6308369dae97d564f9ad))
+
+
+### Bug Fixes
+
+* **model-engines:** a change of a board with a note very far off answers again ([#648](https://github.com/Miragon/design-iq/issues/648)) ([46213dc](https://github.com/Miragon/design-iq/commit/46213dce4212d5c8b1d10423f1bdfd35747bc946))
+* **model-engines:** a new context keeps clear of the lines and leaves room for their chips ([#629](https://github.com/Miragon/design-iq/issues/629)) ([7324bf6](https://github.com/Miragon/design-iq/commit/7324bf63e04f7f85e3587f4038d1340a3f176c95))
+* **model-engines:** Team Topology's catalog fits the kit's limit under the suite's id ([#661](https://github.com/Miragon/design-iq/issues/661)) ([b7da05e](https://github.com/Miragon/design-iq/commit/b7da05eb37ec419fe8c0497707ee6a5db84b89b7))
+* **notations:** a team drawn around others is no party to an interaction ([#656](https://github.com/Miragon/design-iq/issues/656)) ([5d979b3](https://github.com/Miragon/design-iq/commit/5d979b3e7bde1e6bcc725140484d83b948afbff6))
+
 ## [6.0.0](https://github.com/Miragon/design-iq/compare/v5.22.1...v6.0.0) (2026-12-23)
 
 
